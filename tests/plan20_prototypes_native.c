@@ -17,6 +17,11 @@
 #include "entity.h"
 #include "mimic.h"
 #include "warden.h"
+#include "lang.h"
+#include "plat.h"
+#include "render.h"
+#include "ui.h"
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,6 +35,72 @@ static void init(void){
     dailyMode=trainingMode=campaignMode=0;memset(&protocolRun,0,sizeof(protocolRun));
     Plan20PrototypeNewRun();skillRank[SK_RAIDER_PAWN]=1;carryGold=2000;bankGold=3000;
     hiddenIn=-1;posX=posY=12.5f;dirX=1;dirY=0;breakerOpen=0;
+}
+extern void DrawPickupToast(void);
+
+/* Render real HUD + the last overlay without a window or the player's saves.
+ * Identify the red SLOWED glyph pixels by toggling only FX_SLOW. Both the
+ * confirmation and the receipt must render, without covering even one of
+ * those glyph pixels at the supported window sizes in each language. */
+static int rescue_frame(int width,int height,int lang){
+    const unsigned warningColor=0x00ff6060u;
+    size_t n,bytes;unsigned *plain,*hud;int mask=0;
+    init();g_lang=lang;winW=width;winH=height;hudDetail=2;InitPixels();
+    CK(pixels && renderW>0 && renderH>0);
+    n=(size_t)renderW*renderH;bytes=n*sizeof(*pixels);
+    plain=malloc(bytes);hud=malloc(bytes);CK(plain && hud);
+    ClearFx();UiLayoutBegin();memset(pixels,0,bytes);DrawHUD();memcpy(plain,pixels,bytes);
+    ApplyFx(FX_SLOW,.30f/.45f,120);
+    UiLayoutBegin();memset(pixels,0,bytes);DrawHUD();memcpy(hud,pixels,bytes);
+    for(size_t i=0;i<n;i++)if(plain[i]!=warningColor && hud[i]==warningColor)++mask;
+    CK(mask>10);
+    for(int step=0;step<2;step++){
+        int changed=0,covered=0;Plan20RescueCard card;unsigned now;
+        UiLayoutBegin();memset(pixels,0,bytes);DrawHUD();memcpy(hud,pixels,bytes);
+        now=PlatTicksMs();CK(Plan20RescuePress(now,0));
+        CK(Plan20GetRescueCard(now,&card) && card.kind==(step?P20_RESCUE_USED:P20_RESCUE_CONFIRM));
+        DrawPickupToast();
+        for(size_t i=0;i<n;i++)if(pixels[i]!=hud[i]){
+            ++changed;
+            if(plain[i]!=warningColor && hud[i]==warningColor)++covered;
+        }
+        if(covered || changed<=100)fprintf(stderr,"Rescue %dx%d lang=%d step=%d: warning=%d covered=%d changed=%d\n",
+                                         width,height,lang,step,mask,covered,changed);
+        CK(changed>100 && !covered);
+    }
+    CK(bankGold==3000 && carryGold==1900 && sanity==25);
+    free(plain);free(hud);ClearFx();return 0;
+}
+
+static int rescue_presentations(void){
+    Plan20RescueCard card;
+    unsigned first=UINT_MAX-500u;
+    init();CK(!Plan20GetRescueCard(first,&card) && card.kind==P20_RESCUE_NONE);
+    CK(Plan20RescuePress(first,0));
+    CK(Plan20GetRescueCard(first+100,&card) && card.kind==P20_RESCUE_CONFIRM &&
+       card.cost==100 && card.gain==15 && card.remainingMs==1900);
+    CK(Plan20GetRescueCard(first+2000,&card) && card.kind==P20_RESCUE_CONFIRM && !card.remainingMs);
+    CK(!Plan20GetRescueCard(first+2001,&card) && card.kind==P20_RESCUE_NONE);
+    CK(carryGold==2000 && bankGold==3000 && sanity==10);
+    CK(Plan20RescuePress(first+2001,0));CK(carryGold==2000 && sanity==10);
+    Plan20CancelRescueQuote();CK(!Plan20GetRescueCard(first+2002,&card));
+    CK(Plan20RescuePress(first+2002,0));CK(Plan20RescuePress(first+4002,0));
+    CK(Plan20GetRescueCard(first+4002,&card) && card.kind==P20_RESCUE_USED);
+    CK(carryGold==1900 && bankGold==3000 && sanity==25);
+    CK(!Plan20GetRescueCard(first+6100,&card));
+    CK(Plan20RescuePress(first+6200,0));CK(Plan20GetRescueCard(first+6200,&card) && card.kind==P20_RESCUE_FLOOR_USED);
+    CK(carryGold==1900 && bankGold==3000);
+    PrototypeRestore(NULL);CK(!Plan20GetRescueCard(first+6201,&card));
+    init();sanity=30;CK(Plan20RescuePress(9000,0));
+    CK(Plan20GetRescueCard(9000,&card) && card.kind==P20_RESCUE_LOW_SANITY);
+    sanity=29;carryGold=99;CK(Plan20RescuePress(9100,0));
+    CK(Plan20GetRescueCard(9100,&card) && card.kind==P20_RESCUE_NEED_GOLD);
+    CK(carryGold==99 && bankGold==3000 && sanity==29);
+    for(int lng=0;lng<2;lng++){
+        CK(!rescue_frame(800,600,lng?LANG_ZH:LANG_EN));
+        CK(!rescue_frame(1500,800,lng?LANG_ZH:LANG_EN));
+    }
+    return 0;
 }
 static int cases(const char *mode){
     PrototypeWire w; const int exp=!strcmp(mode,"rescue"),off=!strcmp(mode,"off") || !strcmp(mode,"mismatch");
@@ -113,7 +184,9 @@ static int cases(const char *mode){
         ClearFx();ApplyFx(FX_SLOW,.2f,6);counterKillUsed=0;sanity=55;
         ScavengerForcePlace(posX,posY);ScavengerGrabTest(2);hiddenIn=2;hideSpots[2].active=1;hideSpots[2].broken=0;
         ScavengerWarnExpireTest();CK(counterKillUsed && !ScavengerActive() && hiddenIn==2 && !hideSpots[2].broken && sanity==55);
-        CK(fabsf(FxStrength(FX_SLOW)-.2f)<.0001f);return 0;
+        CK(fabsf(FxStrength(FX_SLOW)-.2f)<.0001f);
+        if(exp)CK(!rescue_presentations());
+        return 0;
     }
     if(!strncmp(mode,"slow",4)){
         int dur=atoi(mode+4);CK(Plan20ScavSlowTime(120)==(float)dur);ClearFx();

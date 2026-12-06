@@ -42,6 +42,7 @@
 #include "sprites.h"
 #include "relics.h"
 #include "protocol.h"
+#include "plan20_prototypes.h"
 #include "tactical_tools.h"
 #include "loop_api.h"
 #include "player_api.h"
@@ -190,10 +191,80 @@ void UiShowActionError(const char* message){
     toast.until=PlatNow()+4;
 }
 
+/* Keep the transaction in a short, dedicated right-hand HUD card. A purchase
+ * must stay legible in a chase and must never overwrite the left status list. */
+static int RescueCardLines(const Plan20RescueCard *card,char lines[4][72]){
+    const char *head=Tr("ACTIVE RESCUE","主动救急"),*detail=NULL;
+    if(card->kind==P20_RESCUE_CONFIRM){
+        int chord=0;
+        for(int i=0;i<ACT_COUNT;++i)if(g_bindings[i]==P20_RESCUE_KEY){chord=1;break;}
+        const char *key=chord?"SHIFT+F8":"F8";
+        unsigned tenths=(card->remainingMs+99)/100;
+        snprintf(lines[0],72,"%s",Tr("CONFIRM RESCUE","确认救急"));
+        snprintf(lines[1],72,Tr("%d CARRIED GOLD","花费 %d 携带金币"),card->cost);
+        snprintf(lines[2],72,Tr("UP TO +%d SANITY","最多恢复 %d 理智"),card->gain);
+        snprintf(lines[3],72,Tr("%s AGAIN  %u.%us","再按 %s  %u.%u 秒"),key,tenths/10,tenths%10);
+        return 4;
+    }
+    if(card->kind==P20_RESCUE_USED){
+        snprintf(lines[0],72,"%s",Tr("RESCUE USED","救急成功"));
+        snprintf(lines[1],72,Tr("-%d CARRIED GOLD","已扣 %d 携带金币"),card->cost);
+        snprintf(lines[2],72,"%s",Tr("BANK UNCHANGED","银行余额未变"));
+        return 3;
+    }
+    if(card->kind==P20_RESCUE_FLOOR_USED)detail=Tr("USED THIS FLOOR","本层已用过");
+    else if(card->kind==P20_RESCUE_COOLDOWN)detail=Tr("COOLING DOWN","正在冷却");
+    else if(card->kind==P20_RESCUE_LOW_SANITY)detail=Tr("NEED SANITY < 30","需要理智低于 30");
+    snprintf(lines[0],72,"%s",head);
+    if(detail)snprintf(lines[1],72,"%s",detail);
+    else snprintf(lines[1],72,Tr("NEED %d CARRIED GOLD","需要 %d 携带金币"),card->cost);
+    return 2;
+}
+
+static int DrawRescueCard(void){
+    Plan20RescueCard card;
+    if(!Plan20GetRescueCard(PlatTicksMs(),&card) || settingsPopupOpen || winW<=0 || winH<=0)return 0;
+    char lines[4][72]={{0}};
+    int count=RescueCardLines(&card,lines),pad=UIS(10),gap=UIS(4),width=0;
+    int rh=renderH>0?renderH:1,rw=renderW>0?renderW:1;
+    int normalH=(TextHeightWin()*winH+rh-1)/rh;
+    int area=winW*48/100-3*pad;
+    int medium=0;
+    for(int i=0;i<count;++i)if((TextWidthWin(lines[i])*winW+rw-1)/rw>area)medium=1;
+    int h=medium?TextMediumLiteralHeight():normalH;
+    for(int i=0;i<count;++i){
+        int w=medium?TextMediumLiteralWidth(lines[i]):(TextWidthWin(lines[i])*winW+rw-1)/rw;
+        if(w>width)width=w;
+    }
+    width+=2*pad;
+    int height=2*pad+count*h+(count-1)*gap;
+    int x=winW-pad-width,y=winH*36/100;
+    if(x<pad)x=pad;
+    /* The natural anchor already avoids SLOWED. Where possible also avoid
+     * right-hand inventory, route hints, and other tracked HUD elements. */
+    int placed;
+    if(UiFindFreeBand(x,y,width,height,winH-pad,&placed))y=placed;
+    if(y+height>winH-pad)y=winH-pad-height;
+    unsigned accent=card.kind==P20_RESCUE_CONFIRM?UI_GOLD:
+                    card.kind==P20_RESCUE_USED?0x0092dcb3u:UI_INK;
+    BlendRectWin(x,y,x+width,y+height,UI_BG_PANEL,.97f);
+    FrameRectWin(x,y,x+width,y+height,accent,.95f,2);
+    for(int i=0;i<count;++i){
+        int rowY=y+pad+i*(h+gap);
+        unsigned color=(i==0 || (i==3 && card.kind==P20_RESCUE_CONFIRM))?accent:UI_INK_TITLE;
+        if(medium){
+            DrawTextMediumLiteralWin(x+pad,rowY,lines[i],color);
+            UiTrack(x+pad,rowY,TextMediumLiteralWidth(lines[i]),h,lines[i]);
+        }else DrawTextWin(x+pad,rowY,lines[i],color);
+    }
+    return 1;
+}
+
 void DrawPickupToast(void) {
     /* 锁盘打开时不画任何拾取/藏身 toast；它原来画在锁盘之后，
        会和锁盘底部说明文字直接叠在一起。 */
     if (lockActive) return;
+    if (DrawRescueCard()) return;
     const char *radio=ProtocolRadioLine();
     if (radio && currentState==STATE_PLAYING && !calibActive && !isMapOpen && !TacticalPanelOpen()) {
         int w=winW*58/100;

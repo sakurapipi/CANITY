@@ -13,5 +13,11 @@ int Plan20TrialProfile(Plan20Feature feature);
 float Plan20ScavSlowTime(float baseline);
 int Plan20WardenGap(float remaining);
 void Plan20CancelRescueQuote(void);
+typedef enum { P20_RESCUE_NONE, P20_RESCUE_CONFIRM, P20_RESCUE_USED,
+    P20_RESCUE_FLOOR_USED, P20_RESCUE_COOLDOWN, P20_RESCUE_LOW_SANITY,
+    P20_RESCUE_NEED_GOLD } Plan20RescueNotice;
+typedef struct { Plan20RescueNotice kind; int cost,gain; unsigned remainingMs; } Plan20RescueCard;
+/* Read-only, ephemeral presentation. Never written to a profile or wallet. */
+int Plan20GetRescueCard(unsigned now,Plan20RescueCard *out);
 int Plan20RescuePress(unsigned now,int repeated);
 #endif

@@ -37,10 +37,18 @@ static int SelectedTrial(void) {
 int Plan20TrialProfile(Plan20Feature feature){return feature>P20_OFF && (int)feature==SelectedTrial();}
 static int activeMode,usedFloor;
 static int quoteFloor;
-static unsigned quoteTick;
-void Plan20CancelRescueQuote(void){ quoteFloor=0;quoteTick=0; }
+/* One transient clock for both the displayed confirmation and the transaction. */
+enum { RESCUE_WINDOW_MS=2000 };
+static unsigned quoteTick,noticeTick;
+static int noticeFloor;
+static Plan20RescueCard notice;
+void Plan20CancelRescueQuote(void){
+    quoteFloor=0;quoteTick=0;
+    if(notice.kind==P20_RESCUE_CONFIRM)notice.kind=P20_RESCUE_NONE;
+}
+static void ClearRescueUi(void){ Plan20CancelRescueQuote();notice.kind=P20_RESCUE_NONE; }
 void Plan20PrototypeNewRun(void){
-    activeMode=(dailyMode || trainingMode || campaignMode || protocolRun.story)?0:SelectedTrial(); usedFloor=0; Plan20CancelRescueQuote();
+    activeMode=(dailyMode || trainingMode || campaignMode || protocolRun.story)?0:SelectedTrial(); usedFloor=0; ClearRescueUi();
 }
 int Plan20PrototypeEnabled(Plan20Feature feature){
     return feature>0 && (int)feature==activeMode && !dailyMode && !trainingMode &&
@@ -57,7 +65,7 @@ int PrototypeValidate(const PrototypeWire *in){
     return in->mode==0 || in->mode==SelectedTrial();
 }
 void PrototypeRestore(const PrototypeWire *in){
-    activeMode=usedFloor=0;pawnCd=0;Plan20CancelRescueQuote();
+    activeMode=usedFloor=0;pawnCd=0;ClearRescueUi();
     if(PrototypeValidate(in)){activeMode=in->mode;usedFloor=in->rescueUsedFloor;pawnCd=in->rescueCooldown;}
 }
 float Plan20ScavSlowTime(float baseline){
@@ -69,40 +77,45 @@ float Plan20ScavSlowTime(float baseline){
 int Plan20WardenGap(float remaining){
     return Plan20PrototypeEnabled(P20_WARDEN_GAP) && remaining>4 && remaining<=7;
 }
-static void TrialMessage(const char *en,const char *zh){
-    pickupMsg=Tr(en,zh);pickupMsgTimer=2;uiDirty=1;
+static int RescueInputAvailable(void){
+    return currentState==STATE_PLAYING && !dailyMode && !trainingMode && !ProtocolPeacefulStory() &&
+        SkillRaiderPawnOwned() && runInProgress && currentLevel>0 && currentLevel<=INT_MAX/200 &&
+        !lockActive && !calibActive && !exitChoiceOpen && !ProtocolCinematicActive() && !TacticalPanelOpen() &&
+        !(isMapOpen && mapFullScreen) && !ControlActive();
+}
+static void ShowRescueNotice(Plan20RescueNotice kind,unsigned now,int cost,int gain){
+    notice=(Plan20RescueCard){kind,cost,gain,0};noticeFloor=currentLevel;noticeTick=now;uiDirty=1;
+}
+int Plan20GetRescueCard(unsigned now,Plan20RescueCard *out){
+    if(!out)return 0;
+    *out=(Plan20RescueCard){0};
+    unsigned elapsed=now-noticeTick;
+    if(notice.kind==P20_RESCUE_NONE || elapsed>RESCUE_WINDOW_MS ||
+       noticeFloor!=currentLevel || !RescueInputAvailable())return 0;
+    *out=notice;out->remainingMs=RESCUE_WINDOW_MS-elapsed;return 1;
 }
 int Plan20RescuePress(unsigned now,int repeated){
     int trial=Plan20PrototypeEnabled(P20_RESCUE), cost, gain;
-    static char message[240];
-    if(currentState!=STATE_PLAYING || dailyMode || trainingMode || ProtocolPeacefulStory() ||
-       !SkillRaiderPawnOwned() || !runInProgress || currentLevel<=0 || currentLevel>INT_MAX/200 ||
-       lockActive || calibActive || exitChoiceOpen || ProtocolCinematicActive() || TacticalPanelOpen() ||
-       (isMapOpen && mapFullScreen) || ControlActive()){
-        Plan20CancelRescueQuote();return 0;
-    }
+    if(!RescueInputAvailable()){ClearRescueUi();return 0;}
     if(repeated)return 1;
     cost=trial?100:200*currentLevel;gain=trial?15:20;
     if(!isfinite(sanity) || sanity<=0 || sanity>=30 ||
        (trial?usedFloor==currentLevel:pawnCd>0) || !WalletCanPayRun(cost)){
         Plan20CancelRescueQuote();
-        if(trial && usedFloor==currentLevel)TrialMessage("Rescue already used on this floor.","本层救急次数已用完。");
-        else if(!trial && pawnCd>0)TrialMessage("Rescue is cooling down.","救急正在冷却。");
-        else if(!isfinite(sanity) || sanity<=0 || sanity>=30)TrialMessage("Rescue requires sanity below 30.","理智低于30时才能使用救急。");
-        else {snprintf(message,sizeof(message),Tr("Rescue requires %d CARRIED gold.","救急需要%d携带金币。"),cost);
-              pickupMsg=message;pickupMsgTimer=2;uiDirty=1;}
+        Plan20RescueNotice reason=trial && usedFloor==currentLevel ? P20_RESCUE_FLOOR_USED :
+            !trial && pawnCd>0 ? P20_RESCUE_COOLDOWN :
+            !isfinite(sanity) || sanity<=0 || sanity>=30 ? P20_RESCUE_LOW_SANITY : P20_RESCUE_NEED_GOLD;
+        ShowRescueNotice(reason,now,cost,gain);
         return 1;
     }
-    if(quoteFloor!=currentLevel || (unsigned)(now-quoteTick)>2000u){
+    if(quoteFloor!=currentLevel || (unsigned)(now-quoteTick)>RESCUE_WINDOW_MS){
         quoteFloor=currentLevel;quoteTick=now;
-        snprintf(message,sizeof(message),Tr("Spend %d CARRIED gold for up to %d sanity? Press F8 again within 2s.",
-                       "花%d携带金币恢复最多%d理智？2秒内再按F8确认。"),cost,gain);
-        pickupMsg=message;pickupMsgTimer=2;uiDirty=1;return 1;
+        ShowRescueNotice(P20_RESCUE_CONFIRM,now,cost,gain);return 1;
     }
     Plan20CancelRescueQuote();
     if(!WalletSpendRun(cost))return 1;
     if(trial)usedFloor=currentLevel;else pawnCd=30;
     sanity=fminf(SanityMax(),sanity+(float)gain);
-    TrialMessage("Rescue used. Your bank was not charged.","救急已使用，未扣除银行金币。");
+    ShowRescueNotice(P20_RESCUE_USED,now,cost,gain);
     SaveGame();return 1;
 }
