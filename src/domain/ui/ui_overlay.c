@@ -193,48 +193,74 @@ void UiShowActionError(const char* message){
 
 /* Keep the transaction in a short, dedicated right-hand HUD card. A purchase
  * must stay legible in a chase and must never overwrite the left status list. */
-static int RescueCardLines(const Plan20RescueCard *card,char lines[4][72]){
-    const char *head=Tr("ACTIVE RESCUE","主动救急"),*detail=NULL;
+typedef struct { char text[72]; const char *tail; } RescueCardLine;
+static int RescueCardLines(const Plan20RescueCard *card,RescueCardLine lines[4]){
+    const char *detail=NULL;
     if(card->kind==P20_RESCUE_CONFIRM){
         int chord=0;
         for(int i=0;i<ACT_COUNT;++i)if(g_bindings[i]==P20_RESCUE_KEY){chord=1;break;}
         const char *key=chord?"SHIFT+F8":"F8";
         unsigned tenths=(card->remainingMs+99)/100;
-        snprintf(lines[0],72,"%s",Tr("CONFIRM RESCUE","确认救急"));
-        snprintf(lines[1],72,Tr("%d CARRIED GOLD","花费 %d 携带金币"),card->cost);
-        snprintf(lines[2],72,Tr("UP TO +%d SANITY","最多恢复 %d 理智"),card->gain);
-        snprintf(lines[3],72,Tr("%s AGAIN  %u.%us","再按 %s  %u.%u 秒"),key,tenths/10,tenths%10);
+        snprintf(lines[0].text,72,"%s",Tr("CONFIRM RESCUE","确认救急"));
+        snprintf(lines[1].text,72,"%d",card->cost);
+        lines[1].tail=Tr("CARRIED GOLD","携带金币");
+        snprintf(lines[2].text,72,Tr("UP TO +%d SANITY","最多恢复 %d 理智"),card->gain);
+        snprintf(lines[3].text,72,Tr("%s AGAIN  %u.%us","再按 %s  %u.%u 秒"),key,tenths/10,tenths%10);
         return 4;
     }
     if(card->kind==P20_RESCUE_USED){
-        snprintf(lines[0],72,"%s",Tr("RESCUE USED","救急成功"));
-        snprintf(lines[1],72,Tr("-%d CARRIED GOLD","已扣 %d 携带金币"),card->cost);
-        snprintf(lines[2],72,"%s",Tr("BANK UNCHANGED","银行余额未变"));
-        return 3;
+        snprintf(lines[0].text,72,"%s",Tr("RESCUE USED","救急成功"));
+        snprintf(lines[1].text,72,"-%d",card->cost);
+        snprintf(lines[2].text,72,"%s",Tr("CARRIED GOLD SPENT","已扣携带金币"));
+        snprintf(lines[3].text,72,"%s",Tr("BANK UNCHANGED","银行余额未变"));
+        return 4;
     }
     if(card->kind==P20_RESCUE_FLOOR_USED)detail=Tr("USED THIS FLOOR","本层已用过");
     else if(card->kind==P20_RESCUE_COOLDOWN)detail=Tr("COOLING DOWN","正在冷却");
     else if(card->kind==P20_RESCUE_LOW_SANITY)detail=Tr("NEED SANITY < 30","需要理智低于 30");
-    snprintf(lines[0],72,"%s",head);
-    if(detail)snprintf(lines[1],72,"%s",detail);
-    else snprintf(lines[1],72,Tr("NEED %d CARRIED GOLD","需要 %d 携带金币"),card->cost);
+    snprintf(lines[0].text,72,"%s",Tr("ACTIVE RESCUE","主动救急"));
+    if(detail)snprintf(lines[1].text,72,"%s",detail);
+    else {
+        snprintf(lines[1].text,72,Tr("NEED %d","需要 %d"),card->cost);
+        lines[1].tail=Tr("CARRIED GOLD","携带金币");
+    }
     return 2;
+}
+
+static int RescueGlyphWidth(const char *text,int small){
+    if(!small)return TextMediumLiteralWidth(text);
+    int rw=renderW>0?renderW:1;
+    return (TextSmallLiteralWidth(text)*winW+rw-1)/rw;
+}
+
+static int RescueLinesWidth(const RescueCardLine *lines,int count,int small,int gap){
+    int width=0;
+    for(int i=0;i<count;++i){
+        int w=RescueGlyphWidth(lines[i].text,small);
+        if(lines[i].tail)w+=gap+RescueGlyphWidth(lines[i].tail,small);
+        if(w>width)width=w;
+    }
+    return width;
+}
+
+static void DrawRescueGlyphs(int x,int y,const char *text,unsigned color,int small,int h){
+    if(small){DrawTextSmallLiteralWin(x,y,text,color);return;}
+    DrawTextMediumLiteralWin(x,y,text,color);
+    UiTrack(x,y,TextMediumLiteralWidth(text),h,text);
 }
 
 static int DrawRescueCard(void){
     Plan20RescueCard card;
     if(!Plan20GetRescueCard(PlatTicksMs(),&card) || settingsPopupOpen || winW<=0 || winH<=0)return 0;
-    char lines[4][72]={{0}};
-    int count=RescueCardLines(&card,lines),pad=UIS(10),gap=UIS(4),width=0;
-    int rh=renderH>0?renderH:1,rw=renderW>0?renderW:1;
-    int normalH=(TextHeightWin()*winH+rh-1)/rh;
-    int area=winW*48/100-3*pad;
-    int medium=0;
-    for(int i=0;i<count;++i)if((TextWidthWin(lines[i])*winW+rw-1)/rw>area)medium=1;
-    int h=medium?TextMediumLiteralHeight():normalH;
-    for(int i=0;i<count;++i){
-        int w=medium?TextMediumLiteralWidth(lines[i]):(TextWidthWin(lines[i])*winW+rw-1)/rw;
-        if(w>width)width=w;
+    RescueCardLine lines[4]={0};
+    int count=RescueCardLines(&card,lines),pad=UIS(10),gap=UIS(4),wordGap=UIS(8);
+    int width=RescueLinesWidth(lines,count,0,wordGap);
+    int h=TextMediumLiteralHeight(),small=0;
+    if(width+3*pad>winW || 3*pad+count*h+(count-1)*gap>winH){
+        /* Fallback only when medium text cannot fit the actual framebuffer. */
+        int rh=renderH>0?renderH:1;
+        small=1;width=RescueLinesWidth(lines,count,small,wordGap);
+        h=(FONT_H*winH+rh-1)/rh;
     }
     width+=2*pad;
     int height=2*pad+count*h+(count-1)*gap;
@@ -247,15 +273,18 @@ static int DrawRescueCard(void){
     if(y+height>winH-pad)y=winH-pad-height;
     unsigned accent=card.kind==P20_RESCUE_CONFIRM?UI_GOLD:
                     card.kind==P20_RESCUE_USED?0x0092dcb3u:UI_INK;
-    BlendRectWin(x,y,x+width,y+height,UI_BG_PANEL,.97f);
+    BlendRectWin(x,y,x+width,y+height,0x0013212cu,1.0f);
     FrameRectWin(x,y,x+width,y+height,accent,.95f,2);
     for(int i=0;i<count;++i){
         int rowY=y+pad+i*(h+gap);
         unsigned color=(i==0 || (i==3 && card.kind==P20_RESCUE_CONFIRM))?accent:UI_INK_TITLE;
-        if(medium){
-            DrawTextMediumLiteralWin(x+pad,rowY,lines[i],color);
-            UiTrack(x+pad,rowY,TextMediumLiteralWidth(lines[i]),h,lines[i]);
-        }else DrawTextWin(x+pad,rowY,lines[i],color);
+        /* Literal text and an opaque background keep this transactional UI
+         * independent of translation re-entry and always high-contrast. The
+         * amount and currency label are separate so the generic renderer's
+         * contextual GOLD recolor cannot override the intended foreground. */
+        DrawRescueGlyphs(x+pad,rowY,lines[i].text,color,small,h);
+        if(lines[i].tail)DrawRescueGlyphs(x+pad+RescueGlyphWidth(lines[i].text,small)+wordGap,
+                                       rowY,lines[i].tail,color,small,h);
     }
     return 1;
 }

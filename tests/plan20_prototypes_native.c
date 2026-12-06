@@ -18,9 +18,11 @@
 #include "mimic.h"
 #include "warden.h"
 #include "lang.h"
+#include "monster_rules.h"
 #include "plat.h"
 #include "render.h"
 #include "ui.h"
+#include "ui_theme.h"
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -72,6 +74,80 @@ static int rescue_frame(int width,int height,int lang){
     free(plain);free(hud);ClearFx();return 0;
 }
 
+/* Compare real foreground glyph masks, not changed-pixel counts or the
+ * rectangles logged by the layout tracker. A clipped or missing character
+ * must fail even though its card, background and neighboring glyphs remain. */
+typedef struct {unsigned color;int maxX,maxY,count,offset[6000];} RescueMask;
+static int rescue_mask(RescueMask *m,unsigned *surface,size_t bytes,const char *text,unsigned color){
+    unsigned *saved=pixels;
+    memset(m,0,sizeof(*m));memset(surface,0,bytes);
+    pixels=surface;DrawTextMediumLiteralWin(0,0,text,color);pixels=saved;
+    m->color=color;
+    for(int y=0;y<renderH;y++)for(int x=0;x<renderW;x++)if(surface[y*renderW+x]==color){
+        if(m->count>=(int)(sizeof(m->offset)/sizeof(m->offset[0])))return 1;
+        m->offset[m->count++]=y*renderW+x;
+        if(x>m->maxX)m->maxX=x;
+        if(y>m->maxY)m->maxY=y;
+    }
+    CK(m->count>10 && m->maxX+1<renderW && m->maxY+1<renderH);
+    return 0;
+}
+static int rescue_mask_visible(const RescueMask *m){
+    for(int y=renderH/3;y<renderH-m->maxY;y++)for(int x=renderW/2;x<renderW-m->maxX;x++){
+        const unsigned *from=pixels+y*renderW+x;
+        int k=0;
+        for(;k<m->count && from[m->offset[k]]==m->color;k++);
+        if(k==m->count){
+            int fg=0;
+            for(int row=0;row<=m->maxY;row++)for(int col=0;col<=m->maxX;col++)
+                fg+=from[row*renderW+col]==m->color;
+            if(fg==m->count)return 1;
+        }
+    }
+    return 0;
+}
+static int rescue_stress_glyphs(int width,int height,int lang){
+    const int zh=lang==LANG_ZH;
+    const char *const text[7]={zh?"确认救急":"CONFIRM RESCUE","100",zh?"携带金币":"CARRIED GOLD",
+                              zh?"救急成功":"RESCUE USED","-100",zh?"已扣携带金币":"CARRIED GOLD SPENT",
+                              zh?"银行余额未变":"BANK UNCHANGED"};
+    const unsigned color[7]={UI_GOLD,UI_INK_TITLE,UI_INK_TITLE,
+                             0x0092dcb3u,UI_INK_TITLE,UI_INK_TITLE,UI_INK_TITLE};
+    RescueMask mask[7];Plan20RescueCard card;
+    init();g_lang=lang;winW=width;winH=height;hudDetail=2;vignetteOn=1;InitPixels();
+    CK(pixels && renderW>0 && renderH>0);
+    const size_t bytes=(size_t)renderW*renderH*sizeof(*pixels);
+    unsigned *scratch=malloc(bytes);CK(scratch);
+    for(int i=0;i<7;i++)CK(!rescue_mask(mask+i,scratch,bytes,text[i],color[i]));
+    free(scratch);
+    sanity=2;ThreatTierRestore(currentLevel,3,0);
+    ScavengerReset();ClearFx();ApplyFx(FX_SLOW,.30f/.45f,120);
+    monHunters[0].active=1;monHunters[0].state=1;
+    CK(MonsterChaseActive() && FxStrength(FX_SLOW)>0);
+    for(int phase=0;phase<2;phase++){
+        unsigned now=PlatTicksMs();
+        CK(Plan20RescuePress(now,0));
+        CK(Plan20GetRescueCard(now,&card) && card.kind==(phase?P20_RESCUE_USED:P20_RESCUE_CONFIRM));
+        for(int frame=0;frame<8;frame++){
+            int dreamPixels=0;
+            g_timeSec=frame*.23+phase*2.0;
+            UiLayoutBegin();memset(pixels,0,bytes);
+            UiDreamFrame();
+            for(size_t p=0;p<bytes/sizeof(*pixels);p++)dreamPixels+=pixels[p]!=0;
+            CK(dreamPixels>100);
+            DrawHUD();UiDecayFrame();DrawPickupToast();
+            for(int i=(phase?3:0);i<(phase?7:3);i++){
+                int complete=rescue_mask_visible(mask+i);
+                if(!complete)fprintf(stderr,"Rescue mask missing: %dx%d lang=%d phase=%d frame=%d text=%s\n",
+                                     width,height,lang,phase,frame,text[i]);
+                CK(complete);
+            }
+        }
+    }
+    CK(carryGold==1900 && bankGold==3000 && sanity==17);
+    monHunters[0].active=0;g_timeSec=0;ClearFx();return 0;
+}
+
 static int rescue_presentations(void){
     Plan20RescueCard card;
     unsigned first=UINT_MAX-500u;
@@ -99,6 +175,8 @@ static int rescue_presentations(void){
     for(int lng=0;lng<2;lng++){
         CK(!rescue_frame(800,600,lng?LANG_ZH:LANG_EN));
         CK(!rescue_frame(1500,800,lng?LANG_ZH:LANG_EN));
+        CK(!rescue_stress_glyphs(800,600,lng?LANG_ZH:LANG_EN));
+        CK(!rescue_stress_glyphs(1503,804,lng?LANG_ZH:LANG_EN));
     }
     return 0;
 }
