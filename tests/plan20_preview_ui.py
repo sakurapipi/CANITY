@@ -1,0 +1,55 @@
+"""Offline source contracts for Preview 2; this does not replace playing the Windows build."""
+from pathlib import Path
+import re
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def source(path):
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+class PreviewUi(unittest.TestCase):
+    def test_additive_candidate_identity(self):
+        header = source("include/preview_version.h")
+        label = re.search(r'^#define CANITY_PREVIEW_LABEL "([^"]+)"', header, re.M)[1]
+        self.assertEqual(label, "Plan 2.0 Preview 2")
+        self.assertRegex(source("include/common.h"), r'#define CANITY_VERSION_STR "2\.5\.0"')
+        self.assertIn('CANITY_PREVIEW_LABEL " | v" CANITY_VERSION_STR', header)
+        self.assertRegex(source("src/main.c"), r'CreateWindowEx\(0, CLASS_NAME, "CANITY \| " CANITY_DISPLAY_VERSION')
+        menu = source("src/domain/ui/ui_menu.c")
+        self.assertGreaterEqual(menu.count("CANITY_DISPLAY_VERSION,UI_INK_DIM)"), 2)
+        resource = source("res/canity.rc")
+        self.assertIn(label, resource)
+        self.assertRegex(resource, r'FILEFLAGS\s+0x0?2L')
+        self.assertRegex(resource, r'FILEVERSION\s+2,5,0,2')
+        self.assertRegex(resource, r'PRODUCTVERSION\s+2,5,0,0')
+
+    def test_refund_and_tier_text_are_the_localized_runtime_values(self):
+        ui = source("src/domain/ui/ui_menu.c")
+        tbl = {e: z for e, z, *_ in
+               (line.split("\t") for line in source("l10n/zh.tsv").splitlines()
+                if "\t" in line and not line.startswith("#"))}
+        generated = source("src/lang_table.inc")
+        facts = ["STARTING MIN.", "ON DEATH AT THIS TIER", "%d%% of remaining run gold",
+                 "Contract and starting gold set a tier floor. Spending cannot lower it.",
+                 "Gold is taken at departure. Zero gold still uses the contract minimum."]
+        for en in facts:
+            self.assertIn(f'Tr("{en}","{tbl[en]}")', ui)
+            self.assertIn(f'{{ "{en}", "{tbl[en]}" }}', generated)
+        self.assertEqual(tbl[facts[2]], "剩余局内金币的 %d%%")
+        self.assertNotIn("失败本金返还", generated)
+        bank = ui.split("static void DrawBankPage(void) {", 1)[1].split("/* All four", 1)[0]
+        self.assertIn("tier=PreviewThreatTier()", bank)
+        self.assertIn("ThreatTierRefundPercent(tier)", bank)
+        self.assertIn("ThreatTierLabel(tier)", bank)
+        # Match the real wallet's death branch, not a separate design formula.
+        wallet = source("src/wallet.c").split("int WalletPreviewSettle(", 1)[1].split("return gain;", 1)[0]
+        self.assertRegex(wallet, r'carryGold > 0 \? carryGold : 0\) \* \(ThreatTierRefundPercent\(CurrentRunThreatTier\(\)\)')
+        atlas = set(re.findall(r'U\+([0-9A-F]+) ', source("src/cjk_glyphs.c")))
+        self.assertFalse({f'{ord(c):04X}' for en in facts for c in tbl[en] if ord(c) > 127} - atlas)
+
+
+if __name__ == "__main__":
+    unittest.main()

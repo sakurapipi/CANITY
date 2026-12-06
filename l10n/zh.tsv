@@ -856,13 +856,10 @@ EXPEDITION CONTROL	行动风险中枢	inline-ui_menu.c
 BANK: %d GOLD	银行存款：%d 金币	inline-ui_menu.c
 CARRY %d%% / %d GOLD	带入 %d%% / %d 金币	inline-ui_menu.c
 CONTRACT: %s	风险契约：%s	inline-ui_menu.c
-Higher risk raises awareness and extraction rewards.	提高风险会增加感知压力，也提高撤离收益。	inline-ui_menu.c
-This amount leaves the bank only when a normal run starts.	只在普通对局开始时取出，不会因拖动立即扣款。	inline-ui_menu.c
 NEXT RUN	下局预测	inline-ui_menu.c
 GOLD PRESSURE %d / 15	金币压力 %d / 15	inline-ui_menu.c
 AWARENESS x%.2f	感知倍率 x%.2f	inline-ui_menu.c
 EXIT REWARD x%.2f	撤离收益 x%.2f	inline-ui_menu.c
-DEFEAT REFUND %d%%	失败本金返还 %d%%	inline-ui_menu.c
 Drag sliders / Up-Down select / Left-Right adjust / Enter save / Esc back	拖动滑条；上下选择，左右调整；回车保存，ESC返回	inline-ui_menu.c
 Graphics Quality	画质	localization-247
 AUTO (FIT SCREEN)	自动(适配屏幕)	localization-247
@@ -973,3 +970,11 @@ None	未绑定	settings-250
 Automatic	自动	settings-250
 Basic	简要	settings-250
 Off	关闭	settings-250
+Gold is taken at departure. Zero gold still uses the contract minimum.	出发时才扣款。零携金仍有契约的最低档位。	inline-ui_menu.c
+Contract and starting gold set a tier floor. Spending cannot lower it.	契约和出发携金决定最低档位，途中花钱不会降低这个下限。	inline-ui_menu.c
+STARTING MIN.	出发档位下限	inline-ui_menu.c
+ON DEATH AT THIS TIER	本档阵亡返还	inline-ui_menu.c
+%d%% of remaining run gold	剩余局内金币的 %d%%	inline-ui_menu.c
+GOLD PRESSURE	金币压力	inline-ui_menu.c
+AWARENESS	感知倍率	inline-ui_menu.c
+EXIT REWARD	撤离收益	inline-ui_menu.c

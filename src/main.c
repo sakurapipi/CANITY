@@ -246,7 +246,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     RegisterClass(&wc);
 
-    g_hwnd = CreateWindowEx(0, CLASS_NAME, "Canity v" CANITY_VERSION_STR " | Plan 2.0 Preview",
+    g_hwnd = CreateWindowEx(0, CLASS_NAME, "CANITY | " CANITY_DISPLAY_VERSION,
                             WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME,   /* v1.8：保留最大化按钮（原来被 ~WS_MAXIMIZEBOX 禁掉） */
                             CW_USEDEFAULT, CW_USEDEFAULT, 816, 639,
                             NULL, NULL, hInstance, NULL);

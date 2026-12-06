@@ -822,7 +822,9 @@ static void DrawMainMenu(const MainMenuLayout* M) {
     DrawMainMenuDetails(M);
     BlendRectWin(M->panel.left,M->footRuleY,winW-UIS(20),M->footRuleY+1,UI_EDGE,.85f);
     DrawTextSmallLiteralWin(left,M->footY,Tr("Enter / Click","回车或单击"),UI_INK_DIM);
-    DrawTextSmallLiteralWin(winW-TextSmallLiteralWidth(CANITY_VERSION_STR)-UIS(20),M->footY,CANITY_VERSION_STR,UI_INK_DIM);
+    /* Literal 1x glyphs occupy render pixels before the final screen stretch. */
+    int brandWidth = TextSmallLiteralWidth(CANITY_DISPLAY_VERSION)*winW/(renderW>0?renderW:1);
+    DrawTextSmallLiteralWin(winW-brandWidth-UIS(20),M->footY,CANITY_DISPLAY_VERSION,UI_INK_DIM);
 }
 
 static void DrawGenericMenuTitle(MenuGeo g) {
@@ -860,8 +862,8 @@ static void DrawGenericMenuTitle(MenuGeo g) {
         sprintf(bb, "BEST LEVEL %d", bestLevel);
         DrawTextCenterWin(winW / 2, y2, bb, 0x00808080u);
         /* 版本号：右下角低调显示，方便对着存档确认是哪个版本 */
-        DrawTextWin(winW - TextWidthWin(CANITY_VERSION_STR) - UIS(14),
-                    y2, CANITY_VERSION_STR, 0x00585858u);
+        int brandWidth=TextSmallLiteralWidth(CANITY_DISPLAY_VERSION)*winW/(renderW>0?renderW:1);
+        DrawTextSmallLiteralWin(winW-brandWidth-UIS(14),y1-TextHeightWin(),CANITY_DISPLAY_VERSION,UI_INK_DIM);
     }
     /* v2.9：标题为空就不画 —— 安全屋靠顶部页签表明位置，
        那行大红「SAFE HOUSE - SHOP」会把改造树整个盖住（用户要求去掉）。 */
@@ -1479,6 +1481,26 @@ void BankSetSliderFromPointer(int slider,int x) {
     else bankRiskPlan=(int)(ratio*limit+.5f);
     uiDirty=1;
 }
+/* Each fact owns a row: a wrapped upper line must not push the refund off the panel.
+ * Prefer the large literal font; use two native-pixel lines when a locale is wider. */
+static void BankFact(int x,int y,int w,int h,const char *label,const char *value,unsigned color) {
+    char line[160];
+    snprintf(line,sizeof line,"%s  %s",label,value);
+    int mh=TextMediumLiteralHeight();
+    if(TextMediumLiteralWidth(line)<=w && mh<=h) {
+        DrawTextMediumLiteralWin(x,y+(h-mh)/2,line,color);
+        return;
+    }
+    int sw=TextSmallLiteralWidth(line)*winW/(renderW>0?renderW:1);
+    int sh=FONT_H*winH/(renderH>0?renderH:1);
+    if(sw<=w) {
+        DrawTextSmallLiteralWin(x,y+(h-sh)/2,line,color);
+        return;
+    }
+    int top=y+(h-2*sh)/2;
+    DrawTextSmallLiteralWin(x,top,label,UI_INK_DIM);
+    DrawTextSmallLiteralWin(x,top+sh,value,color);
+}
 static void DrawBankPage(void) {
     BlendRectWin(0,0,winW,winH,UI_BG_PANEL,1);
     RECT back;BankBackRect(&back);UiRow(back.left,back.top,back.right,back.bottom,UI_ROW_NORMAL,1);
@@ -1498,21 +1520,22 @@ static void DrawBankPage(void) {
         BlendRectWin(r.left,r.top,handle,r.bottom,UI_BG_SEL,1);
         FrameRectWin(r.left,r.top,r.right,r.bottom,slider==BankSelectedControl()?UI_EDGE_HOT:UI_EDGE,1,1);
         BlendRectWin(handle-UIS(4),r.top-UIS(4),handle+UIS(4),r.bottom+UIS(4),UI_ACCENT,1);
-        UiDossierText(slider?Tr("The contract sets the minimum threat tier. Higher risk increases extraction rewards.","契约决定本局最低威胁档位，高风险会提高撤离收益。"):Tr("This amount leaves the bank only when a normal run starts.","只在普通对局开始时取出，不会因拖动立即扣款。"),r.left,r.bottom+UIS(20),r.right-r.left,winH*82/100,UI_INK_DIM);
+        UiDossierText(slider?Tr("Contract and starting gold set a tier floor. Spending cannot lower it.","契约和出发携金决定最低档位，途中花钱不会降低这个下限。"):Tr("Gold is taken at departure. Zero gold still uses the contract minimum.","出发时才扣款。零携金仍有契约的最低档位。"),r.left,r.bottom+UIS(20),r.right-r.left,winH*82/100,UI_INK_DIM);
     }
     int x=winW*62/100,right=winW-pad,y=winH*26/100,bottom=winH*81/100;
     UiPanel(x-UIS(14),y-UIS(12),right+UIS(10),bottom,UI_PANEL_NORMAL);
-    y=UiDossierText(Tr("NEXT RUN","下局预测"),x,y,right-x,bottom,UI_INK_TITLE)+UIS(12);
-    snprintf(text,sizeof(text),Tr("NEXT FLOOR: %s","下层预计：%s"),ThreatTierLabel(PreviewThreatTier()));
-    y=UiDossierText(text,x,y,right-x,bottom,ThreatTierColor(PreviewThreatTier()))+UIS(8);
-    snprintf(text,sizeof(text),Tr("GOLD PRESSURE %d / 15","金币压力 %d / 15"),BankPreviewTier());
-    y=UiDossierText(text,x,y,right-x,bottom,UI_ACCENT)+UIS(12);
-    snprintf(text,sizeof(text),Tr("AWARENESS x%.2f","感知倍率 x%.2f"),(double)BankPreviewHearing());
-    y=UiDossierText(text,x,y,right-x,bottom,UI_INK)+UIS(12);
-    snprintf(text,sizeof(text),Tr("EXIT REWARD x%.2f","撤离收益 x%.2f"),(double)BankRiskExitMul(bankRiskPlan));
-    y=UiDossierText(text,x,y,right-x,bottom,UI_INK)+UIS(12);
-    snprintf(text,sizeof(text),Tr("DEFEAT REFUND %d%%","失败返还 %d%%"),ThreatTierRefundPercent(PreviewThreatTier()));
-    UiDossierText(text,x,y,right-x,bottom,UI_INK_DIM);
+    int rowH=(bottom-y)/6,w=right-x,tier=PreviewThreatTier();
+    DrawTextMediumLiteralWin(x,y,Tr("NEXT RUN","下局预测"),UI_INK_TITLE);
+    y+=rowH;
+    BankFact(x,y,w,rowH,Tr("STARTING MIN.","出发档位下限"),ThreatTierLabel(tier),ThreatTierColor(tier)); y+=rowH;
+    snprintf(text,sizeof text,"%d / 15",BankPreviewTier());
+    BankFact(x,y,w,rowH,Tr("GOLD PRESSURE","金币压力"),text,UI_ACCENT); y+=rowH;
+    snprintf(text,sizeof text,"x%.2f",(double)BankPreviewHearing());
+    BankFact(x,y,w,rowH,Tr("AWARENESS","感知倍率"),text,UI_INK); y+=rowH;
+    snprintf(text,sizeof text,"x%.2f",(double)BankRiskExitMul(bankRiskPlan));
+    BankFact(x,y,w,rowH,Tr("EXIT REWARD","撤离收益"),text,UI_INK); y+=rowH;
+    snprintf(text,sizeof text,Tr("%d%% of remaining run gold","剩余局内金币的 %d%%"),ThreatTierRefundPercent(tier));
+    BankFact(x,y,w,rowH,Tr("ON DEATH AT THIS TIER","本档阵亡返还"),text,UI_INK);
     /* All four plans remain selectable without a minimum bank balance. */
     static const char* tierNames[4] = {"I  / BLUE", "II / VIOLET", "III / AMBER", "IV / BLOOD"};
     int chipW=(winW-pad*2)/4;

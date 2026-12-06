@@ -10,6 +10,10 @@
 #include "balance_prototype_save.h"
 #include "threat_tier.h"
 #include "wallet.h"
+#include "plan20_ledger.h"
+#include "economy.h"
+#include "loop_private.h"
+#include "loop_api.h"
 #include "entity.h"
 #include "mimic.h"
 #include "warden.h"
@@ -30,6 +34,53 @@ static void init(void){
 static int cases(const char *mode){
     PrototypeWire w; const int exp=!strcmp(mode,"rescue"),off=!strcmp(mode,"off") || !strcmp(mode,"mismatch");
     init();
+    if(!strcmp(mode,"ghost")){
+        float saved[4];CK(Plan20TrialProfile(P20_GHOST_STEP) && Plan20PrototypeEnabled(P20_GHOST_STEP));
+        CK(!Plan20PrototypeEnabled(P20_SEALED) && !SkillGhostFormOwned());
+        BalanceGhostReset();flashlightOn=0;BalanceGhostTick(3,0);BalanceGhostCapture(saved);
+        CK(saved[3]==0);
+        skillRank[SK_GHOST_FORM]=1;activeKeystone=SK_GHOST_FORM;CK(SkillGhostFormOwned());
+        BalanceGhostTick(3,0);BalanceGhostCapture(saved);CK(saved[3]==1 && saved[0]==3);
+        BalanceGhostTick(.016f,1);BalanceGhostCapture(saved);CK(saved[1]==2 && !saved[3]);
+        BalanceGhostReset();CK(BalanceGhostRestore(saved));
+        CK(BalanceGhostSuppressFootstep());CK(!BalanceGhostSuppressFootstep());
+        BalanceGhostCapture(saved);CK(saved[2]==12 && !saved[1]);
+        dailyMode=1;BalanceGhostTick(.016f,0);BalanceGhostCapture(saved);CK(!saved[2] && !saved[3]);return 0;
+    }
+    if(!strcmp(mode,"sealed") || !strcmp(mode,"economy")){
+        const int sealed=!strcmp(mode,"sealed");
+        int start,paid,bill,rate; P20LedgerState saved; P20ShadowResult shadow;
+        CK(Plan20PrototypeEnabled(P20_SEALED)==sealed && Plan20TrialProfile(P20_SEALED)==sealed);
+        CK(!Plan20PrototypeEnabled(P20_GHOST_STEP));
+        currentLevel=1;isEndlessRun=0;contractKind=1;tookDamage=runSpotted=runLightUse=1;
+        skillRank[SK_GOLDENESC]=1;carryAtRunStart=bankHistMax=100;bankGold=2000;carryGold=1100;
+        EconomyLedgerBegin(2100);CK(SkillExtractMul()==1.5f && ContractExitMul()==1.0f);
+        if(sealed){
+            CK(EconomySealOffer(1,3,50));CK(!EconomySealOffer(1,3,50));CK(!EconomySealOffer(1,4,50));
+            EconomyStateExport(&saved);CK(EconomyStateValid(&saved));
+            EconomyStateImport(&saved);CK(!EconomySealOffer(1,3,50));
+            CK(EconomySealOffer(2,4,300));CK(!EconomySealOffer(1,5,300));
+            CK(carryGold==1100 && carryAtRunStart==100);
+        }
+        CK(BankPreviewGain(1)==3100);
+        shadow=EconomyPriceShadows((P20ShadowInput){100,1100,100,3100,1,1,1,1.5f,1});
+        CK(shadow.b==2600 && shadow.c==1600);
+        BankSettleWithBonus(1,17);
+        CK(EconomyReceiptGet(&start,&paid,&bill,&rate));
+        CK(start==2100 && paid==3100 && bill==(sealed?395:0));
+        CK(bankGold==2000+3100+17+bill && carryGold==0 && carryAtRunStart==0);
+        CK(EconomySealClose(1)==0);
+        printf("actual A base=%d; shadow B=%d C=%d; fixed ending=%d; sealed=%d; final bank=%d\n",
+            paid,shadow.b,shadow.c,17,bill,bankGold);
+        int bank=bankGold;BankSettleWithBonus(1,0);CK(bankGold==bank);
+        if(sealed){
+            EconomyLedgerBegin(bank);CK(EconomySealOffer(1,3,50));carryGold=200;
+            int expected=BankPreviewGain(0);BankSettleWithBonus(0,0);
+            CK(EconomyReceiptGet(&start,&paid,&bill,&rate));CK(paid==expected && bill==0);
+            CK(bankGold==bank+expected && EconomySealClose(1)==0);
+        }
+        return 0;
+    }
     if(off || exp){
         const int cost=exp?100:400;
         CK(Plan20PrototypeEnabled(P20_RESCUE)==exp);

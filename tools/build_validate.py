@@ -49,6 +49,7 @@ WINDRES = tool('CANITY_WINDRES', 'windres')
 # 唯一的源文件清单来源：CI 与 Release 都读它，避免三边命令漂移。
 sys.path.insert(0, str(root / 'tools'))
 from build_sources import game_sources, test_canity_sources  # noqa: E402
+from run_plan20_trials import ARMS as PLAN20_ARMS, isolated_env as plan20_env
 from build_cache import file_digest, inputs_digest, include_digest, tool_identity, read_profile, write_profile, validation_digest  # noqa: E402
 
 cache = root / 'work' / 'codex-build'
@@ -68,18 +69,19 @@ if not isinstance(previous_sources, dict):
 
 
 results=[]
-def run(cmd,env=None,label=None,timeout=300):
+def run(cmd,env=None,label=None,timeout=300,cwd=None,evidence_type=None):
     command=[str(x) for x in cmd];label=label or ' '.join(command[:2])
     start=time.monotonic();log=cache/('validation-%03d.log'%len(results))
     try:
-        proc=subprocess.run(command,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=timeout)
+        proc=subprocess.run(command,env=env,cwd=cwd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=timeout)
         output=proc.stdout;code=proc.returncode
     except subprocess.TimeoutExpired as exc:
         output=(exc.stdout or b'')+b'\nTIMEOUT\n';code=124
     except OSError as exc:
         output=str(exc).encode('utf-8');code=127
     log.write_bytes(output)
-    results.append(dict(stage=label,returncode=code,seconds=round(time.monotonic()-start,3),log=log.relative_to(root).as_posix()))
+    results.append(dict(stage=label,returncode=code,seconds=round(time.monotonic()-start,3),log=log.relative_to(root).as_posix(),log_sha256=file_digest(log)))
+    if evidence_type:results[-1]["evidence_type"]=evidence_type
     if output:print(output.decode('utf-8',errors='replace'),end='',flush=True)
     if code:print('FAILED: %s (%d); continuing independent stages'%(label,code),flush=True)
     return code==0
@@ -177,6 +179,41 @@ if objects_ok and run([GCC,*test_srcs,*objects,'-Iinclude','-std=c99','-Wall','-
             run([runtime,'--suite',suite],env,label='runtime '+suite,timeout=180)
 else:
     for suite in suites:results.append(dict(stage='runtime '+suite,returncode=2,error='runtime executable unavailable after compilation failure'))
+
+# Design experiments are distinct named *executions*, not source-file inventory
+# or compiler successes. Runtime harnesses use the same object files as the EXE.
+prod_obj=dict(zip((s.relative_to(root).as_posix() for s in sources),objects)) if objects_ok else {}
+flags=['-Iinclude','-std=c99','-Wall','-Wextra','-Werror']
+trials=cache/'test_plan20_prototypes.exe'
+trial_ok=objects_ok and run([GCC,'tests/plan20_prototypes_native.c',*objects,*flags,*libs,'-o',trials],
+                            label='compile Plan20 runtime harness')
+for arm in PLAN20_ARMS:
+    label='plan20 runtime '+arm
+    if not trial_ok:
+        results.append(dict(stage=label,returncode=2,error='runtime harness unavailable'))
+        continue
+    with tempfile.TemporaryDirectory(prefix='p20-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),arm)
+        run([trials,arm],env,label=label,timeout=60,cwd=directory,
+            evidence_type='native full-game objects; controlled runtime; not a playthrough')
+
+fixture_specs={
+    'economy':(['src/economy.c','src/wallet.c','src/plan20_ledger.c','src/telemetry.c'],
+               'native production accounting objects with synthetic gameplay inputs'),
+    'ghost':(['src/domain/evolution/ghost_shift.c'],
+             'native production ghost state machine; ownership and other-silence fixtures'),
+}
+for name,(keys,kind) in fixture_specs.items():
+    exe=cache/('test_plan20_'+name+'_fixture.exe')
+    ok=objects_ok and run([GCC,'tests/plan20_'+name+'_native.c',*(prod_obj[k] for k in keys),*flags,'-o',exe],
+                          label='compile Plan20 '+name+' fixture')
+    label='plan20 fixture '+name
+    if not ok:
+        results.append(dict(stage=label,returncode=2,error='fixture unavailable'))
+        continue
+    with tempfile.TemporaryDirectory(prefix='p20-fixture-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        run([exe],env,label=label,timeout=60,cwd=directory,evidence_type=kind)
 
 run([sys.executable,'-X','utf8','-m','unittest','discover','-s','tools/tests','-p','test_*.py'],label='maintenance tool regressions')
 

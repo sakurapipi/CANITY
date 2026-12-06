@@ -6,17 +6,21 @@ import subprocess
 import tempfile
 
 MODES = ('ghost','sealed','rescue','slow120','slow30','slow15','slow8','warden','warden-control','mimic')
-ARMS = ('off', 'mismatch', 'rescue', 'slow120', 'slow30', 'slow15', 'slow8', 'warden', 'warden-control', 'mimic')
+ARMS = ('off', 'mismatch', *MODES, 'economy')  # last arm exercises live settlement with no trial flag
 
-def run(exe, root, mode, test=False):
+def isolated_env(root, mode):
     # The game additionally requires the trial name to equal this exact directory suffix.
     directory = root / ('plan20-trial-' + mode)
     directory.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, CANITY_DATA_DIR=str(directory))
     env.pop('CANITY_DATA_DIR_AUTO', None)
     env.pop('CANITY_PLAN20_TRIAL', None)
-    if mode != 'off':
+    if mode not in ('off', 'economy'):
         env['CANITY_PLAN20_TRIAL'] = 'rescue' if mode == 'mismatch' else mode
+    return directory, env
+
+def run(exe, root, mode, test=False):
+    directory, env = isolated_env(root, mode)
     return subprocess.run([str(exe), *([mode] if test else [])], cwd=directory if test else exe.parent, env=env, check=False).returncode
 
 def main():

@@ -1,0 +1,90 @@
+"""Evidence and entry point contracts for the local native candidate package."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import package_playable as pkg
+
+
+class Plan20Package(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix='canity pack test ')
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def test_windows_help_matches_contents(self):
+        args = ('2.5.0', 'Example Preview', 47)
+        text = pkg.windows_instructions(*args, False, False, True, 2)
+        for word in ('index.html', '网页', '手机', 'APK'):
+            self.assertNotIn(word, text)
+        for word in ('Example Preview', 'v46', '在途', '空候选目录', 'CANITY_DATA_DIR', 'evidence/plan20.json'):
+            self.assertIn(word, text)
+        self.assertIn('index.html', pkg.windows_instructions(*args, False, True, False, 0))
+        self.assertNotIn('evidence/plan20.json', pkg.windows_instructions(*args, True, False, False, 0))
+
+    def test_pack_only_asserts_matching_exe_window(self):
+        exe, commit = '0'*64, '1'*40
+        a = {'native_window_run':True, 'native_window_evidence':{
+               'native_window_run':True, 'source_commit':commit, 'exe_sha256':exe}}
+        self.assertTrue(pkg.verified_window(a, exe, commit))
+        with self.assertRaises(SystemExit): pkg.verified_window(a, 'f'*64, commit)
+        with self.assertRaises(SystemExit): pkg.verified_window(a, exe, 'f'*40)
+        self.assertFalse(pkg.verified_window({}, exe, commit))
+
+    def test_package_only_embeds_bound_executed_focused_logs(self):
+        log = self.root/'work/codex-build/validation-012.log'
+        log.parent.mkdir(parents=True); log.write_bytes(b'12 passed\n')
+        folder = self.root / 'package'; folder.mkdir()
+        row = {'stage':'plan20 runtime pickup','evidence_type':'native-runtime', 'returncode':0,
+               'seconds':0.61,'log':log.relative_to(self.root).as_posix(),
+               'log_sha256':hashlib.sha256(log.read_bytes()).hexdigest()}
+        count = pkg.copy_focused_evidence(self.root,folder,[{'stage':'compile plan20 fixture'},row])
+        self.assertEqual(count,1)
+        [copied] = json.loads((folder/'evidence/plan20.json').read_text('utf-8'))['runs']
+        self.assertEqual(copied['stage'],row['stage'])
+        self.assertEqual((folder/copied['log']).read_bytes(),log.read_bytes())
+        log.write_bytes(b'different later run')
+        with self.assertRaises(SystemExit): pkg.copy_focused_evidence(self.root,folder,[row])
+        with self.assertRaises(SystemExit): pkg.copy_focused_evidence(self.root,folder,[dict(row,log='../private.log')])
+
+    def test_acceptance_cannot_drop_or_repeat_a_focused_arm(self):
+        rows = ([{'stage':'plan20 runtime '+arm} for arm in pkg.ARMS] +
+                [{'stage':'plan20 fixture '+name} for name in ('economy', 'ghost')])
+        pkg.require_focused_stages(rows)
+        with self.assertRaises(SystemExit): pkg.require_focused_stages(rows + rows[:1])
+        with self.assertRaises(SystemExit): pkg.require_focused_stages([r for r in rows if r['stage']!='plan20 runtime sealed'])
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows launcher contract')
+    def test_bat_and_native_share_implicit_and_explicit_environment(self):
+        gcc = os.environ.get('CANITY_GCC') or shutil.which('gcc')
+        if not gcc: self.skipTest('No Windows C compiler')
+        pack = self.root/'pack with spaces'; pack.mkdir()
+        cwd = self.root/'other cwd'; cwd.mkdir()
+        (pack/'probe.c').write_text('#include <stdio.h>\n#include <stdlib.h>\n'
+            'int main(void){const char *p=getenv("CANITY_DATA_DIR");'
+            'FILE *f=fopen(getenv("CANITY_PACK_PROBE"),"wb"); if(!f)return 1;'
+            'fprintf(f,"%s",p?p:"(unset)"); fclose(f); return 23;}\n',encoding='ascii')
+        exe = pack/'canity.exe'; launcher = pack/'start game.bat'
+        subprocess.run([gcc, str(pack/'probe.c'),'-o',str(exe)],check=True,capture_output=True)
+        pkg.write_windows_launcher(launcher)
+        env = dict(os.environ,CANITY_PACK_PROBE=str(cwd/'observed.txt'))
+        env.pop('CANITY_DATA_DIR',None)
+        for case in (None,r'check & spaces\profile'):
+            if case is not None: env['CANITY_DATA_DIR']=case
+            for cmd in ([str(exe)], [os.environ['COMSPEC'], '/d', '/c', 'call', str(launcher)]):
+                with self.subTest(case=case,cmd=cmd[0]):
+                    observed = Path(env['CANITY_PACK_PROBE']); observed.unlink(missing_ok=True)
+                    self.assertEqual(subprocess.run(cmd,env=env,cwd=cwd,timeout=15,
+                                                    capture_output=True).returncode,23)
+                    self.assertEqual(observed.read_text('ascii'),case or '(unset)')
+        self.assertFalse((pack/'saves').exists())
+
+
+if __name__ == '__main__': unittest.main()
