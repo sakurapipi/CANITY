@@ -1246,12 +1246,15 @@ void ActivateMenuItem(void) {
                 return;
             }
             SaveGame();
+            /* The paused run remains live if the save did not commit. The
+               existing pause overlay displays the write failure for retry. */
+            if (g_saveState != 1) { uiDirty=1; return; }
+            /* Only the persisted snapshot is pending in the hub. SaveGame
+               preserves it through settings, so live mode flags must not
+               keep save-slot selection locked after returning to the menu. */
+            ResetRunModeFlags();
             hasSave = SaveHasPendingRun();
             ForceCursor(1);resetInputState=1;
-            /* 注意：这里**不能**清 dailyMode/campaignMode/runInProgress ——
-               菜单里改设置还会调用 SaveGame，而 SaveGame 会按运行时状态
-               重新序列化整份存档。清了模式标志，Continue 出来的每日/战役
-               就会退化成普通局。 */
             currentState = STATE_MAIN_MENU;
             menuSelection = 0;
             uiDirty = 1;

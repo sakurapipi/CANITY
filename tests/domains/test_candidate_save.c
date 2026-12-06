@@ -83,6 +83,63 @@ static void test_saved_performance(const char *path, const char *bak) {
     free(bytes);
 }
 
+#ifndef CANITY_WEB
+static void test_slot_after_pause_exit(const char *base) {
+    char dir[MAX_PATH],src[MAX_PATH],dst[MAX_PATH];
+    CHECK(strlen(base)+20<sizeof dir,"slot-exit isolated path fits");
+    snprintf(dir,sizeof dir,"%s\\slot-pause-exit",base);PlatMakeDir(dir);
+    _putenv_s("CANITY_DATA_DIR",dir);
+    SaveTestClearReadOnly();ResetRunModeFlags();currentState=STATE_MAIN_MENU;g_saveSlot=0;
+    CHECK(!LoadSettings() && !g_saveError,"slot-exit starts with isolated empty profile");
+    CHECK(SaveSelectSlot(1),"initialize second slot before source run");
+    WalletAddBank(103);hudDetail=2;SaveGame();
+    CHECK(g_saveState==1 && !SaveHasPendingRun(),"persist settled destination");
+    SavePathForSlot(0,0,src,sizeof src);SavePathForSlot(0,1,dst,sizeof dst);
+    CHECK(SaveSelectSlot(0),"return to empty source slot");
+    clear_meta();StartFreshTestRun();WalletAddBank(71);
+    sanity=83.5f;bricks=2;SaveGame();
+    CHECK(g_saveState==1 && SaveHasPendingRun(),"establish ordinary archived Continue");
+    unsigned char *bytes=malloc(4u*65536u);
+    CHECK(bytes,"allocate native file readback buffers");
+    unsigned char *oldSrc=bytes,*oldDst=bytes+65536,*newSrc=bytes+131072,*newDst=bytes+196608;
+    long n=SaveBackendRead(src,oldSrc,65536),m=SaveBackendRead(dst,oldDst,65536);
+    CHECK(n>0 && m>0,"read both legitimate native saves");
+
+    PauseGame();menuSelection=1;ActivateMenuItem();
+    CHECK(currentState==STATE_SETTINGS && !SaveSelectSlot(1) && g_saveSlot==0,
+          "settings opened from a live pause cannot switch slots");
+    sanity=72.5f;
+    HANDLE blocked=CreateFileA(src,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+    CHECK(blocked!=INVALID_HANDLE_VALUE,"temporarily hold source save against native replacement");
+    PauseGame();menuSelection=2;ActivateMenuItem();
+    CHECK(currentState==STATE_PAUSED && runInProgress && sanity==72.5f && bricks==2 &&
+          g_saveState==2 && g_saveError && !SaveSelectSlot(1),
+          "failed write keeps the paused run live and the slot locked");
+    CloseHandle(blocked);
+    CHECK(SaveBackendRead(src,newSrc,65536)==n && !memcmp(oldSrc,newSrc,(size_t)n) &&
+          SaveBackendRead(dst,newDst,65536)==m && !memcmp(oldDst,newDst,(size_t)m),
+          "neither primary save changes when the source write fails");
+
+    menuSelection=2;ActivateMenuItem();
+    CHECK(currentState==STATE_MAIN_MENU && !runInProgress && g_saveState==1 && SaveHasPendingRun(),
+          "successful retry commits progress and drops the live run from the hub");
+    long written=SaveBackendRead(src,oldSrc,65536);
+    CHECK(written>0,"read committed source profile");
+    CHECK(SaveSelectSlot(1) && g_saveSlot==1 && !SaveHasPendingRun() && WalletBank()==103 && hudDetail==2,
+          "same-session hub switch immediately restores destination settings and profile");
+    CHECK(SaveBackendRead(dst,newDst,65536)==m && !memcmp(oldDst,newDst,(size_t)m),
+          "loading the destination never rewrites the destination save");
+    CHECK(SaveSelectSlot(0) && g_saveSlot==0 && SaveHasPendingRun() && WalletBank()==71,
+          "switch back to the original pending save");
+    ContinueRun();
+    CHECK(runInProgress && sanity==72.5f && bricks==2,
+          "archived Continue resumes the saved progress including the successful retry");
+    free(bytes);
+    _putenv_s("CANITY_DATA_DIR",base);
+    SaveTestClearReadOnly();ResetRunModeFlags();currentState=STATE_MAIN_MENU;g_saveSlot=0;LoadSettings();
+}
+#endif
+
 void TestSuite_candidate_save(void) {
     char base[MAX_PATH],dir[MAX_PATH],path[MAX_PATH],stock[MAX_PATH],bak[MAX_PATH+16];
     const char *root=getenv("CANITY_DATA_DIR");CHECK(root && *root && strlen(root)+32<sizeof dir,"requires isolated validation root");
@@ -166,5 +223,9 @@ void TestSuite_candidate_save(void) {
               fabsf(energy-63.0f)<.01f,"unloaded hub cannot replace run mode, inventory or energy");
     }
     test_saved_performance(path,bak);
+
     _putenv_s("CANITY_DATA_DIR",base);SaveTestClearReadOnly();g_saveSlot=0;runInProgress=0;LoadSettings();
+#ifndef CANITY_WEB
+    test_slot_after_pause_exit(base);
+#endif
 }

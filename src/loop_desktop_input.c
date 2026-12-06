@@ -77,6 +77,16 @@ static int mapHeld = 0;
 
 void LoopResetMapHold(void) { mapHeld = 0; }
 
+/* Tab release and transient input cleanup may only close the map Tab owns. */
+static void ReleaseHeldMap(void) {
+    if (!mapHeld) return;
+    mapHeld = 0;
+    if (!mapFullScreen) {
+        isMapOpen = 0;
+        uiDirty = 1;
+    }
+}
+
 static void CancelPointerDrag(void) {
     if (SkillIsDragging()) SkillDragEnd();
     if (treeDragging) BenchDragEnd();
@@ -86,11 +96,7 @@ static void CancelPointerDrag(void) {
 void LoopCancelTransientInput(void) {
     Plan20CancelRescueQuote();
     CancelPointerDrag();
-    if (mapHeld) {
-        mapHeld = 0;
-        isMapOpen = 0;
-        mapFullScreen = 0;
-    }
+    ReleaseHeldMap();
     isCharging = 0;
     mouseCharge = 0.0f;
     holdingNow = 0;
@@ -366,7 +372,7 @@ void CanityMouseWheel(int delta, int mx, int my) {
  * ================================================================== */
 /* Shared release path: browser keyup must not depend on Win32 messages. */
 void CanityKeyUp(int vk) {
-    if(vk==VK_TAB && mapHeld){mapHeld=0;isMapOpen=0;mapFullScreen=0;uiDirty=1;}
+    if(vk==VK_TAB)ReleaseHeldMap();
     if(vk==lockIgnoreVK)lockIgnoreVK=0;
     if(vk>=0 && vk<256)keys[vk]=0;
 }
@@ -1042,6 +1048,8 @@ static void KeyHandlePlaying(const MenuKeyInput* key) {
 
             if (vk == (int)g_bindings[ACT_PAUSE]) { autoPaused = 0; PauseGame(); }
             if (vk == (int)g_bindings[ACT_MAP]) {
+                if (key->repeat) return;
+                mapHeld = 0; /* The full-map toggle takes ownership from Tab. */
                 /* v2.4：M = 放大地图（全屏）。再按一次 M 关掉。
                    原来是 M 三态循环（小->全->关），一个键要按三次才回到游戏，不直观。 */
                 if (isMapOpen && mapFullScreen) {
@@ -1055,8 +1063,7 @@ static void KeyHandlePlaying(const MenuKeyInput* key) {
 #ifndef CANITY_WEB
                 MapCursorRefresh();
 #endif
-            }
-            if (vk == VK_TAB) {
+            } else if (vk == VK_TAB && !key->repeat && !mapFullScreen) {
                 /* v2.5：TAB 改成按住看、松开关。
                    原来按一下开再按一下关，玩家很容易一直开着跑图，
                    而地图每秒 -10 电，一趟下来电就空了。
