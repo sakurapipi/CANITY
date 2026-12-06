@@ -96,6 +96,16 @@ void GamepadPoll(void) {
         prevBtn=packButtons;
         return;
     }
+    if (exitChoiceOpen) {
+        /* The modal consumes one queued edge; horizontal and vertical input
+           cycle the same two options. No gameplay input leaks through it. */
+        if (packEdges&0x2000) keyPressed[VK_ESCAPE]=1;
+        else if (packEdges&0x1000) keyPressed[VK_RETURN]=1;
+        else if (packEdges&0x0005) keyPressed[VK_UP]=1;
+        else if (packEdges&0x000a) keyPressed[VK_DOWN]=1;
+        prevBtn=packButtons;
+        return;
+    }
     /* Query controller movement as actions; rebinding a keyboard or mouse key
        cannot disconnect the stick, or erase a physically held keyboard key. */
     float lx=deadzone(g->sThumbLX),ly=deadzone(g->sThumbLY);

@@ -1113,6 +1113,39 @@ static void test_powered_exit_protects_captures_before_panel(void) {
     hiddenIn=-1; breakerOpen=0;
 }
 
+static void test_solid_corner_occludes_direct_monster_contacts(void) {
+    extern void ScavengerForcePlace(float,float);
+    clear_meta(); StartFreshTestRun(); ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof(protocolRun));
+    currentState=STATE_PLAYING; currentLevel=4; levelEvent=-1;
+    dailyMode=trainingMode=campaignMode=0; flashlightOn=0;
+    breakerOpen=exitChoiceOpen=playerInSafe=0;
+    roomPropCount=0;
+    memset(worldMap,0,sizeof(worldMap)); memset(thrown,0,sizeof(thrown));
+    posX=11.74f; posY=12.34f; hiddenIn=-1;
+    const float x=12.34f,y=11.74f;
+    for(int tier=0;tier<4;tier++) {
+        ThreatTierRestore(currentLevel,tier,0);
+        for(int wall=0;wall<2;wall++) {
+            worldMap[12][12]=wall;
+            CHECK(!Blocked(x,y) && !Blocked(posX,posY) && HasLOS(x,y,posX,posY)==!wall,
+                  "contact positions are legal and the wall only obstructs the contact ray");
+            sanity=90; tookDamage=floorTookDamage=0;
+            lightBeasts[0]=(Monster){.active=1,.x=x,.y=y,.wanderTimer=10};
+            UpdateLightBeast(.016f);
+            CHECK(wall?(sanity==90 && !tookDamage && !floorTookDamage):
+                       (sanity==76 && tookDamage && floorTookDamage),
+                  "light beast deals normal direct damage only when the catch ray is clear");
+            sanity=90; tookDamage=floorTookDamage=0;
+            ScavengerReset(); ScavengerForcePlace(x,y);
+            UpdateScavenger(.016f);
+            CHECK(wall?(sanity==90 && !tookDamage && !floorTookDamage):
+                       (sanity<90 && tookDamage && floorTookDamage),
+                  "scavenger deals ordinary direct damage only when the catch ray is clear");
+        }
+    }
+}
+
 void TestSuite_actors(void) {
     test_jumper_removed_spider_takes_over();
     test_spider_spawn_curve();
@@ -1141,4 +1174,5 @@ void TestSuite_actors(void) {
     test_scavenger_damage_markers();
     test_mimic_walls_block_contact_and_chase();
     test_powered_exit_protects_captures_before_panel();
+    test_solid_corner_occludes_direct_monster_contacts();
 }

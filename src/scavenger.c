@@ -590,7 +590,8 @@ static int ScavengerEncounter(float d) {
 
         if (hiddenIn < 0) {
             float cdx = posX - scavenger.x, cdy = posY - scavenger.y;
-            if (cdx * cdx + cdy * cdy < SCAV_CATCH_R * SCAV_CATCH_R && !PlayerInsidePoweredExitSafety()) {
+            if (cdx * cdx + cdy * cdy < SCAV_CATCH_R * SCAV_CATCH_R &&
+                !PlayerInsidePoweredExitSafety() && HasLOS(scavenger.x, scavenger.y, posX, posY)) {
                 if(CounterRepelsCatch())return 0;
                 /* 理智：25 起，按层成长，封顶 50 */
                 float loss = SCAV_CATCH_SAN_MIN

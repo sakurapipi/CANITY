@@ -580,7 +580,8 @@ LightContact: ;
     if (DecoyHitNear(L->x,L->y)) {
         L->hitCooldown = HIT_COOLDOWN_BASE;
     } else if (hiddenIn < 0 && !PlayerInsidePoweredExitSafety() &&
-               L->hitCooldown <= 0.0f && pd2 < MONSTER_CATCH_R * MONSTER_CATCH_R) {
+               L->hitCooldown <= 0.0f && pd2 < MONSTER_CATCH_R * MONSTER_CATCH_R &&
+               HasLOS(L->x, L->y, posX, posY)) {
         sanity -= ProtocolContactLoss(14.0f,14.0f);
         if (sanity < 0.0f) sanity = 0.0f;
 

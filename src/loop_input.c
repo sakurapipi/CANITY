@@ -64,6 +64,7 @@
 #include "present_api.h"
 #include "plat.h"
 #include "gamepad.h"
+#include "world_api.h"
 
 void ClearKeyEdges(void) {
     for (int i = 0; i < 256; i++) keyPressed[i] = 0;
@@ -179,10 +180,10 @@ void PollInput(void) {
         if (vk <= 0 || vk > 255) continue;
         if (vk == VK_LBUTTON || vk == VK_RBUTTON) continue;   /* 鼠标键由 Windows 消息驱动 */
         int down = PlatKeyDown(vk);
-        if (down && !prevDown[vk]) {
-            keyPressed[vk] = 1;              /* 0→1 的边沿，等价于 WM_KEYDOWN 那次 */
-            if (currentState == STATE_PLAYING) keyPressed[vk] = 1;
-        }
+        /* The exit modal already consumes native/browser key-down messages.
+           Do not replay that same physical edge through its gamepad queue. */
+        if (down && !prevDown[vk] && !(currentState==STATE_PLAYING && exitChoiceOpen))
+            keyPressed[vk] = 1;
         keys[vk] = down;
         prevDown[vk] = down;
     }
