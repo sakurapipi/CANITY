@@ -38,9 +38,11 @@ def main():
     group.add_argument('--test-harness', action='store_true', help='exe is the binary built from tests/plan20_prototypes_native.c')
     p.add_argument('--root', type=Path, help='parent directory for a persistent opt-in profile (manual runs only)')
     a = p.parse_args()
-    exe=a.exe.resolve(strict=True)
     try:
+        exe=a.exe.resolve(strict=True)
         return dispatch(a, exe, p)
+    except OSError as error:
+        p.exit(1, f"Cannot start experiment: {error}. Select an existing Windows game EXE and a writable profile folder.\n")
     except ValueError as error:
         p.exit(1, f"{error} For a manual trial, pass --root with a supported path; for the test harness, set TEMP/TMP.\n")
 

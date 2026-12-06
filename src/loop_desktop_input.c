@@ -1294,6 +1294,10 @@ static int RescueShortcutNeedsShift(void) {
 }
 
 static int DispatchKey(int vk, int repeat, int menuAction) {
+    /* These Win32 values carry composition/text events, not usable bindings.
+       Filter before entering a modal or cancelling its pending confirmation. */
+    if (vk==VK_PROCESSKEY || vk==VK_PACKET) return 0;
+
     /* If F8 was rebound, pressing Shift again is part of the advertised
      * second chord, not an unrelated key that dismisses the quote. */
     if((vk!=P20_RESCUE_KEY && (vk!=VK_SHIFT || !RescueShortcutNeedsShift())) ||

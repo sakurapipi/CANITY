@@ -27,6 +27,19 @@ class TrialPaths(unittest.TestCase):
             self.assertEqual(marker.read_bytes(), b"keep")
 
 
+
+    def test_cli_file_as_root_reports_an_actionable_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "existing file"
+            root.write_bytes(b"unchanged")
+            result = subprocess.run([sys.executable, str(spec.origin), str(root),
+                                     "--trial", "ghost", "--root", str(root)],
+                                    capture_output=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(b"writable profile folder", result.stderr)
+            self.assertNotIn(b"Traceback", result.stderr)
+            self.assertEqual(root.read_bytes(), b"unchanged")
+
     @unittest.skipUnless(os.name == "nt", "native Windows path limits")
     def test_win32_snapshot_boundary_is_checked_before_creating_profile(self):
         # Synthetic absolute ASCII paths: this validator is side-effect-free.

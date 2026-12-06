@@ -906,9 +906,15 @@ static void DrawExitChoice(void) {
         DrawTextCenterWin((r.left+r.right)/2,r.top+(r.bottom-r.top-TextHeightWin())/2,text,i?UI_WARN:UI_ACCENT);
     }
     char hint[128];
-    if(exitChoiceConfirm)snprintf(hint,sizeof(hint),Tr("EXTRACTION PREVIEW: %d GOLD","撤离预计结算：%d金币"),BankPreviewGain(1));
-    else snprintf(hint,sizeof(hint),Tr("NEXT FLOOR %d / EXTRACTION PREVIEW %d GOLD","下一层%d / 撤离预计结算%d金币"),currentLevel+1,BankPreviewGain(1));
-    UiTrimSmallText(hint,right-first.left-UIS(14));
+    int estimate=BankPreviewGain(1),fit=right-first.left-UIS(14);
+    if(exitChoiceConfirm)
+        snprintf(hint,sizeof(hint),Tr("EST. %d GOLD / ACHIEVEMENTS MAY CHANGE IT",
+                                     "预计%d金币 / 成就可能影响结算"),estimate);
+    else
+        snprintf(hint,sizeof(hint),Tr("EST. %d GOLD / NEXT FLOOR %d","预计%d金币 / 下一层%d"),estimate,currentLevel+1);
+    if(TextSmallLiteralWidth(hint)>fit)
+        snprintf(hint,sizeof(hint),Tr("EST. %d GOLD","预计%d金币"),estimate);
+    UiTrimSmallText(hint,fit);
     DrawTextSmallLiteralWin(first.left,last.bottom+UIS(12),hint,UI_INK);
     DrawTextSmallLiteralWin(first.left,last.bottom+row,Tr("CLICK / TAP TO CHOOSE  |  ENTER: SELECT","支持点击与触控  |  回车选择"),UI_INK_DIM);
 }

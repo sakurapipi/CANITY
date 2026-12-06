@@ -79,7 +79,9 @@ def copy_profile(source, dest):
     if any(dest.iterdir()):raise ValueError("Candidate directory must be empty; nothing overwritten.")
     target = dest / ("canity-p20-%d.sav" % slot)
     # Atomic, no-clobber link on NTFS. Unsupported filesystem fails safely.
-    with tempfile.NamedTemporaryFile(dir=dest,prefix=".candidate-import-",delete=False) as f:
+    # Keep the staging suffix shorter than the longest native save suffix so
+    # valid destinations are not rejected by the import tool's own staging path.
+    with tempfile.NamedTemporaryFile(dir=dest,prefix=".p20-",delete=False) as f:
         stage = Path(f.name)
         try:
             f.write(data); f.flush(); os.fsync(f.fileno())

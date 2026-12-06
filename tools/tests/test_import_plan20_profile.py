@@ -63,6 +63,21 @@ class ImportTest(unittest.TestCase):
             self.assertEqual((dest/"canity-p20-1.sav").read_bytes(),original)
             self.assertEqual(source.read_bytes(),original)
 
+
+    @unittest.skipUnless(os.name=="nt", "native Windows save path boundary")
+    def test_import_uses_native_compatible_staging_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            parent=Path(tmp)
+            if len(str(parent)) >= 233:
+                self.skipTest("temp path already reaches the Windows save limit")
+            source=parent/"v46.sav"; original=bytes(v46()); source.write_bytes(original)
+            dest=parent/("x"*(234-len(str(parent))-1))
+            self.assertEqual(len(str(dest)),234)
+            result=imp.copy_profile(source,dest)
+            self.assertEqual(result.read_bytes(),original)
+            self.assertEqual(list(dest.iterdir()),[result])
+            self.assertEqual(source.read_bytes(),original)
+
     def test_refused_inputs(self):
         data=envelope(v46());broken=data[:-1]+bytes([data[-1]^1])
         for b in [v46(1),v46(slot=8),data[:40],broken,b"x"*32]:
