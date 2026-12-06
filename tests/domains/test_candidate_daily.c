@@ -2,6 +2,7 @@
 #include "../test_common.h"
 #include "daily_candidate.h"
 #include "run_rewards.h"
+#include "run_stats.h"
 #include "player_api.h"
 #include "relics.h"
 #include "protocol.h"
@@ -28,6 +29,67 @@ static void TestDailySprintRestriction(void) {
     }
     LoopClearInputEdges();
     g_bindings[ACT_MOVE_FWD]=oldForward;g_bindings[ACT_SPRINT]=oldSprint;
+}
+
+static void TestDailyNoHitExtraction(void) {
+    int savedDaily[7+DQ_COUNT],oldBank=bankGold,oldPeak=bankHistMax;
+    Achievement oldAchievements[ACH_COUNT];
+    DailySaveTo(savedDaily);
+    memcpy(oldAchievements,g_achievements,sizeof oldAchievements);
+
+    daily_case(DQ_NOHIT,2);
+    LoopQueueStart(START_DAILY,0);StartFreshTestRun();
+    for(int i=0;i<ACH_COUNT;i++)g_achievements[i].unlocked=1;
+    flashTime=0;breakerOpen=1;posX=exitX;posY=exitY;WardenReset();
+    for(int i=0;i<MON_HUNTER_MAX;i++)monHunters[i].active=0;
+    for(int i=0;i<LIGHTBEAST_MAX;i++)lightBeasts[i].active=0;
+    LoopClearInputEdges();Update(.008f);
+    CHECK(exitChoiceOpen && DailyCurrent()==0,"ready F1 exit grants no premature daily credit");
+    exitChoiceT=.25f;RunExitChoiceKey('2');exitChoiceT=.25f;RunExitChoiceKey('2');
+    CHECK(currentState==STATE_GAMEOVER && DailyCurrent()==1 && !DailyDone(),
+          "confirmed clean F1 extraction records partial daily progress without reward");
+    DailyResetProfile();
+    (void)LoadSettings();
+    CHECK(g_saveError==0 && !SaveHasPendingRun() && DailyGoalId()==DQ_NOHIT &&
+          DailyCurrent()==1 && !DailyDone(),
+          "cold profile retains partial daily progress and the run stays ended");
+
+    for(int damaged=0;damaged<2;damaged++){
+        daily_case(DQ_NOHIT,2);
+        LoopQueueStart(START_DAILY,0);StartFreshTestRun();
+        for(int i=0;i<ACH_COUNT;i++)g_achievements[i].unlocked=1;
+        bankGold=850;bankHistMax=1000;carryAtRunStart=150;carryGold=3150;
+        CHECK(DailyCanProgress() && DailyGoalId()==DQ_NOHIT && DailyGoalParam()==2,
+              "fixture starts the selected two-floor daily");
+        finish_floor();
+        CHECK(currentLevel==2 && DailyCurrent()==1 && !DailyDone(),
+              "advancing through clean F1 records first consecutive no-hit floor");
+        if(currentState==STATE_SKILL_PICK)CloseSkillPick();
+        currentState=STATE_PLAYING;flashTime=0;exitChoiceOpen=exitGoDeeper=0;breakerOpen=1;
+        posX=exitX;posY=exitY;sanity=SanityMax();WardenReset();
+        for(int i=0;i<MON_HUNTER_MAX;i++)monHunters[i].active=0;
+        for(int i=0;i<LIGHTBEAST_MAX;i++)lightBeasts[i].active=0;
+        LoopClearInputEdges();Update(.008f);
+        CHECK(exitChoiceOpen,"F2 opens the normal extraction menu");
+        tookDamage=floorTookDamage=damaged;
+        int bankBefore=WalletBank(),quote=BankPreviewGain(1),peak=bankHistMax;
+        bankHistMax=bankBefore+400;
+        CHECK(BankPreviewGain(1)<quote,"bank fixture detects settlement being affected by a premature daily award");
+        bankHistMax=peak;
+        exitChoiceT=.25f;RunExitChoiceKey('2');
+        CHECK(exitChoiceConfirm && DailyCurrent()==1 && WalletBank()==bankBefore,"merely opening the confirmation grants no daily credit");
+        exitChoiceT=.25f;RunExitChoiceKey(VK_SPACE);
+        CHECK(exitChoiceOpen && !exitChoiceConfirm && DailyCurrent()==1 && WalletBank()==bankBefore,"canceling the confirmation grants no daily credit");
+        exitChoiceT=.25f;RunExitChoiceKey('2');exitChoiceT=.25f;RunExitChoiceKey('2');
+        CHECK(currentState==STATE_GAMEOVER && !exitChoiceOpen && DailyCurrent()==(damaged?1:2) &&
+              DailyDone()==!damaged,"confirmed extraction counts only a clean floor");
+        CHECK(lastRunKept==quote && WalletBank()==bankBefore+quote+(damaged?0:400),
+              "no-hit daily award lands once after the existing extraction payout");
+        int settled=WalletBank();RunExitChoiceKey('2');
+        CHECK(WalletBank()==settled,"another confirm cannot pay again");
+    }
+    DailyLoadFrom(savedDaily);bankGold=oldBank;bankHistMax=oldPeak;
+    memcpy(g_achievements,oldAchievements,sizeof oldAchievements);
 }
 
 void TestCandidateDaily(void) {
@@ -146,6 +208,7 @@ void TestCandidateDaily(void) {
     LoopQueueStart(START_TRAINING,0);StartFreshTestRun();
     CHECK(trainingMode && !pickupMsg && pickupMsgTimer==0,"training does not inherit another run's pickup");
     TestDailySprintRestriction();
+    TestDailyNoHitExtraction();
     DailyLoadFrom(savedDaily);g_lang=oldLang;
     LoopQueueStart(START_NORMAL,0);StartFreshTestRun();
 }

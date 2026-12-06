@@ -410,6 +410,18 @@ static void ExtractCurrentRun(void) {
     ComputeScore(&score,&lastScore);
     lastScore.score+=eventBonus;
     LoopCheckAchievements();BankSettle(1);hasSave=0;
+    /* A confirmed early extraction completes this floor as surely as
+       advancing. Credit the daily after settlement, so a newly earned
+       bank reward cannot change this extraction's historical-peak factor. */
+    if(DailyCanProgress() && DailyGoalId()==DQ_NOHIT) {
+        if(floorTookDamage)floorsNoSanityLoss=0;
+        else floorsNoSanityLoss++;
+        int previousProgress=DailyCurrent();
+        DailyObserve(DQ_NOHIT,floorsNoSanityLoss);
+        /* Objective completion saves its reward; newly credited partial
+           progress otherwise needs a profile write after bank settlement. */
+        if(!DailyDone() && DailyCurrent()>previousProgress)SaveGame();
+    }
     currentState=STATE_GAMEOVER;menuSelection=0;ForceCursor(1);uiDirty=1;
     memset(keyPressed,0,sizeof(keyPressed));resetInputState=1;
 }
