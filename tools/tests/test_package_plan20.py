@@ -19,6 +19,25 @@ class Plan20Package(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
 
+
+    def test_source_lf_digest_matches_across_checkout_line_endings(self):
+        roots = [self.root/'clean', self.root/'mixed']
+        first = b"// one\n// two\nthree\n"
+        second = b"// one\r\n// two\nthree\r\n"
+        for root, version in zip(roots, (first, second)):
+            (root/'src').mkdir(parents=True)
+            (root/'src/sample.c').write_bytes(version)
+            (root/'src/another.h').write_bytes(b"same bytes")
+            (root/'src/non-source.o').write_bytes(version)
+        (raw_clean, lf_clean), (raw_mixed, lf_mixed) = map(pkg.source_file_hashes, roots)
+        self.assertEqual(set(raw_clean), {'src/sample.c', 'src/another.h'})
+        self.assertNotEqual(pkg.source_tree_digest(raw_clean), pkg.source_tree_digest(raw_mixed))
+        self.assertEqual(pkg.source_tree_digest(raw_clean), pkg.source_tree_digest(lf_clean))
+        self.assertEqual(pkg.source_tree_digest(lf_clean), pkg.source_tree_digest(lf_mixed))
+        (roots[1]/'src/sample.c').write_bytes(second.replace(b'two', b'new'))
+        self.assertNotEqual(pkg.source_tree_digest(lf_clean),
+                            pkg.source_tree_digest(pkg.source_file_hashes(roots[1])[1]))
+
     def test_windows_help_matches_contents(self):
         args = ('2.5.0', 'Example Preview', 47)
         text = pkg.windows_instructions(*args, False, False, True, 2)

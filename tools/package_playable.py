@@ -28,6 +28,25 @@ ROOT = Path(__file__).resolve().parents[1]
 SCENES = ('menu', 'explore', 'chase', 'safe', 'victory', 'defeat')
 
 
+
+def source_file_hashes(root):
+    """Raw checkout bytes and a CRLF-neutral digest of the same text inventory."""
+    raw, lf = {}, {}
+    for directory in ('src', 'include', 'tools', 'tests', 'l10n', 'third_party'):
+        for path in sorted((root/directory).rglob('*')):
+            if path.is_file() and path.suffix in ('.c', '.h', '.inc', '.py', '.tsv', '.json'):
+                name = path.relative_to(root).as_posix()
+                data = path.read_bytes()
+                raw[name] = hashlib.sha256(data).hexdigest()
+                lf[name] = hashlib.sha256(data.replace(b'\r\n', b'\n')).hexdigest()
+    return raw, lf
+
+
+def source_tree_digest(files):
+    canonical = json.dumps(files, sort_keys=True, separators=(',', ':')).encode('utf-8')
+    return hashlib.sha256(canonical).hexdigest()
+
+
 def write_windows_launcher(path):
     # Never choose/create a profile here. Direct and BAT starts must exercise
     # precisely the same native default or caller-supplied CANITY_DATA_DIR.
@@ -232,18 +251,17 @@ def main():
         focused = copy_focused_evidence(ROOT,folder,acceptance['stages'])
     instructions = windows_instructions(version,preview,save_version,args.single_exe,args.include_web,acceptance,focused)
     (folder/'运行说明.txt').write_text(instructions,encoding='utf-8-sig')
-    source_hashes = {}
-    for directory in ('src', 'include', 'tools', 'tests', 'l10n', 'third_party'):
-        for path in sorted((ROOT/directory).rglob('*')):
-            if path.is_file() and path.suffix in ('.c', '.h', '.inc', '.py', '.tsv', '.json'):
-                source_hashes[path.relative_to(ROOT).as_posix()] = file_digest(path)
-    canonical = json.dumps(source_hashes, sort_keys=True, separators=(',', ':')).encode()
+    source_hashes, source_lf_hashes = source_file_hashes(ROOT)
     manifest = {'built_at':datetime.now().isoformat(timespec='seconds'),
                 'source':('commit '+args.source_commit) if args.source_commit else 'local working tree; no commit attached',
                 'source_git_commit':args.source_commit, 'save_version':save_version,
                 'game_version':f'{version} / {preview}', 'game_base_version':version, 'preview_label':preview, 'handoff':args.notes.name,
                 'map_size':[36,36], 'container_slots':12, 'sprite_capacity':64,
-                'source_tree_sha256':hashlib.sha256(canonical).hexdigest(),
+                # Preserve the byte-exact historical receipt; the additional
+                # source digest is reproducible across CRLF/LF checkouts.
+                'source_tree_sha256':source_tree_digest(source_hashes),
+                'source_tree_lf_sha256':source_tree_digest(source_lf_hashes),
+                'source_tree_lf_schema':'sha256-file-map-crlf-to-lf-v1',
                 'exe_sha256':exe_hash, 'runtime_dlls':runtime,
                 'windows_compiled':True, 'web_included':args.include_web,
                 'web_sha256':{p.name:file_digest(p) for p in web_files} if args.include_web else {},
