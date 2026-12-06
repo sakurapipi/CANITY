@@ -1104,7 +1104,7 @@ static void test_protected_event_schema_and_retired_story(void) {
     char backup[MAX_PATH+16];
     snprintf(backup,sizeof backup,"%s.bak",path);
     CHECK(SaveBackendWrite(backup,original,(size_t)n)==0 &&
-          PlatSetFileTime(backup,PlatFileTime(path)+60)==0,"old story can be the newer backup");
+          PlatDeletePath(path)==0,"a retired story can be recovered when only its backup remains");
     CHECK(!LoadSettings() && SaveRetiredStoryPending() &&
           !strcmp(SaveRetiredStoryArchiveName(),"canity-p20-0.sav.retired-story.bak"),
           "backup migration shows the real archive under the primary slot name");

@@ -325,7 +325,7 @@ void MimicTick(float dt) {
             /* 抓中判定 */
             float dx = posX - m->x, dy = posY - m->y;
             float d2 = dx * dx + dy * dy;
-            if (d2 < MIM_CATCH_R * MIM_CATCH_R && hiddenIn < 0 &&
+            if (d2 < MIM_CATCH_R * MIM_CATCH_R && hiddenIn < 0 && !PlayerInsidePoweredExitSafety() &&
                 HasLOS(m->x, m->y, posX, posY)) {
                 ApplyMimicSanityLoss(ProtocolContactLoss(MIM_CATCH_SANITY,MIM_CATCH_SANITY));
                 /* 强制脱手全部投掷物 */

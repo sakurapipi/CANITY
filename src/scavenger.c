@@ -526,6 +526,10 @@ static int ScavengerPreflight(float dt) {
             int spot = scavenger.grabSpot;
 
             if (hiddenIn >= 0 && hiddenIn == spot) {
+                if (PlayerInsidePoweredExitSafety()) {
+                    scavenger.grabSpot = -1;
+                    return 0;
+                }
                 if(CounterRepelsCatch())return 0;
                 /* ---- (a) 玩家还在柜里：原样结算并把他踢出来 ---- */
                 /* v2.4.36：按当前理智的 20%~50% 扣，随金币和强度档成长 */
@@ -586,7 +590,7 @@ static int ScavengerEncounter(float d) {
 
         if (hiddenIn < 0) {
             float cdx = posX - scavenger.x, cdy = posY - scavenger.y;
-            if (cdx * cdx + cdy * cdy < SCAV_CATCH_R * SCAV_CATCH_R) {
+            if (cdx * cdx + cdy * cdy < SCAV_CATCH_R * SCAV_CATCH_R && !PlayerInsidePoweredExitSafety()) {
                 if(CounterRepelsCatch())return 0;
                 /* 理智：25 起，按层成长，封顶 50 */
                 float loss = SCAV_CATCH_SAN_MIN
@@ -624,7 +628,7 @@ static int ScavengerEncounter(float d) {
 
 
         /* (a) 玩家躲着 → 拉柜门 */
-        if (hiddenIn >= 0) {
+        if (hiddenIn >= 0 && !PlayerInsidePoweredExitSafety()) {
             scavenger.warnT = SCAV_GRAB_WARN;
             scavenger.grabSpot = hiddenIn;
         /* v2.4-beta B02：刮擦声来自柜门外那一边 */

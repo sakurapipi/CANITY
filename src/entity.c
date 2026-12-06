@@ -579,7 +579,8 @@ LightContact: ;
     /* v3.3：诱饵同样能替玩家挡追光鬼这一下 */
     if (DecoyHitNear(L->x,L->y)) {
         L->hitCooldown = HIT_COOLDOWN_BASE;
-    } else if (hiddenIn < 0 && L->hitCooldown <= 0.0f && pd2 < MONSTER_CATCH_R * MONSTER_CATCH_R) {
+    } else if (hiddenIn < 0 && !PlayerInsidePoweredExitSafety() &&
+               L->hitCooldown <= 0.0f && pd2 < MONSTER_CATCH_R * MONSTER_CATCH_R) {
         sanity -= ProtocolContactLoss(14.0f,14.0f);
         if (sanity < 0.0f) sanity = 0.0f;
 
@@ -1228,7 +1229,8 @@ static int HunterResolveContact(Monster* M, float dt) {
     }
 
     /* 抓到玩家：掉理智 + 怪被弹开（以后可以换成真正的地图事件） */
-    if (!playerInSafe && M->hitCooldown <= 0.0f && pd2 < MONSTER_CATCH_R * MONSTER_CATCH_R) {
+    if (!playerInSafe && !PlayerInsidePoweredExitSafety() &&
+        M->hitCooldown <= 0.0f && pd2 < MONSTER_CATCH_R * MONSTER_CATCH_R) {
         /* v1.8：被抓的惩罚随层数增长，且受局内"铁皮"减免 */
         float catchLoss = CatchSanityPeek();   /* v2.4.93 递增档位 */
         /* v3.0：**藏在柜子里 = 完全抓不到**。

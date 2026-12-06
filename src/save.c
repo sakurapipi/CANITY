@@ -677,23 +677,14 @@ static long ReadSaveFile(const char* path, SaveBlob* out) {
     return ret;
 }
 
-static int SavePathStatusVersion(const char* path,int *version) {
-    if(version)*version=0;
+static int SavePathStatus(const char* path) {
     unsigned char* data = malloc(SAVE_MAX_FILE_BYTES);
     if (!data) return 0;
     long length = ReadWholeFile(path, data, SAVE_MAX_FILE_BYTES);
     int valid = length > 0 ? SaveValidateStatus(data,(size_t)length) : 0;
-    if(valid==1 && version){
-        const void *body=data;int n=(int)length;unsigned magic;memcpy(&magic,data,4);
-        if(magic==SAVE_ENVELOPE_MAGIC){
-            if(!SaveContainerFind(data+sizeof(SaveEnvelope),(int)length-(int)sizeof(SaveEnvelope),SC_LEGACY29,&body,&n))n=0;
-        }
-        if(n>=8)memcpy(version,(const char*)body+4,4);
-    }
     free(data);
     return valid;
 }
-static int SavePathStatus(const char* path){return SavePathStatusVersion(path,NULL);}
 static void BackupSavePath(const char* path){
     if(SavePathStatus(path)!=1)return;
     char backup[MAX_PATH+16];snprintf(backup,sizeof(backup),"%s.bak",path);
@@ -1525,6 +1516,9 @@ static int FindNewestSaveSlot(void) {
                 double ft = PathWriteTime(path);
                 if (ft <= 0.0) continue;
                 if (bestSlot < 0 || ft > bestTime) {
+                    /* Only a backup that can actually be loaded may choose the
+                       startup slot. Preserve protected-archive discovery. */
+                    if (bak && SavePathStatus(p)==1 && SavePathStatus(path)==1) continue;
                     bestSlot = slot;
                     bestTime = ft;
                 }
@@ -1603,12 +1597,11 @@ static int ReadSettingsCandidate(LoadedSaveInfo* info) {
     if(forcedSaveSlot>=0)g_saveSlot=forcedSaveSlot;else FindNewestSaveSlot();
     for(int i=0;i<SAVE_CAND_COUNT;i++){
         SavePathCand(i,p,sizeof(p));
-        int primaryVersion=0;
+        int primaryStatus=0;
         for(int backup=0;backup<2;backup++){
             char path[MAX_PATH];if(backup){size_t k=strlen(p);if(k+4>=sizeof(path))continue;memcpy(path,p,k);memcpy(path+k,".bak",5);}else snprintf(path,sizeof(path),"%s",p);
-            int ver=0,status=SavePathStatusVersion(path,&ver);
-            if(!backup && status==1)primaryVersion=ver;
-            if(backup && status==1 && ver<SAVE_VERSION && primaryVersion==SAVE_VERSION)continue;
+            int status=SavePathStatus(path);
+            if(!backup)primaryStatus=status;
             if(!status && PlatPathExists(path)!=0)unreadable=1;
             if(SaveStatusProtected(status)){
                 g_saveState=2;g_saveError=s_saveReadOnly=status;
@@ -1616,6 +1609,9 @@ static int ReadSettingsCandidate(LoadedSaveInfo* info) {
                 return 0;
             }
             if(status!=1)continue;
+            /* This .bak is a previous copy, not another primary. An external
+               copy or restore can make its filesystem timestamp newer. */
+            if(backup && primaryStatus==1)continue;
             double time=PathWriteTime(path);
             SaveDiag("LOAD cand[%d]%s exists time=%.0f", i, backup ? ".bak" : "", time, path);
             if(!best[0] || time>newest){newest=time;snprintf(best,sizeof(best),"%s",path);}

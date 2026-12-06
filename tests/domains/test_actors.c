@@ -12,6 +12,7 @@
 #include "run_stats.h"
 #include "protocol.h"
 #include "player_api.h"
+#include "world_api.h"
 
 static void test_jumper_removed_spider_takes_over(void) {
     extern float jumperTrigger;
@@ -1060,6 +1061,58 @@ static void test_mimic_walls_block_contact_and_chase(void) {
     }
 }
 
+static void test_powered_exit_protects_captures_before_panel(void) {
+    extern void ScavengerForcePlace(float,float), ScavengerGrabTest(int);
+    extern int ScavengerWarnExpireTest(void);
+    clear_meta(); StartFreshTestRun(); ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof(protocolRun));
+    currentState=STATE_PLAYING; currentLevel=4; levelEvent=-1;
+    dailyMode=trainingMode=campaignMode=0; flashlightOn=0;
+    ThreatTierRestore(currentLevel,0,0);
+    memset(worldMap,0,sizeof(worldMap)); memset(thrown,0,sizeof(thrown));
+    posX=posY=12.5f; exitY=posY; roomPropCount=0;
+    for(int scenario=0;scenario<4;scenario++) {
+        /* No HUD or cached safety flag yet, including just inside the radius. */
+        exitX=posX+(scenario==2?1.41f:scenario==3?1.39f:.50f);
+        breakerOpen=scenario!=0; exitChoiceOpen=0;
+        int protected=scenario==1 || scenario==3;
+        CHECK(PlayerInsidePoweredExitSafety()==protected,
+              "powered-exit safety requires power and remains exactly 1.4 cells");
+        for(int actor=0;actor<5;actor++) {
+            playerInSafe=0; hiddenIn=actor==4?0:-1;
+            sanity=90; bottles=flares=1; tookDamage=floorTookDamage=0;
+            if(actor==0) {
+                memset(monHunters,0,sizeof(monHunters));
+                monHunters[0]=(Monster){.active=1,.x=posX+.2f,.y=posY,.wanderTimer=10};
+                UpdateMonster(.016f);
+            } else if(actor==1) {
+                memset(lightBeasts,0,sizeof(lightBeasts));
+                lightBeasts[0]=(Monster){.active=1,.x=posX+.2f,.y=posY,.wanderTimer=10};
+                UpdateLightBeast(.016f);
+            } else if(actor==2) {
+                MimicReset(); mimicCount=1; containers[0].active=containers[0].mimicHost=1;
+                mimics[0]=(Mimic){.state=MIM_ANGRY,.x=posX+.2f,.y=posY,.containerIdx=0};
+                MimicTick(.016f);
+                CHECK(bottles==protected && (protected?mimics[0].state==MIM_ANGRY:mimics[0].state==MIM_GONE),
+                      "exit safety defers mimic capture and equipment loss without despawning the mimic");
+            } else {
+                ScavengerReset(); ScavengerForcePlace(posX+.2f,posY);
+                if(actor==4) {
+                    hideSpots[0].active=1; hideSpots[0].broken=0;
+                    ScavengerGrabTest(0); ScavengerWarnExpireTest();
+                    CHECK(protected?(hiddenIn==0 && !hideSpots[0].broken):(hiddenIn<0 && hideSpots[0].broken),
+                          "protected hide capture does not force the player out or destroy the occupied locker");
+                } else UpdateScavenger(.016f);
+            }
+            if(protected) CHECK(sanity==90 && !tookDamage && !floorTookDamage,
+                "ordinary monster capture cannot inflict damage inside a powered exit");
+            else CHECK(sanity<90 && tookDamage && floorTookDamage,
+                "ordinary monster capture still deals damage beyond safety or before power");
+        }
+    }
+    hiddenIn=-1; breakerOpen=0;
+}
+
 void TestSuite_actors(void) {
     test_jumper_removed_spider_takes_over();
     test_spider_spawn_curve();
@@ -1087,4 +1140,5 @@ void TestSuite_actors(void) {
     test_contact_damage_markers();
     test_scavenger_damage_markers();
     test_mimic_walls_block_contact_and_chase();
+    test_powered_exit_protects_captures_before_panel();
 }

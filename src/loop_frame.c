@@ -293,7 +293,7 @@ static int UpdatePlayableTimers(float dt, int* safe) {
          · 撤离选择面板打开期间 → **无条件安全** */
     {
 
-        if (breakerOpen && Dist2(posX, posY, exitX, exitY) < 1.4f * 1.4f) inSafe = 1;
+        if (PlayerInsidePoweredExitSafety()) inSafe = 1;
         if (exitChoiceOpen) inSafe = 1;
     }
 

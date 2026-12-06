@@ -140,6 +140,74 @@ static void test_slot_after_pause_exit(const char *base) {
 }
 #endif
 
+#ifndef CANITY_WEB
+static void test_backup_recovery_pair(const char *base) {
+    char dir[MAX_PATH],path[MAX_PATH],other[MAX_PATH],bak[MAX_PATH+16];
+    CHECK(strlen(base)+20<sizeof dir,"backup-pair isolated path fits");
+    snprintf(dir,sizeof dir,"%s\\backup-pair",base);PlatMakeDir(dir);
+    _putenv_s("CANITY_DATA_DIR",dir);
+    SaveTestClearReadOnly();ResetRunModeFlags();currentState=STATE_MAIN_MENU;g_saveSlot=0;
+    CHECK(!LoadSettings() && !g_saveError,"backup pair starts with an empty isolated profile");
+    bankGold=0;bankHistMax=1;bankCarryPct=0;
+    clear_meta();StartFreshTestRun();WalletAddBank(71);
+    sanity=83.5f;bricks=2;hudDetail=0;SaveGame();
+    WalletAddBank(17);sanity=72.25f;bricks=4;hudDetail=2;SaveGame();
+    CHECK(g_saveState==1,"create genuine primary and older automatic backup");
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;
+    SavePathForSlot(0,0,path,sizeof path);SavePathForSlot(0,1,other,sizeof other);
+    snprintf(bak,sizeof bak,"%s.bak",path);
+    unsigned char *oldBytes=malloc(65536);
+    CHECK(oldBytes,"allocate temporary older-backup copy");
+    long oldSize=SaveBackendRead(bak,oldBytes,65536);
+    CHECK(oldSize>0,"read earlier legitimate automatic backup");
+    CHECK(SaveSelectSlot(1),"create independent settled slot");
+    WalletAddBank(103);SaveGame();CHECK(g_saveState==1,"save independent slot");
+    CHECK(SaveBackendWrite(bak,oldBytes,(size_t)oldSize)==0,"restore the earlier backup copy after slot switch");
+    free(oldBytes);
+    const double t=PlatFileTime(path);
+    CHECK(t>0 && PlatSetFileTime(other,t+60)==0 && PlatSetFileTime(bak,t+120)==0,
+          "simulate copying an older backup with a fresh filesystem timestamp");
+    CHECK(!LoadSettings() && !g_saveError && g_saveSlot==1 && WalletBank()==103,
+          "re-dated backup cannot make cold launch select the wrong healthy slot");
+    CHECK(SaveSelectSlot(0) && SaveHasPendingRun() && WalletBank()==88 && hudDetail==2,
+          "valid same-path primary wins over re-dated backup");
+    /* A settings save in the unloaded hub must not commit the older run. */
+    currentState=STATE_SETTINGS;hudDetail=1;SaveGame();
+    CHECK(g_saveState==1,"normal settings save is still permitted");
+    CHECK(SaveSelectSlot(1) && SaveSelectSlot(0),"reload pending slot after settings save");
+    ContinueRun();
+    CHECK(sanity==72.25f && bricks==4 && WalletBank()==88 && hudDetail==1,
+          "Continue retains actual current progress and new settings");
+
+    /* The first settings save kept the previous healthy main as its .bak. */
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;
+    CHECK(SaveSelectSlot(1) && PlatDeletePath(path)==0 && SaveSelectSlot(0) &&
+          SaveHasPendingRun() && WalletBank()==88,"missing primary falls back to its healthy backup");
+    ContinueRun();CHECK(sanity==72.25f && bricks==4,"backup-only Continue restores the run");
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;
+    /* The backup-only read must be tested with an unreadable primary too.
+       A minimal truncated file models an interrupted copy; no real data. */
+    const unsigned char truncated[]={0x43,0x53,0x41};
+    CHECK(SaveBackendWrite(path,truncated,sizeof truncated)==0 && PlatSetFileTime(path,PlatFileTime(other)+60)==0,
+          "prepare interrupted-copy fixture in the selected newest slot");
+    CHECK(LoadSettings() && g_saveSlot==0 && !g_saveError && WalletBank()==88,
+          "truncated primary does not prevent recovery from its healthy backup");
+    SaveBlob newer=*SaveTestBlob();newer.version=SAVE_VERSION+1;
+    SaveGame();CHECK(g_saveState==1,"restore a valid healthy primary first");
+    CHECK(SaveBackendWrite(bak,&newer,sizeof newer)==0 && PlatSetFileTime(bak,PlatFileTime(other)+60)==0,
+          "seed valid game header from an unsupported later edition in backup");
+    CHECK(!LoadSettings() && g_saveError==SAVE_ERR_FUTURE_BLOB,
+          "a protected newer-edition backup still blocks writes to its pair");
+    SaveGame();
+    SaveBlob preserved;
+    CHECK(SaveBackendRead(bak,&preserved,sizeof preserved)==sizeof preserved &&
+          !memcmp(&preserved,&newer,sizeof newer),"protected backup preserves its exact bytes");
+
+    _putenv_s("CANITY_DATA_DIR",base);
+    SaveTestClearReadOnly();ResetRunModeFlags();currentState=STATE_MAIN_MENU;g_saveSlot=0;LoadSettings();
+}
+#endif
+
 void TestSuite_candidate_save(void) {
     char base[MAX_PATH],dir[MAX_PATH],path[MAX_PATH],stock[MAX_PATH],bak[MAX_PATH+16];
     const char *root=getenv("CANITY_DATA_DIR");CHECK(root && *root && strlen(root)+32<sizeof dir,"requires isolated validation root");
@@ -227,5 +295,6 @@ void TestSuite_candidate_save(void) {
     _putenv_s("CANITY_DATA_DIR",base);SaveTestClearReadOnly();g_saveSlot=0;runInProgress=0;LoadSettings();
 #ifndef CANITY_WEB
     test_slot_after_pause_exit(base);
+    test_backup_recovery_pair(base);
 #endif
 }
