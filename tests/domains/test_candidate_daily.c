@@ -6,6 +6,7 @@
 #include "relics.h"
 #include "protocol.h"
 #include "loop_private.h"
+#include "lang.h"
 #include <limits.h>
 
 void TestCandidateDaily(void) {
@@ -101,5 +102,28 @@ void TestCandidateDaily(void) {
     fusesHeld=2;CHECK(RewardCandidateUsable(IR_LUCKYFUSE),"needed fuse eligible");
     runSkillMask=0xffffffffu; currentState=STATE_PLAYING;OpenSkillPick();DailyCandidateCapture(&b);
     CHECK(!b.open && b.draft==a.draft,"empty deck skips without reroll or charge");
-    DailyCandidateBegin(0);dailyMode=0;StartFreshTestRun();
+    DailyCandidateBegin(0);dailyMode=0;
+    int oldLang=g_lang;int savedDaily[7+DQ_COUNT];
+    DailySaveTo(savedDaily);daily_case(DQ_NOHIT,3);
+    for(int lang=LANG_EN;lang<=LANG_ZH;lang++){
+        g_lang=lang;LoopQueueStart(START_DAILY,0);StartFreshTestRun();
+        const char* goal=lang==LANG_ZH?DailyGoalTextZh():DailyGoalTextEn();
+        const char* mod=lang==LANG_ZH?DailyModTextZh():DailyModTextEn();
+        const char* res=lang==LANG_ZH?DailyRestrictTextZh():DailyRestrictTextEn();
+        CHECK(pickupMsg && pickupMsgTimer>0 && strstr(pickupMsg,goal) &&
+              strstr(pickupMsg,mod) && strstr(pickupMsg,res),"daily opening explains this locale's goal, modifier and restriction");
+        /* Declining replacement must preserve this run's HUD. */
+        const char* previous=pickupMsg;float timer=pickupMsgTimer;
+        LoopQueueStart(START_NORMAL,0);StartGame();
+        CHECK(LoopRunReplacementPending(),"active daily requires confirmation");
+        LoopResolveRunReplacement(0);
+        CHECK(pickupMsg==previous && pickupMsgTimer==timer,"cancel retains current daily toast");
+        LoopQueueStart(START_NORMAL,0);StartFreshTestRun();
+        CHECK(!dailyMode && !pickupMsg && pickupMsgTimer==0,"accepted classic does not inherit daily instructions");
+    }
+    pickupMsg="PREVIOUS PICKUP";pickupMsgTimer=1.5f;
+    LoopQueueStart(START_TRAINING,0);StartFreshTestRun();
+    CHECK(trainingMode && !pickupMsg && pickupMsgTimer==0,"training does not inherit another run's pickup");
+    DailyLoadFrom(savedDaily);g_lang=oldLang;
+    LoopQueueStart(START_NORMAL,0);StartFreshTestRun();
 }

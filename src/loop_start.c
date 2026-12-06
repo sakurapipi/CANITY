@@ -157,7 +157,7 @@ static void InitializeRunEconomy(void) {
         carryAtRunStart = take;    /* v6：记录基线，用于算净赚 */
         /* v6：开局把今天的每日任务打出来 */
         {
-            static char db[160];
+            static char db[512];
             /* ==================================================================
              * 2026-11-06（用户实测）：**这行横幅只在每日挑战里才有意义**
              * ------------------------------------------------------------------
@@ -175,17 +175,13 @@ static void InitializeRunEconomy(void) {
                 /* v6 第 ㊱ 轮：**把修正和限制也说出来**
                    玩家之前只看到"收集 5000 金"，
                    完全不知道今天怪物更快、或者不能用扳手。 */
-                const char* mod = DailyModTextEn();
-                const char* res = DailyRestrictTextEn();
-                if (mod && mod[0] && res && res[0])
-                    snprintf(db, sizeof(db), "DAILY: %s | %s | %s",
-                             DailyGoalTextEn(), mod, res);
-                else if (mod && mod[0])
-                    snprintf(db, sizeof(db), "DAILY: %s | %s", DailyGoalTextEn(), mod);
-                else if (res && res[0])
-                    snprintf(db, sizeof(db), "DAILY: %s | %s", DailyGoalTextEn(), res);
-                else
-                    snprintf(db, sizeof(db), "DAILY: %s", DailyGoalTextEn());
+                const int zh = g_lang == LANG_ZH;
+                const char* goal = zh ? DailyGoalTextZh() : DailyGoalTextEn();
+                const char* mod = zh ? DailyModTextZh() : DailyModTextEn();
+                const char* res = zh ? DailyRestrictTextZh() : DailyRestrictTextEn();
+                snprintf(db, sizeof(db), "%s%s%s%s%s%s",
+                         Tr("DAILY: ", "每日挑战："), goal,
+                         *mod ? " | " : "", mod, *res ? " | " : "", res);
                 pickupMsg = db;
                 pickupMsgTimer = 4.5f;
             }
@@ -305,6 +301,8 @@ void StartGame(void) {
         replaceRunPending=1;replaceRunChoice=0;ForceCursor(1);uiDirty=1;return;
     }
     replaceRunApproved=0;
+    /* HUD notifications belong to the accepted run, not its predecessor. */
+    pickupMsg=NULL;pickupMsgTimer=0.0f;
     CollectorResetRun();
     /* v6：**出口弹窗状态必须重置** —— 否则暂停→主菜单→新局会带着
        上一次的弹窗标志进来，开局即被冻结。 */
