@@ -63,7 +63,7 @@ static int FileExists(const char* path) {
 }
 
 /* ===== 崩溃定位器 =====
-   崩溃时把「异常地址 - 模块基址」写进 canity_crash.txt。
+   崩溃时把「异常地址 - 模块基址」写进 canity-plan20-crash.txt。
    canity.exe 没有 strip，拿到 RVA 就能用 nm 反查到函数名。 */
 LONG WINAPI CanityCrashHandler(EXCEPTION_POINTERS* ep) {
     /* v6 第 ㊽ 轮：**崩溃日志必须落在 exe 旁边**
@@ -75,7 +75,7 @@ LONG WINAPI CanityCrashHandler(EXCEPTION_POINTERS* ep) {
         DWORD n = GetModuleFileNameA(NULL, exe, sizeof(exe));
         char* slash = (n > 0 && n < sizeof(exe)) ? strrchr(exe, '\\') : NULL;
         if (slash) slash[1] = '\0'; else exe[0] = '\0';
-        snprintf(cpath, sizeof(cpath), "%scanity_crash.txt", exe);
+        snprintf(cpath, sizeof(cpath), "%scanity-plan20-crash.txt", exe);
     }
     FILE* f = fopen(cpath, "a");
     /* exe 目录只读（装在 Program Files / 只读介质）时，退到用户数据目录，
@@ -86,7 +86,7 @@ LONG WINAPI CanityCrashHandler(EXCEPTION_POINTERS* ep) {
         const char* dataDir = getenv("CANITY_DATA_DIR");
         if (dataDir && dataDir[0]) {
             char alt[MAX_PATH + 48];
-            snprintf(alt, sizeof(alt), "%s\\canity_crash.txt", dataDir);
+            snprintf(alt, sizeof(alt), "%s\\canity-plan20-crash.txt", dataDir);
             f = fopen(alt, "a");
         }
     }
@@ -114,7 +114,7 @@ static int PrepareBundledMusic(void) {
     static const wchar_t* names[]={L"menu",L"explore",L"chase",L"safe",L"victory",L"defeat"};
     DWORD n=GetEnvironmentVariableW(L"LOCALAPPDATA",base,MAX_PATH);
     if(!n || n>MAX_PATH-90)return 0;
-    _snwprintf(cache,MAX_PATH,L"%ls\\CANITY",base);CreateDirectoryW(cache,NULL);
+    _snwprintf(cache,MAX_PATH,L"%ls\\CanityPlan20",base);CreateDirectoryW(cache,NULL);
     if(!GetEnvironmentVariableW(L"CANITY_DATA_DIR",path,MAX_PATH)) {
         _snwprintf(path,MAX_PATH,L"%ls\\saves",cache);CreateDirectoryW(path,NULL);
         SetEnvironmentVariableW(L"CANITY_DATA_DIR",path);
@@ -126,7 +126,7 @@ static int PrepareBundledMusic(void) {
         SetEnvironmentVariableW(L"CANITY_DATA_DIR_AUTO",L"1");
         _wputenv_s(L"CANITY_DATA_DIR_AUTO",L"1");
     }
-    _snwprintf(cache,MAX_PATH,L"%ls\\CANITY\\audio-2.4.3",base);CreateDirectoryW(cache,NULL);
+    _snwprintf(cache,MAX_PATH,L"%ls\\CanityPlan20\\audio-2.4.3",base);CreateDirectoryW(cache,NULL);
     for(int i=0;i<6;i++) {
         HRSRC res=FindResourceW(NULL,MAKEINTRESOURCEW(3000+i),MAKEINTRESOURCEW(10));
         if(!res)return 0;
@@ -162,7 +162,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     srand((unsigned int)time(NULL));
     timeBeginPeriod(1);
 
-    SteamZoneInit();
+    /* This local preview does not initialize Steam or write platform stats. */
     /* 2026-11-05：云->本地的回写搬到存档分区了。
        顺序很重要：必须在 LoadSettings() **之前**跑完，
        否则读到的还是旧档、云端赢的那份要等下次启动才生效。 */
@@ -246,7 +246,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     RegisterClass(&wc);
 
-    g_hwnd = CreateWindowEx(0, CLASS_NAME, "Canity v" CANITY_VERSION_STR,
+    g_hwnd = CreateWindowEx(0, CLASS_NAME, "Canity v" CANITY_VERSION_STR " | Plan 2.0 Preview",
                             WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME,   /* v1.8：保留最大化按钮（原来被 ~WS_MAXIMIZEBOX 禁掉） */
                             CW_USEDEFAULT, CW_USEDEFAULT, 816, 639,
                             NULL, NULL, hInstance, NULL);

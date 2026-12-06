@@ -77,7 +77,7 @@ static const char* CloudName(const char* path) {
 }
 static int CloudSlot(const char* path) {
     for (int slot = 0; slot < SAVE_SLOTS; slot++) {
-        char name[32]; snprintf(name, sizeof(name), "canity%d.sav", slot);
+        char name[32]; snprintf(name, sizeof(name), "canity-p20-%d.sav", slot);
         if (!strcmp(CloudName(path), name)) return slot;
     }
     return -1;
@@ -127,6 +127,10 @@ static void CloudLocalPath(int slot, char* path, size_t cap) {
 }
 /* Routine saves stay local until an explicit choice resolves the slot. */
 void SaveBackendUpload(const char* path) {
+    /* Candidate is always local-only. The fake backend alone may exercise stock cloud code. */
+#ifndef SAVE_BACKEND_TEST
+    (void)path; return;
+#endif
     if (!path || !path[0] || !SteamZoneReady()) return;
     int slot = CloudSlot(path);
     if (slot < 0 || !cloudSessionReady[slot] || SaveBackendCloudBlocked(slot)) {
@@ -250,6 +254,9 @@ void SaveBackendSyncAll(void) {
     int first = 0;
     for (int slot = 0; slot < SAVE_SLOTS; slot++)
         CloudRecordError(&first, "delete-journal", SaveBackendRecoverDelete(slot));
+#ifndef SAVE_BACKEND_TEST
+    if (first) {g_saveState=2;g_saveError=first;} return;
+#endif
     if (!SteamZoneReady()) {
         if (first) { g_saveState = 2; g_saveError = first; }
         return;
@@ -314,6 +321,9 @@ static int CloudClear(int slot) {
     cloudBlocked[slot] = 0; return 0;
 }
 int SaveBackendResolveCloud(int slot, int choice) {
+#ifndef SAVE_BACKEND_TEST
+    (void)slot;(void)choice;return SAVE_ERR_CLOUD_SYNC;
+#endif
     if (slot < 0 || slot >= SAVE_SLOTS || (choice != SAVE_CLOUD_USE_LOCAL && choice != SAVE_CLOUD_USE_REMOTE)) return 87;
     int error = SaveBackendRecoverDelete(slot);
     if (error || !SteamZoneReady()) return error ? error : SAVE_ERR_CLOUD_SYNC;

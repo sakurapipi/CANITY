@@ -32,6 +32,7 @@
 #include "room_theme.h"
 #include "sprites.h"
 #include "economy.h"
+#include "plan20_ledger.h"
 #include "threat.h"
 #include "save.h"
 #include "daily.h"
@@ -956,7 +957,16 @@ static void DrawGenericMenuRows(MenuGeo g, int sel, int popupOpen, const int* id
                 if (i == 2) {
                     /* 金币：本金 → 实退（35%） */
                     int kept = lastRunKept;
-                    sprintf(line, "GOLD %d  KEPT %d  (35%%)", lastRunGold, kept);
+                    snprintf(line,sizeof(line),Tr("CASH %d / RECOVERED %d","钱包 %d / 实际回收 %d"),lastRunGold,kept);
+                }
+            }
+            if(i==2){
+                int start,base,seal,rate;
+                if(EconomyReceiptGet(&start,&base,&seal,&rate)){
+                    long long net=(long long)WalletBank()-start;
+                    if(seal) snprintf(line,sizeof(line),Tr("BASE %d / SEALED +%d / NET %+lld","常规 %d / 封签 +%d / 净增 %+lld"),base,seal,net);
+                    else if(gameWon) snprintf(line,sizeof(line),Tr("SCORE %d / BANK +%d / NET %+lld","分数 %d / 入账 +%d / 净增 %+lld"),lastScore.score,lastRunKept,net);
+                    else snprintf(line,sizeof(line),Tr("RECOVERED %d (%d%%) / NET %+lld","回收 %d（%d%%）/ 净增 %+lld"),lastRunKept,rate,net);
                 }
             }
             DrawTextInRow(line, RowRect(g, i), (i == sel) ? 0x008CFF8Cu : 0x009B9B9Bu);

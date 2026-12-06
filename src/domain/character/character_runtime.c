@@ -1,5 +1,7 @@
 #include "common.h"
 #include "protocol.h"
+#include "role_runtime_save.h"
+#include "map_rooms.h"
 #include "state.h"
 #include "entity.h"
 #include "player_api.h"
@@ -102,6 +104,8 @@ int ProtocolSelectRole(int role) {
 void ProtocolFloorReset(void) {
     ProtocolResetTrial();
     active = soundTimer = elapsed = 0;
+    markerX=markerY=motionX=motionY=traceDistance=0; redirected=0;
+    memset(lostSight,0,sizeof lostSight);
     guarded=abilityHeld=once=trackedChase=guardFollowup=traceTurned=jammed=0;
     activeAge=guardSprint=wrenchWindow=chaseQuiet=grace=traceTail=guardFollowupTime=shieldImpact=0;
     protocolRun.used = 0;
@@ -513,4 +517,74 @@ const char *ProtocolNodeDetail(int id) {
     }
     const RoleNodeText *node=&roleNodes[protocolRun.role][id];
     return LangTr(node->detail[0],node->detail[1]);
+}
+
+/* The slot identity is captured together with the actor, not just a pointer index. */
+static Monster *RoleActor(int i) {
+    return i<MON_HUNTER_MAX?&monHunters[i]:&lightBeasts[i-MON_HUNTER_MAX];
+}
+void RoleRuntimeCapture(RoleRuntimeWire *w) {
+    memset(w,0,sizeof *w);
+    w->present=1; w->role=protocolRun.role; w->floor=currentLevel; w->roomSeed=roomSeedUsed;
+    const float f[]={active,markerX,markerY,motionX,motionY,soundTimer,elapsed,traceDistance,activeAge,guardSprint,wrenchWindow,chaseQuiet,grace,traceTail,guardFollowupTime,shieldImpact}; const int32_t b[]={guarded,abilityHeld,once,trackedChase,guardFollowup,traceTurned,jammed};
+    memcpy(w->timers,f,sizeof f); memcpy(w->bits,b,sizeof b);
+    memcpy(w->slowUntil,slowUntil,sizeof slowUntil); memcpy(w->lostSight,lostSight,sizeof lostSight);
+    w->redirected=redirected;
+    for(int i=0;i<ROLE_ACTOR_COUNT;i++){
+        w->actors[i]=*RoleActor(i);
+        /* Path and suspicious-sound caches refer to a non-persisted registry. Recompute. */
+        memset(w->actors[i].path,0,sizeof w->actors[i].path);
+        w->actors[i].pathLen=w->actors[i].pathIdx=0; w->actors[i].repath=0; w->actors[i].suspTarget=-1;
+        for(int j=0;j<ROLE_ACTOR_COUNT;j++)if(affected[i]==RoleActor(j))w->affected[i]=j+1;
+    }
+    RoleHunterClockCapture(&w->spawnCount,&w->spawnTime,&w->breathTime);
+}
+static int RoleFloat(float f){return isfinite(f)&&fabsf(f)<=1e8f;}
+int RoleRuntimeValid(const RoleRuntimeWire *w,int role,int floor,int roomSeed) {
+    if(w->present!=1||w->role!=role||w->floor!=floor||w->roomSeed!=roomSeed||
+       (unsigned)role>=4||w->spawnCount<1||w->spawnCount>MON_HUNTER_MAX||
+       !RoleFloat(w->spawnTime)||!RoleFloat(w->breathTime)||w->spawnTime<0||w->breathTime<0||
+       w->redirected>=(1u<<MON_HUNTER_MAX))return 0;
+    unsigned seen=0;
+    for(unsigned i=0;i<sizeof w->timers/sizeof w->timers[0];i++)if(!RoleFloat(w->timers[i]))return 0;
+    for(unsigned i=0;i<sizeof w->bits/sizeof w->bits[0];i++)if(w->bits[i]!=0&&w->bits[i]!=1)return 0;
+    for(int i=0;i<ROLE_ACTOR_COUNT;i++){
+        int id=w->affected[i]; const Monster *m=&w->actors[i];
+        if(id<0||id>ROLE_ACTOR_COUNT||(id && (seen&(1u<<id)))||!RoleFloat(w->slowUntil[i]))return 0;
+        if(id)seen|=1u<<id;
+        if((m->active!=0 && m->active!=1)||m->pathLen||m->pathIdx||m->suspTarget!=-1)return 0;
+        float v[]={m->x,m->y,m->tx,m->ty,m->stateTimer,m->wanderTimer,m->hitCooldown,m->growlTimer,
+          m->sightHold,m->stillTimer,m->huntTimer,m->suspCool,m->speed,m->stun,m->ramp,m->attachTimer,
+          m->offX,m->offY,m->facing,m->walkPhase,m->prevX,m->prevY,m->memX,m->memY,m->memAge,m->repath};
+        for(unsigned j=0;j<sizeof v/sizeof v[0];j++)if(!RoleFloat(v[j]))return 0;
+        if(m->active&&(m->x<0||m->x>=MAP_WIDTH||m->y<0||m->y>=MAP_HEIGHT))return 0;
+    }
+    for(int i=0;i<MON_HUNTER_MAX;i++)if(!RoleFloat(w->lostSight[i]))return 0;
+    return 1;
+}
+void RoleRuntimeApply(const RoleRuntimeWire *w) {
+    if(!w||!w->present)return;
+    active=w->timers[0];
+    markerX=w->timers[1];
+    markerY=w->timers[2];
+    motionX=w->timers[3];
+    motionY=w->timers[4];
+    soundTimer=w->timers[5];
+    elapsed=w->timers[6];
+    traceDistance=w->timers[7];
+    activeAge=w->timers[8];
+    guardSprint=w->timers[9];
+    wrenchWindow=w->timers[10];
+    chaseQuiet=w->timers[11];
+    grace=w->timers[12];
+    traceTail=w->timers[13];
+    guardFollowupTime=w->timers[14];
+    shieldImpact=w->timers[15];
+    guarded=w->bits[0]; abilityHeld=w->bits[1]; once=w->bits[2]; trackedChase=w->bits[3]; guardFollowup=w->bits[4]; traceTurned=w->bits[5]; jammed=w->bits[6];
+    memcpy(slowUntil,w->slowUntil,sizeof slowUntil); memcpy(lostSight,w->lostSight,sizeof lostSight); redirected=w->redirected;
+    for(int i=0;i<ROLE_ACTOR_COUNT;i++){
+        *RoleActor(i)=w->actors[i];
+        affected[i]=w->affected[i]?RoleActor(w->affected[i]-1):NULL;
+    }
+    RoleHunterClockApply(w->spawnCount,w->spawnTime,w->breathTime);
 }

@@ -1,3 +1,4 @@
+#include "daily_candidate.h"
 #include "event_runtime.h"
 #include "protocol.h"
 #include "monster_evolution.h"
@@ -315,8 +316,8 @@ void SpawnMonster(void) {
     Hunter0()->resist[DT_SHARD] = 20;
     Hunter0()->stun = 0.0f;
     for (int t = 0; t < 512; t++) {
-        int x = 1 + rand() % (MAP_WIDTH - 2);
-        int y = 1 + rand() % (MAP_HEIGHT - 2);
+        int x = 1 + DailyCandidateSimRandom() % (MAP_WIDTH - 2);
+        int y = 1 + DailyCandidateSimRandom() % (MAP_HEIGHT - 2);
         if (worldMap[y][x]) continue;
         float spawnDistance=Dist2(x+.5f,y+.5f,posX,posY);
         if(spawnDistance<64.0f || (currentLevel==1 && t<384 && spawnDistance>196.0f))continue;
@@ -370,6 +371,7 @@ void MakeActionNoise(float x,float y,float radius,NoiseKind kind) {
         radius *= TacticalNoiseMul(x, y);
     }
     radius *= EventNoiseScale(kind,x,y);
+    if (footsteps && radius > 0 && BalanceGhostSuppressFootstep()) return;
     if (sourceRadius <= 14)
         RoomThemeRedirectNoise(&x, &y);
     /* 听觉差异**不再在这里做** ——
@@ -448,8 +450,8 @@ static void SpawnOneLightBeast(Monster* L) {
     L->resist[DT_SHARD] = 0;
     L->stun = 0.0f;
     for (int t = 0; t < 512; t++) {
-        int x = 1 + rand() % (MAP_WIDTH - 2);
-        int y = 1 + rand() % (MAP_HEIGHT - 2);
+        int x = 1 + DailyCandidateSimRandom() % (MAP_WIDTH - 2);
+        int y = 1 + DailyCandidateSimRandom() % (MAP_HEIGHT - 2);
         if (worldMap[y][x]) continue;
         if (Dist2(x + 0.5f, y + 0.5f, posX, posY) < 144.0f) continue;
         if (Hunter0()->active && Dist2(x + 0.5f, y + 0.5f, Hunter0()->x, Hunter0()->y) < 4.0f) continue;
@@ -461,7 +463,7 @@ static void SpawnOneLightBeast(Monster* L) {
     L->active = 0; /* No valid spawn cell: never stack bodies on the exit. */
 }
 
-void SpawnLightBeast(void) {memset(lightBeasts,0,sizeof(lightBeasts));if(!ProtocolPeacefulStory() && rand()%100<MonsterFloorChance(SPAWN_LIGHT,currentLevel))SpawnOneLightBeast(&lightBeasts[0]);}
+void SpawnLightBeast(void) {memset(lightBeasts,0,sizeof(lightBeasts));if(!ProtocolPeacefulStory() && DailyCandidateSimRandom()%100<MonsterFloorChance(SPAWN_LIGHT,currentLevel))SpawnOneLightBeast(&lightBeasts[0]);}
 void SpawnLightBeast2(void) {
     if (ProtocolPeacefulStory()) return;
     if(currentLevel>=3 || GoldTier()>=3 || ThreatEffective()>=4)SpawnOneLightBeast(&lightBeasts[1]);
@@ -542,7 +544,7 @@ static void UpdateOneLightBeast(Monster* L, float dt) {
         if (L->wanderTimer <= 0.0f && L->pathLen == 0) {
             L->wanderTimer = 2.0f;
             int cx = (int)L->x, cy = (int)L->y;
-            int nx = cx + (rand() % 9) - 4, ny = cy + (rand() % 9) - 4;
+            int nx = cx + (DailyCandidateSimRandom() % 9) - 4, ny = cy + (DailyCandidateSimRandom() % 9) - 4;
             if (nx > 0 && ny > 0 && nx < MAP_WIDTH - 1 && ny < MAP_HEIGHT - 1 && !worldMap[ny][nx])
                 MonPathFor(L, cx, cy, nx, ny);
         }
@@ -619,8 +621,8 @@ static void MonsterWanderFor(Monster* m) {
            原来只在自己周围 ±4 格挑点，36x36 的地图上等于原地打转，
            玩家在另一头时它永远碰不到。
            现在 ±7：覆盖面积从 81 格涨到 225 格（约 2.8 倍）。 */
-        int nx = cx + (rand() % 15) - 7;
-        int ny = cy + (rand() % 15) - 7;
+        int nx = cx + (DailyCandidateSimRandom() % 15) - 7;
+        int ny = cy + (DailyCandidateSimRandom() % 15) - 7;
         if (nx < 1 || ny < 1 || nx >= MAP_WIDTH - 1 || ny >= MAP_HEIGHT - 1) continue;
         if (worldMap[ny][nx]) continue;
         if (MonPathFor(m, cx, cy, nx, ny) > 0) {
@@ -718,8 +720,8 @@ float HunterHearMulAt(int idx) {
 /* 在玩家 10~16 格外找一个能站的格子，把第 idx 只放下去 */
 static int PlaceHunter(int idx) {
     for (int t = 0; t < 160; t++) {
-        float ang = (float)(rand() % 6283) / 1000.0f;
-        float d = 10.0f + (float)(rand() % 600) / 100.0f;
+        float ang = (float)(DailyCandidateSimRandom() % 6283) / 1000.0f;
+        float d = 10.0f + (float)(DailyCandidateSimRandom() % 600) / 100.0f;
         float x = posX + cosf(ang) * d;
         float y = posY + sinf(ang) * d;
         if (x < 1.5f || y < 1.5f || x > MAP_WIDTH - 1.5f || y > MAP_HEIGHT - 1.5f) continue;
@@ -1172,7 +1174,7 @@ static int HunterUpdateState(Monster* M, float dt) {
     } else {
         M->wanderTimer -= dt;
         if (M->wanderTimer <= 0.0f) {
-            M->wanderTimer = 2.5f + (float)(rand() % 25) / 10.0f;
+            M->wanderTimer = 2.5f + (float)(DailyCandidateSimRandom() % 25) / 10.0f;
             MonsterWanderFor(M);
         }
     }
@@ -1252,7 +1254,7 @@ static int HunterResolveContact(Monster* M, float dt) {
 
         if (hiddenIn < 0) {
             /* v3.0：厚皮三层叠加 —— 改造树 -15%、局内 THICK HIDE -35% */
-            sanity -= ProtocolContactLoss(catchLoss * RunDamageTakenMul() * BenchFearDamageMul() * ThickHideMul(),catchLoss);
+            sanity -= ProtocolContactLoss(catchLoss * RunDamageTakenMul() * BenchFearDamageMul(),catchLoss);
             CatchCountBump();   /* v2.4.93：这一次记账，下次更疼 */
             {  CatchCountBumpRun(); }
             {  BestiaryMarkCaught(BST_ID_HUNTER); }   /* 图鉴：任何一只听声鬼抓到都算 */
@@ -1548,4 +1550,13 @@ void UpdateLeech(float dt) {
         }
 
     }
+}
+
+/* v47: restore spawn ownership with the restored population so future respawns
+   cannot replace an actor to which a saved role effect is already bound. */
+void RoleHunterClockCapture(int32_t *count,float *elapsed,float *breath) {
+    *count=s_hunterSpawned; *elapsed=s_hunterSpawnT; *breath=s_breathT;
+}
+void RoleHunterClockApply(int32_t count,float elapsed,float breath) {
+    s_hunterSpawned=count; s_hunterSpawnT=elapsed; s_breathT=breath;
 }

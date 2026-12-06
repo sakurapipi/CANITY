@@ -53,6 +53,8 @@
 #include "events.h"
 #include "achievements.h"
 #include "telemetry.h"
+#include "plan20_ledger.h"
+#include "plan20_prototypes.h"
 #include "daily.h"
 #include "steam_zone.h"
 #include "music.h"
@@ -632,8 +634,25 @@ void BankSettleWithBonus(int survived,int endingBonus) {
     /* v6：结算统一走 WalletSettle */
     {
         int beforeBank = WalletBank();
+        P20LedgerState runAccount;
+        EconomyStateExport(&runAccount);
+        P20ShadowInput price={carryAtRunStart,WalletRun(),bankHistMax,WalletPreviewSettle(survived,profit),
+                              lastPerfMul,ExtractDepthMul(currentLevel),ContractExitMul(),SkillExtractMul(),survived};
+        P20ShadowResult shadow=EconomyPriceShadows(price);
+        /* Only A is the existing real settlement. B and C cannot call the wallet. */
         WalletSettle(survived,profit);
         WalletAddBank(endingBonus);
+        /* Sealed funds, if explicitly entrusted in an isolated P1 run, never
+         * counted as wallet/principal/profit. Consume them exactly once. */
+        int sealed=EconomySealClose(survived && Plan20PrototypeEnabled(P20_SEALED));
+        if(sealed>0)WalletAddBank(sealed);
+        if(!trainingMode)
+            TelemetryPlan20Settle(&runAccount,price,shadow,beforeBank,WalletBank(),endingBonus,sealed,
+                currentLevel,protocolRun.story?4:dailyMode?2:campaignMode?3:isEndlessRun?1:0,
+                protocolRun.role,CurrentRunThreatTier(),roomSeedUsed,runTime);
+        EconomyStateImport(NULL);
+        EconomyReceiptSet(runAccount.known && !trainingMode,runAccount.bankStart,price.actualBaseGain,sealed,
+                          ThreatTierRefundPercent(CurrentRunThreatTier()));
         lastRunKept=WalletBank()-beforeBank;
         /* v6 第 ⑲ 轮：**实测遥测** —— 每局结束写一行，
            玩几局之后就能算真实金币/局、真实时长，
@@ -1284,7 +1303,9 @@ void ActivateHubRow(void) {
          * ============================================================ */
 
         const SkillDef* d = &skillDefs[hubSelection];
-        if (skillRank[hubSelection] >= d->maxRank) {
+        if (!SkillCanEquipInProfile(hubSelection)) {
+            pickupMsg=Tr("RETIRED / NO PURCHASE", "已停用，无需购买");
+        } else if (skillRank[hubSelection] >= d->maxRank) {
             pickupMsg = Tr("ALREADY MAXED", "已满级");
         } else if (!(d->prereq < 0 || skillRank[d->prereq] > 0)) {
             pickupMsg = Tr("NEEDS THE NODE ABOVE", "需要先点亮上面的节点");

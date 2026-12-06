@@ -905,7 +905,7 @@ extern int eventBonus;       /* 本局累计的事件加分 */
 #define SKILL_PLAYER_COUNT 50   /* Includes ORIGIN; excludes the stable developer slot. */
 #define KEYSTONE_COUNT 8              /* 4 个分支 keystone + 4 个跨支 */
 #define SKILL_POINTS_FOR_KEYSTONE 5   /* 分支投入门槛（每列上限 7 点） */
-#define SKILL_TOTAL_COST 222200   /* +3 反击者（2600+3200+4500=10300）*/   /* 2026-11-08：+3 掠夺者（2600+3200+4500=10300）*/   /* 2026-11-06（A-2）：整体 ×1.3 抵消局内金币 +40%。按现表实算 = 160000。
+#define SKILL_TOTAL_COST 215700   /* +3 反击者（2600+3200+4500=10300）*/   /* 2026-11-08：+3 掠夺者（2600+3200+4500=10300）*/   /* 2026-11-06（A-2）：整体 ×1.3 抵消局内金币 +40%。按现表实算 = 160000。
                                     原来写 278,500，比实际多 104,000 → SkillsSelfTest 必然失败，
                                     而那个返回值又被 ui.c 的 (void)r 丢掉了，护栏装了没插电。 */
 #define SKILL_TOTAL_CORES 4   /* v6：按现表重算 */          /* 满树核心 */

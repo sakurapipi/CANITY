@@ -1,3 +1,5 @@
+#include "plan20_prototypes.h"
+#include "daily_candidate.h"
 #include "event_runtime.h"
 #include "protocol.h"
 #include "monster_evolution.h"
@@ -441,6 +443,16 @@ static void scavengerLeave(void) {
     {  hideStreak = 0; }
 }
 
+/* A successful once-per-run counter blocks this contact, not existing effects.
+ * Evaluate before the guard consumes a charge or any catch penalty is applied. */
+static int CounterRepelsCatch(void) {
+    if(counterKillUsed || !SkillCounterKillOwned())return 0;
+    counterKillUsed=1;floorSpotted=1;runSpotted=1;
+    AddShake(.30f,.20f);
+    pickupMsg=Tr("Counter: scavenger repelled.","绝境反制：已击退清道夫。");pickupMsgTimer=1.6f;uiDirty=1;
+    scavengerLeave();return 1;
+}
+
 static int ScavengerPreflight(float dt) {
     /* v2.4.98 EXIT_SPAWN_GUARD：玩家站在出口附近时不清道夫不出现 ——
        否则它会贴着脸生成，把正在选"继续/撤离"的玩家撞死。 */
@@ -482,7 +494,7 @@ static int ScavengerPreflight(float dt) {
                改成：给它一个 sideways 强推，靠 13 方向步进自己挤出来。 */
             int freed = 0;
             for (int t = 0; t < 8 && !freed; t++) {
-                float a = (float)(rand() % 6283) / 1000.0f;
+                float a = (float)(DailyCandidateSimRandom() % 6283) / 1000.0f;
                 float nx = scavenger.x + cosf(a) * 0.35f;
                 float ny = scavenger.y + sinf(a) * 0.35f;
                 if (!Blocked(nx, ny)) {
@@ -507,6 +519,7 @@ static int ScavengerPreflight(float dt) {
             int spot = scavenger.grabSpot;
 
             if (hiddenIn >= 0 && hiddenIn == spot) {
+                if(CounterRepelsCatch())return 0;
                 /* ---- (a) 玩家还在柜里：原样结算并把他踢出来 ---- */
                 /* v2.4.36：按当前理智的 20%~50% 扣，随金币和强度档成长 */
                 sanity -= ProtocolContactLoss(scavSanityLoss() * RunDamageTakenMul(),scavSanityLoss());
@@ -568,6 +581,7 @@ static int ScavengerEncounter(float d) {
         if (hiddenIn < 0) {
             float cdx = posX - scavenger.x, cdy = posY - scavenger.y;
             if (cdx * cdx + cdy * cdy < SCAV_CATCH_R * SCAV_CATCH_R) {
+                if(CounterRepelsCatch())return 0;
                 /* 理智：25 起，按层成长，封顶 50 */
                 float loss = SCAV_CATCH_SAN_MIN
                            + SCAV_CATCH_STEP * (float)(currentLevel > 0 ? currentLevel - 1 : 0)
@@ -585,7 +599,7 @@ static int ScavengerEncounter(float d) {
                 /* 减速 30% 持续 120 秒 —— 走现成的 FX_SLOW 通道，
                    game.c 里 slowMul = 1 - FxStrength(FX_SLOW) * 0.45f，
                    所以 0.30 / 0.45 ≈ 0.667 正好得到 30% 减速。 */
-                ApplyFx(FX_SLOW, SCAV_CATCH_SLOW / 0.45f, SCAV_CATCH_SLOW_T);
+                ApplyFx(FX_SLOW, SCAV_CATCH_SLOW / 0.45f, Plan20ScavSlowTime(SCAV_CATCH_SLOW_T));
 
                 AddHitFlash(0.80f);
                 AddShake(0.30f, 0.22f);
@@ -594,21 +608,6 @@ static int ScavengerEncounter(float d) {
                 (void)0; /* No encounter-toast timer. */
                 { 
                   floorSpotted = 1; runSpotted = 1; }
-                /* 第 9 轮「反杀」：每局一次，抓住你的瞬间把它打退 */
-                {
-
-
-                    if (SkillCounterKillOwned() && !counterKillUsed) {
-                        counterKillUsed = 1;
-                        sanity += loss;          /* 撤销这次掉理智 */
-                        if (sanity > 100.0f) sanity = 100.0f;
-                        (void)0; /* Enemy encounter narration removed. */
-                        (void)0; /* No encounter-toast timer. */
-                        AddShake(0.30f, 0.20f);
-                        scavengerLeave();
-                        return 0;
-                    }
-                }
                 scavengerLeave();      /* 抓完就走，进入 40 秒冷却 */
                 return 0;
             }
@@ -676,7 +675,7 @@ static void ScavengerMove(float dt) {
         scavenger.stepAcc += moved;
         if (scavenger.stepAcc >= 0.55f) {
             scavenger.stepAcc = 0.0f;
-            if ((rand() % 100) >= 5) {          /* 5% 跳过，节奏不机械 */
+            if ((DailyCandidateSimRandom() % 100) >= 5) {          /* 5% 跳过，节奏不机械 */
                 float dxp = scavenger.x - posX, dyp = scavenger.y - posY;
                 float dist = sqrtf(dxp * dxp + dyp * dyp);
                 if (dist < 12.0f) {

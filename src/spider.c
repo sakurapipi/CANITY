@@ -1,3 +1,4 @@
+#include "daily_candidate.h"
 #include "world_api.h"
 #include "monster_evolution.h"
 #include "threat_tier.h"
@@ -84,8 +85,8 @@ float SpiderY(void)    { return s_spider.y; }
 /* 找一个离玩家不太近、可站立的格子 */
 static int SpawnCell(float* ox, float* oy) {
     for (int tries = 0; tries < 200; tries++) {
-        int x = 2 + rand() % (MAP_WIDTH - 4);
-        int y = 2 + rand() % (MAP_HEIGHT - 4);
+        int x = 2 + DailyCandidateSimRandom() % (MAP_WIDTH - 4);
+        int y = 2 + DailyCandidateSimRandom() % (MAP_HEIGHT - 4);
         if (worldMap[y][x]) continue;
         float d2 = Dist2((float)x + 0.5f, (float)y + 0.5f, posX, posY);
         /* 距离 > 6 格才算"潜伏点"，避免一进门就贴脸 */
@@ -103,7 +104,7 @@ int SpiderTrySpawn(int level) {
     {
         int chance = MonsterFloorChance(SPAWN_SPIDER,level);
         if (chance > SPIDER_APPEAR_CAP) chance = SPIDER_APPEAR_CAP;
-        if (rand() % 100 >= chance) return 0;
+        if (DailyCandidateSimRandom() % 100 >= chance) return 0;
     }
     float x, y;
     if (!SpawnCell(&x, &y)) return 0;
@@ -119,8 +120,8 @@ int SpiderTrySpawn(int level) {
 static void PickWander(void) {
     int cx = (int)s_spider.x, cy = (int)s_spider.y;
     for (int t = 0; t < 24; t++) {
-        int nx = cx + (rand() % 9) - 4;
-        int ny = cy + (rand() % 9) - 4;
+        int nx = cx + (DailyCandidateSimRandom() % 9) - 4;
+        int ny = cy + (DailyCandidateSimRandom() % 9) - 4;
         if (nx < 1 || ny < 1 || nx >= MAP_WIDTH - 1 || ny >= MAP_HEIGHT - 1) continue;
         if (worldMap[ny][nx]) continue;
         s_spider.tx = (float)nx + 0.5f;
@@ -166,8 +167,8 @@ void SpiderDebugPlace(float x, float y) {
  * ================================================================ */
 int SpiderSpawnNearPlayer(void) {
     for (int tries = 0; tries < 200; tries++) {
-        float d = 3.0f + (float)(rand() % 3);
-        float ang = (float)(rand() % 63) * 0.1f;
+        float d = 3.0f + (float)(DailyCandidateSimRandom() % 3);
+        float ang = (float)(DailyCandidateSimRandom() % 63) * 0.1f;
         float cx = posX + cosf(ang) * d;
         float cy = posY + sinf(ang) * d;
         int mx = (int)cx, my = (int)cy;
@@ -249,12 +250,10 @@ void SpiderTick(float dt) {
                **绝不**再排队等下一次。 */
             /* 第 5 轮：这是现在唯一的"限时按键"事件，难度也要作用于它
                （轻松 ×1.6 窗口，硬核 ×0.75） */
-            /* 第 9 轮「挣脱」：窗口 ×1.5（反击者流派） */
+            /* BREAK FREE increases progress per press, not time under control. */
             float webWin = SPIDER_WEB_WINDOW * DiffQteWindowMul();
-            { 
-              if (SkillCounterFreeOwned()) webWin *= 1.5f; }
-            if (ControlBeginTimed(CTRL_SPIDER_WEB, webWin,
-                                  SPIDER_WEB_REDUCE,
+            float perPress = SPIDER_WEB_REDUCE * (SkillCounterFreeOwned() ? 1.5f : 1.0f);
+            if (ControlBeginTimed(CTRL_SPIDER_WEB, webWin, perPress,
                                   SPIDER_WEB_MIN)) {
                 BestiaryMarkCaught(BST_ID_SPIDER);
                 PlaySfx(SFX_GLUE, 0.9f);

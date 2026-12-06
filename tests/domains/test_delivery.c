@@ -75,6 +75,13 @@ void TestSuite_existing_save(void){
     char target[MAX_PATH];SavePathForSlot(0,0,target,sizeof(target));
     CHECK(fixture_copy(source,target),"user-save probe copies into isolated test data");
     int pending=LoadSettings();
+    if(!pending && g_saveError==SAVE_ERR_CANDIDATE){
+        CHECK(!SaveHasPendingRun(),"old in-flight run remains on v2.5 rather than adopting new rules");
+        unsigned char a[65536],b[65536];long n=SaveBackendRead(source,a,sizeof a);
+        SaveGame();
+        CHECK(n>0 && SaveBackendRead(target,b,sizeof b)==n && !memcmp(a,b,(size_t)n),"refused run remains byte-identical");
+        puts("EXISTING SAVE: legacy run safely deferred to original EXE");return;
+    }
     CHECK(SaveTestBlob()->magic==SAVE_MAGIC && SaveTestBlob()->version==SAVE_VERSION,"existing user save migrates to the current format");
     if(pending){ContinueRun();CHECK(currentState==STATE_PLAYING,"existing progress resumes");CHECK(posX>0 && posY>0 && posX<MAP_WIDTH && posY<MAP_HEIGHT,"existing player position remains bounded");}
     printf("EXISTING SAVE: pending=%d level=%d version=%d\n",pending,currentLevel,SaveTestBlob()->version);

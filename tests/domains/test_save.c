@@ -10,6 +10,29 @@
 #include "throwing.h"
 #include <stddef.h>
 
+/* Produce a synthetic *hub* variant without touching the checked-in source.
+   Retain every other byte and recompute the envelope checksum when present. */
+static int fixture_hub_copy(const char *src,const char *dst) {
+    unsigned char data[65536];
+    int n=(int)SaveBackendRead(src,data,sizeof data);
+    if(n<80)return 0;
+    void *blob=data;int bytes=n;SaveEnvelope h;memcpy(&h,data,sizeof h);
+    if(h.magic==SAVE_ENVELOPE_MAGIC) {
+        const void *body=NULL;
+        if(!SaveContainerFind(data+sizeof h,n-(int)sizeof h,SC_LEGACY29,&body,&bytes))return 0;
+        blob=(void *)body;
+    }
+    if(bytes<(int)offsetof(SaveBlob,hasRun)+4)return 0;
+    memset((char*)blob+offsetof(SaveBlob,hasRun),0,4);
+    if(h.magic==SAVE_ENVELOPE_MAGIC){
+        SaveEnvelopeSeal(&h,data+sizeof h,n-(int)sizeof h,h.stamp);memcpy(data,&h,sizeof h);
+    }
+    return SaveBackendWrite(dst,data,(size_t)n)==0;
+}
+static int same_files(const char *a,const char *b){
+    unsigned char x[65536],y[65536];int n=(int)SaveBackendRead(a,x,sizeof x);
+    return n>0 && SaveBackendRead(b,y,sizeof y)==n && !memcmp(x,y,(size_t)n);
+}
 static void test_legacy_fixture_one(const char* file, int oldVer, int wantPayload,
                                     int* ok, int* total) {
     extern const char* SavePathForSlot(int, int, char*, size_t);
@@ -27,8 +50,13 @@ static void test_legacy_fixture_one(const char* file, int oldVer, int wantPayloa
         return;
     }
 
-    loaded = LoadSettings();
-    if (!loaded) {
+    loaded=LoadSettings();
+    CHECK(!loaded && g_saveError==SAVE_ERR_CANDIDATE,"legacy in-flight is refused before gameplay");
+    SaveGame();
+    CHECK(same_files(src,dst),"attempted autosave never touches legacy in-flight bytes");
+    CHECK(fixture_hub_copy(src,dst),"create a settled-profile fixture in the isolated directory");
+    loaded=LoadSettings();
+    if (loaded || g_saveError || SaveTestBlob()->migratedFromV47!=(unsigned)oldVer) {
         fprintf(stderr, "  [fixture] %-20s 读档被拒\n", file);
         return;
     }
@@ -45,11 +73,9 @@ static void test_legacy_fixture_one(const char* file, int oldVer, int wantPayloa
         }
     }
 
-    ContinueRun();
-
-    if (currentLevel != 3) same = 0;
-    if (fabsf(sanity - 61.5f) >= 0.5f) same = 0;
-    if (fabsf(posX - 12.5f) >= 0.05f || fabsf(posY - 9.5f) >= 0.05f) same = 0;
+    const SaveBlob *m=SaveTestBlob();
+    if (m->level!=3 || fabsf(m->sanity-61.5f)>=.5f ||
+        fabsf(m->posX-12.5f)>=.05f || fabsf(m->posY-9.5f)>=.05f) same=0;
 
     /* 迁移前必须留下原件：<存档>.v<旧版本>.bak。
        这条比"读出来对"更基础 —— 读错还能回滚，没备份就只能认栽。 */
@@ -63,7 +89,7 @@ static void test_legacy_fixture_one(const char* file, int oldVer, int wantPayloa
     }
 
     fprintf(stderr, "  [fixture] %-20s %s  level=%d sanity=%.1f pos=(%.1f,%.1f)\n",
-            file, same ? "OK  " : "错位", currentLevel, sanity, posX, posY);
+            file, same ? "OK  " : "错位", m->level, m->sanity, m->posX, m->posY);
     if (same) ++(*ok);
 }
 
@@ -289,7 +315,7 @@ static void test_v33_save_is_accepted(void) {
         /* 必须标成"有进行中的对局"，否则 LoadSettings 读成功之后
            会按"没有可继续的存档"返回 0 —— 那是另一条退出路径，
            会让这条用例看起来像"v33 被版本校验拒了"。 */
-        b.hasRun = 1;
+        b.hasRun = 0;
         b.flares  = 7;                /* 用来证明"前缀字段没丢" */
         b.bankGoldSave = 4242;
         b.echoBolts = 9;              /* 老档里这几个字段**不存在**，填垃圾值 */
@@ -328,13 +354,13 @@ static void test_v33_save_is_accepted(void) {
     }
 
     echoBolts = decoys = phaseBeacons = jumperSpawnedRun = -1;
-    CHECK(LoadSettings(), "a v33 save must NOT be rejected by the version gate");
+    CHECK(!LoadSettings() && !g_saveError && SaveTestBlob()->migratedFromV47==33, "a v33 save must NOT be rejected by the version gate");
     /* LoadSettings 只把数据填进 g_save；全局变量是在 ContinueRun 里灌回来的。
        不调这一步，断言检查的还是测试自己设的 -1。 */
     ContinueRun();
 
     /* 尾部四项在老档里不存在 → 必须是 0，而不是垃圾值 */
-    CHECK(echoBolts == 0 && decoys == 0 && phaseBeacons == 0 && jumperSpawnedRun == 0,
+    CHECK(SaveTestBlob()->echoBolts == 0 && SaveTestBlob()->decoys == 0 && SaveTestBlob()->phaseBeacons == 0 && SaveTestBlob()->jumperSpawnedRun == 0,
           "fields appended in v34 must read as 0 from a v33 save");
     /* 前缀字段必须原样保留 */
     {
@@ -391,7 +417,7 @@ static void test_wallet_save(void) {
         cur.bankGoldSave = 4567;
         cur.bankHistMaxSave = 8000;
         cur.skillRank[1] = 1;
-        cur.hasRun = 1;
+        cur.hasRun = 0;
         /* 地图里放点可辨认的内容，用来验证"逐格重排"真的对 */
         cur.worldMap[1][1] = 0;
         cur.worldMap[5][7] = 0;
@@ -459,12 +485,12 @@ static void test_wallet_save(void) {
         char path[MAX_PATH];
         for (int slot = 0; slot < 3; slot++) {
             char p3[MAX_PATH];
-            snprintf(p3, sizeof(p3), "%s\\canity%d.sav", dir, slot);
+            snprintf(p3, sizeof(p3), "%s\\canity-p20-%d.sav", dir, slot);
             remove(p3);
-            snprintf(p3, sizeof(p3), "%s\\canity%d.sav.bak", dir, slot);
+            snprintf(p3, sizeof(p3), "%s\\canity-p20-%d.sav.bak", dir, slot);
             remove(p3);
         }
-        snprintf(path, sizeof(path), "%s\\canity0.sav", dir);
+        snprintf(path, sizeof(path), "%s\\canity-p20-0.sav", dir);
         FILE* f = fopen(path, "wb");
         CHECK(f != NULL, "create isolated v25 fixture");
         CHECK(fwrite(legacy, 1, w, f) == w, "write the whole v25 fixture");
@@ -473,7 +499,7 @@ static void test_wallet_save(void) {
         CHECK(sizeof(SaveBlob) > w,
               "the legacy fixture must be shorter than the current struct");
     }
-    CHECK(LoadSettings(), "legacy v25 save must still load");
+    CHECK(!LoadSettings() && !g_saveError && SaveTestBlob()->migratedFromV47==25, "v25 hub stays readable");
     CHECK(bankGold == 4567 && skillRank[1] == 1,
           "v25 migration keeps bank and skill progress");
     /* 地图逐格重排必须对：这三格是空地，其余边缘必须是墙 */
@@ -755,7 +781,7 @@ static void test_v37_prefix_is_migrated_to_current(void) {
     runInProgress = 1;
     SaveGame();
     SaveBlob legacy = *SaveTestBlob();
-    legacy.version = 37;
+    legacy.version = 37; legacy.hasRun=0;
     legacy.archetypeRanks[0] = 1;
     legacy.musicVolume = 0.65f;
     int written = 0;
@@ -770,7 +796,7 @@ static void test_v37_prefix_is_migrated_to_current(void) {
         written += ok;
     }
     CHECK(written > 0, "v37 migration fixture must be written");
-    CHECK(LoadSettings(), "the true v37 prefix must remain loadable");
+    CHECK(!LoadSettings() && !g_saveError && SaveTestBlob()->migratedFromV47==37, "v37 hub prefix migrates");
     CHECK(SaveTestBlob()->version == SAVE_VERSION, "v37 must be promoted without archiving a supported save");
     CHECK(skillRank[SK_GHOST_BREATH] == 1, "v37 archetype ranks keep their original slots");
     CHECK(fabsf(SaveTestBlob()->musicVolume - 0.65f) < 0.0001f, "migration keeps independent music volume");
@@ -787,9 +813,10 @@ static void test_append_only_migration_contract_files(void){
         char source[128],target[MAX_PATH],backup[MAX_PATH+32];
         snprintf(source,sizeof(source),"tests/fixtures/saves/synthetic_v%d.sav",version);
         SavePathForSlot(0,0,target,sizeof(target));
-        CHECK(fixture_copy(source,target),"synthetic migration contract exists");
+        CHECK(fixture_hub_copy(source,target),"synthetic hub migration contract exists");
+        unsigned char before[65536];long z=SaveBackendRead(target,before,sizeof before);
         SaveTestClearReadOnly();g_saveSlot=0;trainingMode=0;runInProgress=0;currentState=STATE_MAIN_MENU;
-        CHECK(LoadSettings(),"each v35-v43 prefix migrates with progress intact");
+        CHECK(!LoadSettings() && !g_saveError && SaveTestBlob()->migratedFromV47==(unsigned)version,"v35-v43 hub migration commits");
         const SaveBlob* blob=SaveTestBlob();
         CHECK(blob->version==SAVE_VERSION && blob->level==3,"migration promotes version without losing level");
         CHECK(blob->resIndex==1 && blob->scale==1,"migration preserves explicit display choices");
@@ -797,11 +824,11 @@ static void test_append_only_migration_contract_files(void){
         snprintf(backup,sizeof(backup),"%s.v%d.bak",target,version);
         unsigned char old[65536],copy[65536];
         long n=SaveBackendRead(source,old,sizeof(old)),m=SaveBackendRead(backup,copy,sizeof(copy));
-        CHECK(n>0 && n==m && !memcmp(old,copy,(size_t)n),"migration retains byte-identical original backup");
+        CHECK(n>0 && z==m && !memcmp(before,copy,(size_t)m),"migration retains byte-identical imported hub backup");
         if(version<40)CHECK(blob->commonSkillRanks[0]==0,"missing newer ranks default to zero");
         SaveGame();
         CHECK(g_saveState==1,"migrated progress can be saved in the new format");
-        CHECK(LoadSettings(),"migrated save can be loaded again");
+        CHECK(!LoadSettings() && !g_saveError && SaveTestBlob()->migratedFromV47==(unsigned)version,"migrated hub reopens");
         CHECK(SaveTestBlob()->resIndex==1 && SaveTestBlob()->scale==1,"display choices survive a second round trip");
     }
     CHECK(SaveBackendPreserveVersion("tests/fixtures/saves/does-not-exist.sav",37)!=0,
@@ -869,13 +896,13 @@ static void test_historical_v31_v32_layouts(void){
         snprintf(source,sizeof(source),"tests/fixtures/saves/layout_contract_v%d.sav",version);
         g_saveSlot=0;trainingMode=0;runInProgress=0;currentState=STATE_MAIN_MENU;
         SavePathForSlot(0,0,target,sizeof(target));snprintf(backup,sizeof(backup),"%s.bak",target);remove(backup);
-        CHECK(fixture_copy(source,target),"historical-header layout contract copied");
-        SaveTestClearReadOnly();CHECK(LoadSettings(),"v31 and v32 layouts migrate with a resumable run");
+        CHECK(fixture_hub_copy(source,target),"historical-header hub layout contract copied");
+        SaveTestClearReadOnly();CHECK(!LoadSettings() && !g_saveError && SaveTestBlob()->migratedFromV47==(unsigned)version,"v31 and v32 settled profiles migrate");
         CHECK(SaveTestBlob()->version==SAVE_VERSION,"historical-header layout promotes to current save format");
         CHECK(fabsf(musicVolumeF-.65f)<.001f && SaveTestBlob()->dynamicRes==0 && gameCleared==1,"post-repack presence flags preserve music display and completion settings");
         ContinueRun();
-        CHECK(currentLevel==3 && containerCount==2 && fabsf(containers[0].x-8.5f)<.01f,"v31 container expansion preserves map and container positions");
-        CHECK(fabsf(posX-3.5f)<.01f && fabsf(posY-3.5f)<.01f,"historical map coordinates survive migration");
+        CHECK(SaveTestBlob()->level==3 && SaveTestBlob()->nContainers==2 && fabsf(SaveTestBlob()->cont[0].x-8.5f)<.01f,"v31 container expansion preserves map and container positions");
+        CHECK(fabsf(SaveTestBlob()->posX-3.5f)<.01f && fabsf(SaveTestBlob()->posY-3.5f)<.01f,"historical map coordinates survive migration");
     }
 }
 /* 2.4.6-RC deletion and bounded-diagnostics regressions. */
@@ -1059,7 +1086,7 @@ static void test_protected_event_schema_and_retired_story(void) {
     snprintf(archive,sizeof archive,"%s.retired-story.bak",path);
     SaveBlob blob=*SaveTestBlob();
     blob.magic=SAVE_MAGIC;blob.version=SAVE_VERSION;blob.saveSlot=0;blob.hasRun=1;
-    blob.level=7;blob.protocolRunSave.story=7;blob.protocolRunSave.flags=0;
+    blob.level=7;RoleRuntimeCapture(&blob.candidateRun.role);blob.candidateRun.role.floor=7;blob.candidateRun.role.roomSeed=blob.roomSeed;blob.candidateRun.role.role=blob.protocolRunSave.role;blob.protocolRunSave.story=7;blob.protocolRunSave.flags=0;
     blob.bankGoldSave=3210;
     unsigned char *original=NULL;
     int n=SaveTestSerialize(&blob,&original);
@@ -1079,7 +1106,7 @@ static void test_protected_event_schema_and_retired_story(void) {
     CHECK(SaveBackendWrite(backup,original,(size_t)n)==0 &&
           PlatSetFileTime(backup,PlatFileTime(path)+60)==0,"old story can be the newer backup");
     CHECK(!LoadSettings() && SaveRetiredStoryPending() &&
-          !strcmp(SaveRetiredStoryArchiveName(),"canity0.sav.retired-story.bak"),
+          !strcmp(SaveRetiredStoryArchiveName(),"canity-p20-0.sav.retired-story.bak"),
           "backup migration shows the real archive under the primary slot name");
     CHECK(SaveConfirmRetiredStory(),"migrating a backup preserves the current profile");
     free(copy);free(original);
@@ -1128,7 +1155,9 @@ static void test_protected_event_schema_and_retired_story(void) {
     SaveTestClearReadOnly();
 }
 
+void TestSuite_candidate_save(void);
 void TestSuite_save(void) {
+    TestSuite_candidate_save();
     test_full_chunk_capacity_and_schemas();
     test_rc246_delete_results();
     test_rc246_log_bound();

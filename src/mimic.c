@@ -1,3 +1,5 @@
+#include "plan20_prototypes.h"
+#include "daily_candidate.h"
 #include "event_runtime.h"
 #include "protocol.h"
 #include "monster_evolution.h"
@@ -68,7 +70,7 @@ void MimicTrySpawn(int level, int containerTotal) {
     if (mimicCount >= MIM_MAX) return;
 
     int pct = MonsterFloorChance(SPAWN_MIMIC,level);
-    if ((rand() % 100) >= pct) return;
+    if ((DailyCandidateSimRandom() % 100) >= pct) return;
 
     /* 挑一个普通空箱 */
     int cand[MAX_CONTAINERS];
@@ -82,7 +84,7 @@ void MimicTrySpawn(int level, int containerTotal) {
     }
     if (n <= 0) return;
 
-    int pick = cand[rand() % n];
+    int pick = cand[DailyCandidateSimRandom() % n];
     int slot = mimicCount++;
     Mimic* m = &mimics[slot];
     m->state        = MIM_DISGUISED;
@@ -90,7 +92,7 @@ void MimicTrySpawn(int level, int containerTotal) {
     m->y            = containers[pick].y;
     m->timer        = 0.0f;
     m->noiseT       = 0.0f;
-    m->breathPh     = (float)(rand() % 100) * 0.0628f;
+    m->breathPh     = (float)(DailyCandidateSimRandom() % 100) * 0.0628f;
     m->stun         = 0.0f;
     m->containerIdx = pick;
     m->marked       = 0;
@@ -275,6 +277,15 @@ void MimicTick(float dt) {
              * ============================================================ */
             float dx = posX - m->x, dy = posY - m->y;
             if (dx * dx + dy * dy < 2.6f * 2.6f) {
+                /* A fair, close-range tell on a natural breath, never an auto-reveal. */
+                float d2=dx*dx+dy*dy;
+                if(Plan20PrototypeEnabled(P20_MIMIC_CUE) && CurrentRunThreatTier()==0 &&
+                   hiddenIn<0 && pickupMsgTimer<=0 && d2>.01f &&
+                   -(dx*dirX+dy*dirY)>.6f*sqrtf(d2) && HasLOS(posX,posY,m->x,m->y) &&
+                   floorf(m->breathPh/6.2831853f)>floorf((m->breathPh-2.6f*dt)/6.2831853f)){
+                    AudioPlayWorld(SFX_GLASS,m->x,m->y,.26f,4,1);
+                    pickupMsg=Tr("The latch rises and falls with a breath.","锁扣随呼吸轻轻起落。");pickupMsgTimer=1.2f;uiDirty=1;
+                }
                 m->seenTimer++;
                 if (m->seenTimer == 90) {     /* 只提示一次 */
                     (void)0; /* Enemy encounter narration removed. */

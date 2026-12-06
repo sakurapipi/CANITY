@@ -25,6 +25,10 @@
 #include "state.h"
 #include "world_api.h"
 #include "wallet.h"
+#include "plan20_ledger.h"
+
+/* Mere transfers are not purchases or earned cash. */
+static int plan20Transferring;
 
 /* ---- 查询 ---- */
 
@@ -57,6 +61,7 @@ int WalletSpendRun(int n) {
     if (n == 0) return 1;
     if (carryGold < n) return 0;
     carryGold -= n;
+    EconomyNoteCashSpend(n);
     return 1;
 }
 
@@ -66,6 +71,7 @@ int WalletSpendBank(int n) {
     if (n == 0) return 1;
     if (bankGold < n) return 0;
     bankGold -= n;
+    if(!plan20Transferring)EconomyNoteBankSpend(n);
     return 1;
 }
 
@@ -75,6 +81,7 @@ void WalletAddRun(int n) {
 
     if (n <= 0) return;
     if (carryGold < 0) carryGold = 0;
+    if(!plan20Transferring)EconomyNoteCashGain(n > INT_MAX-carryGold ? INT_MAX-carryGold : n);
     carryGold = n > INT_MAX - carryGold ? INT_MAX : carryGold + n;
 }
 
@@ -94,6 +101,7 @@ int WalletStealRun(int n) {
     if (carryGold <= 0) return 0;
     if (n > carryGold) n = carryGold;
     carryGold -= n;
+    EconomyNoteCashTheft(n);
     return n;
 }
 
@@ -103,8 +111,12 @@ int WalletWithdraw(int n) {
     if (n <= 0) return 0;
     if (carryGold < 0) carryGold = 0;
     if (n > INT_MAX - carryGold) n = INT_MAX - carryGold;
-    if (n <= 0 || !WalletSpendBank(n)) return 0;
-    WalletAddRun(n);
+    if(n<=0)return 0;
+    plan20Transferring=1;
+    int ok=WalletSpendBank(n);
+    if(ok)WalletAddRun(n);
+    plan20Transferring=0;
+    if(!ok)return 0;
     return n;
 }
 

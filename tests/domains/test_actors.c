@@ -181,6 +181,16 @@ static void test_spider_bind_no_damage(void) {
     SpiderDebugPlace(posX + 0.4f, posY);
     CHECK(SpiderActive(), "the debug placement must activate the spider");
 
+    skillRank[SK_COUNTER_FREE]=1;
+    for(int i=0;i<200 && !ControlActive();i++)SpiderTick(.02f);
+    CHECK(ControlCurrent()==CTRL_SPIDER_WEB,"trained player is bound by this spider");
+    CHECK(fabsf(ControlTimeLeft()-5.0f)<.001f,"training must not lengthen the web's natural timer");
+    ControlPress();
+    CHECK(fabsf(ControlTimeLeft()-4.25f)<.001f,"trained struggle removes 0.75s instead of 0.5s");
+    for(int i=0;i<20;i++)ControlPress();
+    CHECK(fabsf(ControlTimeLeft()-SPIDER_WEB_MIN)<.001f,"trained struggle preserves minimum hold");
+    skillRank[SK_COUNTER_FREE]=0;
+    ControlReset();SpiderReset();SpiderDebugPlace(posX+.4f,posY);
     float san0 = sanity;
     int bound = 0;
     for (int i = 0; i < 200 && !bound; i++) {

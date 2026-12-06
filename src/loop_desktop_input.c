@@ -1,3 +1,4 @@
+#include "plan20_prototypes.h"
 #include "protocol.h"
 #include "tactical_tools.h"
 #include "threat_tier.h"
@@ -83,6 +84,7 @@ static void CancelPointerDrag(void) {
 }
 
 void LoopCancelTransientInput(void) {
+    Plan20CancelRescueQuote();
     CancelPointerDrag();
     if (mapHeld) {
         mapHeld = 0;
@@ -291,6 +293,7 @@ void CanityMenuAction(void) {
 }
 
 void CanityPauseToggle(void) {
+    Plan20CancelRescueQuote();
     if (currentState == STATE_PLAYING) {
 
         PauseGame();
@@ -308,6 +311,7 @@ void CanityToggleFlashlight(void) {
 }
 
 void CanityMouseWheel(int delta, int mx, int my) {
+    Plan20CancelRescueQuote();
     if (delta == 0) return;
     if (currentState == STATE_HELP) { HelpBookKey(delta>0?VK_UP:VK_DOWN); return; }
 
@@ -375,6 +379,7 @@ void CanityPointerCancel(void) {
     if(treeDragging)BenchDragEnd();
 }
 void CanityPointerDown(int x,int y) {
+    Plan20CancelRescueQuote();
     CanityPointerCancel();pointerActive=1;pointerX=x;pointerY=y;
     pointerState=currentState;pointerPage=shopPage;
 }
@@ -1284,6 +1289,7 @@ static int KeyPrepareInput(int* code, int repeat) {
 }
 
 int CanityKeyDown(int vk, int repeat) {
+    if(vk!=P20_RESCUE_KEY || currentState!=STATE_PLAYING || ProtocolCinematicActive())Plan20CancelRescueQuote();
     if (ProtocolCinematicActive()) {
         if (!repeat && (vk==VK_ESCAPE || vk==VK_RETURN || vk==VK_SPACE)) {
             ProtocolCinematicSkip();
@@ -1335,6 +1341,11 @@ int CanityKeyDown(int vk, int repeat) {
     if(currentState==STATE_SAFEHOUSE && vk==VK_F5) {if(!repeat)ShopRefresh();return 0;}
     if (KeyHandleGlobalShortcut(vk, repeat)) return 0;
     if (KeyHandleLock(vk)) return 0;
+    if (vk==P20_RESCUE_KEY && currentState==STATE_PLAYING) {
+        int bound=0;
+        for(int i=0;i<ACT_COUNT;++i)if(g_bindings[i]==vk){bound=1;break;}
+        if((!bound || keys[VK_SHIFT]) && Plan20RescuePress(PlatTicksMs(),repeat))return 0;
+    }
     if (KeyPrepareInput(&vk, repeat)) return 0;
     MenuKeyInput key = MenuKeyRead(vk, repeat);
     /* Select exactly one handler; state changes do not redispatch this key. */
@@ -1702,6 +1713,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
         case WM_ACTIVATE:
             uiDirty = 1;
             if (LOWORD(wParam) == WA_INACTIVE) {
+    Plan20CancelRescueQuote();
                 LoopClearInputEdges();
                 LoopCancelTransientInput();
                 if (currentState == STATE_PLAYING) { autoPaused = 1; PauseGame(); }
@@ -1718,6 +1730,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
             return 0;
 
         case WM_KILLFOCUS:
+    Plan20CancelRescueQuote();
             /* 按住 TAB 看图时切走窗口会收不到 KEYUP，这里兜底关掉 */
             LoopClearInputEdges();
             LoopCancelTransientInput();

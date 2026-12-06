@@ -91,6 +91,12 @@ def main():
         source = ROOT/relative
         if source.is_file():
             shutil.copy2(source, folder/source.name)
+    # Local candidate helpers only: no stock profile is implicitly converted.
+    helpers = ('run_plan20_trials.py', 'import_plan20_profile.py')
+    if all((ROOT/'tools'/name).is_file() for name in helpers):
+        (folder/'tools').mkdir()
+        for name in helpers:
+            shutil.copy2(ROOT/'tools'/name, folder/'tools'/name)
     compiler = os.environ.get('CANITY_GCC') or profile.get('configuration', {}).get('compiler', {}).get('path') or shutil.which('gcc')
     runtime = []
     strip = Path(compiler).resolve().parent/'strip.exe' if compiler else None
@@ -135,7 +141,7 @@ def main():
                    '默认 Lite 构建，必须保留 music/ 目录和随包 DLL。')
     instructions = (f'CANITY {game_version} — 存档格式 v{save_version}\n\n'
                     '完整解压后双击 canity.exe，无需 BAT 或 DAT。'+description+'\n'
-                    '直接运行默认使用 %LOCALAPPDATA%/CANITY/saves；尊重 CANITY_DATA_DIR。\n'
+                    '直接运行默认使用 %LOCALAPPDATA%/CanityPlan20/saves；尊重 CANITY_DATA_DIR。\n'
                     '可选的“开始游戏.bat”使用包内 saves/，与直接运行的默认位置不同。\n'
                     '升级前请备份自己的存档，不要用测试目录覆盖玩家数据。\n\n'
                     '网页及手机：通过 HTTP 打开 index.html，保留 index.js、index.wasm 和 music/。\n'

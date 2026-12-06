@@ -52,6 +52,9 @@
 #include "achievements.h"
 #include "telemetry.h"
 #include "daily.h"
+#include "daily_candidate.h"
+#include "plan20_ledger.h"
+#include "plan20_prototypes.h"
 #include "steam_zone.h"
 #include "music.h"
 #include "wallet.h"
@@ -128,6 +131,7 @@ void ResetRunModeFlags(void) {
 }
 
 static void InitializeRunEconomy(void) {
+    EconomyLedgerBegin(WalletBank());
     ThreatTierConfirmPlan();TacticalResetRun();DecoyResetFloor();
     ThreatReset();BenchResetRun();RunUpgReset();counterKillUsed=0;
     if(protocolRun.story){
@@ -328,7 +332,6 @@ void StartGame(void) {
     } else if (startMode == START_DAILY) {
         dailyMode = 1;
         dailySeed = (int)DailySeedToday();
-        srand((unsigned)dailySeed);
     } else if (startMode == START_CAMPAIGN) {
         campaignMode = 1;
         campaignStage = startStage;
@@ -340,7 +343,9 @@ void StartGame(void) {
         guideMode = 1;
     }
 
+    DailyCandidateBegin(dailyMode ? (uint32_t)dailySeed : 0u);
     ProtocolBegin(startMode==START_STORY, startMode==START_DAILY || startMode==START_GUIDE || (startMode==START_STORY && startStage==1));
+    Plan20PrototypeNewRun();
     if (startMode==START_TRAINING && startStage>=1 && startStage<=4)
         protocolRun.role=startStage-1;
     currentState = STATE_PLAYING;
@@ -364,7 +369,7 @@ void StartGame(void) {
      * ================================================================== */
     { 
 
-      if (RunRngState() == 0) RunRngSeed((unsigned int)time(NULL) ^ 0x5bf03635u); }
+      if (!dailyMode && RunRngState() == 0) RunRngSeed((unsigned int)time(NULL) ^ 0x5bf03635u); }
     {  ControlReset(); }   /* 2026-11-06：控制层按局清零 */
     {  SpiderReset(); }      /* 2026-11-06：蜘蛛按局清零 */
     {  FlareHealReset(); } /* 2026-11-06：每局/每层重置治疗预算 */

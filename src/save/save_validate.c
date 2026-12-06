@@ -26,7 +26,8 @@ static size_t MinimumBlobBytes(int version) {
     case 43: return offsetof(SaveBlob, collectorRunV44);
     case 44: return offsetof(SaveBlob, moneyBagPositionsV45);
     case 45: return offsetof(SaveBlob, pitchLook); /* Original v45 lacked this optional setting. */
-    case 46: return sizeof(SaveBlob);
+    case 46: return offsetof(SaveBlob,migratedFromV47);
+    case 47: return sizeof(SaveBlob);
     default: return SIZE_MAX;
     }
 }
@@ -107,7 +108,7 @@ int SaveValidateStatus(const void* bytes, size_t length) {
 }
 
 int SaveStatusProtected(int status) {
-    return status == SAVE_ERR_SCHEMA || status == SAVE_ERR_EVENT || status == SAVE_ERR_FUTURE_BLOB;
+    return status == SAVE_ERR_CANDIDATE || status == SAVE_ERR_SCHEMA || status == SAVE_ERR_EVENT || status == SAVE_ERR_FUTURE_BLOB;
 }
 
 int SaveValidateBytes(const void *bytes,size_t length) { return SaveValidateStatus(bytes,length)==1; }

@@ -1,4 +1,8 @@
 #include "decoy_runtime.h"
+#include "daily_candidate.h"
+#include "common.h"
+/* Scope legacy map draws to the day/ruleset floor stream on daily runs. */
+#define rand() DailyCandidateMapRandom()
 #include "protocol.h"
 #include "save.h"
 #include "evolution_art.h"
@@ -8,7 +12,6 @@
 /* Level generation owns its temporary workspace and private generation rules.
  * Keep stage order and random-number consumption unchanged during refactoring.
  */
-#include "common.h"
 #include "room_theme.h"
 #include "floor_routes.h"
 #include "map_topology.h"
@@ -1192,18 +1195,7 @@ static void SpawnFloorPopulation(void) {
     }
     /* Retired extras/bosses have no current catalog identity. */
 
-    if (SkillCartoUnlock()) {
-        if (breaker.active && breaker.x>0 && breaker.x<MAP_WIDTH && breaker.y>0 && breaker.y<MAP_HEIGHT)
-            explored[(int)breaker.y][(int)breaker.x]=1;
-        int nearest=-1;
-        float best=1e9f;
-        for(int i=0;i<hideSpotCount;i++) if (hideSpots[i].active && !hideSpots[i].broken) {
-            float d=Dist2(posX,posY,hideSpots[i].x,hideSpots[i].y);
-            if(d<best){best=d;nearest=i;}
-        }
-        if(nearest>=0)
-            explored[(int)hideSpots[nearest].y][(int)hideSpots[nearest].x]=1;
-    }
+
 }
 
 static void PlaceFloorBreaker(const LevelBuildWorkspace* work) {
@@ -1286,10 +1278,27 @@ static void PlaceFloorBreaker(const LevelBuildWorkspace* work) {
     }
 }
 
+static void RevealCartography(void) {
+    if (SkillCartoUnlock()) {
+        if (breaker.active && breaker.x>0 && breaker.x<MAP_WIDTH && breaker.y>0 && breaker.y<MAP_HEIGHT)
+            explored[(int)breaker.y][(int)breaker.x]=1;
+        int nearest=-1;
+        float best=1e9f;
+        for(int i=0;i<hideSpotCount;i++) if (hideSpots[i].active && !hideSpots[i].broken) {
+            float d=Dist2(posX,posY,hideSpots[i].x,hideSpots[i].y);
+            if(d<best){best=d;nearest=i;}
+        }
+        if(nearest>=0)
+            explored[(int)hideSpots[nearest].y][(int)hideSpots[nearest].x]=1;
+    }
+}
+
 void GenerateLevel(void) {
     static LevelBuildWorkspace work;
     if (protocolRun.story) currentLevel=protocolRun.story;
     int rebuild=s_collapseGen;
+    DailyCandidateSeedFloor(currentLevel,rebuild);
+    BalanceGhostReset();
     ResetFloorSystems();
     ProtocolFloorReset();
     echoScanT = 0;
@@ -1337,5 +1346,6 @@ void GenerateLevel(void) {
     RoomThemePlaceVault();
     EventPlaceFloor();
     EventActivateFloor();
+    RevealCartography(); /* Tiles must exist before we reveal them. */
     CollectorSpawnIfEligible();
 }

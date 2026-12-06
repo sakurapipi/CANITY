@@ -204,6 +204,8 @@ static void test_load_clamps_flags(void) {
     blob.magic = SAVE_MAGIC;
     blob.version = SAVE_VERSION;
     blob.hasRun = 1;
+    RoleRuntimeCapture(&blob.candidateRun.role);blob.level=blob.candidateRun.role.floor;
+    blob.roomSeed=blob.candidateRun.role.roomSeed;blob.protocolRunSave.role=blob.candidateRun.role.role;
     blob.dailyMode = -1;          /* 坏值：看起来像真 */
     blob.dailySeed = 12345;
     blob.campaignMode = 7;        /* 坏值：不是 0/1 */
@@ -216,12 +218,12 @@ static void test_load_clamps_flags(void) {
        如果别的用例留下了 canity1/2.sav，写的 canity0 根本不会被读。 */
     for (int slot = 0; slot < 3; slot++) {
         char p3[MAX_PATH];
-        snprintf(p3, sizeof(p3), "%s\\canity%d.sav", dir, slot);
+        snprintf(p3, sizeof(p3), "%s\\canity-p20-%d.sav", dir, slot);
         remove(p3);
-        snprintf(p3, sizeof(p3), "%s\\canity%d.sav.bak", dir, slot);
+        snprintf(p3, sizeof(p3), "%s\\canity-p20-%d.sav.bak", dir, slot);
         remove(p3);
     }
-    snprintf(path, sizeof(path), "%s\\canity0.sav", dir);
+    snprintf(path, sizeof(path), "%s\\canity-p20-0.sav", dir);
     FILE* f = fopen(path, "wb");
     CHECK(f != NULL, "create the corrupt-flag fixture");
     CHECK(fwrite(&blob, 1, sizeof(blob), f) == sizeof(blob), "write the corrupt-flag fixture");
@@ -245,7 +247,9 @@ static void test_load_clamps_flags(void) {
     }
 
     /* 正常值必须原样保留 —— 夹取不能把合法存档也改坏 */
-    blob.dailyMode = 1;
+    blob.dailyMode = 1;blob.dailySeed=20261207;
+    dailyMode=1;DailyCandidateBegin((uint32_t)blob.dailySeed);DailyCandidateSeedFloor(blob.level,0);
+    DailyCandidateCapture(&blob.candidateRun.daily);
     blob.campaignMode = 1;
     blob.campaignStage = 2;
     blob.seenMonsters = 0x5;
@@ -261,22 +265,69 @@ static void test_load_clamps_flags(void) {
     CHECK(bestiarySeen == 0x5, "a valid bestiary mask must be preserved exactly");
 }
 
+static void test_candidate_carto_fuses(void) {
+    clear_meta();LoopQueueStart(START_NORMAL,0);StartFreshTestRun();
+    skillRank[SK_CARTO]=1;runSkillMask=0;
+    for(int mode=0;mode<2;mode++)for(int floor=1;floor<=9;floor+=4){
+        int expected=2+floor/3,baselineCount=0;
+        for(int rank=0;rank<=1;rank++) {
+            isEndlessRun=mode;currentLevel=floor;skillRank[SK_FUSE_LESS]=rank;
+            GenerateLevel();
+            CHECK(breaker.active && explored[(int)breaker.y][(int)breaker.x],
+                  "Carto reveals the breaker actually placed on this floor");
+            int closest=-1;float best=1e9f;
+            for(int i=0;i<hideSpotCount;i++)if(hideSpots[i].active && !hideSpots[i].broken){
+                float x=hideSpots[i].x-posX,y=hideSpots[i].y-posY,d=x*x+y*y;
+                if(d<best){best=d;closest=i;}
+            }
+            if(closest>=0)CHECK(explored[(int)hideSpots[closest].y][(int)hideSpots[closest].x],
+                                "Carto reveals the nearest usable hiding place");
+            if(!rank){baselineCount=fusesNeeded;CHECK(fusesNeeded==expected,"untrained fuse curve matches floor");}
+            else CHECK(fusesNeeded==(mode?baselineCount:(baselineCount>2?baselineCount-1:2)),
+                       "Fuse Smith discounts classic once, never discounts Endless, minimum two");
+        }
+    }
+    isEndlessRun=0;clear_meta();
+}
+
 static void test_trees_shop(void) {
     clear_meta();LoopQueueStart(START_NORMAL,0);StartFreshTestRun();
     bankGold=1000000;activeKeystone=-1;
     CHECK(SkillsSelfTest()==0,"skill data costs, ranks and prerequisites validate");
     for(int i=0;i<SKILL_COUNT;++i) CHECK(skillDefs[i].name && skillDefs[i].maxRank>0,"all thirty skills have definitions");
-    int before=bankGold;CHECK(SkillBuy(0),"buy a permanent skill from bank");
+    int before=bankGold;
+    CHECK(skillDefs[SK_FUSE_LESS].maxRank==1 && SkillLegacyFuseRefund(0)==0 &&
+          SkillLegacyFuseRefund(1)==0 && SkillLegacyFuseRefund(2)==2600 &&
+          SkillLegacyFuseRefund(3)==6500 && SkillLegacyFuseRefund(-1)<0 && SkillLegacyFuseRefund(4)<0,
+          "raw fuse ranks have exact v46 refund amounts before clamping");
+    CHECK(skillDefs[SK_SILENTRUN].prereq==SK_GHOST_LAND,"normal sprint crown does not require a retired skill");
+    if(!SkillCanEquipInProfile(SK_GHOST_FORM)) {
+        CHECK(!SkillBuy(SK_GHOST_FORM) && before==bankGold,"a retired crown cannot debit a new player");
+        skillRank[SK_GHOST_FORM]=1;
+        CHECK(!SkillSwitchKeystone(SK_GHOST_FORM) && before==bankGold,"a retired crown cannot charge legacy owners to equip");
+        skillRank[SK_GHOST_FORM]=0;
+    }
+    {
+      unsigned saved=runSkillMask;
+      runSkillMask=0; float speed=RunSpeedMul(),damage=RunDamageTakenMul(),quiet=QuietSoleMul();
+      runSkillMask=1u<<IR_ARMOR;
+      CHECK(fabsf(RunDamageTakenMul()-.65f*damage)<.0001f && RunSpeedMul()==speed,"Thick Hide has one 35% reduction and no speed tax");
+      runSkillMask=1u<<IR_DUSTCOAT;
+      CHECK(QuietSoleMul()==quiet,"Dust Coat does not secretly dampen footsteps");
+      runSkillMask=saved;
+    }
+    CHECK(SkillBuy(0),"buy a permanent skill from bank");
     CHECK(bankGold==before-SkillCost(0)/2 || bankGold<before,"permanent purchase charges bank");
     int cost=skillDefs[0].cost[0], archived=g_achievements[29].unlocked;
     before=bankGold;SkillResetAll();CHECK(bankGold==before+cost && skillRank[0]==0 && skillRank[SK_ORIGIN]==1 && g_achievements[29].unlocked==archived,"meta reset refunds cost and preserves archived achievement state");
     bankGold=1000000;
     for(int pass=0;pass<30;++pass)for(int id=0;id<SKILL_COUNT;++id)if(SkillCanBuy(id))SkillBuy(id);
     /* 2026-11-08：硬编码 30 会随节点增加而假失败 —— 用 SKILL_COUNT */
-    CHECK(SkillNodesLit()==SKILL_PLAYER_COUNT,"every network node must be reachable/buyable");
+    int reachable=SKILL_PLAYER_COUNT-(SkillCanEquipInProfile(SK_GHOST_FORM)?0:1);
+    CHECK(SkillNodesLit()==reachable,"each non-retired node is reachable and purchasable");
     CHECK(activeKeystone>=0 && SkillIsPlayerFacing(activeKeystone) && skillDefs[activeKeystone].isKeystone,"a collected crown is the active choice across all three archetypes");
     int equipped=activeKeystone;CHECK(SkillSwitchKeystone(equipped==16?17:16),"owned capstones switch without losing purchases");
-    CHECK(SkillNodesLit()==SKILL_PLAYER_COUNT,"capstone switching preserves the collected tree");
+    CHECK(SkillNodesLit()==reachable,"capstone switching preserves the collected tree");
     clear_meta();
     for(int col=0;col<4;++col) {
         BenchResetRun();ThreatReset();carryGold=10000;
@@ -1063,6 +1114,7 @@ void TestSuite_progress(void) {
     test_double_reward_rounds();
     test_shop_full_bag_no_charge();
     test_load_clamps_flags();
+    test_candidate_carto_fuses();
     test_trees_shop();
     test_runs_and_layout();
     test_music();

@@ -51,6 +51,7 @@ extern int carryAtRunStart;
 #include "entity.h"
 #include "render.h"
 #include "skills.h"
+#include "plan20_prototypes.h"
 #include "bestiary.h"
 #include "lockbox.h"   /* v3.0：读档要关锁盘 */
 
@@ -102,11 +103,11 @@ static const char* SavePathCandSlot(int i, int slot, char* buf, size_t n) {
            才允许兜底；外部显式指定目录时它仍是权威，不能悄悄写到别处。 */
         const char* autoDir = getenv("CANITY_DATA_DIR_AUTO");
         if (!autoDir || !autoDir[0] || autoDir[0] == '0') {
-            snprintf(buf, n, "%s\\canity%d.sav", isolated, slot);
+            snprintf(buf, n, "%s\\canity-p20-%d.sav", isolated, slot);
             return buf;
         }
         if (i == 0) {
-            snprintf(buf, n, "%s\\canity%d.sav", isolated, slot);
+            snprintf(buf, n, "%s\\canity-p20-%d.sav", isolated, slot);
             return buf;
         }
         i -= 1;
@@ -117,24 +118,24 @@ static const char* SavePathCandSlot(int i, int slot, char* buf, size_t n) {
         PlatExeDir(buf, (int)n);
         {
             char fn[64];
-            snprintf(fn, sizeof(fn), "canity%d.sav", slot);
+            snprintf(fn, sizeof(fn), "canity-p20-%d.sav", slot);
             strncat(buf, fn, n - strlen(buf) - 1);
         }
         return buf;
     }
     const char* base = NULL;
     const char* sub = NULL;
-    if (i == 1)      { base = getenv("APPDATA");      sub = "Canity"; }
-    else if (i == 2) { base = getenv("LOCALAPPDATA"); sub = "Canity"; }
+    if (i == 1)      { base = getenv("APPDATA");      sub = "CanityPlan20"; }
+    else if (i == 2) { base = getenv("LOCALAPPDATA"); sub = "CanityPlan20"; }
     else if (i == 3) { base = getenv("TEMP");         sub = NULL;     }
     /* v3.0：**再补两条** —— 实测从某些启动方式下前四个候选全部返回
        ERROR_ACCESS_DENIED(5)，存档一次都没写成功（g_saveState=2）。
        Documents 和 TEMP 子目录是权限最稳的两个位置。 */
-    else if (i == 4) { base = getenv("USERPROFILE");  sub = "Documents\\Canity"; }
-    else if (i == 5) { base = getenv("TEMP");         sub = "Canity"; }
+    else if (i == 4) { base = getenv("USERPROFILE");  sub = "Documents\\CanityPlan20"; }
+    else if (i == 5) { base = getenv("TEMP");         sub = "CanityPlan20"; }
     /* RC4 起单 EXE 的默认落点（main.c 也会把它写进 CANITY_DATA_DIR）。
        这里显式保留一份，便于没有嵌入音乐资源、或环境变量被外部清掉的构建。 */
-    else             { base = getenv("LOCALAPPDATA"); sub = "Canity\\saves"; }
+    else             { base = getenv("LOCALAPPDATA"); sub = "CanityPlan20\\saves"; }
     if (!base || !*base) base = getenv("TEMP");
     if (!base || !*base) {
         size_t need = strlen(SAVE_FILE) + 1;
@@ -159,10 +160,10 @@ static const char* SavePathCandSlot(int i, int slot, char* buf, size_t n) {
                 PlatMakeDir(lvl1);
             }
         }
-        char suffix[32]; snprintf(suffix,sizeof(suffix),"\\canity%d.sav",slot);
+        char suffix[32]; snprintf(suffix,sizeof(suffix),"\\canity-p20-%d.sav",slot);
         if(strlen(dir)+strlen(suffix)<n) { strcpy(buf,dir); strcat(buf,suffix); }
     } else {
-        snprintf(buf, n, "%s\\canity%d.sav", base, slot);
+        snprintf(buf, n, "%s\\canity-p20-%d.sav", base, slot);
     }
     return buf;
 }
@@ -197,7 +198,7 @@ static FILE* SaveDiagOpen(const char* base, const char* child, size_t messageByt
     if (child && child[0]) PlatMakeDir(dir);
     size_t length = strlen(dir);
     int separator = length && dir[length - 1] != '/' && dir[length - 1] != '\\';
-    n = snprintf(path, sizeof(path), "%s%scanity_save.log", dir, separator ? "/" : "");
+    n = snprintf(path, sizeof(path), "%s%scanity_plan20_save.log", dir, separator ? "/" : "");
     if (n < 0 || (size_t)n >= sizeof(path)) return NULL;
     FILE* file = fopen(path, "a+b");
     if (!file) return NULL;
@@ -231,7 +232,7 @@ void SaveDiag(const char* fmt, ...) {
     PlatExeDir(exe, sizeof(exe));
     const char* bases[] = { getenv("CANITY_DATA_DIR"), exe,
         getenv("LOCALAPPDATA"), getenv("APPDATA"), getenv("TEMP") };
-    const char* children[] = { "", "", "CANITY", "CANITY", "CANITY" };
+    const char* children[] = { "", "", "CanityPlan20", "CanityPlan20", "CanityPlan20" };
     g_saveLogPath[0] = 0;
     for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]); i++) {
         FILE* file = SaveDiagOpen(bases[i], children[i], strlen(line));
@@ -640,14 +641,23 @@ static long ReadSaveFile(const char* path, SaveBlob* out) {
     return ret;
 }
 
-static int SavePathStatus(const char* path) {
+static int SavePathStatusVersion(const char* path,int *version) {
+    if(version)*version=0;
     unsigned char* data = malloc(SAVE_MAX_FILE_BYTES);
     if (!data) return 0;
     long length = ReadWholeFile(path, data, SAVE_MAX_FILE_BYTES);
     int valid = length > 0 ? SaveValidateStatus(data,(size_t)length) : 0;
+    if(valid==1 && version){
+        const void *body=data;int n=(int)length;unsigned magic;memcpy(&magic,data,4);
+        if(magic==SAVE_ENVELOPE_MAGIC){
+            if(!SaveContainerFind(data+sizeof(SaveEnvelope),(int)length-(int)sizeof(SaveEnvelope),SC_LEGACY29,&body,&n))n=0;
+        }
+        if(n>=8)memcpy(version,(const char*)body+4,4);
+    }
     free(data);
     return valid;
 }
+static int SavePathStatus(const char* path){return SavePathStatusVersion(path,NULL);}
 static void BackupSavePath(const char* path){
     if(SavePathStatus(path)!=1)return;
     char backup[MAX_PATH+16];snprintf(backup,sizeof(backup),"%s.bak",path);
@@ -818,10 +828,13 @@ static void RestoreSkillRanks(void) {
 }
 
 static void CaptureSaveWorld(void) {
+    uint64_t sourceVersion=g_save.migratedFromV47;
+    int refund=g_save.fuseRefundV47;
     int graduated=g_save.trainingGraduated;
     int legacyDynamicRes=g_save.dynamicRes;
     int archive[4];memcpy(archive,g_save.archivedJumperKnowledge,sizeof(archive));
     memset(&g_save, 0, sizeof(g_save));
+    g_save.migratedFromV47=sourceVersion;g_save.fuseRefundV47=refund;
     memcpy(g_save.archivedJumperKnowledge,archive,sizeof(archive));
     g_save.dynamicRes=legacyDynamicRes;
     g_save.trainingGraduated=graduated;g_save.runMadness=RoomThemeMadness();
@@ -850,6 +863,13 @@ static void CaptureSaveWorld(void) {
     g_save.bestLevel = bestLevel;
 
     g_save.hasRun = runInProgress;
+    if(runInProgress) {
+        RoleRuntimeCapture(&g_save.candidateRun.role);
+        DailyCandidateCapture(&g_save.candidateRun.daily);
+        PrototypeCapture(&g_save.candidateRun.trial);
+        EconomyStateExport(&g_save.candidateRun.ledger);
+        BalanceGhostCapture(g_save.candidateRun.ghost);
+    }
     g_save.level = currentLevel;
     g_save.sanity = sanity;
     g_save.battery = battery;
@@ -1277,6 +1297,7 @@ static void RestoreEvents(int fromCheckpoint) {
     }
 }
 
+static int CandidateRunValid(const SaveBlob *b);
 static void WriteSaveCandidates(void) {
     if(!CaptureEvolutionChunks()){g_saveState=2;g_saveError=SaveCarriedSchemasSupported()?SAVE_ERR_CAPACITY:SAVE_ERR_PAYLOAD;return;}
     if (!CaptureFloorRules() || !CaptureEvents() || (captureStoryEntry && !CaptureStoryEntry())) {
@@ -1390,9 +1411,11 @@ void SaveGame(void) {
      * 后果：玩家回主菜单改个设置再 Continue，房间会重新生成、
      *       已用舱门复位、三类投掷物与爆脸怪计数清零。
      * ================================================================ */
-    enum { RUN_SPAN_COUNT = 5 };
+    enum { RUN_SPAN_COUNT = 6 };
     typedef struct { size_t off, len; } RunSpan;
     RunSpan runSpans[RUN_SPAN_COUNT];
+    runSpans[5].off=offsetof(SaveBlob,candidateRun);
+    runSpans[5].len=sizeof g_save.candidateRun;
     runSpans[0].off = offsetof(SaveBlob, hasRun);
     runSpans[0].len = offsetof(SaveBlob, hudDetail) - runSpans[0].off;
     runSpans[1].off = offsetof(SaveBlob, isEndlessRunSaved);
@@ -1439,6 +1462,9 @@ void SaveGame(void) {
         g_save.trainingGraduated=graduated;
     }
 
+    if(!CandidateRunValid(&g_save)){
+        g_save=prev;g_saveState=2;g_saveError=SAVE_ERR_CANDIDATE;return;
+    }
     WriteSaveCandidates();
 }
 
@@ -1461,6 +1487,7 @@ int SaveRetryStory(void) {
     memcpy(&g_save.hasRun,&entry.hasRun,offsetof(SaveBlob,hudDetail)-offsetof(SaveBlob,hasRun));
     memcpy(&g_save.roomSeed,&entry.roomSeed,offsetof(SaveBlob,rngVersion)+sizeof(int)-offsetof(SaveBlob,roomSeed));
     memcpy(&g_save.roomEventSpent,&entry.roomEventSpent,offsetof(SaveBlob,protocolProfileSave)-offsetof(SaveBlob,roomEventSpent));
+    g_save.candidateRun=entry.candidateRun;
     g_save.threatSave=entry.threatSave;
     g_save.isEndlessRunSaved=0;
     g_save.campaignMode=0;
@@ -1575,14 +1602,18 @@ static int ReadSettingsCandidate(LoadedSaveInfo* info) {
         int error = SaveBackendRecoverDelete(slot);
         if (error) { g_saveState = 2; g_saveError = error; s_saveReadOnly = 1; return 0; }
     }
-    char p[MAX_PATH],best[MAX_PATH]={0};double newest=-1;
+    char p[MAX_PATH],best[MAX_PATH]={0};double newest=-1;int unreadable=0;
     memset(&g_save,0,sizeof(g_save));
     if(forcedSaveSlot>=0)g_saveSlot=forcedSaveSlot;else FindNewestSaveSlot();
     for(int i=0;i<SAVE_CAND_COUNT;i++){
         SavePathCand(i,p,sizeof(p));
+        int primaryVersion=0;
         for(int backup=0;backup<2;backup++){
-            char path[MAX_PATH];if(backup){if(strlen(p)+4>=sizeof(path))continue;snprintf(path,sizeof(path),"%s.bak",p);}else snprintf(path,sizeof(path),"%s",p);
-            int status=SavePathStatus(path);
+            char path[MAX_PATH];if(backup){size_t k=strlen(p);if(k+4>=sizeof(path))continue;memcpy(path,p,k);memcpy(path+k,".bak",5);}else snprintf(path,sizeof(path),"%s",p);
+            int ver=0,status=SavePathStatusVersion(path,&ver);
+            if(!backup && status==1)primaryVersion=ver;
+            if(backup && status==1 && ver<SAVE_VERSION && primaryVersion==SAVE_VERSION)continue;
+            if(!status && PlatPathExists(path)!=0)unreadable=1;
             if(SaveStatusProtected(status)){
                 g_saveState=2;g_saveError=s_saveReadOnly=status;
                 SaveCarryClear();
@@ -1595,6 +1626,7 @@ static int ReadSettingsCandidate(LoadedSaveInfo* info) {
         }
     }
     if(!best[0]){
+        if(unreadable){g_saveState=2;g_saveError=s_saveReadOnly=SAVE_ERR_PAYLOAD;}
         if(PlatSystemLanguageZh())g_lang=LANG_ZH;
         return 0;
     }
@@ -1605,8 +1637,50 @@ static int ReadSettingsCandidate(LoadedSaveInfo* info) {
     return 1;
 }
 
+/* Fail closed even for later settings autosaves. No in-memory refund leaks. */
+static int CandidateRefuse(int error) {
+    memset(&g_save,0,sizeof g_save);
+    hasSave=0;g_saveState=2;g_saveError=error;s_saveReadOnly=error<0?error:SAVE_ERR_CANDIDATE;
+    return 0;
+}
+static int CandidateRunValid(const SaveBlob *b) {
+    if(!b->hasRun)return 1;
+    const float *g=b->candidateRun.ghost;
+    return RoleRuntimeValid(&b->candidateRun.role,b->protocolRunSave.role,b->level,b->roomSeed) &&
+      DailyCandidateValidate(&b->candidateRun.daily) &&
+      ((b->dailyMode==1)==(b->candidateRun.daily.rules!=0)) &&
+      (!b->candidateRun.daily.rules || (b->candidateRun.daily.day==(uint32_t)b->dailySeed && b->candidateRun.daily.floor==(uint32_t)b->level)) && PrototypeValidate(&b->candidateRun.trial) &&
+      EconomyStateValid(&b->candidateRun.ledger) &&
+      (!b->candidateRun.ledger.sealedFloor || (b->candidateRun.trial.mode==P20_SEALED && b->candidateRun.ledger.sealedFloor<=b->level)) &&
+      isfinite(g[0]) && g[0]>=0 && g[0]<=3 && isfinite(g[1]) && g[1]>=0 && g[1]<=2 &&
+      isfinite(g[2]) && g[2]>=0 && g[2]<=12 && (g[3]==0||g[3]==1) &&
+      !(g[2]>0&&(g[3]!=0||g[0]>0||g[1]>0)) && !(g[3]!=0&&(g[0]<3||g[1]>0)) && !(g[1]>0&&g[0]>0);
+}
+
+/* Rank, money and receipt live in the SAME atomically replaced envelope.
+   No separate success flag, temporary runtime credit, or original-file rename. */
+static int CommitCandidateProfile(LoadedSaveInfo *info,int source) {
+    int raw=g_save.skillRank[14],refund=SkillLegacyFuseRefund(raw);
+    if(refund<0||g_save.bankGoldSave<0||g_save.bankGoldSave>INT_MAX-refund)return CandidateRefuse(SAVE_ERR_CANDIDATE);
+    g_save.skillRank[14]=raw>0?1:0;
+    g_save.bankGoldSave+=refund;
+    if(g_save.bankGoldSave>g_save.bankHistMaxSave)g_save.bankHistMaxSave=g_save.bankGoldSave;
+    g_save.migratedFromV47=(uint64_t)source;g_save.fuseRefundV47=refund;
+    memset(&g_save.candidateRun,0,sizeof g_save.candidateRun);
+    char primary[MAX_PATH];snprintf(primary,sizeof primary,"%s",info->usedPath);
+    size_t len=strlen(primary);if(len>4&&!strcmp(primary+len-4,".bak"))primary[len-4]=0;
+    unsigned char *bytes=NULL;
+    int n=SaveFileBytes(&g_save,&bytes);
+    int err=n<=0?(n<0?n:SAVE_ERR_CANDIDATE):!SaveValidateBytes(bytes,(size_t)n)?SAVE_ERR_CANDIDATE:SaveBackendWrite(primary,bytes,(size_t)n);
+    free(bytes);
+    if(err)return CandidateRefuse(err);
+    return 1;
+}
 static int MigrateSettingsCandidate(LoadedSaveInfo* info) {
     int originalVersion=g_save.version;
+    if(originalVersion==SAVE_VERSION)return CandidateRunValid(&g_save)?1:CandidateRefuse(SAVE_ERR_CANDIDATE);
+    /* v2.5.0 keeps ownership of in-flight saves and their rules. */
+    if(originalVersion>=32 && originalVersion<SAVE_VERSION && g_save.hasRun)return CandidateRefuse(SAVE_ERR_CANDIDATE);
     if((originalVersion>=25 && originalVersion<=30) || (originalVersion>=31 && originalVersion<SAVE_VERSION)){
         int error=SaveBackendPreserveVersion(info->usedPath,originalVersion);
         if(error){g_saveState=2;g_saveError=error;s_saveReadOnly=1;return 0;}
@@ -1712,23 +1786,15 @@ static int MigrateSettingsCandidate(LoadedSaveInfo* info) {
     }
     /* v38 appends only mimic knowledge; the zero-filled tail preserves v37 reads. */
     /* Valid user display choices survive migration; normal validation clamps invalid values. */
-    if (g_save.version == 37 || g_save.version == 38 || g_save.version == 39 || g_save.version == 40 || g_save.version == 41 || g_save.version == 42 || g_save.version == 43 || g_save.version == 44 || g_save.version == 45) g_save.version = SAVE_VERSION;
+    if (g_save.version == 37 || g_save.version == 38 || g_save.version == 39 || g_save.version == 40 || g_save.version == 41 || g_save.version == 42 || g_save.version == 43 || g_save.version == 44 || g_save.version == 45 || g_save.version == 46) g_save.version = SAVE_VERSION;
     if(originalVersion>=25 && originalVersion<40){
         g_save.archivedJumperKnowledge[0]=(g_save.seenMonsters>>2)&1;
         for(int i=0;i<3;i++){g_save.archivedJumperKnowledge[i+1]=g_save.bestiaryKnowledge[i*6+2];g_save.bestiaryKnowledge[i*6+2]=0;}
         g_save.seenMonsters&=~(1<<2);
         /* A historical face-jumper encounter cannot unlock the new spider. */
     }
-    if (g_save.version != SAVE_VERSION) {
-        char oldp[MAX_PATH], arc[MAX_PATH + 24];   /* v3.0：留 ".v%d.bak" 的位置 */
-        SavePathCand(0, oldp, sizeof(oldp));
-        if (oldp[0]) {
-            snprintf(arc, sizeof(arc), "%s.v%d.bak", oldp, g_save.version);
-            PlatRenamePath(oldp, arc);
-        }
-        return 0;
-    }
-    return 1;
+    if(g_save.version!=SAVE_VERSION || g_save.hasRun)return CandidateRefuse(SAVE_ERR_CANDIDATE);
+    return CommitCandidateProfile(info,originalVersion);
 }
 
 static void ApplyLoadedSettings(const LoadedSaveInfo* info) {
@@ -2306,6 +2372,7 @@ static void ResumeRestoredRun(void) {
 }
 
 static void ContinueSavedRun(int fromCheckpoint) {
+    if(!CandidateRunValid(&g_save)){CandidateRefuse(SAVE_ERR_CANDIDATE);return;}
     if (!SaveCarriedSchemasSupported()) {
         g_saveState = 2;
         g_saveError = SAVE_ERR_SCHEMA;
@@ -2441,12 +2508,17 @@ static void ContinueSavedRun(int fromCheckpoint) {
     else if (CampaignFlashlightLocked()) flashlightOn=1;
     CalibResetRun();
     ShopRestoreServices(g_save.serviceUsesV42);RunEconomyRestore(g_save.rewardFloorV42,g_save.escapeRewardMaskV42,g_save.rhythmGoldV42);
+    RoleRuntimeApply(&g_save.candidateRun.role);
     int adjustedKeys=RestoreEvolutionChunks(0);
     if (g_save.protocolRunSave.threatRaw > 0) ThreatSet(protocolRun.threatRaw);
     sanity=isfinite(sanity)?fminf(SanityMax(),fmaxf(0,sanity)):SanityMax();
     battery=isfinite(battery)?fminf((float)BatteryMax(),fmaxf(0,battery)):(float)BatteryMax();
     stamina=isfinite(stamina)?fminf(StaminaMax(),fmaxf(0,stamina)):StaminaMax();
     ResumeRestoredRun();
+    PrototypeRestore(&g_save.candidateRun.trial);
+    EconomyStateImport(&g_save.candidateRun.ledger);
+    (void)BalanceGhostRestore(g_save.candidateRun.ghost);
+    DailyCandidateRestore(&g_save.candidateRun.daily);
     if (adjustedKeys) {
         UiShowActionError(Tr("Conflicting item shortcuts cleared. Rebind in inventory.",
                              "已清除冲突的道具快捷键，可在背包重新绑定。"));

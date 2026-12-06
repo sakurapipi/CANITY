@@ -12,6 +12,10 @@
 #include "map_rooms.h"
 #include "hatch.h"
 #include "relics.h"
+#include "role_runtime_save.h"
+#include "daily_candidate.h"
+#include "balance_prototype_save.h"
+#include "plan20_ledger.h"
 
 #define SAVE_MAGIC 0x43414E32u   /* "CAN2" */
 /* 存档**格式**版本。v5 在末尾追加了 HUD 详细度 / QTE 提示两个字段。
@@ -22,7 +26,7 @@
 /* v28: 末尾追加 Dynamic Res + 通关记录；v25/v26/v27 都按前缀迁移。
    v27 及更早的存档没有这两个字段，读档时按文件长度取默认值。 */
 /* v38 appends isolated mimic knowledge; all v37 field offsets stay unchanged. */
-#define SAVE_VERSION 46   /* v37: 末尾追加 ghostSkillRanks[4]（幽灵流派 4 个节点） */   /* v36（2026-11-08）：末尾追加 difficultyPlus1
+#define SAVE_VERSION 47   /* v37: 末尾追加 ghostSkillRanks[4]（幽灵流派 4 个节点） */   /* v36（2026-11-08）：末尾追加 difficultyPlus1
                            *   （0 = 老档 → 按标准难度；1/2/3 = 轻松/标准/硬核）
                            * v35：末尾追加 rngVersion（v34 及更早按旧 rand 序列重放）
                            * v34：末尾追加投掷物/信标/爆脸怪计数（v33 短档仍然可读） */
@@ -30,7 +34,7 @@
 #define SAVE_SLOTS   3   /* v2.0：3 个存档槽 */
 /* 测试时可以把存档路径换掉，避免覆盖玩家真正的存档 */
 #ifndef SAVE_FILE
-#define SAVE_FILE "canity.sav"
+#define SAVE_FILE "canity-p20-0.sav"
 int SaveAwardTrainingGraduation(void);
 
 int SaveAwardDailyClear(void);
@@ -53,6 +57,7 @@ extern char g_savePath[MAX_PATH];
 #define SAVE_ERR_CLOUD_CONFLICT (-4) /* Both snapshots preserved; user choice required. */
 #define SAVE_ERR_CLOUD_SYNC (-5)     /* Cloud transport/validation failure. */
 #define SAVE_ERR_CLOUD_BACKUP (-6)   /* Local snapshot could not be preserved. */
+#define SAVE_ERR_CANDIDATE (-13) /* Candidate state unsupported or import unsafe; never overwrite. */
 #define SAVE_ERR_FUTURE_BLOB (-12) /* SaveBlob requires a newer game. */
 #define SAVE_ERR_SCHEMA     (-9)   /* An extension needs a newer version. */
 #define SAVE_ERR_RETIRED_STORY (-11) /* Legacy playthrough is awaiting a safe migration. */
@@ -356,6 +361,16 @@ typedef struct {
     int pitchLook;
     ProtocolRun protocolRunSave;
     ProtocolProfile protocolProfileSave;
+    /* The aligned v47 trailer begins after the EXACT v46 struct, including padding. */
+    uint64_t migratedFromV47;
+    int fuseRefundV47;
+    struct {
+        RoleRuntimeWire role;
+        DailyCandidateWire daily;
+        PrototypeWire trial;
+        P20LedgerState ledger;
+        float ghost[4];
+    } candidateRun;
 } SaveBlob;
 
 /* ==================================================================

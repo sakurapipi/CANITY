@@ -1,0 +1,77 @@
+"""Copy a completed v2.5.0 Windows profile to a fresh candidate data directory.
+Usage: py tools/import_plan20_profile.py LEGACY_SAV EMPTY_CANDIDATE_DIR
+No source file is ever opened for writing; no in-flight rules are emulated.
+The candidate EXE verifies the input again and migrates on first open.
+"""
+import argparse
+import os
+from pathlib import Path
+import struct
+import tempfile
+
+MAX_BYTES = 16 * 1024 * 1024
+V46_BYTES = 18576
+def inspect_v46(data):
+    if not 8 <= len(data) <= MAX_BYTES:
+        raise ValueError("Invalid file length.")
+    if data[:4] == b"CSAV":
+        if len(data) < 32:
+            raise ValueError("Truncated envelope.")
+        _, version, _, checksum, length = struct.unpack_from("<5I", data)
+        payload = data[20:]
+        h = 2166136261
+        for byte in payload:
+            h = ((h ^ byte) * 16777619) & 0xffffffff
+        if version != 1 or length != len(payload) or h != checksum:
+            raise ValueError("Invalid envelope.")
+        layout, count, _ = struct.unpack_from("<III", payload)
+        offset = 12 + 8 * count
+        if layout != 1 or count < 1 or count > 64 or offset > length:
+            raise ValueError("Invalid chunk table.")
+        blob, seen = None, set()
+        for i in range(count):
+            tag, schema, size = struct.unpack_from("<HHI", payload, 12 + 8*i)
+            if tag in seen or offset + size > length:
+                raise ValueError("Invalid chunk.")
+            seen.add(tag)
+            if tag == 255:
+                if schema != 1: raise ValueError("Unsupported profile schema.")
+                blob = payload[offset:offset+size]
+            offset += size
+        if offset != length or blob is None: raise ValueError("Missing profile.")
+    else:
+        blob = data
+    if len(blob) != V46_BYTES or struct.unpack_from("<II", blob) != (0x43414E32,46):
+        raise ValueError("Expected a Windows v2.5.0 / v46 profile.")
+    if struct.unpack_from("<i",blob,76)[0] != 0:
+        raise ValueError("An in-flight run belongs to the original v2.5.0 EXE. Finish it there first.")
+    slot = struct.unpack_from("<i",blob,11744)[0]
+    if not 0 <= slot < 3: raise ValueError("Invalid slot.")
+    return slot
+
+def copy_profile(source, dest):
+    source,dest = Path(source).resolve(strict=True),Path(dest).resolve()
+    if dest == source.parent: raise ValueError("Choose a separate empty candidate data directory.")
+    with source.open("rb") as handle: data = handle.read(MAX_BYTES+1)
+    slot = inspect_v46(data)
+    dest.mkdir(parents=True,exist_ok=True)
+    if any(dest.iterdir()):raise ValueError("Candidate directory must be empty; nothing overwritten.")
+    target = dest / ("canity-p20-%d.sav" % slot)
+    # Atomic, no-clobber link on NTFS. Unsupported filesystem fails safely.
+    with tempfile.NamedTemporaryFile(dir=dest,prefix=".candidate-import-",delete=False) as f:
+        stage = Path(f.name)
+        try:
+            f.write(data); f.flush(); os.fsync(f.fileno())
+        except BaseException:
+            f.close();stage.unlink(missing_ok=True);raise
+    try:
+        os.link(stage,target)
+    finally:
+        stage.unlink(missing_ok=True)
+    return target
+if __name__ == "__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("legacy_sav");parser.add_argument("empty_candidate_dir")
+    a=parser.parse_args()
+    try: print("Copied; use this folder for CANITY_DATA_DIR:",copy_profile(a.legacy_sav,a.empty_candidate_dir).parent)
+    except (OSError,ValueError) as err: parser.exit(1,str(err)+"\n")

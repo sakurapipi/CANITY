@@ -1,3 +1,5 @@
+#include "plan20_prototypes.h"
+#include "daily_candidate.h"
 #include "event_runtime.h"
 #include "monster_evolution.h"
 #include "threat_tier.h"
@@ -419,7 +421,8 @@ float WardenSpeedNow(void)      { return WARDEN_SPEED; }
 float WardenChaseSpeedNow(void) { return WARDEN_CHASE_SPEED; }
 
 float WardenY(void)       { return warden.y; }
-int   WardenBlocking(void){ return warden.state == WD_BLOCK && warden.blockT > 0.0f; }
+static int TrialPassage(void){return CurrentRunThreatTier()==2 && Plan20WardenGap(warden.blockT);}
+int   WardenBlocking(void){ return warden.state == WD_BLOCK && warden.blockT > 0.0f && !TrialPassage(); }
 
 void WardenReset(void) {
     wdPBOK = 0;
@@ -650,7 +653,7 @@ static int WardenPreflight(float dt) {
          BLOCK  守在出口 → 你进出口范围 → 推回最远处（这是机制本体）
          CHASE  追上你   → **不传送**，只让你减速 40% 持续 4 秒
        这样它永远不会「堵住一条路」，只会「守住一个点」。 */
-    if (warden.state == WD_BLOCK) {
+    if (warden.state == WD_BLOCK && !TrialPassage()) {
         float tdx = posX - warden.x, tdy = posY - warden.y;
         if (tdx * tdx + tdy * tdy < WARDEN_TOUCH_R * WARDEN_TOUCH_R) {
             SendPlayerToStart();
@@ -686,11 +689,26 @@ static int WardenTickState(float dt) {
 
     /* ---------- 堵门：站在出口，计时 ---------- */
     case WD_BLOCK: {
+        float before=warden.blockT;
         warden.blockT -= dt;
+        if(CurrentRunThreatTier()==2 && Plan20PrototypeEnabled(P20_WARDEN_GAP) &&
+           hiddenIn<0 && Dist2(posX,posY,warden.x,warden.y)<100 &&
+           HasLOS(warden.x,warden.y,posX,posY)){
+            int open=before>7 && TrialPassage();
+            int tell=before>8.5f && warden.blockT<=8.5f && warden.blockT>7;
+            if(open || tell){
+                AudioPlayWorld(SFX_STEP,warden.x,warden.y,open?.65f:.35f,10,2);
+                if(pickupMsgTimer<=0 || open){
+                    pickupMsg=open?Tr("The warden steps aside: pass now.","守门人让开了，现在可通过。"):
+                                   Tr("The warden shifts its weight.","守门人在调整重心。");
+                    pickupMsgTimer=open?1.6f:1.1f;uiDirty=1;
+                }
+            }
+        }
 
         /* 玩家走进出口区域 → 送回起点 */
         float pdx = posX - exitX, pdy = posY - exitY;
-        if (!protocolRun.story && pdx * pdx + pdy * pdy < WARDEN_EXIT_R * WARDEN_EXIT_R) {
+        if (!protocolRun.story && !TrialPassage() && pdx * pdx + pdy * pdy < WARDEN_EXIT_R * WARDEN_EXIT_R) {
             SendPlayerToStart();
             (void)0; /* Enemy encounter narration removed. */
             (void)0; /* No encounter-toast timer. */
@@ -730,8 +748,12 @@ static int WardenTickState(float dt) {
     case WD_CHASE: {
         warden.stateT += dt;
         if (warden.stateT >= WARDEN_CHASE_TIME) {
-            /* 5 秒到了 → 失去视野，变白（没电形态），停 5 秒 */
-            warden.state = WD_LOST;
+            /* Stock 2.5.0 never assigns WD_RUSH. In the paired III test arms
+             * an evaded chase can lead to the same existing bounded blockade.
+             * Only the treatment opens its gap; all non-lab behavior is untouched. */
+            int pair=CurrentRunThreatTier()==2 &&
+                 (Plan20PrototypeEnabled(P20_WARDEN_GAP) || Plan20PrototypeEnabled(P20_WARDEN_CONTROL));
+            warden.state = pair && warden.blockCount<WARDEN_MAX_BLOCKS ? WD_RUSH : WD_LOST;
             warden.stateT = 0.0f;
             (void)0; /* Enemy encounter narration removed. */
             (void)0; /* No encounter-toast timer. */
@@ -990,8 +1012,8 @@ static int WardenSteerToTarget(float dt) {
             int tries;
             int ok = 0;
             for (tries = 0; tries < 24 && !ok; tries++) {
-                float ang = (float)((rand() % 360) * 3.14159265f / 180.0f);
-                float rad = 4.0f + (float)(rand() % 40) * 0.1f;   /* 4.0 ~ 7.9 格 */
+                float ang = (float)((DailyCandidateSimRandom() % 360) * 3.14159265f / 180.0f);
+                float rad = 4.0f + (float)(DailyCandidateSimRandom() % 40) * 0.1f;   /* 4.0 ~ 7.9 格 */
                 int nx = (int)(exitX + cosf(ang) * rad);
                 int ny = (int)(exitY + sinf(ang) * rad);
                 float tx2, ty2;

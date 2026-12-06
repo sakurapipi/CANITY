@@ -1,0 +1,105 @@
+/* Native gameplay tests; called from normal world suite. No account required. */
+#include "../test_common.h"
+#include "daily_candidate.h"
+#include "run_rewards.h"
+#include "player_api.h"
+#include "relics.h"
+#include "protocol.h"
+#include "loop_private.h"
+#include <limits.h>
+
+void TestCandidateDaily(void) {
+    const unsigned fixture=20261206u;
+    DailyCandidateWire a,b,want; unsigned next; int ma,lo,si;
+    CHECK(sizeof(DailyCandidateWire)==72,"daily wire has fixed 72-byte ABI");
+    CHECK(DailyCandidateKey(fixture,DAILY_DOMAIN_MAP,1,0)==0x4a93e5f5u,"map key golden");
+    CHECK(DailyCandidateKey(fixture,DAILY_DOMAIN_DRAFT,0,0)==0x76ed060fu,"draft key golden");
+    dailyMode=1; dailySeed=(int)fixture; currentState=STATE_PLAYING; DailyCandidateBegin(fixture);
+    CHECK(DailyCandidateDraftNext()==0x13bd2e39u,"xorshift golden first deal");
+    DailyCandidateSeedFloor(1,0);DailyCandidateCapture(&a);
+    CHECK(DailyCandidateValidate(&a),"fresh seeded state validates");
+    DailyCandidateMapRandom();DailyCandidateSimRandom();DailyCandidateLootRandom();
+    DailyCandidateCapture(&b);CHECK(a.draft==b.draft && a.map!=b.map && a.sim!=b.sim && a.loot!=b.loot,"independent streams");
+    DailyCandidateSeedFloor(1,1);DailyCandidateCapture(&b);
+    CHECK(b.map!=a.map && b.rebuild==1 && b.draft==a.draft,"rebuild salt, unchanged draft");
+    DailyCandidateRestore(&a);
+    ma=DailyCandidateMapRandom();lo=DailyCandidateLootRandom();si=DailyCandidateSimRandom();next=DailyCandidateDraftNext();
+    DailyCandidateRestore(&a);
+    for(int i=0;i<299;i++)(void)rand();
+    CHECK(ma==DailyCandidateMapRandom() && lo==DailyCandidateLootRandom() && si==DailyCandidateSimRandom() && next==DailyCandidateDraftNext(),"restored streams ignore cosmetic CRT draws");
+    b=a;b.day=20260230;CHECK(!DailyCandidateValidate(&b),"invalid day rejected");
+    b=a;b.draft=0;CHECK(!DailyCandidateValidate(&b),"zero daily stream rejected");
+    b=a;b.rules=99;CHECK(!DailyCandidateValidate(&b),"unknown ruleset rejected");
+
+    /* Real GenerateLevel/StartGame/RewardSchedule, not copied formulas. */
+    unsigned mapHash[2]={0},boxHash[2]={0};int cards[2][3];
+    for (int pass=0;pass<2;pass++){
+        srand(pass?923:11); RunRngSeed(pass?98765:2);
+        LoopQueueStart(START_DAILY,0); StartFreshTestRun();
+        CHECK(dailyMode && dailySeed==(int)DailySeedToday(),"new daily latches date");
+        currentLevel=6;
+        for(int i=0;i<(pass?59:3);i++)(void)rand();
+        GenerateLevel();
+        unsigned h=2166136261u;
+        for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++) h=(h^(unsigned)worldMap[y][x])*16777619u;
+        mapHash[pass]=h;h=2166136261u;
+        for(int i=0;i<containerCount;i++) {
+            const Container *c=&containers[i];
+            h=(h^(unsigned)(c->x*2))*16777619u;h=(h^(unsigned)(c->y*2))*16777619u;
+            h=(h^(unsigned)(c->content+1))*16777619u;h=(h^(unsigned)c->lockCode)*16777619u;
+        }
+        boxHash[pass]=h;
+        for(int i=0;i<(pass?81:2);i++)(void)DailyCandidateLootRandom();
+        RewardScheduleForLevel(6); DailyCandidateCapture(&a);
+        memcpy(cards[pass],a.options,sizeof cards[pass]);
+        CHECK(a.open && a.kind==1 && a.round==1 && a.total==2 && a.chained && DailyCandidateValidate(&a),"real F6 relic-then-card modal");
+    }
+    CHECK(mapHash[0]==mapHash[1],"same-day map after unrelated prior state");
+    CHECK(boxHash[0]==boxHash[1],"same-day generated box positions, contents and lock codes");
+    CHECK(!memcmp(cards[0],cards[1],sizeof cards[0]),"same offers despite different cosmetic and loot histories");
+    want=a; currentState=STATE_PLAYING;RewardResetPending();DailyCandidateRestore(&want); DailyCandidateCapture(&b);
+    CHECK(!memcmp(&want,&b,sizeof b),"wire resumes exact in-progress draft including selection");
+    /* Full v47 disk round-trip, not just the struct copy above. */
+    SaveGame();CHECK(g_saveState==1,"native F6 pending saved to isolated profile");
+    currentState=STATE_MAIN_MENU;runInProgress=0;DailyCandidateBegin(20261204u);RewardResetPending();
+    CHECK(LoadSettings(),"v47 pending-reward file accepted");ContinueRun();DailyCandidateCapture(&b);
+    CHECK(!memcmp(&want,&b,sizeof b) && currentState==STATE_SKILL_PICK,"disk resume preserves actual modal and RNG without redraw");
+    b=a; b.options[1]=b.options[0];CHECK(!DailyCandidateValidate(&b),"duplicate pending ID rejected");
+    b=a;b.round=2;CHECK(!DailyCandidateValidate(&b),"impossible chained state rejected");
+    b=a;b.selection=4;CHECK(!DailyCandidateValidate(&b),"invalid selected slot rejected");
+
+    int t=relicTotal;CloseSkillPick();DailyCandidateCapture(&b);
+    CHECK(relicTotal==t+1 && b.open && !b.kind && b.round==2 && b.total==2 && !b.chained,"restored first choice grants once and opens second");
+    currentState=STATE_MAIN_MENU;runInProgress=0;RewardResetPending();
+    CHECK(LoadSettings(),"first choice saved together with second pending offer");ContinueRun();
+    DailyCandidateCapture(&a); CHECK(!memcmp(&a,&b,sizeof a) && relicTotal==t+1,"reload after relic does not repay or reroll");
+    CloseSkillPick();int count=runSkillCount;
+    currentState=STATE_MAIN_MENU;runInProgress=0;CHECK(LoadSettings(),"completed draft persisted");ContinueRun();
+    CloseSkillPick();runInProgress=0;
+    CHECK(currentState==STATE_PLAYING && relicTotal==t+1 && runSkillCount==count,"redundant confirm cannot grant twice");
+    battery=(float)BatteryMax();sanity=SanityMax();stamina=StaminaMax();bottles=BottleCap();carryGold=0;
+    DailyCandidateCapture(&a);
+    CHECK(!RewardCandidateUsable(IR_BATTERYPACK) && !RewardCandidateUsable(IR_FIELDREPAIR) && !RewardCandidateUsable(IR_NERVESHOT) && !RewardCandidateUsable(IR_OILCAN),"capped recovery and penalty-only cards excluded");
+    CHECK(RewardCandidateUsable(IR_PACKRAT) && RewardCandidateUsable(IR_LIGHTFUSE),"mixed reward and future-only rules retained");
+    carryGold=INT_MAX; CHECK(!RewardCandidateUsable(IR_PACKRAT) && !RewardCandidateUsable(IR_SHARDBAG),"both mixed components saturated");
+    stamina-=1; CHECK(RewardCandidateUsable(IR_OILCAN),"remaining mixed benefit eligible");
+    battery-=1; sanity-=1;
+    CHECK(RewardCandidateUsable(IR_FIELDREPAIR) && RewardCandidateUsable(IR_NERVESHOT),"uncapped positive tradeoff eligible");
+    memset(monHunters,0,sizeof monHunters);memset(lightBeasts,0,sizeof lightBeasts);
+    memset(leeches,0,sizeof leeches);
+    CHECK(!RewardCandidateUsable(IR_TIMESTOP) && !RewardCandidateUsable(IR_STATICFIELD) && !RewardCandidateUsable(IR_MISDIRECT),"targetless instant controls excluded");
+    lightBeasts[1].active=1;CHECK(RewardCandidateUsable(IR_TIMESTOP),"second light-beast alone is a valid target");
+    Hunter0()->active=1; CHECK(RewardCandidateUsable(IR_TIMESTOP) && RewardCandidateUsable(IR_MISDIRECT),"eligible control targets restored");
+    DailyCandidateCapture(&b);CHECK(a.draft==b.draft && a.sim==b.sim && a.loot==b.loot && a.run==b.run,"previews consume no RNG");
+    RunSkillsReset();Hunter0()->stun=10;lightBeasts[1].stun=0;
+    leeches[0].active=leeches[1].active=1;leeches[0].repelTimer=12;leeches[1].repelTimer=0;
+    skillPickOptions[0]=IR_STATICFIELD;skillPickOptions[1]=skillPickOptions[2]=-1;
+    currentLevel=6;skillPickSel=0;pickMode=0;prevState=STATE_PLAYING;currentState=STATE_SKILL_PICK;
+    CloseSkillPick();CHECK(Hunter0()->stun==10 && lightBeasts[1].stun==6 && leeches[0].repelTimer==12 && leeches[1].repelTimer==6,"mixed-length control never shortens existing stun or repel");
+    breakerOpen=0;fusesHeld=fusesNeeded=3;
+    CHECK(!RewardCandidateUsable(IR_LUCKYFUSE),"extra floor-only fuse without demand excluded");
+    fusesHeld=2;CHECK(RewardCandidateUsable(IR_LUCKYFUSE),"needed fuse eligible");
+    runSkillMask=0xffffffffu; currentState=STATE_PLAYING;OpenSkillPick();DailyCandidateCapture(&b);
+    CHECK(!b.open && b.draft==a.draft,"empty deck skips without reroll or charge");
+    DailyCandidateBegin(0);dailyMode=0;StartFreshTestRun();
+}

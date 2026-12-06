@@ -2,6 +2,7 @@
  * Canity — 拾光虫实现（v2.4.1 第 11 轮）
  * 头部注释见 include/neutral.h。
  */
+#include "daily_candidate.h"
 #include "common.h"
 #include "neutral.h"
 #include "loop_api.h"
@@ -39,10 +40,10 @@ void NeutralDebugPlace(float x, float y) {
 
 int NeutralTrySpawn(int level) {
     if (level < MOTE_MIN_LEVEL) return 0;
-    if (rand() % 100 >= MOTE_APPEAR_CHANCE) return 0;
+    if (DailyCandidateSimRandom() % 100 >= MOTE_APPEAR_CHANCE) return 0;
     for (int t = 0; t < 200; t++) {
-        int x = 2 + rand() % (MAP_WIDTH - 4);
-        int y = 2 + rand() % (MAP_HEIGHT - 4);
+        int x = 2 + DailyCandidateSimRandom() % (MAP_WIDTH - 4);
+        int y = 2 + DailyCandidateSimRandom() % (MAP_HEIGHT - 4);
         if (worldMap[y][x]) continue;
         float d2 = Dist2((float)x + 0.5f, (float)y + 0.5f, posX, posY);
         if (d2 < 25.0f) continue;      /* 别一生成就贴脸 */
@@ -70,8 +71,8 @@ static void MoveTo(float dt, float tx, float ty, float speed) {
 static void PickWander(void) {
     int cx = (int)s_mote.x, cy = (int)s_mote.y;
     for (int t = 0; t < 20; t++) {
-        int nx = cx + (rand() % 7) - 3;
-        int ny = cy + (rand() % 7) - 3;
+        int nx = cx + (DailyCandidateSimRandom() % 7) - 3;
+        int ny = cy + (DailyCandidateSimRandom() % 7) - 3;
         if (nx < 1 || ny < 1 || nx >= MAP_WIDTH - 1 || ny >= MAP_HEIGHT - 1) continue;
         if (worldMap[ny][nx]) continue;
         s_mote.tx = (float)nx + 0.5f;

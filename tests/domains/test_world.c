@@ -1277,6 +1277,7 @@ static void test_pressure_reaches_monster_rules(void) {
     CHECK(ThreatHearMul()>1,"hunter sensing uses an actual pressure hearing modifier");
     ThreatSet(previous);
 }
+extern void TestCandidateDaily(void);
 void TestSuite_world(void) {
     test_pressure_reaches_monster_rules();
     test_global_balance_invariants();
@@ -1301,4 +1302,5 @@ void TestSuite_world(void) {
     test_sound_propagation();
     test_room_cost_and_single_commit();
     test_vault_pool_is_bounded_and_persistent();
+    TestCandidateDaily();
 }
