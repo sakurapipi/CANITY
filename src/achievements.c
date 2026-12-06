@@ -151,7 +151,7 @@ void AchUnlock(int idx) {
 
 
         static char abuf[160];
-        snprintf(abuf, sizeof(abuf), Tr("+%d GOLD  %s", "+%d 金币  %s"),
+        snprintf(abuf, sizeof(abuf), Tr("+%d BANK GOLD  %s", "+%d 银行金币  %s"),
                  kAchDefs[idx].reward, Tr(kAchDefs[idx].nameEn, kAchDefs[idx].nameZh));
         pickupMsg = abuf;
         pickupMsgTimer = 2.2f;

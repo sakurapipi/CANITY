@@ -1139,7 +1139,28 @@ static void test_coin_cards_match_their_wallet_copy(void) {
     g_lang=savedLang;
 }
 
+/* Achievement toasts must distinguish the bank from the on-run HUD. */
+static void test_achievement_reward_notices_match_wallet(void) {
+    const int savedLang=g_lang;
+    const Achievement saved=g_achievements[0];
+    const char *const notices[]={"+100 BANK GOLD  FIRST BREATH","+100 银行金币  第一次呼吸"};
+    const int languages[]={LANG_EN,LANG_ZH};
+    for(int i=0;i<2;i++){
+        g_lang=languages[i];g_achievements[0].unlocked=0;
+        carryGold=12;bankGold=1;pickupMsg=NULL;pickupMsgTimer=0;
+        AchRecordFlag(ACH_FLAG_STARTED);
+        CHECK(WalletRun()==12 && WalletBank()==101,"first breath credits only bank");
+        CHECK(pickupMsg && !strcmp(pickupMsg,notices[i]) && pickupMsgTimer>0,
+              "achievement toast explicitly identifies bank gold");
+        pickupMsg=NULL;pickupMsgTimer=0;
+        AchRecordFlag(ACH_FLAG_STARTED);
+        CHECK(WalletBank()==101 && WalletRun()==12 && !pickupMsg,"first breath does not pay or notify twice");
+    }
+    g_lang=savedLang;g_achievements[0]=saved;clear_meta();
+}
+
 void TestSuite_progress(void) {
+    test_achievement_reward_notices_match_wallet();
     test_triangular_paths_and_run_wallet();
     test_bestiary_completion_uses_current_identities();
     test_developer_skill_is_not_player_content();
