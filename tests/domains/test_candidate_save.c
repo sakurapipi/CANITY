@@ -169,6 +169,20 @@ static void test_backup_recovery_pair(const char *base) {
           "simulate copying an older backup with a fresh filesystem timestamp");
     CHECK(!LoadSettings() && !g_saveError && g_saveSlot==1 && WalletBank()==103,
           "re-dated backup cannot make cold launch select the wrong healthy slot");
+    /* A failed restore/copy can create a more recent but unusable sidecar. */
+    FILE *empty=fopen(bak,"wb");
+    CHECK(empty && fclose(empty)==0 && PlatSetFileTime(bak,t+120)==0,
+          "prepare an empty re-dated backup paired with a healthy primary");
+    CHECK(!LoadSettings() && !g_saveError && g_saveSlot==1 && WalletBank()==103,
+          "empty backup cannot make cold launch select the wrong healthy slot");
+    const unsigned char badBackup[]={0x43,0x53,0x41};
+    CHECK(SaveBackendWrite(bak,badBackup,sizeof badBackup)==0 && PlatSetFileTime(bak,t+120)==0,
+          "prepare a truncated re-dated backup paired with a healthy primary");
+    CHECK(!LoadSettings() && !g_saveError && g_saveSlot==1 && WalletBank()==103,
+          "truncated backup cannot make cold launch select the wrong healthy slot");
+    unsigned char untouched[sizeof badBackup];
+    CHECK(SaveBackendRead(bak,untouched,sizeof untouched)==sizeof untouched &&
+          !memcmp(badBackup,untouched,sizeof untouched),"startup does not rewrite the damaged backup");
     CHECK(SaveSelectSlot(0) && SaveHasPendingRun() && WalletBank()==88 && hudDetail==2,
           "valid same-path primary wins over re-dated backup");
     /* A settings save in the unloaded hub must not commit the older run. */

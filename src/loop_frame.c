@@ -1915,7 +1915,10 @@ static void UpdateExitProgression(float dt) {
 
             DailyObserve(DQ_ESCAPE,dailyEscapeCount);
             LoopCheckAchievements(); BankSettle(1); hasSave=0;
-            if (dailyMode) (void)SaveAwardDailyClear();
+            if (dailyMode) {
+                (void)SaveAwardDailyClear();
+                AchCheckBankAfterSettlement();
+            }
             uiDirty = 1;
             return;
         }

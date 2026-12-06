@@ -135,17 +135,7 @@ void InitAchievements(void) {
     }
 }
 
-void AchUnlock(int idx) {
-    if (idx < 0 || idx >= ACH_COUNT || AchRetired(idx)) return;
-    if (g_achievements[idx].unlocked) return;
-
-    g_achievements[idx].unlocked = 1;
-    g_achievements[idx].progress = g_achievements[idx].target;
-
-    /* 奖励进银行（成就属于"跨局"的东西） */
-    int beforeBank=WalletBank();
-    WalletAddBank(kAchDefs[idx].reward);
-    int credited=WalletBank()-beforeBank;
+static void AnnounceAchievement(int idx,int credited) {
     MusicNotify(MUSIC_EVENT_ACHIEVEMENT);
 
     {
@@ -170,9 +160,31 @@ void AchUnlock(int idx) {
     if (kAchDefs[idx].steamId) {
         SteamZoneUnlockAchievement(kAchDefs[idx].steamId);
     }
+}
 
-    {
-        SaveGame();
+void AchUnlock(int idx) {
+    if (idx < 0 || idx >= ACH_COUNT || AchRetired(idx)) return;
+    if (g_achievements[idx].unlocked) return;
+
+    g_achievements[idx].unlocked = 1;
+    g_achievements[idx].progress = g_achievements[idx].target;
+
+    /* 奖励进银行（成就属于"跨局"的东西） */
+    int beforeBank=WalletBank();
+    WalletAddBank(kAchDefs[idx].reward);
+    int credited=WalletBank()-beforeBank;
+    AnnounceAchievement(idx,credited);
+    SaveGame();
+}
+
+void AchCheckBankAfterSettlement(void) {
+    if (g_saveState!=1) return;
+    for (int i=0;i<ACH_COUNT;i++) {
+        const AchDef *d=&kAchDefs[i];
+        if (d->kind!=AK_BANK || d->target>WalletBank() ||
+            g_achievements[i].unlocked || AchRetired(i)) continue;
+        int credited=SaveAwardSettlementBankAchievement(i);
+        if (credited>=0) AnnounceAchievement(i,credited);
     }
 }
 

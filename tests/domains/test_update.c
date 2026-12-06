@@ -250,6 +250,37 @@ static void probe_pause_menu_returns_to_main_menu(void) {
           "confirming the pause menu Main Menu row must return to the main menu");
 }
 
+static void test_continue_drops_practice_receipt(void) {
+    int oldBrief=protocolProfile.briefSeen;
+    protocolProfile.briefSeen=1;
+    enter_playing();
+    const int originalFloor=currentLevel,originalFuses=fusesHeld,originalWallet=carryGold;
+    CanityKeyDown('B',0);CanityKeyUp('B');
+    CHECK(currentState==STATE_PLAYING && trainingMode && SaveHasPendingRun(),
+          "practice shortcut preserves the active Classic run");
+    posX=containers[0].x-.8f;posY=containers[0].y;dirX=1;dirY=0;flashTime=0;
+    int interaction=g_bindings[ACT_INTERACT];
+    CanityKeyDown(interaction,0);
+    for(int i=0;i<300 && !containers[0].searched;i++)Update(.008f);
+    CanityKeyUp(interaction);
+    CHECK(containers[0].searched && fusesHeld==1 && pickupMsg &&
+          !strcmp(pickupMsg,"+FUSE") && pickupMsgTimer>0,
+          "collecting the real practice fuse produces an active pickup notice");
+    const int pause=g_bindings[ACT_PAUSE];
+    CanityKeyDown(pause,0);CanityKeyUp(pause);
+    CanityKeyDown(VK_DOWN,0);CanityKeyDown(VK_DOWN,0);
+    CanityKeyDown(VK_RETURN,0);
+    CHECK(currentState==STATE_MAIN_MENU && hasSave && !trainingMode,
+          "leaving practice keeps Continue available");
+    MainMenuBack();
+    menuSelection=0;CanityKeyDown(VK_RETURN,0);CanityKeyUp(VK_RETURN);
+    CHECK(currentState==STATE_PLAYING && !trainingMode && currentLevel==originalFloor &&
+          fusesHeld==originalFuses && carryGold==originalWallet,
+          "actual menu Continue restores original floor, fuses and wallet");
+    CHECK(!pickupMsg && pickupMsgTimer==0,"successful Continue clears the unrelated practice pickup notice");
+    protocolProfile.briefSeen=oldBrief;
+}
+
 static void probe_hide_spot_is_recognised(void) {
     extern float hideBlockTimer;
     extern int roomPropCount, hatchCount;
@@ -559,6 +590,7 @@ void TestSuite_update(void) {
     test_comfortable_vertical_projection();
     test_pitch_gate_and_near_wall_input();
     probe_pause_menu_returns_to_main_menu();
+    test_continue_drops_practice_receipt();
     probe_hide_spot_is_recognised();
     probe_save_failure_must_not_trap_pause_menu();
     probe_pause_menu_mouse_and_hide_priority();

@@ -3,6 +3,7 @@
 #include "event_runtime.h"
 #include "wallet.h"
 #include "daily.h"
+#include "achievements.h"
 #include "daily_candidate.h"
 #include "upgrade_run.h"
 #include "save.h"
@@ -418,6 +419,7 @@ static void ExtractCurrentRun(void) {
         else floorsNoSanityLoss++;
         int previousProgress=DailyCurrent();
         DailyObserve(DQ_NOHIT,floorsNoSanityLoss);
+        AchCheckBankAfterSettlement();
         /* Objective completion saves its reward; newly credited partial
            progress otherwise needs a profile write after bank settlement. */
         if(!DailyDone() && DailyCurrent()>previousProgress)SaveGame();

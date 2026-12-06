@@ -38,6 +38,8 @@
 int SaveAwardTrainingGraduation(void);
 
 int SaveAwardDailyClear(void);
+/* Commit only a completed-run bank achievement; negative means no committed award. */
+int SaveAwardSettlementBankAchievement(int idx);
 #endif
 
 /* 存档结果（UI 要显示）：0 = 还没试过，1 = 写成功，2 = 一个位置都写不进去。

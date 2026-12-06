@@ -1516,9 +1516,9 @@ static int FindNewestSaveSlot(void) {
                 double ft = PathWriteTime(path);
                 if (ft <= 0.0) continue;
                 if (bestSlot < 0 || ft > bestTime) {
-                    /* Only a backup that can actually be loaded may choose the
-                       startup slot. Preserve protected-archive discovery. */
-                    if (bak && SavePathStatus(p)==1 && SavePathStatus(path)==1) continue;
+                    /* With a healthy primary, neither an old nor an unreadable
+                       backup may choose this slot. Keep protected versions visible. */
+                    if (bak && SavePathStatus(p)==1 && !SaveStatusProtected(SavePathStatus(path))) continue;
                     bestSlot = slot;
                     bestTime = ft;
                 }
@@ -2315,6 +2315,9 @@ static void RestoreUsableHideSpots(void){
 }
 
 static void ResumeRestoredRun(void) {
+    /* Pickup notices are transient and only belong to the previous session. */
+    pickupMsg=NULL;
+    pickupMsgTimer=0.0f;
     DecoyResetFloor();
     memset(thrown, 0, sizeof thrown);
     for (int i = 0; i < MAX_THROWN; i++) {
@@ -2532,6 +2535,24 @@ void DeleteSave(void) {
 }
 
 /* Gold and its claim marker share one atomic profile save. */
+int SaveAwardSettlementBankAchievement(int idx) {
+    if ((unsigned)idx>=ACH_COUNT || kAchDefs[idx].kind!=AK_BANK || trainingMode ||
+        runInProgress || g_saveState!=1 || SaveWriteRestriction() ||
+        g_achievements[idx].unlocked || WalletBank()<kAchDefs[idx].target) return -1;
+    int bank=bankGold,peak=bankHistMax,progress=g_achievements[idx].progress;
+    SaveBlob previous=g_save;
+    g_achievements[idx].unlocked=1;
+    g_achievements[idx].progress=kAchDefs[idx].target;
+    WalletAddBank(kAchDefs[idx].reward);
+    SaveGame();
+    if (g_saveState==1) return WalletBank()-bank;
+    /* No HUD/Steam award is published before the durable save succeeds. */
+    g_achievements[idx].unlocked=0;
+    g_achievements[idx].progress=progress;
+    bankGold=bank;bankHistMax=peak;g_save=previous;
+    return -1;
+}
+
 int SaveAwardDailyClear(void) {
     if (!DailyCanProgress() || currentState != STATE_GAMEOVER || !gameWon ||
         runInProgress || currentLevel < WIN_LEVEL || s_saveReadOnly)

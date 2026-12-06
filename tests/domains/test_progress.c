@@ -10,6 +10,7 @@
 #include "lang.h"
 #include "protocol.h"
 #include "run_rewards.h"
+#include "run_stats.h"
 
 static void test_daily(void) {
     unsigned goals=0,mods=0,res=0;
@@ -1223,6 +1224,42 @@ static void test_consecutive_achievement_notices(void) {
     pickupMsg=oldNotice;pickupMsgTimer=oldTimer;
 }
 
+static void test_settlement_bank_achievement(void) {
+    Achievement previous[ACH_COUNT];
+    int oldDaily[7+DQ_COUNT], oldBank=bankGold,oldPeak=bankHistMax;
+    int index=-1;
+    DailySaveTo(oldDaily);memcpy(previous,g_achievements,sizeof previous);
+    for(int i=0;i<ACH_COUNT;i++)
+        if(kAchDefs[i].kind==AK_BANK && kAchDefs[i].target==20000)index=i;
+    CHECK(index>=0 && kAchDefs[index].reward==325,"fixture uses the actual PIGGY BANK threshold and award");
+    for(int daily=0;daily<2;daily++){
+        if(daily)daily_case(DQ_NOHIT,2);
+        LoopQueueStart(daily?START_DAILY:START_NORMAL,0);StartFreshTestRun();
+        for(int i=0;i<ACH_COUNT;i++)g_achievements[i].unlocked=(i!=index);
+        currentState=STATE_PLAYING;currentLevel=2;runInProgress=1;
+        carryAtRunStart=0;carryGold=1000;bankHistMax=20000;
+        tookDamage=floorTookDamage=0;
+        if(daily){floorsNoSanityLoss=1;DailyObserve(DQ_NOHIT,1);}
+        int quote=BankPreviewGain(1);
+        int before=20000-quote+(daily?-200:200),extra=daily?400:0;
+        bankGold=before;
+        CHECK(before<20000 && !g_achievements[index].unlocked,"bank begins below the threshold");
+        RunExitChoiceOpen();exitChoiceT=.25f;RunExitChoiceKey('2');
+        CHECK(exitChoiceConfirm && WalletBank()==before && !g_achievements[index].unlocked,"confirmation alone does not grant bank achievements");
+        exitChoiceT=.25f;RunExitChoiceKey('2');
+        CHECK(currentState==STATE_GAMEOVER && (!daily || DailyDone()) &&
+              g_achievements[index].unlocked,"bank threshold checks include completed Classic and Daily extraction payout");
+        CHECK(lastRunKept==quote && WalletBank()==before+quote+extra+325,
+              "PIGGY BANK is separate from unchanged settlement and daily credits");
+        CHECK(g_saveState==1 && SaveTestBlob()->achUnlocked[index] &&
+              SaveTestBlob()->bankGoldSave==WalletBank(),"achievement and its reward are persisted together");
+        int savedBank=WalletBank();LoopCheckAchievements();
+        CHECK(WalletBank()==savedBank,"the next ordinary achievement scan never re-awards");
+    }
+    DailyLoadFrom(oldDaily);memcpy(g_achievements,previous,sizeof previous);
+    bankGold=oldBank;bankHistMax=oldPeak;
+}
+
 void TestSuite_progress(void) {
     test_achievement_reward_notices_match_wallet();
     test_consecutive_achievement_notices();
@@ -1257,4 +1294,5 @@ void TestSuite_progress(void) {
     test_shots_and_settings_in_hub();
     test_achievements_in_hub();
     test_coin_cards_match_their_wallet_copy();
+    test_settlement_bank_achievement();
 }

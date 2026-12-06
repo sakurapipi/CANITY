@@ -672,6 +672,7 @@ float ExtractDepthMul(int level);
     SteamZoneSetStatInt("BANK_GOLD",bankGold);
     SteamZoneStoreStats();
     SaveGame();
+    AchCheckBankAfterSettlement();
 }
 
 /* ===== v3.4 金币产出公式（方案 v5 §4）=====
