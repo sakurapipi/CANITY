@@ -6,8 +6,29 @@
 #include "relics.h"
 #include "protocol.h"
 #include "loop_private.h"
+#include "player_tick.h"
 #include "lang.h"
 #include <limits.h>
+
+static void TestDailySprintRestriction(void) {
+    const int seeds[]={20261209,20261201,20261206,20261209};
+    const int oldForward=g_bindings[ACT_MOVE_FWD],oldSprint=g_bindings[ACT_SPRINT];
+    g_bindings[ACT_MOVE_FWD]='W';g_bindings[ACT_SPRINT]=VK_LSHIFT;
+    for(int i=0;i<4;i++){
+        LoopQueueStart(i==3?START_NORMAL:START_DAILY,0);StartFreshTestRun();
+        dailySeed=seeds[i]; /* Silent Departure, Vault Runner, Archive Courier, and Classic */
+        const int restricted=i<2;
+        CHECK(DailyForbidSprint()==restricted,"Sprint test uses the intended latched daily rule");
+        keys['W']=keys[VK_LSHIFT]=1;
+        const float before=stamina=StaminaMax();
+        PlayerFrameInput frame=PlayerPrepareMovement(.10f);
+        CHECK(frame.moving && frame.forward==1,"no-sprint rule still permits walking");
+        CHECK(sprinting==!restricted,"sprint depends on the active rule, not the calendar alone");
+        CHECK(restricted?stamina==before:stamina<before,"daily sprint restriction also prevents sprint resource effects");
+    }
+    LoopClearInputEdges();
+    g_bindings[ACT_MOVE_FWD]=oldForward;g_bindings[ACT_SPRINT]=oldSprint;
+}
 
 void TestCandidateDaily(void) {
     const unsigned fixture=20261206u;
@@ -124,6 +145,7 @@ void TestCandidateDaily(void) {
     pickupMsg="PREVIOUS PICKUP";pickupMsgTimer=1.5f;
     LoopQueueStart(START_TRAINING,0);StartFreshTestRun();
     CHECK(trainingMode && !pickupMsg && pickupMsgTimer==0,"training does not inherit another run's pickup");
+    TestDailySprintRestriction();
     DailyLoadFrom(savedDaily);g_lang=oldLang;
     LoopQueueStart(START_NORMAL,0);StartFreshTestRun();
 }

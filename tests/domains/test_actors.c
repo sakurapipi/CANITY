@@ -11,6 +11,7 @@
 #include "mimic.h"
 #include "run_stats.h"
 #include "protocol.h"
+#include "player_api.h"
 
 static void test_jumper_removed_spider_takes_over(void) {
     extern float jumperTrigger;
@@ -1019,6 +1020,46 @@ static void test_scavenger_damage_markers(void) {
     clear_meta(); activeKeystone=-1; hiddenIn=-1; counterKillUsed=0;
 }
 
+static void test_mimic_walls_block_contact_and_chase(void) {
+    clear_meta(); StartFreshTestRun(); ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof(protocolRun));
+    currentState=STATE_PLAYING; currentLevel=4; levelEvent=-1;
+    hiddenIn=-1; playerMoveSpeedNow=1.6f; roomPropCount=0;
+    for (int tier=0;tier<4;tier++) {
+        ThreatTierRestore(currentLevel,tier,0);
+        memset(worldMap,0,sizeof(worldMap));
+        worldMap[12][12]=1;
+        MimicReset(); mimicCount=1; bottles=flares=1;
+        containers[0].active=containers[0].mimicHost=1;
+        mimics[0]=(Mimic){.state=MIM_ANGRY,.x=12.34f,.y=11.74f,.containerIdx=0};
+        posX=11.74f; posY=12.34f; sanity=90; tookDamage=floorTookDamage=0;
+        CHECK(!Blocked(posX,posY) && !Blocked(mimics[0].x,mimics[0].y) &&
+              !HasLOS(mimics[0].x,mimics[0].y,posX,posY) &&
+              Dist2(posX,posY,mimics[0].x,mimics[0].y)<MIM_CATCH_R*MIM_CATCH_R,
+              "a solid corner can obstruct two legal positions within the catch radius");
+        MimicTick(.016f);
+        CHECK(sanity==90 && bottles==1 && !tookDamage && !floorTookDamage,
+              "mimic cannot take sanity or items through a corner at any tier");
+        worldMap[12][12]=0;
+        MimicTick(.016f);
+        CHECK(sanity==90-MIM_CATCH_SANITY && bottles==0 && tookDamage && floorTookDamage,
+              "unobstructed contact retains the normal penalty at every tier");
+
+        worldMap[12][12]=1;
+        MimicReset(); mimicCount=1; bottles=flares=1;
+        containers[0].active=containers[0].mimicHost=1;
+        mimics[0]=(Mimic){.state=MIM_ANGRY,.x=13.5f,.y=12.5f,.containerIdx=0};
+        posX=11.5f; posY=12.5f; sanity=90; tookDamage=floorTookDamage=0;
+        int openSide=1;
+        for(int frame=0;frame<160;frame++) {
+            MimicTick(.016f);
+            openSide &= !Blocked(mimics[0].x,mimics[0].y) && mimics[0].x>=13;
+        }
+        CHECK(openSide && sanity==90 && bottles==1 && !tookDamage && !floorTookDamage,
+              "a direct chase cannot step into or through a solid wall");
+    }
+}
+
 void TestSuite_actors(void) {
     test_jumper_removed_spider_takes_over();
     test_spider_spawn_curve();
@@ -1045,4 +1086,5 @@ void TestSuite_actors(void) {
     test_scavenger_quiet_timer_gates_the_trigger();
     test_contact_damage_markers();
     test_scavenger_damage_markers();
+    test_mimic_walls_block_contact_and_chase();
 }

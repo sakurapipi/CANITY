@@ -125,7 +125,7 @@ void PlayerTickSprintGrace(float dt, int wantSprint) {
 
 PlayerFrameInput PlayerPrepareMovement(float dt) {
 
-    int wantSprint = ActionIsDown(ACT_SPRINT);
+    int wantSprint = ActionIsDown(ACT_SPRINT) && !DailyForbidSprint();
     PlayerTickSprintGrace(dt, wantSprint);
     int inF = ActionIsDown(ACT_MOVE_FWD) - ActionIsDown(ACT_MOVE_BACK);
     int inS = ActionIsDown(ACT_MOVE_RIGHT) - ActionIsDown(ACT_MOVE_LEFT);

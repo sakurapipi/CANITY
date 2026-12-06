@@ -325,7 +325,8 @@ void MimicTick(float dt) {
             /* 抓中判定 */
             float dx = posX - m->x, dy = posY - m->y;
             float d2 = dx * dx + dy * dy;
-            if (d2 < MIM_CATCH_R * MIM_CATCH_R && hiddenIn < 0) {
+            if (d2 < MIM_CATCH_R * MIM_CATCH_R && hiddenIn < 0 &&
+                HasLOS(m->x, m->y, posX, posY)) {
                 ApplyMimicSanityLoss(ProtocolContactLoss(MIM_CATCH_SANITY,MIM_CATCH_SANITY));
                 /* 强制脱手全部投掷物 */
                 { 
@@ -355,8 +356,12 @@ void MimicTick(float dt) {
                 if (sp < 1.6f) sp = 1.6f;              /* 走路基准 */
                 sp=fminf(MonsterMovementCap(),sp*MIM_SPEED_MUL*MonsterThreatScale(SPAWN_MIMIC));
                 float len = sqrtf(d2);
-                m->x += dx / len * sp * dt;
-                m->y += dy / len * sp * dt;
+                const float nx = m->x + dx / len * sp * dt;
+                const float ny = m->y + dy / len * sp * dt;
+                /* Stay on the walkable side of walls; slide along a clear axis. */
+                if (!Blocked(nx, ny)) { m->x = nx; m->y = ny; }
+                else if (nx != m->x && !Blocked(nx, m->y)) m->x = nx;
+                else if (ny != m->y && !Blocked(m->x, ny)) m->y = ny;
             }
 
             /* 噪音：它真正的危险性 */
