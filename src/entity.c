@@ -453,6 +453,9 @@ static void SpawnOneLightBeast(Monster* L) {
         int x = 1 + DailyCandidateSimRandom() % (MAP_WIDTH - 2);
         int y = 1 + DailyCandidateSimRandom() % (MAP_HEIGHT - 2);
         if (worldMap[y][x]) continue;
+        /* Spawn and respawn both share this rule; skip the other beast's cell. */
+        const Monster *other = &lightBeasts[1 - index];
+        if (other->active && (int)other->x == x && (int)other->y == y) continue;
         if (Dist2(x + 0.5f, y + 0.5f, posX, posY) < 144.0f) continue;
         if (Hunter0()->active && Dist2(x + 0.5f, y + 0.5f, Hunter0()->x, Hunter0()->y) < 4.0f) continue;
         if (!SpotClear(x + 0.5f, y + 0.5f, 1.4f, 4, -1)) continue;

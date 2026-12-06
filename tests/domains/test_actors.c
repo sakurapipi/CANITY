@@ -427,15 +427,31 @@ static void test_two_light_beasts(void) {
 
     /* Floor one is intentionally quiet. Verify both slots only after eligibility,
        with a deterministic clear placement fixture and repeated probabilistic rolls. */
-    ThreatReset();carryGold=0;currentLevel=8;roomPropCount=containerCount=hideSpotCount=0;
+    ThreatReset();carryGold=0;currentLevel=8;roomPropCount=containerCount=hideSpotCount=hatchCount=0;
     safeRoom.active=breaker.active=0;memset(monHunters,0,sizeof(monHunters));
     for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++)
         worldMap[y][x]=(x==0 || y==0 || x==MAP_WIDTH-1 || y==MAP_HEIGHT-1);
     posX=3.5f;posY=3.5f;
     for(int attempt=0;attempt<64;attempt++){SpawnLightBeast();if(lightBeasts[0].active)break;}
+    CHECK(lightBeasts[0].active, "base probabilistic spawning succeeds on an eligible floor");
+    /* Pin the first legal RNG draw under the existing beast. Without the
+       occupied-cell guard the second beast takes that exact same tile. */
+    const unsigned placementSeed = 17;
+    int pickX = 0, pickY = 0;
+    srand(placementSeed);
+    for (int i=0;i<512;i++) {
+        int x=1+rand()%(MAP_WIDTH-2);
+        int y=1+rand()%(MAP_HEIGHT-2);
+        if (Dist2(x+.5f,y+.5f,posX,posY)>=144.0f) { pickX=x; pickY=y; break; }
+    }
+    CHECK(pickX>0 && pickY>0, "fixed spawn seed supplies a legal occupied tile");
+    lightBeasts[0].x=pickX+.7f; lightBeasts[0].y=pickY+.7f;
+    srand(placementSeed);
     SpawnLightBeast2();
     CHECK(lightBeasts[0].active == 1, "eligible light beast can occupy its first slot");
     CHECK(lightBeasts[1].active == 1, "eligible second light beast can occupy its separate slot");
+    CHECK((int)lightBeasts[1].x!=pickX || (int)lightBeasts[1].y!=pickY,
+          "second light beast must reroll an occupied cell, even if position is off-center");
 
     /* 两只必须站在不同位置，否则等于只有一只 */
     {
