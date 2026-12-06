@@ -119,6 +119,7 @@ int keys[256] = {0};
 int keyPressed[256] = {0};
 
 static int IsActionDown(ActionId act) {
+    if (GamepadActionDown(act)) return 1;
     if ((unsigned)act >= (unsigned)ACT_COUNT) return 0;
     int vk = g_bindings[act];
     if (vk <= 0 || vk >= 256) return 0;

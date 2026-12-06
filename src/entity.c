@@ -576,10 +576,8 @@ LightContact: ;
     /* v3.3：诱饵同样能替玩家挡追光鬼这一下 */
     if (DecoyHitNear(L->x,L->y)) {
         L->hitCooldown = HIT_COOLDOWN_BASE;
-    } else if (L->hitCooldown <= 0.0f && pd2 < MONSTER_CATCH_R * MONSTER_CATCH_R) {
-            if (hiddenIn < 0) {   /* v3.0：藏起来抓不到 */
+    } else if (hiddenIn < 0 && L->hitCooldown <= 0.0f && pd2 < MONSTER_CATCH_R * MONSTER_CATCH_R) {
         sanity -= ProtocolContactLoss(14.0f,14.0f);
-            }
         if (sanity < 0.0f) sanity = 0.0f;
 
         {  floorTookDamage = 1; }

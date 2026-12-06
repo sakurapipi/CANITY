@@ -8,6 +8,9 @@
 #include "monster_rules.h"
 #include "tutorial.h"
 #include "lang.h"
+#include "mimic.h"
+#include "run_stats.h"
+#include "protocol.h"
 
 static void test_jumper_removed_spider_takes_over(void) {
     extern float jumperTrigger;
@@ -938,6 +941,35 @@ static void test_scavenger_quiet_timer_gates_the_trigger(void) {
     ScavengerForceLeaveTest();
 }
 
+static void test_contact_damage_markers(void) {
+    clear_meta(); StartFreshTestRun(); ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof(protocolRun));
+    currentState=STATE_PLAYING; currentLevel=4; levelEvent=-1;
+    ThreatTierRestore(currentLevel,0,0);
+    memset(worldMap,0,sizeof(worldMap)); memset(thrown,0,sizeof(thrown));
+    posX=posY=12.5f; dirX=1; dirY=0; flashlightOn=0;
+    hiddenIn=0; sanity=90; healFlash=0; tookDamage=floorTookDamage=0;
+    lightBeasts[0]=(Monster){.active=1,.x=posX,.y=posY,.wanderTimer=10};
+    UpdateLightBeast(.016f);
+    CHECK(sanity==90 && !tookDamage && !floorTookDamage && healFlash==0,
+          "a light beast passing a hide spot cannot invalidate a clean run or flash a hit");
+    hiddenIn=-1; UpdateLightBeast(.016f);
+    CHECK(sanity==76 && tookDamage && floorTookDamage,
+          "exposed light contact still deals its normal damage");
+    MimicReset(); mimicCount=1; containers[0].active=containers[0].mimicHost=1;
+    mimics[0]=(Mimic){.state=MIM_DISGUISED,.x=posX,.y=posY,.containerIdx=0};
+    sanity=90; tookDamage=floorTookDamage=0;
+    CHECK(MimicOnSearchStep(0,1.0f) && sanity==90-MIM_SCARE_SANITY && tookDamage && floorTookDamage,
+          "an actual mimic reveal bite clears both clean-hit flags");
+    hiddenIn=0; sanity=90; tookDamage=floorTookDamage=0;
+    MimicTick(.016f);
+    CHECK(sanity==90 && !tookDamage && !floorTookDamage,
+          "a hidden player does not receive phantom mimic damage");
+    hiddenIn=-1; MimicTick(.016f);
+    CHECK(sanity==90-MIM_CATCH_SANITY && tookDamage && floorTookDamage,
+          "a chase catch clears both clean-hit flags without changing its damage");
+}
+
 void TestSuite_actors(void) {
     test_jumper_removed_spider_takes_over();
     test_spider_spawn_curve();
@@ -962,4 +994,5 @@ void TestSuite_actors(void) {
     test_detect_alert_fires_on_state_change();
     test_tutorial_teaches_hiding();
     test_scavenger_quiet_timer_gates_the_trigger();
+    test_contact_damage_markers();
 }

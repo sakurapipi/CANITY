@@ -197,6 +197,22 @@ static void test_shop_full_bag_no_charge(void) {
     ShopActivate();
     CHECK(carryGold + bankGold == before - priceNow,
           "battery is not bag-limited and must remain purchasable at full bag");
+    /* Product receipts reflect applied gains, including partial/fractional refills. */
+    { int savedLang=g_lang; float savedBattery=battery,savedSanity=sanity;
+      const float gaps[]={1.25f,40.0f};
+      const char *msg[2][2][2]={
+        {{"+1.25 BATTERY","+35 BATTERY"},{"+1.25 SANITY","+25 SANITY"}},
+        {{"+1.25 电量","+35 电量"},{"+1.25 理智","+25 理智"}}};
+      for(int lang=0;lang<2;++lang)for(int k=0;k<2;++k)for(int n=0;n<2;++n){
+        float *v=k?&sanity:&battery,top=k?SanityMax():(float)BatteryMax();
+        float gain=fminf(gaps[n],k?25.0f:35.0f);*v=top-gaps[n];float old=*v;
+        g_lang=lang;shopOffer[0]=6+k;shopRow=0;carryGold=500;int bank=bankGold;
+        ShopResetCooldowns();int price=ShopPriceAt(0);ShopActivate();
+        CHECK(*v-old==gain && carryGold==500-price && bankGold==bank,"partial and full refills charge only the quoted run price");
+        CHECK(pickupMsg && !strcmp(pickupMsg,msg[lang][k][n]),"bilingual supply receipts state actual fractional or full gain");
+      }
+      g_lang=savedLang;battery=savedBattery;sanity=savedSanity;
+    }
 }
 
 static void test_load_clamps_flags(void) {

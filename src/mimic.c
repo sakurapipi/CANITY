@@ -29,6 +29,7 @@
 #include "bestiary.h"
 #include "loop_api.h"
 #include "player_api.h"
+#include "run_stats.h"
 #include "world_api.h"
 #include "present_api.h"
 #include "entity.h"
@@ -49,6 +50,13 @@ extern int currentLevel;
 /* ------------------------------------------------------------------ */
 /* 生命周期                                                            */
 /* ------------------------------------------------------------------ */
+
+/* Both a reveal bite and a chase catch count for the same no-hit rewards. */
+static void ApplyMimicSanityLoss(float loss) {
+    if (loss <= 0.0f) return;
+    if (sanity > 0.0f) tookDamage = floorTookDamage = 1;
+    sanity = fmaxf(0.0f, sanity - loss);
+}
 
 void MimicReset(void) {
     for (int i = 0; i < MIM_MAX; i++) {
@@ -128,8 +136,7 @@ static void MimicReveal(Mimic* m, int bitten) {
     SpawnParticles(m->x, m->y, 2);
     if (bitten) {
         MimicRecordCaught(m);
-        sanity -= MIM_SCARE_SANITY;
-        if (sanity < 0.0f) sanity = 0.0f;
+        ApplyMimicSanityLoss(MIM_SCARE_SANITY);
         (void)0; /* Enemy encounter narration removed. */
         (void)0; /* No encounter-toast timer. */
     } else {
@@ -319,8 +326,7 @@ void MimicTick(float dt) {
             float dx = posX - m->x, dy = posY - m->y;
             float d2 = dx * dx + dy * dy;
             if (d2 < MIM_CATCH_R * MIM_CATCH_R && hiddenIn < 0) {
-                sanity -= ProtocolContactLoss(MIM_CATCH_SANITY,MIM_CATCH_SANITY);
-                if (sanity < 0.0f) sanity = 0.0f;
+                ApplyMimicSanityLoss(ProtocolContactLoss(MIM_CATCH_SANITY,MIM_CATCH_SANITY));
                 /* 强制脱手全部投掷物 */
                 { 
                   bottles = 0; flares = 0; smokeBombs = 0; gluePots = 0;

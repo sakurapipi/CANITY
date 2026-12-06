@@ -589,16 +589,22 @@ void ShopActivate(void) {
                 pickupMsg = Tr("+1 ECHO", "+1 回声"); break;
         case 5: if (decoys < BottleCap()) decoys++;
                 pickupMsg = Tr("+1 DECOY", "+1 诱饵"); break;
-        case 6: battery += 35.0f; if (battery > (float)BatteryMax()) battery = (float)BatteryMax();
-                pickupMsg = Tr("+35 BATTERY", "+35 电量"); break;
+        case 6: case 7: {
+                    float *value=kind==6?&battery:&sanity;
+                    float before=*value, limit=kind==6?(float)BatteryMax():SanityMax();
+                    *value=fminf(limit,before+(kind==6?35.0f:25.0f));
+                    static char receipt[64];
+                    double shown=round((double)(*value-before)*100.0)/100.0;
+                    snprintf(receipt,sizeof(receipt),kind==6?Tr("+%g BATTERY","+%g 电量"):
+                                                           Tr("+%g SANITY","+%g 理智"),shown);
+                    pickupMsg=receipt;
+                } break;
         case 8: {
                     /* 2026-11-06：改成投掷物，可以叠加数量 */
 
                     if (phaseBeacons < BottleCap()) phaseBeacons++;
                     pickupMsg = Tr("+1 PHASE BEACON", "+1 相位信标");
                 } break;
-        default: sanity += 25.0f; if (sanity > SanityMax()) sanity = SanityMax();
-                pickupMsg = Tr("+25 SANITY", "+25 理智"); break;
         }
         /* 买入后该行进入冷却 */
         shopCooldown[idx] = kRowCd[idx];
