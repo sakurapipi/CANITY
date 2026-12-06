@@ -1288,8 +1288,16 @@ static int KeyPrepareInput(int* code, int repeat) {
     return 0;
 }
 
+static int RescueShortcutNeedsShift(void) {
+    for(int i=0;i<ACT_COUNT;++i)if(g_bindings[i]==P20_RESCUE_KEY)return 1;
+    return 0;
+}
+
 int CanityKeyDown(int vk, int repeat) {
-    if(vk!=P20_RESCUE_KEY || currentState!=STATE_PLAYING || ProtocolCinematicActive())Plan20CancelRescueQuote();
+    /* If F8 was rebound, pressing Shift again is part of the advertised
+     * second chord, not an unrelated key that dismisses the quote. */
+    if((vk!=P20_RESCUE_KEY && (vk!=VK_SHIFT || !RescueShortcutNeedsShift())) ||
+       currentState!=STATE_PLAYING || ProtocolCinematicActive())Plan20CancelRescueQuote();
     if (ProtocolCinematicActive()) {
         if (!repeat && (vk==VK_ESCAPE || vk==VK_RETURN || vk==VK_SPACE)) {
             ProtocolCinematicSkip();
@@ -1342,9 +1350,7 @@ int CanityKeyDown(int vk, int repeat) {
     if (KeyHandleGlobalShortcut(vk, repeat)) return 0;
     if (KeyHandleLock(vk)) return 0;
     if (vk==P20_RESCUE_KEY && currentState==STATE_PLAYING) {
-        int bound=0;
-        for(int i=0;i<ACT_COUNT;++i)if(g_bindings[i]==vk){bound=1;break;}
-        if((!bound || keys[VK_SHIFT]) && Plan20RescuePress(PlatTicksMs(),repeat))return 0;
+        if((!RescueShortcutNeedsShift() || keys[VK_SHIFT]) && Plan20RescuePress(PlatTicksMs(),repeat))return 0;
     }
     if (KeyPrepareInput(&vk, repeat)) return 0;
     MenuKeyInput key = MenuKeyRead(vk, repeat);

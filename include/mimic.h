@@ -79,6 +79,7 @@ typedef struct {
     int   containerIdx;   /* 伪装时占着哪个箱子槽（-1 = 没有） */
     int   marked;         /* 被回声箭标记过（HUD 上显示红标） */
     int   seenTimer;      /* 玩家在附近观察了多久（识破用） */
+    int   caughtRecorded; /* At most one caught credit per encounter. */
 } Mimic;
 
 extern Mimic mimics[MIM_MAX];

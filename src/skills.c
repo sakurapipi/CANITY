@@ -501,7 +501,7 @@ const InRunDef inRunDefs[INRUN_COUNT] = {
     {"GLASS SUPPLY", "+1 bottle", IRK_INSTANT, 0, "玻璃补给", "立即 +1 瓶子"},
     {"FLARE SUPPLY", "+1 flare", IRK_INSTANT, 0, "照明补给", "立即 +1 照明弹"},
     {"MED KIT", "+25 sanity now", IRK_INSTANT, 0, "急救包", "立即 +25 理智"},
-    {"GOLD BAG", "+40 bankGold", IRK_INSTANT, 0, "金币袋", "立即 +40 金币"},
+    {"GOLD BAG", "+40 carried gold", IRK_INSTANT, 0, "金币袋", "+40 携带金币"},
     /* 被动（7，均带轻代价） */
     {"LIGHT FOOT", "Noise -20%, speed -3%", IRK_PASSIVE, 0, "轻步", "噪声 -20%，移速 -3%"},
     {"FAST CRANK", "Crank -25% time, noise +15%", IRK_PASSIVE, 0, "快摇", "摇电时间 -25%，噪声 +15%"},
@@ -520,7 +520,7 @@ const InRunDef inRunDefs[INRUN_COUNT] = {
     /* ---- v2.0 新增 8 张（16 -> 24） ---- */
     {"FIELD REPAIR", "+35 battery, -5 sanity", IRK_INSTANT, 0, "现场维修", "+35 电量，-5 理智"},
     {"NERVE SHOT", "+15 sanity, -10 battery", IRK_INSTANT, 0, "镇定剂", "+15 理智，-10 电量"},
-    {"PACK RAT", "+2 bottles +30 bankGold", IRK_INSTANT, 0, "囤积者", "+2 瓶子，+30 金币"},
+    {"PACK RAT", "+2 bottles, +30 carried gold", IRK_INSTANT, 0, "囤积者", "+2 瓶子，+30 携带金币"},
     {"OIL CAN", "+25 battery, +20 stamina", IRK_INSTANT, 0, "油壶", "+25 电量，+20 体力"},
     {"LUCKY FUSE", "+1 fuse held", IRK_INSTANT, 0, "幸运保险丝", "+1 持有保险丝"},
     {"DUST COATING", "Reveal dust lasts 4 seconds longer", IRK_PASSIVE, 0, "长效显尘", "显形附尘持续时间 +4秒"},

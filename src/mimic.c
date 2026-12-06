@@ -58,6 +58,7 @@ void MimicReset(void) {
         mimics[i].stun = 0.0f;
         mimics[i].noiseT = 0.0f;
         mimics[i].seenTimer = 0;
+        mimics[i].caughtRecorded = 0;
     }
     mimicCount = 0;
 }
@@ -97,6 +98,7 @@ void MimicTrySpawn(int level, int containerTotal) {
     m->containerIdx = pick;
     m->marked       = 0;
     m->seenTimer    = 0;
+    m->caughtRecorded = 0;
 
     /* 它占住这个箱子槽，但**槽要保持 active** ——
        交互检测（hoverKind）扫的是 containers[]，停用了就按不到 E。 */
@@ -108,6 +110,13 @@ void MimicTrySpawn(int level, int containerTotal) {
 /* 现形                                                                */
 /* ------------------------------------------------------------------ */
 
+static void MimicRecordCaught(Mimic* m) {
+    if (!m->caughtRecorded) {
+        m->caughtRecorded = 1;
+        BestiaryMarkCaught(BST_ID_MIMIC);
+    }
+}
+
 static void MimicReveal(Mimic* m, int bitten) {
     if (!m || m->state != MIM_DISGUISED) return;
     BestiaryMarkSeen(BST_ID_MIMIC);
@@ -118,7 +127,7 @@ static void MimicReveal(Mimic* m, int bitten) {
     PlaySfx(SFX_GLASS, 0.85f);
     SpawnParticles(m->x, m->y, 2);
     if (bitten) {
-        BestiaryMarkCaught(BST_ID_MIMIC);
+        MimicRecordCaught(m);
         sanity -= MIM_SCARE_SANITY;
         if (sanity < 0.0f) sanity = 0.0f;
         (void)0; /* Enemy encounter narration removed. */
@@ -134,9 +143,10 @@ static void MimicReveal(Mimic* m, int bitten) {
 /* 离场：钻回墙里，原地留一个空壳                                       */
 /* ------------------------------------------------------------------ */
 
-static void MimicVanish(Mimic* m) {
+static void MimicVanish(Mimic* m, int escaped) {
     if (!m || m->state == MIM_GONE) return;
-    BestiaryMarkEscaped(BST_ID_MIMIC);
+    if (escaped) BestiaryMarkEscaped(BST_ID_MIMIC);
+    else MimicRecordCaught(m);
     m->state = MIM_GONE;
     /* 2026-11-05：**在原地留下空壳** —— 这是全部奖励的载体。
        它生成时占着一个 container 槽并把它 active=0 掉，
@@ -149,8 +159,10 @@ static void MimicVanish(Mimic* m) {
     m->containerIdx = -1;
 
     /* 记录奖励规格，game.c 生成空壳时读 */
-    mimicsEscapedThisRun++;
-    if (mimicsEscapedThisRun > MIM_MAX) mimicsEscapedThisRun = MIM_MAX;
+    if (escaped) {
+        mimicsEscapedThisRun++;
+        if (mimicsEscapedThisRun > MIM_MAX) mimicsEscapedThisRun = MIM_MAX;
+    }
 
     PlaySfx(SFX_POWER, 0.7f);
     SpawnParticles(m->x, m->y, 2);
@@ -301,7 +313,7 @@ void MimicTick(float dt) {
         if (m->state == MIM_SEEN) continue;
 
         if (m->state == MIM_ANGRY) {
-            if(m->timer>=(MonsterTierAtLeast(2)?8.4f:MIM_CHASE_TIME)){MimicVanish(m);continue;}
+            if(m->timer>=(MonsterTierAtLeast(2)?8.4f:MIM_CHASE_TIME)){MimicVanish(m,1);continue;}
             if(EvolutionMimicUpdate(i,dt))continue;
             /* 抓中判定 */
             float dx = posX - m->x, dy = posY - m->y;
@@ -314,22 +326,22 @@ void MimicTick(float dt) {
                   bottles = 0; flares = 0; smokeBombs = 0; gluePots = 0;
                   echoBolts = 0; decoys = 0; }
                 PlaySfx(SFX_GLASS, 1.0f);
-                MimicVanish(m);
+                MimicVanish(m,0);
                 continue;
             }
 
             /* 甩掉：藏身点里 3 秒 */
             if (hiddenIn >= 0) {
                 m->noiseT += dt;
-                if (m->timer > 3.0f) { MimicVanish(m); continue; }
+                if (m->timer > 3.0f) { MimicVanish(m,1); continue; }
                 continue;
             }
 
             /* 甩掉：拉开 3.5 格 */
-            if (d2 > MIM_LOSE_DIST * MIM_LOSE_DIST) { MimicVanish(m); continue; }
+            if (d2 > MIM_LOSE_DIST * MIM_LOSE_DIST) { MimicVanish(m,1); continue; }
 
             /* 超时 */
-            if (m->timer >= (MonsterTierAtLeast(2)?8.4f:MIM_CHASE_TIME)) { MimicVanish(m); continue; }
+            if (m->timer >= (MonsterTierAtLeast(2)?8.4f:MIM_CHASE_TIME)) { MimicVanish(m,1); continue; }
 
             /* 追击移动（硬直时不走） */
             if (m->stun <= 0.0f && d2 > 0.01f) {

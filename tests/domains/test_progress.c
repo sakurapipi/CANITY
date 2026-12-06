@@ -6,6 +6,9 @@
 #include "../test_common.h"
 #include "player_api.h"
 #include "loop_private.h"
+#include "daily_candidate.h"
+#include "lang.h"
+#include "run_rewards.h"
 
 static void test_daily(void) {
     unsigned goals=0,mods=0,res=0;
@@ -1103,6 +1106,39 @@ static void test_triangular_paths_and_run_wallet(void) {
     BenchResetRun(); ThreatReset(); clear_meta();
 }
 
+/* These two cards affect carried coins only, even though their old English
+ * description and one old Chinese translation promised a bank deposit. */
+static void test_coin_cards_match_their_wallet_copy(void) {
+    const int ids[]={IR_SHARDBAG,IR_PACKRAT}, amount[]={40,30};
+    const char *const english[]={"+40 carried gold","+2 bottles, +30 carried gold"};
+    const char *const chinese[]={"+40 携带金币","+2 瓶子，+30 携带金币"};
+    const int savedLang=g_lang;
+    LoopQueueStart(START_NORMAL,0);StartFreshTestRun();
+    for(int i=0;i<2;i++){
+        int id=ids[i];
+        currentState=STATE_PLAYING;currentLevel=6;
+        RunSkillsReset();runSkillMask=((1u<<INRUN_COUNT)-1u) & ~(1u<<id);runSkillCount=INRUN_COUNT-1;
+        carryGold=100;bankGold=900;bottles=BottleCap()-1;
+        CHECK(RewardCandidateUsable(id) && RunSkillPickable(id,currentLevel),"coin card is eligible");
+        OpenSkillPick();
+        CHECK(currentState==STATE_SKILL_PICK && skillPickOptions[0]==id && skillPickOptions[1]==-1,
+              "real draft presents the only eligible card");
+        g_lang=LANG_EN;
+        CHECK(!strcmp(Tr(inRunDefs[id].desc,inRunDefs[id].descZh),english[i]),
+              "English draft tells the player the coins are carried");
+        g_lang=LANG_ZH;
+        CHECK(!strcmp(Tr(inRunDefs[id].desc,inRunDefs[id].descZh),chinese[i]),
+              "Chinese draft tells the player the coins are carried");
+        CloseSkillPick();
+        CHECK(WalletRun()==100+amount[i] && WalletBank()==900 && RunSkillOwned(id),
+              "draft grants the advertised carried coins, not bank funds");
+        CHECK(bottles==BottleCap()-1+i,"only Pack Rat grants bottles, capped at capacity");
+        CloseSkillPick();
+        CHECK(WalletRun()==100+amount[i] && WalletBank()==900,"reconfirm cannot duplicate coins");
+    }
+    g_lang=savedLang;
+}
+
 void TestSuite_progress(void) {
     test_triangular_paths_and_run_wallet();
     test_bestiary_completion_uses_current_identities();
@@ -1133,4 +1169,5 @@ void TestSuite_progress(void) {
     test_skills_registered_in_hub();
     test_shots_and_settings_in_hub();
     test_achievements_in_hub();
+    test_coin_cards_match_their_wallet_copy();
 }

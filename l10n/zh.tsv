@@ -601,7 +601,7 @@ FLARE SUPPLY	照明补给	table
 MED KIT	急救包	table
 +25 sanity now	立即 +25 理智	table
 GOLD BAG	金币袋	table
-+40 bankGold	+40 银行金币	table
++40 carried gold	+40 携带金币	table
 LIGHT FOOT	轻步	table
 Noise -20%, speed -3%	噪音 -20%，移速 -3%	table
 FAST CRANK	快摇	table
@@ -629,7 +629,7 @@ FIELD REPAIR	现场维修	table
 NERVE SHOT	镇定剂	table
 +15 sanity, -10 battery	+15 理智，-10 电量	table
 PACK RAT	囤积者	table
-+2 bottles +30 bankGold	+2 瓶子，+30 金币	table
++2 bottles, +30 carried gold	+2 瓶子，+30 携带金币	table
 OIL CAN	油壶	table
 +25 battery, +20 stamina	+25 电量，+20 体力	table
 LUCKY FUSE	幸运保险丝	table

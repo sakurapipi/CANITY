@@ -1,4 +1,4 @@
-"""Offline source contracts for Preview 4; this does not replace playing the Windows build."""
+"""Offline source contracts for Preview 5; this does not replace playing the Windows build."""
 from pathlib import Path
 import re
 import unittest
@@ -14,7 +14,7 @@ class PreviewUi(unittest.TestCase):
     def test_additive_candidate_identity(self):
         header = source("include/preview_version.h")
         label = re.search(r'^#define CANITY_PREVIEW_LABEL "([^"]+)"', header, re.M)[1]
-        self.assertEqual(label, "Plan 2.0 Preview 4")
+        self.assertEqual(label, "Plan 2.0 Preview 5")
         self.assertRegex(source("include/common.h"), r'#define CANITY_VERSION_STR "2\.5\.0"')
         self.assertIn('CANITY_PREVIEW_LABEL " | v" CANITY_VERSION_STR', header)
         self.assertRegex(source("src/main.c"), r'CreateWindowEx\(0, CLASS_NAME, "CANITY \| " CANITY_DISPLAY_VERSION')
@@ -23,8 +23,8 @@ class PreviewUi(unittest.TestCase):
         resource = source("res/canity.rc")
         self.assertIn(label, resource)
         self.assertRegex(resource, r'FILEFLAGS\s+0x0?2L')
-        self.assertRegex(resource, r'FILEVERSION\s+2,5,0,4')
-        self.assertRegex(resource, r'VALUE\s+"FileVersion",\s*"2\.5\.0\.4"')
+        self.assertRegex(resource, r'FILEVERSION\s+2,5,0,5')
+        self.assertRegex(resource, r'VALUE\s+"FileVersion",\s*"2\.5\.0\.5"')
         self.assertRegex(resource, r'PRODUCTVERSION\s+2,5,0,0')
 
     def test_refund_and_tier_text_are_the_localized_runtime_values(self):

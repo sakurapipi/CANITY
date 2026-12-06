@@ -135,6 +135,7 @@ typedef struct {
     int   headingToExit;   /* 巡逻方向：1 = 正朝出口走 */
     WardenState state;
     float blockT;
+    int passCuePlayed;    /* Passage trial: one cue per blockade, not per timer edge. */
     float coolT;
     float sightHold;
     float stuckT;
@@ -694,14 +695,16 @@ static int WardenTickState(float dt) {
         if(CurrentRunThreatTier()==2 && Plan20PrototypeEnabled(P20_WARDEN_GAP) &&
            hiddenIn<0 && Dist2(posX,posY,warden.x,warden.y)<100 &&
            HasLOS(warden.x,warden.y,posX,posY)){
-            int open=before>7 && TrialPassage();
+            int open=!warden.passCuePlayed && TrialPassage();
             int tell=before>8.5f && warden.blockT<=8.5f && warden.blockT>7;
             if(open || tell){
+                if(open)warden.passCuePlayed=1;
                 AudioPlayWorld(SFX_STEP,warden.x,warden.y,open?.65f:.35f,10,2);
                 if(pickupMsgTimer<=0 || open){
                     pickupMsg=open?Tr("The warden steps aside: pass now.","守门人让开了，现在可通过。"):
                                    Tr("The warden shifts its weight.","守门人在调整重心。");
-                    pickupMsgTimer=open?1.6f:1.1f;uiDirty=1;
+                    /* The notification must not outlast the trial's open interval. */
+                    pickupMsgTimer=open?fminf(1.6f,warden.blockT-4.f):1.1f;uiDirty=1;
                 }
             }
         }
@@ -822,6 +825,7 @@ static int WardenTickState(float dt) {
             /* **真正站到位了才开计时** —— 这是修 bug① 的关键 */
             warden.state = WD_BLOCK;
             warden.blockCount++;
+            warden.passCuePlayed=0;
             warden.blockT = fminf(24,WARDEN_BLOCK_TIME+(MonsterTierAtLeast(2)?2:0));
             evolution.actors[EVO_WARDEN].flags&=~2u;evolution.actors[EVO_WARDEN].phase=0;
             PlaySfx(SFX_HEART, 0.8f);

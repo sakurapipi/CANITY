@@ -16,10 +16,12 @@
 #include "loop_api.h"
 #include "entity.h"
 #include "mimic.h"
+#include "bestiary.h"
 #include "warden.h"
 #include "lang.h"
 #include "monster_rules.h"
 #include "plat.h"
+#include "present_api.h"
 #include "render.h"
 #include "ui.h"
 #include "ui_theme.h"
@@ -148,6 +150,41 @@ static int rescue_stress_glyphs(int width,int height,int lang){
     monHunters[0].active=0;g_timeSec=0;ClearFx();return 0;
 }
 
+static int rescue_native_chord(void){
+    const int prior=g_bindings[ACT_MOVE_LEFT];
+    Plan20RescueCard p;
+    init();LoopClearInputEdges();
+    /* An unbound F8 works alone; Shift is unrelated in that profile. */
+    CanityKeyDown(P20_RESCUE_KEY,0);CanityKeyUp(P20_RESCUE_KEY);
+    CK(Plan20GetRescueCard(PlatTicksMs(),&p) && p.kind==P20_RESCUE_CONFIRM);
+    CanityKeyDown(VK_SHIFT,0);CanityKeyUp(VK_SHIFT);
+    CK(!Plan20GetRescueCard(PlatTicksMs(),&p) && WalletRun()==2000);
+    g_bindings[ACT_MOVE_LEFT]=P20_RESCUE_KEY;
+    CanityKeyDown(P20_RESCUE_KEY,0);CanityKeyUp(P20_RESCUE_KEY);
+    CK(!Plan20GetRescueCard(PlatTicksMs(),&p));
+    /* Drop focus during a quote, then reopen it. Neither focus loss nor an
+     * unrelated movement key can confirm or preserve a pending purchase. */
+    CanityKeyDown(VK_SHIFT,0);CanityKeyDown(P20_RESCUE_KEY,0);
+    CK(Plan20GetRescueCard(PlatTicksMs(),&p) && p.kind==P20_RESCUE_CONFIRM);
+    WindowProc(NULL,WM_KILLFOCUS,0,0);
+    CK(!Plan20GetRescueCard(PlatTicksMs(),&p) && WalletRun()==2000);
+    CanityKeyDown(VK_SHIFT,0);CanityKeyDown(P20_RESCUE_KEY,0);
+    CanityKeyDown('W',0);CanityKeyUp('W');CanityKeyUp(P20_RESCUE_KEY);CanityKeyUp(VK_SHIFT);
+    CK(!Plan20GetRescueCard(PlatTicksMs(),&p) && WalletRun()==2000);
+    CanityKeyDown(VK_SHIFT,0);CanityKeyDown(P20_RESCUE_KEY,0);
+    CanityKeyDown(P20_RESCUE_KEY,1);
+    CK(WalletRun()==2000 && Plan20GetRescueCard(PlatTicksMs(),&p) && p.kind==P20_RESCUE_CONFIRM);
+    CanityKeyUp(P20_RESCUE_KEY);CanityKeyUp(VK_SHIFT);
+    /* Release both keys and press the entire advertised chord again. */
+    CanityKeyDown(VK_SHIFT,0);
+    CK(Plan20GetRescueCard(PlatTicksMs(),&p) && p.kind==P20_RESCUE_CONFIRM);
+    CanityKeyDown(P20_RESCUE_KEY,0);
+    CK(WalletRun()==1900 && WalletBank()==3000 && sanity==25);
+    CK(Plan20GetRescueCard(PlatTicksMs(),&p) && p.kind==P20_RESCUE_USED);
+    CanityKeyUp(P20_RESCUE_KEY);CanityKeyUp(VK_SHIFT);
+    g_bindings[ACT_MOVE_LEFT]=prior;return 0;
+}
+
 static int rescue_presentations(void){
     Plan20RescueCard card;
     unsigned first=UINT_MAX-500u;
@@ -178,6 +215,7 @@ static int rescue_presentations(void){
         CK(!rescue_stress_glyphs(800,600,lng?LANG_ZH:LANG_EN));
         CK(!rescue_stress_glyphs(1503,804,lng?LANG_ZH:LANG_EN));
     }
+    CK(!rescue_native_chord());
     return 0;
 }
 static int cases(const char *mode){
@@ -288,6 +326,22 @@ static int cases(const char *mode){
             posX=25.5f;posY=15.5f;playerMoveSpeedNow=0;UpdateWarden(.025f);
         }
         CK(WardenBlocking()); /* both arms: real spawn, lock-on, missed chase and return to exit */
+        /* Spend the first open tick outside the cue radius, then approach
+         * with line of sight. The same brief opening must remain readable. */
+        pickupMsg=NULL;pickupMsgTimer=0;g_lang=LANG_EN;
+        for(int t=0;t<1100 && WardenBlocking();t++){
+            posX=exitX+14;posY=exitY;UpdateWarden(.025f);
+        }
+        if(treatment){
+            CK(WardenWatching() && !WardenBlocking() && !pickupMsg);
+            posX=exitX+3;posY=exitY;
+            CK(HasLOS(posX,posY,WardenX(),WardenY()));
+            UpdateWarden(.025f);
+            CK(pickupMsg && strstr(pickupMsg,"pass now") && pickupMsgTimer>0);
+            float hold=pickupMsgTimer;
+            pickupMsg=NULL;pickupMsgTimer=0;UpdateWarden(.025f);
+            CK(!pickupMsg && !pickupMsgTimer && hold<=1.6f);
+        }else CK(!pickupMsg);
         for(int t=0;t<1100 && WardenWatching();t++){
             posX=exitX+4;posY=exitY;UpdateWarden(.025f);
             if(WardenWatching() && !WardenBlocking()){
@@ -300,12 +354,44 @@ static int cases(const char *mode){
     }
     if(!strcmp(mode,"mimic")){
         ThreatTierRestore(2,0,0);mimicCount=1;mimics[0]=(Mimic){0};
-        mimics[0].state=MIM_DISGUISED;mimics[0].x=posX+1;mimics[0].y=posY;
+        mimics[0].state=MIM_DISGUISED;mimics[0].x=posX+1;mimics[0].y=posY;mimics[0].containerIdx=0;
         mimics[0].breathPh=6.27f;pickupMsgTimer=0;MimicTick(.02f);
         CK(pickupMsgTimer>0 && mimics[0].state==MIM_DISGUISED && !mimics[0].marked);
         float san=sanity;int funds=carryGold;dirX=-1;mimics[0].breathPh=6.27f;pickupMsgTimer=0;MimicTick(.02f);
         CK(pickupMsgTimer==0 && sanity==san && carryGold==funds);
-        dailyMode=1;dirX=1;mimics[0].breathPh=6.27f;MimicTick(.02f);CK(pickupMsgTimer==0);return 0;
+        dailyMode=1;dirX=1;mimics[0].breathPh=6.27f;MimicTick(.02f);CK(pickupMsgTimer==0);dailyMode=0;
+
+        /* A wrench reveal is free; the following real chase catch is not
+         * an escape. Still keep the dropped shell and original penalties. */
+        int caught=bestiaryCaught[BST_ID_MIMIC],escaped=bestiaryEscapes[BST_ID_MIMIC];
+        sanity=90;bottles=flares=1;mimicsEscapedThisRun=0;
+        containers[0].active=1;containers[0].mimicHost=1;containers[0].mimicShell=0;
+        mimics[0].x=posX+.5f;
+        CK(MimicWrenchSweep(posX,posY,0.f,1.f) && mimics[0].state==MIM_ANGRY && sanity==90);
+        MimicTick(.02f);
+        CK(mimics[0].state==MIM_GONE && sanity<90 && !bottles && !flares);
+        CK(bestiaryCaught[BST_ID_MIMIC]==caught+1 && bestiaryEscapes[BST_ID_MIMIC]==escaped &&
+           !mimicsEscapedThisRun && containers[0].mimicShell && !containers[0].mimicHost);
+        /* A chest bite already paid one catch credit. Another hit in that
+         * same pursuit must not also increment it, or award an escape. */
+        MimicReset();mimicCount=1;sanity=90;
+        mimics[0]=(Mimic){.state=MIM_DISGUISED,.x=posX+.5f,.y=posY,.containerIdx=0};
+        containers[0].mimicHost=1;containers[0].mimicShell=0;
+        CK(MimicOnSearchStep(0,MIM_REVEAL_PCT) && mimics[0].state==MIM_ANGRY && sanity==65);
+        CK(bestiaryCaught[BST_ID_MIMIC]==caught+2);
+        MimicTick(.02f);
+        CK(mimics[0].state==MIM_GONE && sanity<65);
+        CK(bestiaryCaught[BST_ID_MIMIC]==caught+2 && bestiaryEscapes[BST_ID_MIMIC]==escaped &&
+           !mimicsEscapedThisRun && containers[0].mimicShell);
+        /* A genuine breakaway still unlocks progress, score bonus, and shell. */
+        MimicReset();mimicCount=1;
+        mimics[0]=(Mimic){.state=MIM_ANGRY,.x=posX+MIM_LOSE_DIST+.5f,.y=posY,.containerIdx=0};
+        containers[0].mimicHost=1;containers[0].mimicShell=0;
+        san=sanity;bottles=flares=1;MimicTick(.02f);
+        CK(mimics[0].state==MIM_GONE && sanity==san && bottles==1 && flares==1);
+        CK(bestiaryCaught[BST_ID_MIMIC]==caught+2 && bestiaryEscapes[BST_ID_MIMIC]==escaped+1 &&
+           mimicsEscapedThisRun==1 && containers[0].mimicShell && !containers[0].mimicHost);
+        return 0;
     }
     return 1;
 }
