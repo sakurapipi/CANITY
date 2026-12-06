@@ -78,5 +78,28 @@ void TestSuite_candidate_save(void) {
     protocolRun.role=1;RoleRuntimeApply(&valid);
     CHECK(ProtocolHunterMul(&monHunters[0],0)<1 && monHunters[0].x==posX,"bound slow resumes on original saved actor");
     ProtocolTick(.6f);CHECK(ProtocolHunterMul(&monHunters[0],0)==1,"spent actor does not reacquire expired slow");
+    /* Simulate a cold main menu: the pending run has not populated live globals. */
+    for(int mode=0; mode<2; mode++){
+        ResetRunModeFlags(); currentState=STATE_MAIN_MENU;
+        if(mode) StartDailyRun(); else StartFreshTestRun();
+        if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
+        int originalFloor=currentLevel;
+        hudDetail=0; bricks=3; energy=63.0f; SaveGame();
+        CHECK(g_saveState==1 && SaveTestBlob()->hasRun,"seed a legitimate pending run");
+        ResetRunModeFlags();currentState=STATE_SETTINGS;runInProgress=0;
+        bricks=0;energy=0;hudDetail=0;
+        CHECK(LoadSettings(),"cold hub reads a resumable snapshot");
+        int bankBefore=WalletBank(), index=-1;
+        WalletAddBank(7);
+        for(int j=0;j<SETTING_COUNT;j++)if(settings[j].value==&hudDetail)index=j;
+        CHECK(index>=0,"HUD detail exists in the native options menu");
+        ApplySetting(index,2);
+        CHECK(g_saveState==1 && !g_saveError,"pending-mode settings save is accepted");
+        hudDetail=0;
+        CHECK(LoadSettings() && hudDetail==2 && WalletBank()==bankBefore+7,"cold reload keeps menu settings and bank edits");
+        ContinueRun();
+        CHECK(runInProgress && dailyMode==mode && currentLevel==originalFloor && bricks==3 &&
+              fabsf(energy-63.0f)<.01f,"unloaded hub cannot replace run mode, inventory or energy");
+    }
     _putenv_s("CANITY_DATA_DIR",base);SaveTestClearReadOnly();g_saveSlot=0;runInProgress=0;LoadSettings();
 }

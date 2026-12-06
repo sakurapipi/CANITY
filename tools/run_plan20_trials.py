@@ -4,6 +4,10 @@ from pathlib import Path
 import os
 import subprocess
 import tempfile
+if __package__:
+    from .import_plan20_profile import validate_native_save_directory
+else:
+    from import_plan20_profile import validate_native_save_directory
 
 MODES = ('ghost','sealed','rescue','slow120','slow30','slow15','slow8','warden','warden-control','mimic')
 ARMS = ('off', 'mismatch', *MODES, 'economy')  # last arm exercises live settlement with no trial flag
@@ -11,6 +15,9 @@ ARMS = ('off', 'mismatch', *MODES, 'economy')  # last arm exercises live settlem
 def isolated_env(root, mode):
     # The game additionally requires the trial name to equal this exact directory suffix.
     directory = root / ('plan20-trial-' + mode)
+    # The native save layer uses the Windows ANSI code page; Python's ability to
+    # create a Unicode folder is not proof that this game can load its profile.
+    validate_native_save_directory(directory)
     directory.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, CANITY_DATA_DIR=str(directory))
     env.pop('CANITY_DATA_DIR_AUTO', None)
@@ -32,6 +39,12 @@ def main():
     p.add_argument('--root', type=Path, help='parent directory for a persistent opt-in profile (manual runs only)')
     a = p.parse_args()
     exe=a.exe.resolve(strict=True)
+    try:
+        return dispatch(a, exe, p)
+    except ValueError as error:
+        p.exit(1, f"{error} For a manual trial, pass --root with a supported path; for the test harness, set TEMP/TMP.\n")
+
+def dispatch(a, exe, p):
     if a.test_harness:
         if a.root is not None: p.error('test runs use fresh temp directories only')
         with tempfile.TemporaryDirectory(prefix='canity-native-trials-') as temp:

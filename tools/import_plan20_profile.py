@@ -50,8 +50,7 @@ def inspect_v46(data):
     if not 0 <= slot < 3: raise ValueError("Invalid slot.")
     return slot
 
-def copy_profile(source, dest):
-    source,dest = Path(source).resolve(strict=True),Path(dest).resolve()
+def validate_native_save_directory(dest):
     # The Windows game reads CANITY_DATA_DIR and saves through ANSI Win32 APIs.
     # Python can create a valid copy in a directory the game cannot name.
     # Reject both unencodable characters and best-fit aliases before mkdir.
@@ -60,7 +59,19 @@ def copy_profile(source, dest):
         try: readable=name.encode("mbcs", "strict").decode("mbcs", "strict")==name
         except UnicodeError: readable=False
         if not readable:
-            raise ValueError("The game cannot read this folder with the current Windows code page. Choose a separate empty folder with a simple ASCII path; nothing copied.")
+            raise ValueError("The game cannot read this folder with the current Windows code page. Choose a supported path, for example a simple ASCII path.")
+
+        # SavePathForSlot and the backup reader use fixed MAX_PATH-byte buffers;
+        # Win32 must also be able to create the mandatory v46 recovery snapshot.
+        # Check both limits: a DBCS path can fit in UTF-16 but overflow the C buffer.
+        base = str(dest / "canity-p20-2.sav")
+        if (len((base + ".bak").encode("mbcs")) >= 260 or
+                len((base + ".v46.bak").encode("utf-16-le")) // 2 >= 260):
+            raise ValueError("The folder path is too long for native Windows saves and backups. Choose a shorter path.")
+
+def copy_profile(source, dest):
+    source,dest = Path(source).resolve(strict=True),Path(dest).resolve()
+    validate_native_save_directory(dest)
     if dest == source.parent: raise ValueError("Choose a separate empty candidate data directory.")
     with source.open("rb") as handle: data = handle.read(MAX_BYTES+1)
     slot = inspect_v46(data)

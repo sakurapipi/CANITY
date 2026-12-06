@@ -8,6 +8,7 @@
 #include "loop_private.h"
 #include "daily_candidate.h"
 #include "lang.h"
+#include "protocol.h"
 #include "run_rewards.h"
 
 static void test_daily(void) {
@@ -213,6 +214,25 @@ static void test_shop_full_bag_no_charge(void) {
       }
       g_lang=savedLang;battery=savedBattery;sanity=savedSanity;
     }
+}
+
+static void test_protocol_shop_refusal_receipts(void){
+    ProtocolRun previous=protocolRun;
+    int oldLang=g_lang,oldCover=hiddenIn,oldDaily=dailyMode,oldGold=carryGold,oldBank=bankGold;
+    int oldPage=shopPage,oldRow=shopRow,oldNode=shopNodeSel;
+    const char *oldNotice=pickupMsg;float oldTime=pickupMsgTimer;
+    /* First node short of funds; mutually exclusive branch; real missing prerequisite. */
+    const int ids[]={0,2,3}, masks[]={0,3,0}, cash[]={0,10000,10000};
+    hiddenIn=0;shopPage=SHP_TREE;shopRow=0;dailyMode=0;protocolRun=(ProtocolRun){0};
+    for(int lang=0;lang<2;++lang)for(int c=0;c<3;++c){
+        g_lang=lang;shopNodeSel=BENCH_COUNT+ids[c];protocolRun.nodes=(unsigned)masks[c];carryGold=cash[c];
+        const char *status=ProtocolNodeStatus(ids[c]);
+        ShopActivate();
+        CHECK(pickupMsg && status[0] && !strcmp(pickupMsg,status),"role purchase refusal matches localized status shown for this node");
+        CHECK(!BenchHas(shopNodeSel) && carryGold==cash[c] && bankGold==oldBank,"refused role purchase changes neither wallet nor ownership");
+    }
+    hiddenIn=oldCover;dailyMode=oldDaily;protocolRun=previous;g_lang=oldLang;carryGold=oldGold;bankGold=oldBank;
+    shopPage=oldPage;shopRow=oldRow;shopNodeSel=oldNode;pickupMsg=oldNotice;pickupMsgTimer=oldTime;
 }
 
 static void test_load_clamps_flags(void) {
@@ -1215,6 +1235,7 @@ void TestSuite_progress(void) {
     test_daily();
     test_double_reward_rounds();
     test_shop_full_bag_no_charge();
+    test_protocol_shop_refusal_receipts();
     test_load_clamps_flags();
     test_candidate_carto_fuses();
     test_trees_shop();

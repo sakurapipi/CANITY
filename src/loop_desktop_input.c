@@ -1293,7 +1293,7 @@ static int RescueShortcutNeedsShift(void) {
     return 0;
 }
 
-int CanityKeyDown(int vk, int repeat) {
+static int DispatchKey(int vk, int repeat, int menuAction) {
     /* If F8 was rebound, pressing Shift again is part of the advertised
      * second chord, not an unrelated key that dismisses the quote. */
     if((vk!=P20_RESCUE_KEY && (vk!=VK_SHIFT || !RescueShortcutNeedsShift())) ||
@@ -1330,6 +1330,7 @@ int CanityKeyDown(int vk, int repeat) {
     if(TacticalInputKey(vk,repeat) || UiArchiveTierKey(vk))return 0;
     if(currentState==STATE_HELP) {
         if(!repeat) {
+            if(menuAction>=0) { HelpBookKey(vk); return 0; }
             if(vk==(int)g_bindings[ACT_MENU_UP] || vk=='W')vk=VK_UP;
             else if(vk==(int)g_bindings[ACT_MENU_DOWN] || vk=='S')vk=VK_DOWN;
             else if(vk==(int)g_bindings[ACT_MENU_LEFT] || vk=='A')vk=VK_LEFT;
@@ -1347,13 +1348,16 @@ int CanityKeyDown(int vk, int repeat) {
         LoopQueueStart(START_TRAINING,0);StartGame();return 0;
     }
     if(currentState==STATE_SAFEHOUSE && vk==VK_F5) {if(!repeat)ShopRefresh();return 0;}
-    if (KeyHandleGlobalShortcut(vk, repeat)) return 0;
+    if (menuAction<0 && KeyHandleGlobalShortcut(vk, repeat)) return 0;
     if (KeyHandleLock(vk)) return 0;
     if (vk==P20_RESCUE_KEY && currentState==STATE_PLAYING) {
         if((!RescueShortcutNeedsShift() || keys[VK_SHIFT]) && Plan20RescuePress(PlatTicksMs(),repeat))return 0;
     }
     if (KeyPrepareInput(&vk, repeat)) return 0;
-    MenuKeyInput key = MenuKeyRead(vk, repeat);
+    MenuKeyInput key = menuAction<0 ? MenuKeyRead(vk, repeat) :
+        (MenuKeyInput){vk,0,menuAction==ACT_MENU_UP,menuAction==ACT_MENU_DOWN,
+            menuAction==ACT_MENU_LEFT,menuAction==ACT_MENU_RIGHT,
+            menuAction==ACT_MENU_CONFIRM,menuAction==ACT_MENU_CANCEL};
     /* Select exactly one handler; state changes do not redispatch this key. */
     switch (currentState) {
     case STATE_MAIN_MENU: KeyHandleMainMenu(&key); break;
@@ -1371,6 +1375,15 @@ int CanityKeyDown(int vk, int repeat) {
     default: break;
     }
     return 0;
+}
+
+int CanityKeyDown(int vk, int repeat) { return DispatchKey(vk,repeat,-1); }
+
+void CanityGamepadMenuAction(ActionId action) {
+    /* Use canonical modal keys; never run a rebound number/letter's shortcut. */
+    static const int canonical[]={VK_UP,VK_DOWN,VK_LEFT,VK_RIGHT,VK_RETURN,VK_ESCAPE};
+    if(currentState==STATE_PLAYING || action<ACT_MENU_UP || action>ACT_MENU_CANCEL)return;
+    DispatchKey(canonical[action-ACT_MENU_UP],0,action);
 }
 
 #ifndef CANITY_WEB

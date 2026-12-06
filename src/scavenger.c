@@ -443,6 +443,13 @@ static void scavengerLeave(void) {
     {  hideStreak = 0; }
 }
 
+static void ApplyScavengerContactLoss(float raw) {
+    float before = sanity;
+    sanity -= ProtocolContactLoss(raw * RunDamageTakenMul(), raw);
+    if (sanity < 0.0f) sanity = 0.0f;
+    if (sanity < before) tookDamage = floorTookDamage = 1;
+}
+
 /* A successful once-per-run counter blocks this contact, not existing effects.
  * Evaluate before the guard consumes a charge or any catch penalty is applied. */
 static int CounterRepelsCatch(void) {
@@ -522,8 +529,7 @@ static int ScavengerPreflight(float dt) {
                 if(CounterRepelsCatch())return 0;
                 /* ---- (a) 玩家还在柜里：原样结算并把他踢出来 ---- */
                 /* v2.4.36：按当前理智的 20%~50% 扣，随金币和强度档成长 */
-                sanity -= ProtocolContactLoss(scavSanityLoss() * RunDamageTakenMul(),scavSanityLoss());
-                if (sanity < 0.0f) sanity = 0.0f;
+                ApplyScavengerContactLoss(scavSanityLoss());
                 AddHitFlash(0.85f);
                 AddShake(0.28f, 0.20f);
                 if (spot >= 0 && spot < HIDESPOT_MAX) {
@@ -587,14 +593,13 @@ static int ScavengerEncounter(float d) {
                            + SCAV_CATCH_STEP * (float)(currentLevel > 0 ? currentLevel - 1 : 0)
                              * (SCAV_CATCH_SAN_MAX - SCAV_CATCH_SAN_MIN);
                 if (loss > SCAV_CATCH_SAN_MAX) loss = SCAV_CATCH_SAN_MAX;
-                sanity -= ProtocolContactLoss(loss * RunDamageTakenMul(),loss);
+                ApplyScavengerContactLoss(loss);
                 /* 2026-11-08（第 4 轮）：第一次被抓住时教"按 K 丢钱引开" */
                 /* Automatic encounter hint removed. */
                 /* 第 9 轮「以牙还牙」：挨了一下之后 3 秒跑更快 */
                 { 
 
                   if (SkillCounterBackOwned()) retaliateT = 3.0f; }
-                if (sanity < 0.0f) sanity = 0.0f;
 
                 /* 减速 30% 持续 120 秒 —— 走现成的 FX_SLOW 通道，
                    game.c 里 slowMul = 1 - FxStrength(FX_SLOW) * 0.45f，

@@ -974,6 +974,19 @@ static void CaptureSaveWorld(void) {
     }
 }
 
+static void CaptureDailyProfile(void) {
+      int da[15] = {0};
+      DailySaveTo(da);
+      g_save.dailyGoalId    = da[0];
+      g_save.dailyGoalParam = da[1];
+      g_save.dailyProgress  = da[2];
+      g_save.dailyDone      = da[3];
+      g_save.dailyStreak    = da[4];
+      g_save.dailyQuestDate = (unsigned)da[5];
+      g_save.dailyLastCompletedDate = (unsigned)da[6];
+      for (int j=0;j<8;++j) g_save.dailySamples[j] = da[7+j];
+}
+
 static void CaptureSaveProgress(void) {
     /* v7 新增：成就系统 */
     for (int i = 0; i < ACH_COUNT; i++) {
@@ -994,17 +1007,7 @@ static void CaptureSaveProgress(void) {
     g_save.relicTotal = relicTotal;
     g_save.dailyMode = dailyMode;
     /* v7：每日任务进度存盘 */
-    { 
-      int da[15] = {0};
-      DailySaveTo(da);
-      g_save.dailyGoalId    = da[0];
-      g_save.dailyGoalParam = da[1];
-      g_save.dailyProgress  = da[2];
-      g_save.dailyDone      = da[3];
-      g_save.dailyStreak    = da[4];
-      g_save.dailyQuestDate = (unsigned)da[5];
-      g_save.dailyLastCompletedDate = (unsigned)da[6];
-      for (int j=0;j<8;++j) g_save.dailySamples[j] = da[7+j]; }
+    CaptureDailyProfile();
     { 
 
 
@@ -1393,75 +1396,31 @@ void SaveGame(void) {
          prev.saveSlot == g_saveSlot &&   /* 刚切换存档槽时不要把旧槽的进度带过来 */
          currentState != STATE_PLAYING && currentState != STATE_PAUSED &&
          currentState != STATE_GAMEOVER);
-    /* ==================================================================
-     * 2026-11-07（v2.4.2 / B2）：**运行段用显式区段表，不再靠一个偏移范围**
-     * ------------------------------------------------------------------
-     * 原来的写法是
-     *     runLen = offsetof(hudDetail) - offsetof(hasRun)
-     * 也就是「从 hasRun 到 hudDetail 之间的字节都算运行态」。
-     * 问题：这个范围是**隐式**的，任何追加在 hudDetail 之后的运行态字段
-     * 都会自动逃出保护，而且没有编译期报错。
-     *
-     * 实测没被保护的是（偏移来自 offsetof）：
-     *     11600  isEndlessRunSaved
-     *     12400  roomSeed           ← 房间布局种子
-     *     12404  roomCount
-     *     12408  hatchUsedMask      ← 哪些舱门用过
-     *     12412  echoBolts / decoys / phaseBeacons / jumperSpawnedRun
-     * 后果：玩家回主菜单改个设置再 Continue，房间会重新生成、
-     *       已用舱门复位、三类投掷物与爆脸怪计数清零。
-     * ================================================================ */
-    enum { RUN_SPAN_COUNT = 6 };
-    typedef struct { size_t off, len; } RunSpan;
-    RunSpan runSpans[RUN_SPAN_COUNT];
-    runSpans[5].off=offsetof(SaveBlob,candidateRun);
-    runSpans[5].len=sizeof g_save.candidateRun;
-    runSpans[0].off = offsetof(SaveBlob, hasRun);
-    runSpans[0].len = offsetof(SaveBlob, hudDetail) - runSpans[0].off;
-    runSpans[1].off = offsetof(SaveBlob, isEndlessRunSaved);
-    runSpans[1].len = sizeof(int);
-    runSpans[3].off=offsetof(SaveBlob,roomEventSpent);
-    runSpans[3].len=offsetof(SaveBlob,protocolProfileSave)-runSpans[3].off;
-    runSpans[4].off = offsetof(SaveBlob, modBatteryMul);
-    runSpans[4].len = offsetof(SaveBlob, weaponAttach) - runSpans[4].off;
-    runSpans[2].off = offsetof(SaveBlob, roomSeed);
-    /* 第 6 轮：末尾多了 rngVersion —— 它也是"运行态"（读档重放要用），
-       所以这一段必须把它包进来，否则回主菜单存盘会把它清成 0（旧序列），
-       下一次读档房间就重放成另一套。 */
-    runSpans[2].len = (offsetof(SaveBlob, rngVersion) + sizeof(int)) - runSpans[2].off;
-
-    /* 编译期守卫：区段表的假设一旦被结构体改动打破，这里会编译失败。
-       roomSeed..rngVersion 目前正好是 8 个 int：
-         roomSeed / roomCount / hatchUsedMask / echoBolts / decoys /
-         phaseBeacons / jumperSpawnedRun
-       以后往这段里插字段，长度对不上就会编译失败，逼人重新核对区段表。 */
-    typedef char assert_run_block_size[
-        (((offsetof(SaveBlob, rngVersion) + (int)sizeof(int))
-          - offsetof(SaveBlob, roomSeed)) == 8 * (int)sizeof(int)) ? 1 : -1];
-    typedef char assert_run_span0_ends_at_hud[
-        (offsetof(SaveBlob, hasRun) < offsetof(SaveBlob, hudDetail)) ? 1 : -1];
-    typedef char assert_endless_flag_before_run_block[
-        (offsetof(SaveBlob, isEndlessRunSaved) < offsetof(SaveBlob, roomSeed)) ? 1 : -1];
-    /* 上面三个 typedef 是编译期断言，故意不引用；显式标明免得 -Wunused 报错。 */
-    (void)sizeof(assert_run_block_size);
-    (void)sizeof(assert_run_span0_ends_at_hud);
-    (void)sizeof(assert_endless_flag_before_run_block);
-    CaptureSaveWorld();
-    CaptureSaveProgress();
-    /* v28：没有活动对局（在菜单里改设置/买东西）→ 进度段沿用上一份存档，
-       不要让空的运行时世界把 Continue 覆盖掉。 */
     if (keepPendingRun) {
-        int si;
-        int graduated=g_save.trainingGraduated;
-        for (si = 0; si < RUN_SPAN_COUNT; si++) {
-            if (runSpans[si].len == 0) continue;
-            memcpy((char*)&g_save + runSpans[si].off,
-                   (const char*)&prev + runSpans[si].off,
-                   runSpans[si].len);
+        /* A cold hub has not restored the world yet. Keep the complete pending
+           checkpoint (including unknown chunks) and overlay only profile data
+           that the menu actually loads or may change. Never recapture a world
+           from menu defaults, even for an otherwise harmless settings change. */
+        CopyDisplaySettings(&g_save);
+        g_save.difficultyPlus1=difficulty+1;
+        g_save.bankGoldSave=WalletBank();
+        g_save.bankHistMaxSave=bankHistMax;
+        g_save.bankCarryPctSave=bankCarryPct;
+        g_save.protocolProfileSave=protocolProfile;
+        g_save.cores=cores; g_save.activeKeystone=activeKeystone;
+        g_save.gameClearedSave=gameCleared;
+        CaptureSkillRanks();
+        BestiarySave(g_save.bestiaryKnowledge); BestiarySaveExtra(g_save.bestiaryExtraKnowledge);
+        g_save.seenMonsters=bestiarySeen;
+        for (int i=0;i<ACH_COUNT;i++) {
+            g_save.achUnlocked[i]=g_achievements[i].unlocked;
+            g_save.achProgress[i]=g_achievements[i].progress;
         }
-        g_save.trainingGraduated=graduated;
+        CaptureDailyProfile();
+    } else {
+        CaptureSaveWorld();
+        CaptureSaveProgress();
     }
-
     if(!CandidateRunValid(&g_save)){
         g_save=prev;g_saveState=2;g_saveError=SAVE_ERR_CANDIDATE;return;
     }

@@ -9,6 +9,7 @@
 #include "ui.h"
 #include "wallet.h"
 #include "shop.h"
+#include "protocol.h"
 #include "loop_api.h"
 #include "player_api.h"
 #include "world_api.h"
@@ -500,7 +501,10 @@ void ShopActivate(void) {
         } else if (r == 2) {
             pickupMsg = Tr("ALREADY OWNED", "已拥有");
         } else if (r == 3) {
-            pickupMsg = Tr("NEED PREVIOUS NODE", "需要先买上一层");
+            /* Protocol purchases share a generic refusal code; the node knows why. */
+            pickupMsg = shopNodeSel>=BENCH_COUNT && shopNodeSel<BENCH_GRAPH_COUNT
+                        ? ProtocolNodeStatus(shopNodeSel-BENCH_COUNT)
+                        : Tr("NEED PREVIOUS NODE", "需要先买上一层");
         } else if (r == 4) {
             pickupMsg = Tr("NOT ENOUGH GOLD", "金币不够");
         } else if (r == 5) {

@@ -43,8 +43,7 @@ static void GamepadMenuEdge(int edge) {
     }
     for (unsigned i=0;i<sizeof(button)/sizeof(button[0]);i++) {
         if (edge & button[i].mask) {
-            int vk=g_bindings[button[i].action];
-            if (vk>0 && vk<256) CanityKeyDown(vk,0);
+            CanityGamepadMenuAction(button[i].action);
             break; /* One press batch must not act on a newly opened screen. */
         }
     }

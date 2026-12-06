@@ -970,6 +970,39 @@ static void test_contact_damage_markers(void) {
           "a chase catch clears both clean-hit flags without changing its damage");
 }
 
+static void test_scavenger_damage_markers(void) {
+    extern void ScavengerForcePlace(float,float), ScavengerGrabTest(int);
+    extern int ScavengerWarnExpireTest(void), counterKillUsed;
+    clear_meta(); StartFreshTestRun(); ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof(protocolRun));
+    currentState=STATE_PLAYING; currentLevel=4; levelEvent=-1; trainingMode=0;
+    ThreatTierRestore(currentLevel,0,0); exitChoiceOpen=0; breakerOpen=0;
+    memset(worldMap,0,sizeof(worldMap)); posX=posY=12.5f;
+    for (int hidden=0; hidden<=1; hidden++) {
+        for (int kind=0; kind<3; kind++) {
+            int counter=kind==2;
+            skillRank[SK_COUNTER_KILL]=counter;
+            activeKeystone=counter?SK_COUNTER_KILL:-1; counterKillUsed=0;
+            hiddenIn=hidden?0:-1; hideSpots[0].active=1; hideSpots[0].broken=0;
+            sanity=(kind==1)?0:90; float before=sanity;
+            tookDamage=floorTookDamage=0;
+            ScavengerReset(); ScavengerForcePlace(posX,posY);
+            if (hidden) { ScavengerGrabTest(0); ScavengerWarnExpireTest(); }
+            else UpdateScavenger(.016f);
+            if (kind==0) {
+                CHECK(sanity<before && tookDamage && floorTookDamage,
+                      "both scavenger catch paths invalidate clean-run rewards on actual damage");
+            } else {
+                CHECK(sanity==before && !tookDamage && !floorTookDamage,
+                      "countered or zero-loss scavenger contacts leave the no-damage flag intact");
+                if (counter) CHECK(counterKillUsed && hiddenIn==(hidden?0:-1) && !hideSpots[0].broken,
+                                   "counter still prevents forced exit and destruction on a defended catch");
+            }
+        }
+    }
+    clear_meta(); activeKeystone=-1; hiddenIn=-1; counterKillUsed=0;
+}
+
 void TestSuite_actors(void) {
     test_jumper_removed_spider_takes_over();
     test_spider_spawn_curve();
@@ -995,4 +1028,5 @@ void TestSuite_actors(void) {
     test_tutorial_teaches_hiding();
     test_scavenger_quiet_timer_gates_the_trigger();
     test_contact_damage_markers();
+    test_scavenger_damage_markers();
 }
