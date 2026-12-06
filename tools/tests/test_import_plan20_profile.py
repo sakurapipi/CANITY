@@ -1,6 +1,9 @@
 """No original save is modified by the explicit v46 profile-copy tool."""
 import importlib.util
 from pathlib import Path
+import os
+import subprocess
+import sys
 import struct
 import tempfile
 import unittest
@@ -25,6 +28,41 @@ class ImportTest(unittest.TestCase):
                 with self.assertRaises(ValueError):imp.copy_profile(original,dest)
                 self.assertEqual(original.read_bytes(),c)
                 with self.assertRaises(ValueError):imp.copy_profile(original,original.parent)
+    @unittest.skipUnless(os.name=="nt", "native Windows ANSI profile path")
+    def test_unreadable_destination_is_rejected_before_copy(self):
+        suffix="\U0001f3ae"
+        try: representable=suffix.encode("mbcs").decode("mbcs")==suffix
+        except UnicodeError: representable=False
+        if representable: self.skipTest("this Windows ANSI code page can represent the test character")
+        with tempfile.TemporaryDirectory() as t:
+            source=Path(t)/"source.sav"; original=envelope(v46(slot=2));source.write_bytes(original)
+            parent=Path(t)/("candidate-"+suffix);dest=parent/"saves"
+            run=subprocess.run([sys.executable,str(spec.origin),str(source),str(dest)],
+                               env=dict(os.environ,PYTHONIOENCODING="ascii"),capture_output=True)
+            self.assertEqual(run.returncode,1)
+            self.assertIn(b"Windows code page",run.stderr)
+            self.assertTrue(run.stderr.isascii())
+            self.assertFalse(parent.exists())
+            self.assertEqual(source.read_bytes(),original)
+
+    def test_success_with_ascii_redirect_and_unicode_source(self):
+        with tempfile.TemporaryDirectory() as t:
+            # The native game never opens the source: only the target matters.
+            source=Path(t)/"source-\U0001f3ae.sav"; original=envelope(v46(slot=1));source.write_bytes(original)
+            # On Windows use a non-ASCII but natively representable directory if possible.
+            name="candidate"
+            for ch in ("\u5b58", "\u00e9", "\u0422"):
+                try: ok=os.name!="nt" or ch.encode("mbcs").decode("mbcs")==ch
+                except UnicodeError: ok=False
+                if ok: name+=ch;break
+            dest=Path(t)/name
+            run=subprocess.run([sys.executable,str(spec.origin),str(source),str(dest)],
+                               env=dict(os.environ,PYTHONIOENCODING="ascii"),capture_output=True)
+            self.assertEqual(run.returncode,0,run.stderr)
+            self.assertIn(b"Copied",run.stdout)
+            self.assertEqual((dest/"canity-p20-1.sav").read_bytes(),original)
+            self.assertEqual(source.read_bytes(),original)
+
     def test_refused_inputs(self):
         data=envelope(v46());broken=data[:-1]+bytes([data[-1]^1])
         for b in [v46(1),v46(slot=8),data[:40],broken,b"x"*32]:

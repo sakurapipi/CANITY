@@ -1159,8 +1159,37 @@ static void test_achievement_reward_notices_match_wallet(void) {
     g_lang=savedLang;g_achievements[0]=saved;clear_meta();
 }
 
+/* A real frame can unlock First Breath and First Encounter together. */
+static void test_consecutive_achievement_notices(void) {
+    const int prevLang=g_lang,oldCash=carryGold,oldBank=bankGold,oldPeak=bankHistMax;
+    const char *oldNotice=pickupMsg;const float oldTimer=pickupMsgTimer;
+    Achievement old[ACH_COUNT];memcpy(old,g_achievements,sizeof old);
+    const int languages[]={LANG_EN,LANG_ZH};
+    const char *const summary[]={"+225 BANK GOLD  2 ACHIEVEMENTS","+225 银行金币  2 项成就"};
+    const char *const later[]={"+250 BANK GOLD  FIRST EXIT","+250 银行金币  第一次撤离"};
+    for(int i=0;i<2;i++)for(int end=0;end<2;end++){
+        InitAchievements();for(int j=0;j<ACH_COUNT;j++){g_achievements[j].unlocked=0;g_achievements[j].progress=0;}
+        g_lang=languages[i];carryGold=12;bankGold=0;bankHistMax=0;pickupMsg=NULL;pickupMsgTimer=0;
+        AchSnap snap={0};snap.level=1;snap.flags[ACH_FLAG_STARTED]=1;snap.bestiarySeenMask=1;
+        if(end)AchRecordFlag(ACH_FLAG_STARTED); /* also cover separate calls inside the visible window */
+        AchCheck(&snap);
+        CHECK(WalletBank()==225 && WalletRun()==12,"two nearby achievements credit the bank separately");
+        CHECK(pickupMsg && !strcmp(pickupMsg,summary[i]) && pickupMsgTimer>0,
+              "active achievement notice shows the combined bank reward and count");
+        AchCheck(&snap);
+        CHECK(WalletBank()==225 && pickupMsg && !strcmp(pickupMsg,summary[i]),"recheck neither repeats nor inflates visible rewards");
+        if(end)pickupMsg="UNRELATED PICKUP";else pickupMsgTimer=0;
+        AchRecordFlag(ACH_FLAG_FIRST_EXIT);
+        CHECK(WalletBank()==475 && WalletRun()==12 && pickupMsg && !strcmp(pickupMsg,later[i]),
+              "expired or displaced achievement toast starts a fresh named receipt");
+    }
+    memcpy(g_achievements,old,sizeof old);g_lang=prevLang;carryGold=oldCash;bankGold=oldBank;bankHistMax=oldPeak;
+    pickupMsg=oldNotice;pickupMsgTimer=oldTimer;
+}
+
 void TestSuite_progress(void) {
     test_achievement_reward_notices_match_wallet();
+    test_consecutive_achievement_notices();
     test_triangular_paths_and_run_wallet();
     test_bestiary_completion_uses_current_identities();
     test_developer_skill_is_not_player_content();

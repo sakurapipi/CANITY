@@ -143,16 +143,23 @@ void AchUnlock(int idx) {
     g_achievements[idx].progress = g_achievements[idx].target;
 
     /* 奖励进银行（成就属于"跨局"的东西） */
+    int beforeBank=WalletBank();
     WalletAddBank(kAchDefs[idx].reward);
+    int credited=WalletBank()-beforeBank;
     MusicNotify(MUSIC_EVENT_ACHIEVEMENT);
 
     {
-
-
-
+        /* Several achievements can unlock before the HUD draws. Fold only a
+         * still-visible achievement receipt, never an unrelated pickup. */
         static char abuf[160];
-        snprintf(abuf, sizeof(abuf), Tr("+%d BANK GOLD  %s", "+%d 银行金币  %s"),
-                 kAchDefs[idx].reward, Tr(kAchDefs[idx].nameEn, kAchDefs[idx].nameZh));
+        static int count,total;
+        if(pickupMsg!=abuf || pickupMsgTimer<=0){count=0;total=0;}
+        count++;total+=credited;
+        if(count==1)
+            snprintf(abuf,sizeof abuf,Tr("+%d BANK GOLD  %s","+%d 银行金币  %s"),
+                     total,Tr(kAchDefs[idx].nameEn,kAchDefs[idx].nameZh));
+        else
+            snprintf(abuf,sizeof abuf,Tr("+%d BANK GOLD  %d ACHIEVEMENTS","+%d 银行金币  %d 项成就"),total,count);
         pickupMsg = abuf;
         pickupMsgTimer = 2.2f;
         PlaySfx(SFX_POWER, 0.9f);

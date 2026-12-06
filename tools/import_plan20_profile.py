@@ -7,6 +7,7 @@ import argparse
 import os
 from pathlib import Path
 import struct
+import sys
 import tempfile
 
 MAX_BYTES = 16 * 1024 * 1024
@@ -51,6 +52,15 @@ def inspect_v46(data):
 
 def copy_profile(source, dest):
     source,dest = Path(source).resolve(strict=True),Path(dest).resolve()
+    # The Windows game reads CANITY_DATA_DIR and saves through ANSI Win32 APIs.
+    # Python can create a valid copy in a directory the game cannot name.
+    # Reject both unencodable characters and best-fit aliases before mkdir.
+    if os.name == "nt":
+        name=str(dest)
+        try: readable=name.encode("mbcs", "strict").decode("mbcs", "strict")==name
+        except UnicodeError: readable=False
+        if not readable:
+            raise ValueError("The game cannot read this folder with the current Windows code page. Choose a separate empty folder with a simple ASCII path; nothing copied.")
     if dest == source.parent: raise ValueError("Choose a separate empty candidate data directory.")
     with source.open("rb") as handle: data = handle.read(MAX_BYTES+1)
     slot = inspect_v46(data)
@@ -73,5 +83,7 @@ if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("legacy_sav");parser.add_argument("empty_candidate_dir")
     a=parser.parse_args()
+    # A narrow redirected console must not report that an already committed copy failed.
+    sys.stdout.reconfigure(errors="backslashreplace")
     try: print("Copied; use this folder for CANITY_DATA_DIR:",copy_profile(a.legacy_sav,a.empty_candidate_dir).parent)
     except (OSError,ValueError) as err: parser.exit(1,str(err)+"\n")
