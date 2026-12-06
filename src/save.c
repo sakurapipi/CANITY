@@ -55,6 +55,42 @@ extern int carryAtRunStart;
 #include "bestiary.h"
 #include "lockbox.h"   /* v3.0：读档要关锁盘 */
 
+/* ProtocolRun.used is already the run-flag wire word. Bits 0..5 are
+   existing flags; 8..9 hold role rank. Keep the v47 layout unchanged. */
+enum {
+    SAVE_PERF_DAMAGE = 1u<<10,
+    SAVE_PERF_SPOTTED = 1u<<11,
+    SAVE_PERF_LIGHT = 1u<<12,
+    SAVE_PERF_FLOOR_DAMAGE = 1u<<13,
+    SAVE_PERF_FLOOR_SPOTTED = 1u<<14,
+    SAVE_PERF_PRESENT = 1u<<15,
+    SAVE_PERF_FLAGS = SAVE_PERF_DAMAGE | SAVE_PERF_SPOTTED | SAVE_PERF_LIGHT |
+                      SAVE_PERF_FLOOR_DAMAGE | SAVE_PERF_FLOOR_SPOTTED
+};
+static unsigned CaptureRunPerformance(void) {
+    return SAVE_PERF_PRESENT |
+        (tookDamage ? SAVE_PERF_DAMAGE : 0u) |
+        (runSpotted ? SAVE_PERF_SPOTTED : 0u) |
+        (runLightUse ? SAVE_PERF_LIGHT : 0u) |
+        (floorTookDamage ? SAVE_PERF_FLOOR_DAMAGE : 0u) |
+        (floorSpotted ? SAVE_PERF_FLOOR_SPOTTED : 0u);
+}
+static int RunPerformanceValid(unsigned bits) {
+    if (!(bits & SAVE_PERF_PRESENT)) return !(bits & SAVE_PERF_FLAGS);
+    return (!(bits & SAVE_PERF_FLOOR_DAMAGE) || (bits & SAVE_PERF_DAMAGE)) &&
+           (!(bits & SAVE_PERF_FLOOR_SPOTTED) || (bits & SAVE_PERF_SPOTTED));
+}
+static void RestoreRunPerformance(unsigned bits) {
+    /* Older v47 runs never recorded these facts. Retain the legacy clean
+       default for those runs; do not infer from sanity or current light. */
+    if (!(bits & SAVE_PERF_PRESENT)) bits=0;
+    tookDamage=!!(bits & SAVE_PERF_DAMAGE);
+    runSpotted=!!(bits & SAVE_PERF_SPOTTED);
+    runLightUse=!!(bits & SAVE_PERF_LIGHT);
+    floorTookDamage=!!(bits & SAVE_PERF_FLOOR_DAMAGE);
+    floorSpotted=!!(bits & SAVE_PERF_FLOOR_SPOTTED);
+}
+
 static SaveBlob g_save;
 static void ContinueSavedRun(int fromCheckpoint);
 
@@ -844,6 +880,7 @@ static void CaptureSaveWorld(void) {
     g_save.protocolRunSave=protocolRun;
     if (playDeadUsed) g_save.protocolRunSave.used|=SAVE_RUN_PLAY_DEAD_USED;
     if (shortcutUsed) g_save.protocolRunSave.used|=SAVE_RUN_SHORTCUT_USED;
+    if (runInProgress) g_save.protocolRunSave.used|=CaptureRunPerformance();
     /* The high bits extend the existing wire field without moving v46 data. */
     g_save.protocolRunSave.used |= (unsigned)RunUpgLevel(RUN_UPG_ROLE)<<PROTOCOL_ROLE_RANK_SHIFT;
     g_save.protocolRunSave.threatRaw=ThreatRaw();
@@ -1605,7 +1642,8 @@ static int CandidateRefuse(int error) {
 static int CandidateRunValid(const SaveBlob *b) {
     if(!b->hasRun)return 1;
     const float *g=b->candidateRun.ghost;
-    return RoleRuntimeValid(&b->candidateRun.role,b->protocolRunSave.role,b->level,b->roomSeed) &&
+    return RunPerformanceValid(b->protocolRunSave.used) &&
+      RoleRuntimeValid(&b->candidateRun.role,b->protocolRunSave.role,b->level,b->roomSeed) &&
       DailyCandidateValidate(&b->candidateRun.daily) &&
       ((b->dailyMode==1)==(b->candidateRun.daily.rules!=0)) &&
       (!b->candidateRun.daily.rules || (b->candidateRun.daily.day==(uint32_t)b->dailySeed && b->candidateRun.daily.floor==(uint32_t)b->level)) && PrototypeValidate(&b->candidateRun.trial) &&
@@ -2323,7 +2361,7 @@ static void ResumeRestoredRun(void) {
     crankTimeTotal = 0;
     fusesCollectedRun = 0;
     mapsFullyExplored = 0;
-    tookDamage = 0;
+    RestoreRunPerformance(g_save.protocolRunSave.used);
     flashlightOffLevel = 0;
     sprintedThisLevel = 0;
     #undef CLAMP_ITEM

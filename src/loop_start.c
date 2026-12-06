@@ -275,6 +275,7 @@ static void InitializeRunScene(void) {
     fusesCollectedRun = 0;
     mapsFullyExplored = 0;
     tookDamage = 0;
+    floorTookDamage = floorSpotted = 0;
     { contractKind=(bankRiskPlan>=0 && bankRiskPlan<4)?bankRiskPlan:1; shopContractUsed=1; }
     flashlightOffLevel = 0;
     sprintedThisLevel = 0;
