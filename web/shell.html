@@ -735,6 +735,13 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
       if(Module._CanityWebPointer)Module._CanityWebPointer(3,0,0);
       if(Module._resetTouchInput)Module._resetTouchInput(hard===true);
     }
+    // The native save-slot picker and file controls own their keyboard
+    // input. Do not prevent browser defaults or send their arrows to the game.
+    var saveControls=document.getElementById('entry');
+    saveControls.addEventListener('focusin',function(){clearInput(true);});
+    ['keydown','compositionend'].forEach(function(type){
+      saveControls.addEventListener(type,function(e){e.stopPropagation();});
+    });
     document.querySelectorAll('[data-menu-key]').forEach(function(b){
       b.addEventListener(window.PointerEvent?'pointerdown':'touchstart',function(e){
         e.preventDefault();e.stopPropagation();
@@ -758,7 +765,12 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
       cv.addEventListener('touchend',function(e){for(var i=0;i<e.changedTouches.length;i++)if(e.changedTouches[i].identifier===active){e.preventDefault();route(2,e.changedTouches[i]);active=null;}},{passive:false});
       cv.addEventListener('touchcancel',clearInput);
     }
-    window.addEventListener('blur',function(){clearInput(true);});
+    // A visible iframe or unfocused window keeps animating. Pause when its
+    // owner loses focus, not just when the browser hides the document.
+    window.addEventListener('blur',function(){
+      clearInput(true);
+      if(Module._CanityWebVisibility)Module._CanityWebVisibility(1);
+    });
     document.addEventListener('visibilitychange',function(){
       if(document.hidden){
         clearInput(true);if(Module._CanityWebVisibility)Module._CanityWebVisibility(1);
