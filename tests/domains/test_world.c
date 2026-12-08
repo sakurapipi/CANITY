@@ -1277,8 +1277,38 @@ static void test_pressure_reaches_monster_rules(void) {
     CHECK(ThreatHearMul()>1,"hunter sensing uses an actual pressure hearing modifier");
     ThreatSet(previous);
 }
+/* Go through the real input binding and wallet, not a fabricated HUD value. */
+static void test_drop_preview_matches_wallet(void) {
+    const int oldKey = g_bindings[ACT_DROP_GOLD];
+    StartFreshTestRun();
+    currentState = STATE_PLAYING;
+    MoneyBagsResetForNewFloor();
+    g_bindings[ACT_DROP_GOLD] = 'K';
+    keys['K'] = keyPressed['E'] = keyPressed[VK_LEFT] = keyPressed[VK_RIGHT] = 0;
+    MoneyTick(0.01f);
+    MoneyDropPreview closed = MoneyGetDropPreview();
+    CHECK(!closed.percent && !closed.amount, "closed selector exposes no pending drop");
+
+    carryGold = 1003;
+    keys['K'] = 1;
+    MoneyTick(0.01f);
+    MoneyDropPreview shown = MoneyGetDropPreview();
+    CHECK(shown.percent >= 10 && shown.percent <= 100, "holding the bound key exposes the selector");
+    CHECK(shown.amount == 1003 * shown.percent / 100 && carryGold == 1003,
+          "preview rounds down without spending the wallet");
+
+    keys['K'] = 0;
+    MoneyTick(0.01f);
+    CHECK(carryGold == 1003 - shown.amount && MoneyBagAmount(0) == shown.amount,
+          "amount debited and amount in the new bag equal the last displayed amount");
+    CHECK(!MoneyGetDropPreview().percent, "releasing the key closes the selector");
+    g_bindings[ACT_DROP_GOLD] = oldKey;
+    StartFreshTestRun();
+}
+
 extern void TestCandidateDaily(void);
 void TestSuite_world(void) {
+    test_drop_preview_matches_wallet();
     test_pressure_reaches_monster_rules();
     test_global_balance_invariants();
     test_theme_depth_bands();

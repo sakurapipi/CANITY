@@ -320,12 +320,12 @@ static void DrawHudVitalsAndStatus(int effDetail) {
         /* v7：丢钱滑条（按住 K 时展开） */
         {
 
-            if (moneyDropOpen) {
-                int damt = (int)((long long)carryGold * moneyDropPct / 100);
+            MoneyDropPreview drop = MoneyGetDropPreview();
+            if (drop.percent) {
                 char sb2[128];
                 sprintf(sb2, Tr("DROP %d%%  =  %d GOLD   LEFT/RIGHT   RELEASE K",
                                 "丢钱 %d%%  =  %d 金币   ←/→ 调整   松开 K 丢出"),
-                        moneyDropPct, damt);
+                        drop.percent, drop.amount);
                 DrawTextWin(UIS(20), hudY3 + hudTH * 2 + UIS(10), sb2, UI_ACCENT);
             }
         }

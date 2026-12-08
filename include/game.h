@@ -294,13 +294,7 @@ extern float energy;      /* v2.3：武器能量 */
 extern float treeVX, treeVY, treeVK;   /* v2.8：改造树视口 */
 int   EnergyMax(void);
 /* v2.4 校准小游戏 */
-extern int   calibActive, calibAttempts, calibResult;
-extern float calibPos, calibZoneC, calibCooldown, calibResultTimer;
-void  CalibStart(void);
-void  CalibLock(void);
-void  CalibTick(float dt);
-float CalibZoneScale(void);   /* v2.6：目标区缩放 */
-float CalibSpeedScale(void);  /* v2.6：滑块速度缩放 */
+#include "calibration.h"
 
 /* ---- 升级 ---- */
 int BatteryMax(void);

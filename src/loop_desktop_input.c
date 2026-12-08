@@ -1303,7 +1303,9 @@ static int RescueShortcutNeedsShift(void) {
 static int DispatchKey(int vk, int repeat, int menuAction) {
     /* These Win32 values carry composition/text events, not usable bindings.
        Filter before entering a modal or cancelling its pending confirmation. */
+#ifdef _WIN32
     if (vk==VK_PROCESSKEY || vk==VK_PACKET) return 0;
+#endif
     /* A held key is not a new binding or a second conflict confirmation. */
     if (repeat && currentState==STATE_SETTINGS && rebindingAct>=0) return 0;
 

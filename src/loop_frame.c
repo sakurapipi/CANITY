@@ -157,7 +157,6 @@ static int UpdatePreflight(float dt) {
     }
     if(currentState==STATE_SAFEHOUSE){ShopTickCooldown(dt);CalibTick(dt);if(pickupMsgTimer>0)pickupMsgTimer=fmaxf(0,pickupMsgTimer-dt);}
     if(calibActive && currentState==STATE_SAFEHOUSE)return 0;
-    TickFrameBegin();   /* 第 4 轮：每帧复位 tick 顺序守卫 */
     {  playerMoveSpeedNow = 0.0f; }   /* v8: 守门人判断「在动/冲刺」用 */
     /* v7：可疑点表每帧衰减 / 过期 */
     {  gameTime += dt; }   /* v2.4.3 全局秒表 */
@@ -1993,6 +1992,7 @@ static void UpdateExitProgression(float dt) {
 
 void Update(float dt) {
     int inSafe;
+    TickFrameBegin();
     PlayerTickBatteryWarning(dt);
     if (ProtocolCinematicActive()) {
         if (PlatFocused()) ProtocolCinematicTick(dt);
@@ -2019,7 +2019,9 @@ void Update(float dt) {
     UpdateThreatsAndAudio(dt, &movement);
     UpdateWorldParticles(dt);
     ProtocolCinematicTick(dt);
+    TickMark(TICK_ECONOMY);
     RunEconomyTick(dt);
+    TickMark(TICK_EXIT);
     UpdateExitProgression(dt);
 }
 

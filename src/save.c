@@ -219,6 +219,7 @@ char g_savePath[MAX_PATH] = "";/* 最近一次写入成功的路径 */
 
 /* Compatibility wrappers delegate all byte I/O to the save backend. */
 #include "save_format.h"
+#include "save_carry.h"
 
 /* Diagnostics never change save state. Prefer the user's explicit data
    directory, then the executable directory, then writable user locations. */
@@ -327,78 +328,10 @@ static long ReadWholeFile(const char* path, void* buf, size_t cap) {
  *   生成 .dup-id-<hex>.bak、报明确错误。在处理玩家存档时静默挑一份
  *   等于替玩家做决定。
  * ================================================================ */
-#define SAVE_CARRY_MAX SAVE_MAX_CHUNKS          /* 对齐 SaveContainerPack 的 n<=64 */
-
-typedef struct {
-    unsigned short id;
-    unsigned short schema;
-    unsigned int   size;
-    unsigned char* data;           /* SC_LEGACY29 这一项为 NULL（写盘时替换） */
-} SaveCarryChunk;
-
-static SaveCarryChunk s_carry[SAVE_CARRY_MAX];
-static int            s_carryCount = 0;
+static SaveCarryDirectory s_carry;
 static int retiredStoryPending;
 static char retiredStoryArchive[MAX_PATH+96];
 static int            s_saveReadOnly = 0;   /* 读档发现结构异常 → 拒绝改写 */
-
-static void SaveCarryClear(void) {
-    for (int i = 0; i < s_carryCount; i++) {
-        if (s_carry[i].data) { free(s_carry[i].data); s_carry[i].data = NULL; }
-    }
-    s_carryCount = 0;
-}
-
-/* 未知块原始字节总量（容量预算用） */
-static int SaveCarryBytes(void) {
-    int n = 0;
-    for (int i = 0; i < s_carryCount; i++) {
-        if (s_carry[i].data) n += (int)s_carry[i].size;
-    }
-    return n;
-}
-
-/* 从 payload 捕获完整有序目录。返回 1 = 成功，<0 = SAVE_ERR_*。
-   未知块的数据会**独立拷贝**一份 —— 调用方的 raw 缓冲马上就会被释放。 */
-static int SaveCarryCapture(const void* payload, int payLen) {
-    SaveCarryClear();
-    int cnt = SaveContainerCount(payload, payLen);
-    if (cnt < 0) return SAVE_ERR_PAYLOAD;
-
-    /* 重复 ID 检查（包括两块 SC_LEGACY29） */
-    for (int i = 0; i < cnt; i++) {
-        SaveChunkDesc di;
-        if (!SaveContainerAt(payload, payLen, i, &di, NULL)) return SAVE_ERR_PAYLOAD;
-        for (int j = 0; j < i; j++) {
-            SaveChunkDesc dj;
-            if (!SaveContainerAt(payload, payLen, j, &dj, NULL)) return SAVE_ERR_PAYLOAD;
-            if (di.id == dj.id) return SAVE_ERR_DUP_CHUNK;
-        }
-    }
-    if (cnt > SAVE_CARRY_MAX) return SAVE_ERR_CAPACITY;
-
-    for (int i = 0; i < cnt; i++) {
-        SaveChunkDesc d;
-        const void* body = NULL;
-        if (!SaveContainerAt(payload, payLen, i, &d, &body)) { SaveCarryClear(); return SAVE_ERR_PAYLOAD; }
-
-        s_carry[i].id = d.id;
-        s_carry[i].schema = (unsigned short)d.schema;
-        s_carry[i].size = d.size;
-        s_carry[i].data = NULL;
-
-        if (d.id == SC_LEGACY29) continue;     /* 写盘时用新的 SaveBlob 替换 */
-
-        if (d.size > 0) {
-            if (!body) { SaveCarryClear(); return SAVE_ERR_PAYLOAD; }
-            s_carry[i].data = (unsigned char*)malloc((size_t)d.size);
-            if (!s_carry[i].data) { SaveCarryClear(); return SAVE_ERR_CAPACITY; }
-            memcpy(s_carry[i].data, body, (size_t)d.size);
-        }
-    }
-    s_carryCount = cnt;
-    return 1;
-}
 
 /* ==================================================================
  * 打包：**唯一的 SaveBlob → 文件字节出口**
@@ -414,8 +347,8 @@ static int SaveCarryCapture(const void* payload, int payLen) {
 /* A future known extension can be preserved, but cannot be played or rewritten
  * by this executable. This applies to settings-only writes as well. */
 static int SaveCarriedSchemasSupported(void) {
-    for (int i = 0; i < s_carryCount; i++) {
-        if (!SaveChunkSchemaSupported(s_carry[i].id,s_carry[i].schema))
+    for (int i = 0; i < s_carry.count; i++) {
+        if (!SaveChunkSchemaSupported(s_carry.chunks[i].id,s_carry.chunks[i].schema))
             return 0;
     }
     return 1;
@@ -435,27 +368,27 @@ static int SaveFileBytes(const SaveBlob* blob, unsigned char** out) {
     if (restriction) return restriction;
 
     int containsLegacy = 0;
-    for (int i = 0; i < s_carryCount; i++)
-        if (s_carry[i].id == SC_LEGACY29) containsLegacy = 1;
-    int nChunks = s_carryCount + (containsLegacy ? 0 : 1);
-    if (nChunks > SAVE_CARRY_MAX) return SAVE_ERR_CAPACITY;
+    for (int i = 0; i < s_carry.count; i++)
+        if (s_carry.chunks[i].id == SC_LEGACY29) containsLegacy = 1;
+    int nChunks = s_carry.count + (containsLegacy ? 0 : 1);
+    if (nChunks > SAVE_MAX_CHUNKS) return SAVE_ERR_CAPACITY;
 
-    SaveChunkDesc desc[SAVE_CARRY_MAX + 1];
-    const void*   body[SAVE_CARRY_MAX + 1];
+    SaveChunkDesc desc[SAVE_MAX_CHUNKS + 1];
+    const void*   body[SAVE_MAX_CHUNKS + 1];
 
     int n = 0;
     int hadLegacy = 0;
-    for (int i = 0; i < s_carryCount; i++) {
-        desc[n].id     = s_carry[i].id;
-        desc[n].schema = s_carry[i].schema;
-        if (s_carry[i].id == SC_LEGACY29) {
+    for (int i = 0; i < s_carry.count; i++) {
+        desc[n].id     = s_carry.chunks[i].id;
+        desc[n].schema = s_carry.chunks[i].schema;
+        if (s_carry.chunks[i].id == SC_LEGACY29) {
             /* **原位替换**：位置不变，内容换成当前 SaveBlob */
             desc[n].size = (unsigned int)sizeof(SaveBlob);
             body[n] = (const void*)blob;
             hadLegacy = 1;
         } else {
-            desc[n].size = s_carry[i].size;
-            body[n] = s_carry[i].data;
+            desc[n].size = s_carry.chunks[i].size;
+            body[n] = s_carry.chunks[i].data;
         }
         n++;
     }
@@ -471,7 +404,7 @@ static int SaveFileBytes(const SaveBlob* blob, unsigned char** out) {
     /* 容量预算：信封 + 块表 + 各块数据 + 安全余量 */
     long need = (long)sizeof(SaveEnvelope) + (long)SAVE_PAYLOAD_HEAD_SIZE
               + (long)n * (long)sizeof(SaveChunkDesc)
-              + (long)sizeof(SaveBlob) + (long)SaveCarryBytes() + 128L;
+              + (long)sizeof(SaveBlob) + (long)SaveCarryDirectoryBytes(&s_carry) + 128L;
     if (need <= 0 || need > (long)SAVE_MAX_FILE_BYTES) return SAVE_ERR_CAPACITY;
 
     unsigned char* buf = (unsigned char*)malloc((size_t)need);
@@ -527,9 +460,9 @@ static int ExtractSaveFile(const void* buf, long n, SaveBlob* out, int* isEnvelo
             }
 
             /* 先捕获完整目录（含未知块），再取已知块 */
-            int cap = SaveCarryCapture(p + sizeof(h), payLen);
+            int cap = SaveCarryCapture(&s_carry, p + sizeof(h), payLen);
             if (cap < 0) {
-                SaveCarryClear();
+                SaveCarryDirectoryClear(&s_carry);
                 s_saveReadOnly = 1;                          /* 拒绝后续改写 */
                 g_saveError = cap;
                 return 0;
@@ -538,7 +471,7 @@ static int ExtractSaveFile(const void* buf, long n, SaveBlob* out, int* isEnvelo
             const void* b = NULL;
             int sz = 0;
             if (!SaveContainerFind(p + sizeof(h), payLen, SC_LEGACY29, &b, &sz) || !b || sz <= 0) {
-                SaveCarryClear();
+                SaveCarryDirectoryClear(&s_carry);
                 g_saveError = SAVE_ERR_PAYLOAD;
                 return 0;
             }
@@ -561,7 +494,7 @@ static int ExtractSaveFile(const void* buf, long n, SaveBlob* out, int* isEnvelo
         unsigned int magic = 0;
         memcpy(&magic, p, sizeof(magic));
         if (magic == SAVE_MAGIC) {
-            SaveCarryClear();
+            SaveCarryDirectoryClear(&s_carry);
             int copy = ((int)n < (int)sizeof(*out)) ? (int)n : (int)sizeof(*out);
             memset(out, 0, sizeof(*out));
             memcpy(out, p, (size_t)copy);
@@ -709,7 +642,7 @@ long SaveTestPayloadLen(void) { return s_lastPayloadLen; }
 
 void SaveTestClearReadOnly(void) {
     s_saveReadOnly = 0;
-    SaveCarryClear();
+    SaveCarryDirectoryClear(&s_carry);
 }
 
 int SaveTestSerialize(const SaveBlob* blob, unsigned char** out) {
@@ -1099,16 +1032,16 @@ static void CaptureSaveProgress(void) {
  * Opaque chunks keep their original order/bytes, including future schemas. */
 int SaveEvolutionCanPersist(void) {
     int missing = 2, legacy = 0;
-    for (int i = 0; i < s_carryCount; i++) {
-        if (s_carry[i].id == SC_LEGACY29)
+    for (int i = 0; i < s_carry.count; i++) {
+        if (s_carry.chunks[i].id == SC_LEGACY29)
             legacy = 1;
-        if (s_carry[i].id == SC_EVOLUTION_V1 || s_carry[i].id == SC_TACTICAL_ITEMS_V1) {
-            if (s_carry[i].schema != 1)
+        if (s_carry.chunks[i].id == SC_EVOLUTION_V1 || s_carry.chunks[i].id == SC_TACTICAL_ITEMS_V1) {
+            if (s_carry.chunks[i].schema != 1)
                 return 0;
             missing--;
         }
     }
-    return s_carryCount + missing + !legacy <= SAVE_CARRY_MAX;
+    return s_carry.count + missing + !legacy <= SAVE_MAX_CHUNKS;
 }
 static int CaptureEvolutionChunks(void) {
     if (!SaveCarriedSchemasSupported()) return 0;
@@ -1134,18 +1067,18 @@ static int CaptureEvolutionChunks(void) {
     for (int k = 0; k < 2; k++) {
         if (sizes[k] <= 0 || !EvolutionChunkValid(ids[k], 1, bytes[k], sizes[k]))
             return 0;
-        for (int i = 0; i < s_carryCount; i++)
-            if (s_carry[i].id == ids[k]) {
-                if (s_carry[i].schema != 1)
+        for (int i = 0; i < s_carry.count; i++)
+            if (s_carry.chunks[i].id == ids[k]) {
+                if (s_carry.chunks[i].schema != 1)
                     return 0;
                 positions[k] = i;
             }
         needed += positions[k] < 0;
     }
     int legacy = 0;
-    for (int i = 0; i < s_carryCount; i++)
-        legacy |= s_carry[i].id == SC_LEGACY29;
-    if (s_carryCount + needed + !legacy > SAVE_CARRY_MAX)
+    for (int i = 0; i < s_carry.count; i++)
+        legacy |= s_carry.chunks[i].id == SC_LEGACY29;
+    if (s_carry.count + needed + !legacy > SAVE_MAX_CHUNKS)
         return 0;
     unsigned char *allocated[2] = {NULL, NULL};
     for (int k = 0; k < 2; k++) {
@@ -1160,10 +1093,10 @@ static int CaptureEvolutionChunks(void) {
     for (int k = 0; k < 2; k++) {
         int index = positions[k];
         if (index < 0)
-            index = s_carryCount++;
+            index = s_carry.count++;
         else
-            free(s_carry[index].data);
-        s_carry[index] = (SaveCarryChunk){ids[k], 1, (unsigned)sizes[k], allocated[k]};
+            free(s_carry.chunks[index].data);
+        s_carry.chunks[index] = (SaveCarryChunk){ids[k], 1, (unsigned)sizes[k], allocated[k]};
     }
     return 1;
 }
@@ -1171,9 +1104,9 @@ static int RestoreEvolutionChunks(int tierOnly) {
     int adjustedKeys=0;
     int restored = 0;
     EvolutionSnapshot snapshot;
-    for (int i = 0; i < s_carryCount; i++)
-        if (s_carry[i].id == SC_EVOLUTION_V1 && s_carry[i].schema == 1 &&
-            EvolutionWireDecode(&snapshot, s_carry[i].data, (int)s_carry[i].size) &&
+    for (int i = 0; i < s_carry.count; i++)
+        if (s_carry.chunks[i].id == SC_EVOLUTION_V1 && s_carry.chunks[i].schema == 1 &&
+            EvolutionWireDecode(&snapshot, s_carry.chunks[i].data, (int)s_carry.chunks[i].size) &&
             snapshot.floor == g_save.level) {
             restored = 1;
             break;
@@ -1201,11 +1134,11 @@ static int RestoreEvolutionChunks(int tierOnly) {
             if (evolution.zones[i].ttl > 0 && Blocked(evolution.zones[i].x, evolution.zones[i].y))
                 evolution.zones[i].ttl = 0;
     }
-    for (int i = 0; i < s_carryCount; i++)
-        if (s_carry[i].id == SC_TACTICAL_ITEMS_V1 && s_carry[i].schema == 1) {
+    for (int i = 0; i < s_carry.count; i++)
+        if (s_carry.chunks[i].id == SC_TACTICAL_ITEMS_V1 && s_carry.chunks[i].schema == 1) {
             TacticalState state;
             Shot flying[MAX_SHOTS];
-            if (TacticalWireDecode(&state, flying, s_carry[i].data, (int)s_carry[i].size)) {
+            if (TacticalWireDecode(&state, flying, s_carry.chunks[i].data, (int)s_carry.chunks[i].size)) {
                 tactical = state;
                 for (int slot=0;slot<4;slot++) {
                     if (!TacticalQuickKeyConflicts(tactical.key[slot])) continue;
@@ -1229,7 +1162,7 @@ static int RestoreEvolutionChunks(int tierOnly) {
 static int captureStoryEntry;
 
 static int StoryCheckpointIndex(void) {
-    for (int i=0;i<s_carryCount;i++) if (s_carry[i].id==SC_PROTOCOL_CHECKPOINT) return i;
+    for (int i=0;i<s_carry.count;i++) if (s_carry.chunks[i].id==SC_PROTOCOL_CHECKPOINT) return i;
     return -1;
 }
 static int CaptureStoryEntry(void) {
@@ -1238,18 +1171,18 @@ static int CaptureStoryEntry(void) {
     if (!bytes) return 0;
     if (i<0) {
         int legacy=0;
-        for (int n=0;n<s_carryCount;n++) legacy|=s_carry[n].id==SC_LEGACY29;
-        if (s_carryCount+!legacy>=SAVE_CARRY_MAX) {free(bytes);return 0;}
-        i=s_carryCount++;
-    } else free(s_carry[i].data);
+        for (int n=0;n<s_carry.count;n++) legacy|=s_carry.chunks[n].id==SC_LEGACY29;
+        if (s_carry.count+!legacy>=SAVE_MAX_CHUNKS) {free(bytes);return 0;}
+        i=s_carry.count++;
+    } else free(s_carry.chunks[i].data);
     memcpy(bytes,&g_save,sizeof g_save);
-    s_carry[i]=(SaveCarryChunk){SC_PROTOCOL_CHECKPOINT,1,sizeof g_save,bytes};
+    s_carry.chunks[i]=(SaveCarryChunk){SC_PROTOCOL_CHECKPOINT,1,sizeof g_save,bytes};
     return 1;
 }
 
 static int FloorRulesIndex(void) {
-    for (int i = 0; i < s_carryCount; i++)
-        if (s_carry[i].id == SC_FLOOR_RULES) return i;
+    for (int i = 0; i < s_carry.count; i++)
+        if (s_carry.chunks[i].id == SC_FLOOR_RULES) return i;
     return -1;
 }
 
@@ -1260,10 +1193,10 @@ static int CaptureFloorRules(void) {
     if (index < 0) {
         if (budget == FLARE_HEAL_FLOOR_BUDGET) return 1;
         int hasLegacy = 0;
-        for (int i = 0; i < s_carryCount; i++)
-            hasLegacy |= s_carry[i].id == SC_LEGACY29;
-        if (s_carryCount + !hasLegacy >= SAVE_CARRY_MAX) return 0;
-    } else if (s_carry[index].schema != 1) {
+        for (int i = 0; i < s_carry.count; i++)
+            hasLegacy |= s_carry.chunks[i].id == SC_LEGACY29;
+        if (s_carry.count + !hasLegacy >= SAVE_MAX_CHUNKS) return 0;
+    } else if (s_carry.chunks[index].schema != 1) {
         return 0;
     }
 
@@ -1271,9 +1204,9 @@ static int CaptureFloorRules(void) {
     if (!bytes) return 0;
     bytes[0] = 0; /* Older builds must not reinterpret a V1 event. */
     memcpy(bytes + 1, &budget, sizeof budget);
-    if (index < 0) index = s_carryCount++;
-    else free(s_carry[index].data);
-    s_carry[index] = (SaveCarryChunk){SC_FLOOR_RULES, 1, SAVE_FLOOR_RULES_BYTES, bytes};
+    if (index < 0) index = s_carry.count++;
+    else free(s_carry.chunks[index].data);
+    s_carry.chunks[index] = (SaveCarryChunk){SC_FLOOR_RULES, 1, SAVE_FLOOR_RULES_BYTES, bytes};
     return 1;
 }
 
@@ -1283,7 +1216,7 @@ static void RestoreFloorRules(int fromCheckpoint) {
     if (fromCheckpoint) return; /* Story checkpoints capture a fresh chapter. */
     int index = FloorRulesIndex();
     if (index < 0) return;
-    const SaveCarryChunk *chunk = &s_carry[index];
+    const SaveCarryChunk *chunk = &s_carry.chunks[index];
     if (chunk->schema != 1 || chunk->size != SAVE_FLOOR_RULES_BYTES) return;
     float budget;
     memcpy(&budget, chunk->data + 1, sizeof budget);
@@ -1293,35 +1226,35 @@ static void RestoreFloorRules(int fromCheckpoint) {
 static int CaptureEvents(void) {
     if (!g_save.hasRun || !runInProgress) return 1;
     int index=-1, legacy=0;
-    for(int i=0;i<s_carryCount;i++) {
-        if(s_carry[i].id==SC_EVENT_V1) index=i;
-        if(s_carry[i].id==SC_LEGACY29) legacy=1;
+    for(int i=0;i<s_carry.count;i++) {
+        if(s_carry.chunks[i].id==SC_EVENT_V1) index=i;
+        if(s_carry.chunks[i].id==SC_LEGACY29) legacy=1;
     }
     unsigned char bytes[EVENT_WIRE_BYTES];
     if (!EventWireEncode(bytes)) {
         if (levelEvent >= 0 || eventBonus != 0) return 0;
         if (index >= 0) {
-            free(s_carry[index].data);
-            --s_carryCount;
-            memmove(&s_carry[index], &s_carry[index + 1],
-                    (size_t)(s_carryCount - index) * sizeof(s_carry[0]));
+            free(s_carry.chunks[index].data);
+            --s_carry.count;
+            memmove(&s_carry.chunks[index], &s_carry.chunks[index + 1],
+                    (size_t)(s_carry.count - index) * sizeof(s_carry.chunks[0]));
         }
         return 1;
     }
-    if(index<0 && s_carryCount+!legacy>=SAVE_CARRY_MAX) return levelEvent<0 && eventBonus==0;
+    if(index<0 && s_carry.count+!legacy>=SAVE_MAX_CHUNKS) return levelEvent<0 && eventBonus==0;
     unsigned char *copy=malloc(sizeof bytes);
     if(!copy)return 0;
     memcpy(copy,bytes,sizeof bytes);
-    if(index<0)index=s_carryCount++;
-    else free(s_carry[index].data);
-    s_carry[index]=(SaveCarryChunk){SC_EVENT_V1,1,sizeof bytes,copy};
+    if(index<0)index=s_carry.count++;
+    else free(s_carry.chunks[index].data);
+    s_carry.chunks[index]=(SaveCarryChunk){SC_EVENT_V1,1,sizeof bytes,copy};
     return 1;
 }
 
 static void RestoreEvents(int fromCheckpoint) {
     if(fromCheckpoint || trainingMode || campaignMode || dailyMode || protocolRun.story) return;
-    for(int i=0;i<s_carryCount;i++) {
-        const SaveCarryChunk *chunk=&s_carry[i];
+    for(int i=0;i<s_carry.count;i++) {
+        const SaveCarryChunk *chunk=&s_carry.chunks[i];
         if(chunk->id!=SC_EVENT_V1 || chunk->schema!=1)continue;
         if(EventWireRestore(chunk->data,(int)chunk->size,currentLevel)) EventPlaceFloor();
         return;
@@ -1374,21 +1307,21 @@ static void WriteSaveCandidates(void) {
 
 int SaveInventoryOrder(void) {
     int index=-1,legacy=0;
-    for (int i=0;i<s_carryCount;i++) {
-        if(s_carry[i].id==SC_INVENTORY_ORDER) index=i;
-        if(s_carry[i].id==SC_LEGACY29) legacy=1;
+    for (int i=0;i<s_carry.count;i++) {
+        if(s_carry.chunks[i].id==SC_INVENTORY_ORDER) index=i;
+        if(s_carry.chunks[i].id==SC_LEGACY29) legacy=1;
     }
-    if (index>=0 && s_carry[index].schema!=1) return 0;
+    if (index>=0 && s_carry.chunks[index].schema!=1) return 0;
     int reserve=(!legacy)+2;
-    for (int i=0;i<s_carryCount;i++)
-        if (s_carry[i].id==SC_EVOLUTION_V1 || s_carry[i].id==SC_TACTICAL_ITEMS_V1) reserve--;
-    if(index<0 && s_carryCount+reserve>=SAVE_CARRY_MAX) return 0;
+    for (int i=0;i<s_carry.count;i++)
+        if (s_carry.chunks[i].id==SC_EVOLUTION_V1 || s_carry.chunks[i].id==SC_TACTICAL_ITEMS_V1) reserve--;
+    if(index<0 && s_carry.count+reserve>=SAVE_MAX_CHUNKS) return 0;
     unsigned char *order=malloc(ITEM_SLOT_COUNT);
     if (!order)return 0;
     InventoryOrderSave(order);
-    if (index<0) index=s_carryCount++;
-    else free(s_carry[index].data);
-    s_carry[index]=(SaveCarryChunk){SC_INVENTORY_ORDER,1,ITEM_SLOT_COUNT,order};
+    if (index<0) index=s_carry.count++;
+    else free(s_carry.chunks[index].data);
+    s_carry.chunks[index]=(SaveCarryChunk){SC_INVENTORY_ORDER,1,ITEM_SLOT_COUNT,order};
     SaveGame();
     return g_saveState!=2;
 }
@@ -1463,9 +1396,9 @@ void SaveStoryEntry(void) {
 
 int SaveRetryStory(void) {
     int i=StoryCheckpointIndex();
-    if (!ProtocolPeacefulStory() || i<0 || s_carry[i].schema!=1 || s_carry[i].size!=sizeof g_save) return 0;
+    if (!ProtocolPeacefulStory() || i<0 || s_carry.chunks[i].schema!=1 || s_carry.chunks[i].size!=sizeof g_save) return 0;
     SaveBlob entry;
-    memcpy(&entry,s_carry[i].data,sizeof entry);
+    memcpy(&entry,s_carry.chunks[i].data,sizeof entry);
     if (entry.magic!=SAVE_MAGIC || entry.version!=SAVE_VERSION || !entry.hasRun ||
         entry.saveSlot!=g_saveSlot || !(entry.protocolRunSave.flags&PROTOCOL_MISSIONS) ||
         entry.protocolRunSave.story!=protocolRun.story) return 0;
@@ -1605,7 +1538,7 @@ static int ReadSettingsCandidate(LoadedSaveInfo* info) {
             if(!status && PlatPathExists(path)!=0)unreadable=1;
             if(SaveStatusProtected(status)){
                 g_saveState=2;g_saveError=s_saveReadOnly=status;
-                SaveCarryClear();
+                SaveCarryDirectoryClear(&s_carry);
                 return 0;
             }
             if(status!=1)continue;
@@ -1925,8 +1858,8 @@ static void RestoreLoadedProgress(const LoadedSaveInfo* info) {
         g_save.hasRun=0;
     }
     InventoryOrderRestore(NULL,0);
-    for (int i=0;i<s_carryCount;i++) if(s_carry[i].id==SC_INVENTORY_ORDER && s_carry[i].schema==1){
-        InventoryOrderRestore(s_carry[i].data,(int)s_carry[i].size);
+    for (int i=0;i<s_carry.count;i++) if(s_carry.chunks[i].id==SC_INVENTORY_ORDER && s_carry.chunks[i].schema==1){
+        InventoryOrderRestore(s_carry.chunks[i].data,(int)s_carry.chunks[i].size);
         break;
     }
     protocolProfile=g_save.protocolProfileSave;
@@ -2054,7 +1987,7 @@ int SaveSelectSlot(int slot){
         memset(&g_save,0,sizeof(g_save));g_save.magic=SAVE_MAGIC;g_save.version=SAVE_VERSION;g_save.gameVersion=CANITY_VERSION_NUM;
         CopyDisplaySettings(&g_save);g_save.difficultyPlus1=difficulty+1;
         g_save.bankRiskPlanPlus1=2;g_save.bankCarryPctSave=10;
-        info.fileSize=sizeof(g_save);s_saveReadOnly=0;SaveCarryClear();
+        info.fileSize=sizeof(g_save);s_saveReadOnly=0;SaveCarryDirectoryClear(&s_carry);
     }
     if(!found) g_save.protocolProfileSave.briefSeen=0;
     g_save.saveSlot=slot;
@@ -2559,17 +2492,17 @@ int SaveAwardDailyClear(void) {
         return 0;
     unsigned date = (unsigned)dailySeed;
     int index = -1, hasLegacy = 0;
-    for (int i = 0; i < s_carryCount; i++) {
-        if (s_carry[i].id == SC_DAILY_CLEAR) index = i;
-        if (s_carry[i].id == SC_LEGACY29) hasLegacy = 1;
+    for (int i = 0; i < s_carry.count; i++) {
+        if (s_carry.chunks[i].id == SC_DAILY_CLEAR) index = i;
+        if (s_carry.chunks[i].id == SC_LEGACY29) hasLegacy = 1;
     }
     SaveCarryChunk previous = {0};
     int appended = index < 0;
     if (appended) {
-        if (s_carryCount + 1 + !hasLegacy > SAVE_CARRY_MAX) return 0;
-        index = s_carryCount;
+        if (s_carry.count + 1 + !hasLegacy > SAVE_MAX_CHUNKS) return 0;
+        index = s_carry.count;
     } else {
-        previous = s_carry[index];
+        previous = s_carry.chunks[index];
         if (previous.schema != 1 || previous.size != 4 || !previous.data) return 0;
         unsigned claimed = 0;
         for (int b = 0; b < 4; b++) claimed |= (unsigned)previous.data[b] << (8*b);
@@ -2578,8 +2511,8 @@ int SaveAwardDailyClear(void) {
     unsigned char *bytes = malloc(4);
     if (!bytes) return 0;
     for (int b = 0; b < 4; b++) bytes[b] = (unsigned char)(date >> (8*b));
-    s_carry[index] = (SaveCarryChunk){SC_DAILY_CLEAR, 1, 4, bytes};
-    if (appended) s_carryCount++;
+    s_carry.chunks[index] = (SaveCarryChunk){SC_DAILY_CLEAR, 1, 4, bytes};
+    if (appended) s_carry.count++;
 
     int before = bankGold, history = bankHistMax, kept = lastRunKept;
     WalletAddBank(GOLD_PER_CORE);
@@ -2593,8 +2526,8 @@ int SaveAwardDailyClear(void) {
     }
     bankGold = before; bankHistMax = history; lastRunKept = kept;
     g_save.bankGoldSave = before; g_save.bankHistMaxSave = history; g_save.lastRunKeptSave = kept;
-    s_carry[index] = previous;
-    if (appended) s_carryCount--;
+    s_carry.chunks[index] = previous;
+    if (appended) s_carry.count--;
     free(bytes);
     return 0;
 }

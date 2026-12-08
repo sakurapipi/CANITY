@@ -5,42 +5,49 @@
 #include "../test_common.h"
 #include "core_tick.h"
 #include "core_rng.h"
+#include "tactical_tools.h"
 
 /* ---- tick 顺序守卫 ---- */
 
 static void test_tick_order_accepts_declared_sequence(void) {
     TickFrameBegin();
+    CHECK(!TickFrameComplete() && TickOrderViolations() == 0, "an empty frame is a legal prefix");
     TickMark(TICK_HATCH);
     TickMark(TICK_COLLAPSE);
+    CHECK(!TickFrameComplete() && TickOrderViolations() == 0, "collapse may legally stop a frame");
     TickMark(TICK_THROWING);
     TickMark(TICK_SMOKES);
-    CHECK(TickOrderViolations() == 0, "declared tick order must produce no violations");
+    TickMark(TICK_ECONOMY);
+    TickMark(TICK_EXIT);
+    CHECK(TickFrameComplete(), "complete play frame must traverse every declared stage");
     CHECK(TickLastViolation()[0] == '\0', "no violation message when order is correct");
 }
 
-static void test_tick_order_detects_swap(void) {
-    /* throwing 应该在 hatch 之后；反着来必须被抓到 */
+static void test_tick_order_detects_invalid_sequences(void) {
     TickFrameBegin();
-    TickMark(TICK_HATCH);
     TickMark(TICK_COLLAPSE);
+    CHECK(TickOrderViolations() == 1, "missing first stage must be reported");
+    CHECK(strstr(TickLastViolation(), "hatch") != NULL, "missing stage must be identifiable");
     TickMark(TICK_SMOKES);
-    TickMark(TICK_HATCH);          /* 倒退 */
-    CHECK(TickOrderViolations() == 1, "going backwards must count as one violation");
+    CHECK(TickOrderViolations() == 2, "skipped intermediate stage must be reported");
+    TickMark(TICK_COLLAPSE);
+    TickMark(TICK_THROWING);
+    CHECK(TickOrderViolations() == 4, "backtracking must not lower the high-water mark");
+    TickMark(TICK_ECONOMY);
+    TickMark(TICK_EXIT);
+    CHECK(!TickFrameComplete(), "late final stage must not mask an earlier error");
 
     TickFrameBegin();
-    TickMark(TICK_SMOKES);
-    TickMark(TICK_COLLAPSE);       /* 倒着 */
-    CHECK(TickOrderViolations() == 1, "collapse after smokes must be a violation");
-    CHECK(TickLastViolation()[0] != '\0', "violation must leave a message");
-}
-
-static void test_tick_frame_begin_resets(void) {
-    TickFrameBegin();
-    TickMark(TICK_SMOKES);
+    TickMark(TICK_COUNT);
+    TickMark((TickId)-1);
+    CHECK(TickOrderViolations() == 2, "out-of-range ids are not frame stages");
     TickMark(TICK_HATCH);
-    CHECK(TickOrderViolations() == 1, "one violation expected");
+    CHECK(TickOrderViolations() == 2, "invalid id must not change the expected stage");
+    TickMark(TICK_HATCH);
+    CHECK(TickOrderViolations() == 3, "duplicate stage must be reported");
     TickFrameBegin();
-    CHECK(TickOrderViolations() == 0, "TickFrameBegin must reset the counter");
+    CHECK(TickOrderViolations() == 0 && !TickFrameComplete() && TickLastViolation()[0] == '\0',
+          "new frame must reset all diagnostics");
 }
 
 /* ---- RNG ---- */
@@ -104,21 +111,25 @@ static void test_rng_float_unit_interval(void) {
 extern void Update(float dt);
 
 static void test_tick_marks_hold_in_a_real_frame(void) {
-    /* 为什么必须跑真帧：TickMark 的违规是在**调用顺序**上积累的，
-       只手工按声明顺序调一遍等于自己出题自己答（第一次做有牙验证时
-       把 game.c 的两条标记对调，测试居然还是绿的 —— 就是因为没跑帧）。 */
     StartFreshTestRun();
     currentState = STATE_PLAYING;
-    TickFrameBegin();
+    flashTime = 0.0f;
     Update(0.016f);
-    CHECK(TickOrderViolations() == 0,
-          "a real frame must call domain ticks in the declared order");
+    CHECK(TickFrameComplete(), "real play frame must reach every checkpoint in order");
+
+    CHECK(TacticalInputKey('J', 0) && TacticalPanelOpen(), "open the actual tactical panel");
+    Update(0.016f);
+    CHECK(!TickFrameComplete() && TickOrderViolations() == 0,
+          "modal frame must not expose the preceding completed frame");
+    TacticalInputKey(VK_ESCAPE, 0);
+    Update(0.016f);
+    CHECK(TickFrameComplete(), "closing the modal resumes the full sequence");
+
 }
 
 void TestSuite_core(void) {
     test_tick_order_accepts_declared_sequence();
-    test_tick_order_detects_swap();
-    test_tick_frame_begin_resets();
+    test_tick_order_detects_invalid_sequences();
     test_tick_marks_hold_in_a_real_frame();
     test_rng_same_seed_same_sequence();
     test_rng_different_seed_differs();

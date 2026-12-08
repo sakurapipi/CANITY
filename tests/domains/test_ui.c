@@ -210,7 +210,31 @@ static void test_pause_has_no_dream_overflow(void){
     currentState=state;prevState=previous;free(original);
 }
 
+#include "../../src/domain/render/map_markers.h"
+#include "protocol.h"
+
+static void test_map_legend_modes(void) {
+    const int savedStory=protocolRun.story,savedFlags=protocolRun.flags;
+    const int objective[]={-1,MAP_ICON_COIL,MAP_ICON_RECEIVER,MAP_ICON_SHUTTER};
+    /* Normal play, chapter previews and all three active missions. */
+    for(int story=0;story<=3;story++) for(int active=0;active<=1;active++) {
+        protocolRun.story=story;
+        protocolRun.flags=PROTOCOL_EVAC_LAYOUT|(active?PROTOCOL_MISSIONS:0);
+        unsigned mask=MapLegendIconMask();
+        for(int kind=0;kind<MAP_ICON_COUNT;kind++) {
+            int visible=1;
+            if(kind==MAP_ICON_COIL || kind==MAP_ICON_RECEIVER || kind==MAP_ICON_SHUTTER)
+                visible=active && kind==objective[story];
+            else if(kind==MAP_ICON_TERMINAL) visible=story!=0;
+            else if(kind==MAP_ICON_RECORD) visible=active && story!=0;
+            CHECK(((mask>>kind)&1u)==(unsigned)visible,"map legend only shows the current mode's icons");
+        }
+    }
+    protocolRun.story=savedStory;protocolRun.flags=savedFlags;
+}
+
 void TestSuite_ui(void) {
+    test_map_legend_modes();
     test_pause_has_no_dream_overflow();
     test_ach_geo_stays_inside_window();
     test_ach_geo_shrinks_rows_on_short_windows();

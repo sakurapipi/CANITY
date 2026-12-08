@@ -1,4 +1,6 @@
-"""Manual trials must never launch into a profile the native game cannot read."""
+"""Check profile isolation and what counts as a verified native trial."""
+from contextlib import redirect_stdout, redirect_stderr
+from io import StringIO
 import importlib.util
 import os
 from pathlib import Path
@@ -27,6 +29,35 @@ class TrialPaths(unittest.TestCase):
             self.assertEqual(marker.read_bytes(), b"keep")
 
 
+
+    def test_manual_off_is_reachable_and_does_not_share_a_treatment_profile(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(trials.subprocess, "run") as spawn:
+            root = Path(tmp)
+            inherited = {"CANITY_PLAN20_TRIAL": "ghost", "CANITY_DATA_DIR_AUTO": "1",
+                         "CANITY_DATA_DIR": str(root / "do-not-touch")}
+            spawn.return_value.returncode = 0
+            for arm in ("off", "ghost"):
+                with patch.dict(os.environ, inherited), patch.object(sys, "argv", [
+                    "run_plan20_trials.py", sys.executable, "--trial", arm, "--root", str(root)
+                ]):
+                    self.assertEqual(trials.main(), 0)
+                env = spawn.call_args.kwargs["env"]
+                self.assertEqual(env["CANITY_DATA_DIR"], str(root / ("plan20-trial-" + arm)))
+                self.assertNotIn("CANITY_DATA_DIR_AUTO", env)
+                self.assertEqual(env.get("CANITY_PLAN20_TRIAL"), None if arm == "off" else "ghost")
+            self.assertFalse((root / "do-not-touch").exists())
+
+    def test_harness_rejects_silent_wrong_zero_or_stale_receipt(self):
+        cases = ((0, b"fixture detail\r\nghost: 21 checks passed\r\n", 0),
+                 (0, b"", 1), (0, b"off: 21 checks passed\n", 1),
+                 (0, b"ghost: 0 checks passed", 1),
+                 (0, b"ghost: 21 checks passed\nother suite", 1),
+                 (17, b"ghost: 21 checks passed", 17))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(trials.subprocess, "run") as spawn:
+            for code, stdout, expected in cases:
+                with self.subTest(code=code, stdout=stdout), redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+                    spawn.return_value = subprocess.CompletedProcess([], code, stdout=stdout)
+                    self.assertEqual(trials.run(Path(sys.executable), Path(tmp), "ghost", test=True), expected)
 
     def test_cli_file_as_root_reports_an_actionable_error(self):
         with tempfile.TemporaryDirectory() as tmp:

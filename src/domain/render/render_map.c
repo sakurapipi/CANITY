@@ -1,4 +1,3 @@
-#include "protocol.h"
 #include "room_theme.h"
 /* 2026-11-16：从 render.c 拆出的**地图渲染**（域内解耦，行为不变）。
    为什么单独成文件：render.c 已到 4200 行，超出模块预算（2500）；
@@ -42,12 +41,10 @@ static void DrawMapLegend(void) {
         {MAP_ICON_THREAT,"ECHO THREAT","回声威胁"}, {MAP_ICON_MIMIC,"MIMIC","宝箱怪"},{MAP_ICON_CACHE,"SUPPLY CACHE","异常补给"}
     };
     int indices[sizeof(items)/sizeof(items[0])],count=0;
+    const unsigned visibleIcons=MapLegendIconMask();
     for (unsigned i=0;i<sizeof(items)/sizeof(items[0]);i++) {
         int kind=items[i].kind;
-        if (kind>=MAP_ICON_COIL && kind<MAP_ICON_TERMINAL &&
-            (!(protocolRun.flags&PROTOCOL_MISSIONS) || kind!=MAP_ICON_COIL+protocolRun.story-1)) continue;
-        if (kind==MAP_ICON_TERMINAL && !protocolRun.story) continue;
-        if (kind==MAP_ICON_RECORD && !ProtocolPeacefulStory()) continue;
+        if (kind>=0 && !(visibleIcons&(1u<<kind))) continue;
         indices[count++]=(int)i;
     }
     int row=UIS(18);if(row<FONT_H+5)row=FONT_H+5;

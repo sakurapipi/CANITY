@@ -19,6 +19,8 @@ import os
 import re
 import sys
 
+from c_source import mask_comments
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 SYS = {
@@ -189,19 +191,28 @@ def check_content_hub_isolation(bad):
 
 def check_game_h_is_private(bad):
     """S5：game.h 只允许 game.c 与测试引用（其余文件请用 *_api.h）。"""
-    allowed = ('src/game.c', 'tests/')
-    for root, _d, fs in os.walk(os.path.join(ROOT, 'src')):
-        for f in sorted(fs):
-            if not f.endswith('.c'):
-                continue
-            p = os.path.join(root, f)
-            rel = os.path.relpath(p, ROOT).replace('\\', '/')
-            if any(rel.startswith(a) for a in allowed):
-                continue
-            src = io.open(p, encoding='utf-8', errors='replace').read()
-            for i, ln in enumerate(src.split('\n'), 1):
-                if re.search(r'#\s*include\s*[<\"]game\.h[>\"]', ln):
-                    bad.append((rel, i, '#include "game.h"（请改用 *_api.h）'))
+    directive = re.compile(r'^[ \t]*#[ \t]*include[ \t]*(?:"([^"\n]+)"|<([^>\n]+)>)', re.M)
+    for path in iter_files():  # production .c, .h and .inc, but not tests/
+        rel = os.path.relpath(path, ROOT).replace('\\', '/')
+        if rel == 'src/game.c':
+            continue
+        with io.open(path, encoding='utf-8-sig', errors='replace') as stream:
+            source = stream.read()
+        # C splices lines before stripping comments. Keep original line numbers
+        # for the diagnostic, without treating a commented directive as a read.
+        logical = source.replace('\\\n', '')
+        if 'game.h' not in logical.lower():
+            continue
+        physical_lines = None
+        if source != logical:
+            physical_lines = [1] + [n + 1 for n, line in enumerate(source.split('\n'), 1)
+                                    if not line.endswith('\\')]
+        for match in directive.finditer(mask_comments(logical)):
+            header = (match[1] or match[2]).replace('\\', '/').rsplit('/', 1)[-1]
+            if header.casefold() == 'game.h':
+                n = logical.count('\n', 0, match.start())
+                bad.append((rel, physical_lines[n] if physical_lines else n + 1,
+                            '#include "game.h"（请改用 *_api.h）'))
     return bad
 
 

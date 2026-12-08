@@ -4,8 +4,8 @@
 
 #include "common.h"
 
-extern int calibActive, calibResult;
-extern float calibPos, calibZoneC, calibCooldown, calibResultTimer;
+extern int calibActive;
+extern float calibPos, calibCooldown;
 float CalibZoneScale(void);
 float CalibSpeedScale(void);
 float CalibProgress(void);

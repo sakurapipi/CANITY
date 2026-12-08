@@ -17,8 +17,8 @@
 #include "bench.h"
 #include "run_economy.h"
 
-int calibActive=0,calibResult=0;
-float calibPos=.5f,calibZoneC=.5f,calibCooldown=0,calibResultTimer=0;
+int calibActive=0;
+float calibPos=.5f,calibCooldown=0;
 static const ScoreChart* chart;
 static int stationSession=0;
 static unsigned char judged[512];
@@ -70,7 +70,7 @@ static void Finish(int result) {
        原来这里 `hiddenIn=-1; resetInputState=1;` 会把玩家从柜子里弹出来，
        等于失败一次就暴露在怪物面前。现在只结束音游，藏身状态保持不变。 */
     MusicEndCalibration();waitingForStart=0;leadIn=0;outroUntil=PlatNow()+.3;
-    calibActive=0;calibResult=result;calibResultTimer=3;calibCooldown=guideMode?3:30;
+    calibActive=0;calibCooldown=guideMode?3:30;
     static char message[160];
     if(result==1){
         TutorialRecordAction(TUTOR_RHYTHM);int gold=RunEconomyRhythmGold(hits,bestCombo);
@@ -87,7 +87,7 @@ void CalibStart(void) {
     memset(flash,0,sizeof(flash));memset(judgement,0,sizeof(judgement));
     memset(judged,0,sizeof(judged));elapsed=-AudioOutputLatencySeconds()-.006f;errors=combo=pending=hits=bestCombo=0;restored=charged=0;drainBudget=0;
     for(int lane=0;lane<4;lane++){laneLatch[lane]=(unsigned char)PlatKeyDown("QWER"[lane]);lanePressAt[lane]=elapsed-10.0f;laneMissAt[lane]=elapsed-10.0f;}
-    level=currentLevel;lastSpace=-10;startLatch=0;calibActive=1;calibResult=0;musicStarted=0;
+    level=currentLevel;lastSpace=-10;startLatch=0;calibActive=1;musicStarted=0;
     waitingForStart=1;leadIn=0;uiDirty=1;
 }
 void CalibLock(void) {
@@ -132,7 +132,7 @@ static void Hit(int lane) {
 }
 void CalibTick(float dt) {
     if(!(dt>0))return;
-    calibCooldown=fmaxf(0,calibCooldown-dt);calibResultTimer=fmaxf(0,calibResultTimer-dt);
+    calibCooldown=fmaxf(0,calibCooldown-dt);
     for(int lane=0;lane<4;lane++)flash[lane]=fmaxf(0,flash[lane]-dt);
     if(!calibActive)return;
     if(currentLevel!=level || hiddenIn<0 || (stationSession && currentState!=STATE_SAFEHOUSE)){Finish(2);return;}
@@ -196,7 +196,7 @@ void CalibHandleInput(int inSafe) {
         }
     }
 }
-void CalibResetRun(void) {outroUntil=0;MusicEndCalibration();waitingForStart=0;leadIn=0;stationSession=0;calibActive=calibResult=0;elapsed=calibCooldown=calibResultTimer=0;startLatch=0;chart=NULL;}
+void CalibResetRun(void) {outroUntil=0;MusicEndCalibration();waitingForStart=0;leadIn=0;stationSession=0;calibActive=0;elapsed=calibCooldown=0;startLatch=0;chart=NULL;}
 
 void CalibStartAtStation(void) {
     if(calibActive || currentState!=STATE_SAFEHOUSE || calibCooldown>0)return;

@@ -2,7 +2,9 @@
 import argparse
 from pathlib import Path
 import os
+import re
 import subprocess
+import sys
 import tempfile
 if __package__:
     from .import_plan20_profile import validate_native_save_directory
@@ -28,13 +30,32 @@ def isolated_env(root, mode):
 
 def run(exe, root, mode, test=False):
     directory, env = isolated_env(root, mode)
-    return subprocess.run([str(exe), *([mode] if test else [])], cwd=directory if test else exe.parent, env=env, check=False).returncode
+    if not test:
+        return subprocess.run([str(exe)], cwd=exe.parent, env=env, check=False).returncode
+    result = subprocess.run([str(exe), mode], cwd=directory, env=env,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+    if result.stdout:
+        print(result.stdout.decode('utf-8', errors='replace').replace('\r\n', '\n'), end='', flush=True)
+    if result.returncode:
+        return result.returncode
+    if not has_arm_receipt(mode, result.stdout):
+        print(f'{mode}: missing final native assertion receipt for this arm.', file=sys.stderr)
+        return 1
+    return 0
+
+
+def has_arm_receipt(mode, output):
+    """Require the final non-blank native harness line, not merely a clean exit."""
+    lines = output.rstrip().splitlines()
+    return bool(lines and re.fullmatch(re.escape(mode.encode('ascii')) +
+                                       rb': [1-9][0-9]* checks passed', lines[-1]))
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('exe', type=Path)
     group = p.add_mutually_exclusive_group(required=True)
-    group.add_argument('--trial', choices=MODES)
+    group.add_argument('--trial', choices=('off', *MODES),
+                       help='off starts the same candidate with an isolated control profile and no prototype flag')
     group.add_argument('--test-harness', action='store_true', help='exe is the binary built from tests/plan20_prototypes_native.c')
     p.add_argument('--root', type=Path, help='parent directory for a persistent opt-in profile (manual runs only)')
     a = p.parse_args()

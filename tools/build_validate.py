@@ -49,7 +49,7 @@ WINDRES = tool('CANITY_WINDRES', 'windres')
 # 唯一的源文件清单来源：CI 与 Release 都读它，避免三边命令漂移。
 sys.path.insert(0, str(root / 'tools'))
 from build_sources import game_sources, test_canity_sources  # noqa: E402
-from run_plan20_trials import ARMS as PLAN20_ARMS, isolated_env as plan20_env
+from run_plan20_trials import ARMS as PLAN20_ARMS, has_arm_receipt, isolated_env as plan20_env
 from build_cache import file_digest, inputs_digest, include_digest, tool_identity, read_profile, write_profile, validation_digest  # noqa: E402
 
 cache = root / 'work' / 'codex-build'
@@ -69,12 +69,15 @@ if not isinstance(previous_sources, dict):
 
 
 results=[]
-def run(cmd,env=None,label=None,timeout=300,cwd=None,evidence_type=None):
+def run(cmd,env=None,label=None,timeout=300,cwd=None,evidence_type=None,arm_receipt=None):
     command=[str(x) for x in cmd];label=label or ' '.join(command[:2])
     start=time.monotonic();log=cache/('validation-%03d.log'%len(results))
     try:
         proc=subprocess.run(command,env=env,cwd=cwd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=timeout)
         output=proc.stdout;code=proc.returncode
+        if arm_receipt and code==0 and not has_arm_receipt(arm_receipt,output):
+            output+=f'\nMissing final native assertion receipt for {arm_receipt}.\n'.encode('ascii')
+            code=1
     except subprocess.TimeoutExpired as exc:
         output=(exc.stdout or b'')+b'\nTIMEOUT\n';code=124
     except OSError as exc:
@@ -149,6 +152,13 @@ rule_sources=['tests/test_v5_rules.c','src/perception.c','src/map_topology.c','s
 if run([GCC,*rule_sources,'-Iinclude','-std=c99','-Wall','-Wextra','-o',rules,'-lm'],label='compile gameplay rules'):
     run([rules],label='gameplay rules')
 
+# Capture only synthetic in-memory chunks. Fault injection is confined to this
+# executable; the game uses the unwrapped allocator.
+carry=cache/'test_save_carry.exe'
+carry_sources=['tests/test_save_carry.c','src/save/save_carry.c','src/save/save_container.c']
+if run([GCC,*carry_sources,*compile_flags,'-Wl,--wrap=malloc,--wrap=free','-o',carry],label='compile save carry ownership'):
+    run([carry],label='save carry ownership')
+
 # Real save-backend behavior with in-memory filesystem/Steam doubles. The
 # production backend handles the capacity, conflict and restore branches.
 cloud=cache/'test_save_cloud_backend.exe'
@@ -205,7 +215,7 @@ for arm in PLAN20_ARMS:
     with tempfile.TemporaryDirectory(prefix='p20-',dir=cache) as parent:
         directory,env=plan20_env(Path(parent),arm)
         run([trials,arm],env,label=label,timeout=60,cwd=directory,
-            evidence_type='native full-game objects; controlled runtime; not a playthrough')
+            evidence_type='native full-game objects; controlled runtime; not a playthrough',arm_receipt=arm)
 
 fixture_specs={
     'economy':(['src/economy.c','src/wallet.c','src/plan20_ledger.c','src/telemetry.c'],

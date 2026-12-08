@@ -11,6 +11,7 @@ python tools/run_plan20_trials.py "<候选版路径>\canity.exe" --trial slow15
 
 | 选择 | 仅改变 |
 |---|---|
+| off | 使用同一个候选 EXE、不启用任何原型，在独立目录游玩；不是旧版 v2.5.0，也不读取玩家的正式存档 |
 | ghost / sealed | 对应单个技能原型（槽位 #33 / #20）；以技能说明为准 |
 | rescue | #34 主动救急的上述试验报价与次数 |
 | slow120 / slow30 / slow15 / slow8 | 清道夫室外抓捕的减速时长；全部保留 30% 幅度。slow120 是独立对照组 |
@@ -19,3 +20,5 @@ python tools/run_plan20_trials.py "<候选版路径>\canity.exe" --trial slow15
 
 测试执行器：把 tests/plan20_prototypes_native.c 与候选游戏本体的 C99 对象及 Win32 库链接，再运行
 `python tools/run_plan20_trials.py <测试程序.exe> --test-harness`。测试使用全新临时目录，每组独立进程。数值是否提高可玩性仍需真人样本判断。
+
+每组须正常退出，且末行给出本组名称和大于零的断言数；仅启动成功不算通过。做真人对照时可用 `--trial off` 对比单个技能或宝箱怪；清道夫用 `slow120` 作对照，守门人用 `warden-control`。使用相同候选版，匹配角色、楼层、构筑、怪物档位和种子（可用时），交替安排先后顺序。记录是否脱困，以及脱困后 10 秒内是否再次受击；没有遭遇目标怪物记为「未观察」，不算成功或失败。不要把测试断言数量当作玩家样本。
