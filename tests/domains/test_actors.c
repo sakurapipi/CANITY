@@ -1254,7 +1254,51 @@ static void test_solid_corner_occludes_direct_monster_contacts(void) {
     }
 }
 
+static void test_scavenger_locker_needs_clear_approach(void) {
+    extern void ScavengerForcePlace(float,float);
+    clear_meta(); StartFreshTestRun(); ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof protocolRun);
+    memset(worldMap,0,sizeof worldMap);
+    currentState=STATE_PLAYING; currentLevel=4; levelEvent=-1;
+    dailyMode=trainingMode=campaignMode=0; breakerOpen=exitChoiceOpen=playerInSafe=0;
+    roomPropCount=0; hiddenIn=0; hideSpotCount=1; posX=11.5f; posY=12.5f;
+    hideSpots[0].active=1; hideSpots[0].x=posX; hideSpots[0].y=posY;
+    ThreatTierRestore(currentLevel,0,0);
+    const float x=12.38f,y=11.74f;
+    for(int wall=1;wall>=0;wall--) {
+        worldMap[12][12]=wall;
+        ScavengerReset(); ScavengerForcePlace(x,y);
+        CHECK(!Blocked(x,y) && !Blocked(posX,posY) && HasLOS(x,y,posX,posY)==!wall,
+              "a legal locker and scavenger can sit on opposite sides of a solid corner");
+        UpdateScavenger(.016f);
+        CHECK(wall?ScavengerWarnT()==0.0f:ScavengerWarnT()>0.0f,
+              "occupied locker grab starts only after the scavenger can reach it");
+    }
+    hiddenIn=-1;ScavengerReset();
+}
+
+static void test_warden_floor_reset_clears_detection(void) {
+    clear_meta(); StartFreshTestRun(); ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+    memset(thrown,0,sizeof thrown);roomPropCount=0;
+    currentState=STATE_PLAYING;currentLevel=4;levelEvent=-1;
+    dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;playerInSafe=0;
+    protocolRun.story=8;breakerOpen=breaker.active=1;exitX=exitY=15.5f;
+    ThreatTierRestore(currentLevel,0,0);
+    WardenReset();WardenSpawnIfPowered();
+    posX=WardenX()+2;posY=WardenY();playerMoveSpeedNow=2;
+    UpdateWarden(.25f);
+    CHECK(WardenActive() && WardenSpotFrac()>0.f && WardenSpotFrac()<1.f,
+          "first warden has begun but not completed detection");
+    WardenReset();WardenSpawnIfPowered();
+    CHECK(WardenActive() && !WardenSpotting() && WardenSpotFrac()==0.f,
+          "a freshly spawned warden cannot inherit the previous floor's detection");
+    WardenReset(); protocolRun.story=0; breakerOpen=0;
+}
+
 void TestSuite_actors(void) {
+    test_scavenger_locker_needs_clear_approach();
+    test_warden_floor_reset_clears_detection();
     test_jumper_removed_spider_takes_over();
     test_spider_spawn_curve();
     test_spider_dispel_cooldown();

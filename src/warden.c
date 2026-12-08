@@ -428,19 +428,9 @@ int   WardenBlocking(void){ return warden.state == WD_BLOCK && warden.blockT > 0
 void WardenReset(void) {
     wdPBOK = 0;
     wdPBRebuildT = 0.0f;
-    warden.active = 0;
-    warden.x = warden.y = 0.0f;
-    warden.tx = warden.ty = 0.0f;
-    warden.headingToExit = 0;
+    /* Every spawn owns a fresh detection timer, cues and movement state. */
+    memset(&warden, 0, sizeof(warden));
     warden.state = WD_PATROL;
-    warden.blockT = 0.0f;
-    warden.coolT = 0.0f;
-    warden.sightHold = 0.0f;
-    warden.stuckT = 0.0f;
-    warden.lastX = warden.lastY = 0.0f;
-    warden.facing = 0.0f;
-    warden.stateT = 0.0f;
-    warden.blockCount = 0;
 }
 
 /* 通电之后才出现：站在配电箱旁边 */

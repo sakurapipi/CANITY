@@ -625,7 +625,9 @@ static int ScavengerEncounter(float d) {
     }
 
     /* ---- ③ 到达目标附近 ---- */
-    if (d < SCAV_ARRIVE_R) {
+    /* A nearby target behind a corner has not been reached. Keep pathfinding
+       rather than starting a grab through the wall or stopping at its edge. */
+    if (d < SCAV_ARRIVE_R && HasLOS(scavenger.x, scavenger.y, scavenger.tx, scavenger.ty)) {
 
 
         /* (a) 玩家躲着 → 拉柜门 */
