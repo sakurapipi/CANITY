@@ -617,19 +617,25 @@ static int SavePathStatus(const char* path) {
     return valid;
 }
 static int WriteSaveWithBackup(const char* path,const void* data,size_t length) {
-    const int status=SavePathStatus(path);
+    unsigned char* prior=malloc(SAVE_MAX_FILE_BYTES);
+    if(!prior) return SAVE_ERR_CAPACITY;
+    long n=ReadWholeFile(path,prior,SAVE_MAX_FILE_BYTES);
+    const int status=n>0?SaveValidateStatus(prior,(size_t)n):0;
     /* A file restored while the game is open also deserves the same
        protection as one discovered at startup. Never back it up over
        a healthy previous copy or use another candidate after observing it. */
     if(status==SAVE_ERR_DUP_CHUNK) {
         s_saveReadOnly=status;
-        return status;
+        free(prior);return status;
     }
     if(status==1) {
         char backup[MAX_PATH+16];
         snprintf(backup,sizeof backup,"%s.bak",path);
-        PlatCopyPath(path,backup);
+        /* Atomic replacement also keeps the previous .bak intact on failure. */
+        int error=SaveBackendWrite(backup,prior,(size_t)n);
+        if(error){free(prior);return error;}
     }
+    free(prior);
     return SaveBackendWrite(path,data,length);
 }
 
@@ -1574,6 +1580,19 @@ static int ReadSettingsCandidate(LoadedSaveInfo* info) {
     long size=ReadSaveFile(best,&g_save);
     SaveDiag("LOAD picked=%s size=%ld version=%d pitchLook=%d", best, size, g_save.version, g_save.pitchLook);
     if(size<=0)return 0;
+    /* A restored file may have come from another slot. Its payload must
+       never redirect later writes into that other slot. Retarget only a
+       matching current-format story checkpoint, not unrelated opaque data. */
+    if(g_save.saveSlot!=g_saveSlot){
+        int i=StoryCheckpointIndex(),from=g_save.saveSlot;
+        if(i>=0 && s_carry.chunks[i].schema==1 && s_carry.chunks[i].size==sizeof g_save){
+            unsigned char *at=s_carry.chunks[i].data;
+            int version,slot;memcpy(&version,at+offsetof(SaveBlob,version),sizeof version);
+            memcpy(&slot,at+offsetof(SaveBlob,saveSlot),sizeof slot);
+            if(version==SAVE_VERSION && slot==from) memcpy(at+offsetof(SaveBlob,saveSlot),&g_saveSlot,sizeof g_saveSlot);
+        }
+        g_save.saveSlot=g_saveSlot;
+    }
     info->fileSize=(size_t)size;snprintf(info->usedPath,sizeof(info->usedPath),"%s",best);
     return 1;
 }
@@ -1944,9 +1963,6 @@ static void RestoreLoadedProgress(const LoadedSaveInfo* info) {
         gameCleared = (g_achievements[1].unlocked != 0);
     }
 
-    /* 文件里也记了它属于哪个槽；以文件为准，防止扫描选错 */
-    if (g_save.saveSlot >= 0 && g_save.saveSlot < SAVE_SLOTS)
-        g_saveSlot = g_save.saveSlot;
 
     /* v37：幽灵流派 30..33 */
     SkillInitOnce();

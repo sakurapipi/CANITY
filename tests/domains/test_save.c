@@ -1333,6 +1333,53 @@ static void test_duplicate_chunk_primary_protection(void) {
     }
 }
 
+static void test_p30_profile_preservation(void) {
+    /* The synthetic profiles never leave the isolated runtime suite directory. */
+    char a[MAX_PATH],b[MAX_PATH],bak[MAX_PATH+16];static SaveBlob profile;
+    static unsigned char before[sizeof profile+1024],after[sizeof before];
+    g_saveSlot=0;ResetRunModeFlags();currentState=STATE_MAIN_MENU;
+    SaveTestClearReadOnly();SavePathForSlot(0,0,a,sizeof a);SavePathForSlot(0,2,b,sizeof b);
+    memset(&profile,0,sizeof profile);profile.magic=SAVE_MAGIC;profile.version=SAVE_VERSION;
+    profile.saveSlot=0;profile.bankGoldSave=profile.bankHistMaxSave=701;
+    unsigned char *wire=NULL;int na=SaveTestSerialize(&profile,&wire);
+    if(na<=0 || (size_t)na>sizeof before || SaveBackendWrite(a,wire,(size_t)na)){CHECK(0,"P30 create slot 0");free(wire);return;}
+    memcpy(before,wire,(size_t)na);free(wire);wire=NULL;
+    profile.bankGoldSave=profile.bankHistMaxSave=930;
+    int nb=SaveTestSerialize(&profile,&wire);
+    if(nb<=0 || (size_t)nb>sizeof before || SaveBackendWrite(b,wire,(size_t)nb)){CHECK(0,"P30 restore separately archived profile into slot 2");free(wire);return;}
+    free(wire);
+    const double newest=PlatFileTime(b)+7200;CHECK(PlatSetFileTime(b,newest)==0,"P30 select restored profile by file timestamp");
+    int pending=LoadSettings();
+    CHECK(!pending && !g_saveError && WalletBank()==930 && g_saveSlot==2 && SaveTestBlob()->saveSlot==2,
+          "P30 restored profile in slot 2 cannot switch the active destination to slot 0");
+    SaveGame();
+    CHECK(g_saveState==1 && SaveBackendRead(a,after,sizeof after)==na && !memcmp(before,after,(size_t)na),
+          "P30 autosave after a restore cannot replace a different slot's primary");
+
+#ifndef CANITY_WEB
+    /* A backup reader may hold .bak open; losing the only prior primary while
+       reporting success is not equivalent to a completed rotation. */
+    g_saveSlot=0;SaveTestClearReadOnly();CHECK(SaveBackendWrite(a,before,(size_t)na)==0,"P30 set up locked-backup primary");
+    snprintf(bak,sizeof bak,"%s.bak",a);CHECK(SaveBackendWrite(bak,before,(size_t)na)==0,"P30 set up backup");
+    CHECK(PlatDeletePath(b)==0,"P30 finish alternate synthetic slot");
+    CHECK(PlatSetFileTime(a,newest+60)==0,"P30 select backup-lock source");
+    LoadSettings();
+    HANDLE held=CreateFileA(bak,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+    CHECK(held!=INVALID_HANDLE_VALUE,"P30 take a real shared Windows read handle on .bak");
+    if(held!=INVALID_HANDLE_VALUE){
+        WalletAddBank(12);SaveGame();
+        CHECK(g_saveState==2 && SaveBackendRead(a,after,sizeof after)==na && !memcmp(before,after,(size_t)na),
+              "P30 failed backup rotation reports failure and preserves the existing primary");
+        CloseHandle(held);SaveGame();
+        CHECK(g_saveState==1 && SaveBackendRead(bak,after,sizeof after)==na && !memcmp(before,after,(size_t)na),
+              "P30 retry after the backup is released preserves the previous primary bytes");
+    }
+#else
+    (void)bak;
+#endif
+}
+
+
 void TestSuite_candidate_save(void);
 void TestSuite_save(void) {
     TestSuite_candidate_save();
@@ -1361,6 +1408,7 @@ void TestSuite_save(void) {
     test_role_reward_persists_once();
     test_protected_event_schema_and_retired_story();
     test_duplicate_chunk_primary_protection();
+    test_p30_profile_preservation();
     test_save_unknown_chunk_roundtrip();
     test_save_backend_errors();
 }
