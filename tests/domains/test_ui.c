@@ -322,27 +322,19 @@ static void test_map_status_text(void) {
     MapStatusText(hint,sizeof hint,0);
     CHECK(!strcmp(hint,"MAP FREE   HOLD TAB   K: FULL"),"peaceful minimap does not imply charging after a grid timer");
 
-    /* Minimal native quality can be 160 px wide; do not cut the rebound key. */
+    /* A 160px buffer must fit the status and the rebound key together. */
     g_bindings[ACT_MAP]=VK_RSHIFT;
-    const int budget=156;
     MapStatusTextMode(hint,sizeof hint,0,1);
-    CHECK(!strcmp(hint,"FREE RShift: FULL") && TextWidthRaw(hint)<=budget,
-          "compact story map preserves FREE and the rebound full-map control");
+    CHECK(!strcmp(hint,"FREE RShift: FULL") && TextWidthRaw(hint)<=156,"compact free map keeps full-map key");
     MapStatusTextMode(hint,sizeof hint,1,1);
-    CHECK(!strcmp(hint,"FREE RShift: CLOSE") && TextWidthRaw(hint)<=budget,
-          "compact full-map status keeps the complete rebound close key");
-    protocolRun.story=0;
-    protocolRun.flags=0;
+    CHECK(!strcmp(hint,"FREE RShift: CLOSE") && TextWidthRaw(hint)<=156,"compact active map keeps close key");
+    protocolRun.story=protocolRun.flags=0;
     MapStatusTextMode(hint,sizeof hint,0,1);
-    CHECK(!strcmp(hint,"MAP FREE 15.0s") && TextWidthRaw(hint)<=budget,
-          "compact temporary free map keeps the countdown");
-    RoomThemeLoadEvent(-1,0);
-    MapStatusTextMode(hint,sizeof hint,0,1);
-    CHECK(!strcmp(hint,"-4/S  RShift: FULL") && TextWidthRaw(hint)<=budget,
-          "compact charged map keeps the upgraded drain and rebound key");
+    CHECK(!strcmp(hint,"MAP FREE 15.0s") && TextWidthRaw(hint)<=156,"compact map keeps grid timer");
+    RoomThemeLoadEvent(-1,0); MapStatusTextMode(hint,sizeof hint,0,1);
+    CHECK(!strcmp(hint,"-4/S  RShift: FULL") && TextWidthRaw(hint)<=156,"compact paid map keeps drain and key");
     MapStatusTextMode(hint,sizeof hint,0,0);
-    CHECK(!strcmp(hint,"MAP  -4/S   HOLD TAB   RShift: FULL"),
-          "wide native quality retains the normal instruction");
+    CHECK(!strcmp(hint,"MAP  -4/S   HOLD TAB   RShift: FULL"),"wide mode retains long text");
     g_bindings[ACT_MAP]=savedKey;
     protocolRun.story=savedStory;protocolRun.flags=savedFlags;
     RunUpgSetLevel(RUN_UPG_MINIMAP,savedLevel);
