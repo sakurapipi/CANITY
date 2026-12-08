@@ -1,6 +1,7 @@
 /* Native gameplay tests; called from normal world suite. No account required. */
 #include "../test_common.h"
 #include "daily_candidate.h"
+#include "plan20_ledger.h"
 #include "run_rewards.h"
 #include "run_stats.h"
 #include "player_api.h"
@@ -90,6 +91,35 @@ static void TestDailyNoHitExtraction(void) {
     }
     DailyLoadFrom(savedDaily);bankGold=oldBank;bankHistMax=oldPeak;
     memcpy(g_achievements,oldAchievements,sizeof oldAchievements);
+}
+
+static void TestDailyClaimBoundaries(void) {
+    DailyResetProfile();ResetRunModeFlags();dailyMode=1;
+    currentState=STATE_MAIN_MENU;runInProgress=0;SaveTestClearReadOnly();
+    bankGold=bankHistMax=0;
+    const unsigned dates[]={20261205,20261206,20261205,20261206,20261207};
+    const int balances[]={400,800,800,800,1500},streaks[]={1,2,2,2,3};
+    for (unsigned i=0;i<sizeof dates/sizeof dates[0];i++) {
+        dailySeed=(int)dates[i];DailyGenerateForDate(dates[i]);DailySetProgress(DailyGoalParam());
+        int wire[7+DQ_COUNT];DailySaveTo(wire);
+        CHECK(DailyDone() && WalletBank()==balances[i] && DailyStreak()==streaks[i] &&
+              (unsigned)wire[6]==(i==2?dates[1]:dates[i]),
+              "calendar rollback and return cannot repay a day or corrupt the real streak");
+    }
+    DailyResetProfile();dailySeed=(int)DailySeedToday();DailyGenerateForDate((unsigned)dailySeed);
+    bankGold=bankHistMax=INT_MAX-10;EconomyLedgerBegin(bankGold);
+    static SaveBlob future,ignored;
+    future.magic=SAVE_MAGIC;future.version=SAVE_VERSION+1;
+    CHECK(!SaveTestDeserialize(&future,sizeof future,&ignored),"newer profile triggers real write protection");
+    DailySetProgress(DailyGoalParam());
+    P20LedgerState counters;EconomyStateExport(&counters);
+    CHECK(g_saveState==2 && WalletBank()==INT_MAX-10 && bankHistMax==INT_MAX-10 &&
+          counters.bankSpent==0,"rejected capped payout restores exact bank, peak and spend ledger");
+    SaveTestClearReadOnly();DailyResetProfile();DailyGenerateForDate((unsigned)dailySeed);
+    g_lang=LANG_EN;DailySetProgress(DailyGoalParam());
+    CHECK(g_saveState==1 && WalletBank()==INT_MAX && pickupMsg && strstr(pickupMsg,"+10 GOLD"),
+          "successful capped payout displays the actual credit");
+    bankGold=bankHistMax=0;DailyResetProfile();ResetRunModeFlags();EconomyLedgerBegin(0);
 }
 
 void TestCandidateDaily(void) {
@@ -209,6 +239,7 @@ void TestCandidateDaily(void) {
     CHECK(trainingMode && !pickupMsg && pickupMsgTimer==0,"training does not inherit another run's pickup");
     TestDailySprintRestriction();
     TestDailyNoHitExtraction();
+    TestDailyClaimBoundaries();
     DailyLoadFrom(savedDaily);g_lang=oldLang;
     LoopQueueStart(START_NORMAL,0);StartFreshTestRun();
 }

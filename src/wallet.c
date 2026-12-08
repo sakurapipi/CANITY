@@ -93,6 +93,19 @@ void WalletAddBank(int n) {
     {  if(bankGold>bankHistMax) bankHistMax=bankGold; }
 }
 
+WalletBankCredit WalletGrantBankCredit(int n) {
+    WalletBankCredit credit = {bankGold, bankHistMax, 0};
+    int before = WalletBank();
+    WalletAddBank(n);
+    credit.added = WalletBank() - before;
+    return credit;
+}
+void WalletRollbackBankCredit(WalletBankCredit credit) {
+    bankGold = credit.previousBalance;
+    bankHistMax = credit.previousPeak;
+}
+
+
 /* ---- 被偷（拾荒者）---- */
 
 int WalletStealRun(int n) {

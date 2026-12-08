@@ -97,6 +97,28 @@ def strip_reproducibly(strip, exe):
                    env=dict(os.environ, SOURCE_DATE_EPOCH=str(timestamp)))
 
 
+def require_embedded_music(profile, binary, tracks):
+    # Do not treat the command-line switch as proof. The profile records the
+    # windres build mode; checking the payloads also catches a stale Lite EXE.
+    if (profile.get('resources') or {}).get('embed_music') is not True:
+        raise SystemExit('Full package requires an embedded-music build; rebuild with --embed-music.')
+    image = binary.read_bytes()
+    for track in tracks:
+        data = track.read_bytes()
+        if not data or data not in image:
+            raise SystemExit('Full executable is missing the current music payload: ' + track.name)
+
+
+def copy_external_music(folder, needed, single_exe, include_web):
+    # Web Music fetches these URLs even when the native EXE embeds its own set.
+    if single_exe and not include_web:
+        return
+    music = folder/'music'
+    music.mkdir()
+    for path in needed:
+        shutil.copy2(path, music/path.name)
+
+
 def copy_focused_evidence(root, folder, stages):
     rows = []
     source_dir = (root / 'work/codex-build').resolve()
@@ -285,6 +307,8 @@ def main():
     for path in needed:
         if not path.is_file():
             raise SystemExit('缺少运行资源，请先生成配乐并运行 tools/encode_music_mp3.py：'+str(path))
+    if args.embed_music:
+        require_embedded_music(profile, binary, [path for path in needed if path.suffix == '.mp3'])
     web_files = [ROOT/'web/dist'/name for name in ('index.html', 'index.js', 'index.wasm')]
     if args.include_web and not all(path.is_file() for path in web_files):
         raise SystemExit('缺少网页构建，请先运行 build_web.py。')
@@ -294,11 +318,7 @@ def main():
     folder = args.output/(args.label+'_'+stamp)
     folder.mkdir(parents=True, exist_ok=False)
     shutil.copy2(binary, folder/'canity.exe')
-    music = folder/'music'
-    if not args.single_exe:
-        music.mkdir()
-        for path in needed:
-            shutil.copy2(path, music/path.name)
+    copy_external_music(folder, needed, args.single_exe, args.include_web)
     if args.include_web:
         for path in web_files:
             shutil.copy2(path, folder/path.name)

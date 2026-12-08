@@ -23,6 +23,8 @@ def include_digest(root):
     root = Path(root)
     paths = list((root / 'include').rglob('*.h'))
     paths += list((root / 'include').rglob('*.inc'))
+    # Several domains keep private declarations beside their C consumers.
+    paths += list((root / 'src').rglob('*.h'))
     paths += list((root / 'src').rglob('*.inc'))
     paths += list((root / 'third_party').rglob('*.h'))
     return inputs_digest(root, paths)

@@ -100,6 +100,36 @@ class Plan20Package(unittest.TestCase):
         self.assertNotEqual(pkg.source_tree_digest(lf_clean),
                             pkg.source_tree_digest(pkg.source_file_hashes(roots[1])[1]))
 
+    def test_full_music_cannot_be_asserted_from_lite_or_mismatched_binary(self):
+        image = self.root/'candidate.exe'
+        tracks = [self.root/'menu.mp3', self.root/'chase.mp3']
+        for i, track in enumerate(tracks):
+            track.write_bytes(b'MUSIC-FIXTURE-' + bytes([i]))
+        image.write_bytes(b'MZ' + b''.join(p.read_bytes() for p in tracks))
+        for profile in ({}, {'resources': {'embed_music': False}}):
+            with self.assertRaisesRegex(SystemExit, 'embedded-music build'):
+                pkg.require_embedded_music(profile, image, tracks)
+        full = {'resources': {'embed_music': True}}
+        pkg.require_embedded_music(full, image, tracks)
+        tracks[1].write_bytes(b're-encoded track, not present in the binary')
+        with self.assertRaisesRegex(SystemExit, 'chase.mp3'):
+            pkg.require_embedded_music(full, image, tracks)
+
+    def test_web_distribution_always_includes_external_music(self):
+        track = self.root/'menu.mp3'
+        track.write_bytes(b'fixture audio')
+        for single in (False, True):
+            for web in (False, True):
+                with self.subTest(single=single, web=web):
+                    dest = self.root/f'package-{single}-{web}'
+                    dest.mkdir()
+                    pkg.copy_external_music(dest, [track], single, web)
+                    copied = dest/'music/menu.mp3'
+                    if web or not single:
+                        self.assertEqual(copied.read_bytes(), track.read_bytes())
+                    else:
+                        self.assertFalse(copied.exists())
+
     def test_windows_help_matches_contents(self):
         args = ('2.5.0', 'Example Preview', 47)
         text = pkg.windows_instructions(*args, False, False, True, 2)

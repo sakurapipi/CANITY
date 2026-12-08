@@ -67,6 +67,7 @@ static void test_daily(void) {
     CHECK(DailyCurrent()==7,"resuming daily progress does not double count");
     saved[5]=20260101;DailyLoadFrom(saved);CHECK(DailyCurrent()==0,"previous date cannot restore progress");
     unsigned dates[]={20260129,20260130,20260131,20260201,20260202,20260203,20260204};
+    DailyResetProfile(); /* Independent synthetic calendar starts before the real date above. */
     int empty[15]={0};DailyLoadFrom(empty);bankGold=0;
     for(int i=0;i<7;++i) {dailySeed=(int)dates[i];DailyGenerateForDate(dates[i]);DailySetProgress(DailyGoalParam());}
     CHECK(DailyStreak()==7 && bankGold==7*400+300+900,"three/seven day streak bonuses across month boundary");
@@ -115,6 +116,25 @@ static void test_double_reward_rounds(void) {
     { extern void RewardScheduleForLevel(int); RewardScheduleForLevel(4); }
     CHECK(skillPickTotal == 1, "a plain even floor must announce a single reward");
 }
+
+static void test_empty_chained_draft_reports_only_one_reward(void) {
+    int old_reset;
+    unsigned saved_skill_mask;
+    clear_meta();bankGold=0;dailyMode=trainingMode=0;
+    StartFreshTestRun();
+    currentLevel=6;GenerateLevel();
+    saved_skill_mask=runSkillMask;
+    runSkillMask=~0u;
+    RewardScheduleForLevel(6);
+    CHECK(currentState==STATE_SKILL_PICK && pickMode==1 && skillPickTotal==1,
+          "single available relic is not presented as the first of two rewards");
+    old_reset=resetInputState;resetInputState=0;
+    CloseSkillPick();
+    CHECK(currentState==STATE_PLAYING && resetInputState==1,
+          "exiting the only reward restores gameplay input");
+    resetInputState=old_reset;runSkillMask=saved_skill_mask;
+}
+
 
 static void open_shop_from_test_cover(int from){
     CHECK(hideSpotCount>0,"shop fixture has a real hiding place");
@@ -1271,6 +1291,7 @@ void TestSuite_progress(void) {
     test_bench_recover_runtime_rate();
     test_daily();
     test_double_reward_rounds();
+    test_empty_chained_draft_reports_only_one_reward();
     test_shop_full_bag_no_charge();
     test_protocol_shop_refusal_receipts();
     test_load_clamps_flags();

@@ -30,9 +30,15 @@ static int pendingSkillDraft=0;      /* v2.0：0 = 局内技能，1 = 遗物 */
 int skillPickRound = 1;
 int skillPickTotal = 1;
 
+static int RewardHasSkillChoice(int level) {
+    for (int id=0;id<INRUN_COUNT;id++)
+        if (RunSkillPickable(id,level) && RewardCandidateUsable(id)) return 1;
+    return 0;
+}
+
 void RewardScheduleForLevel(int level) {
     int relic = (level % 3 == 0);
-    int skill = (level % 2 == 0);
+    int skill = (level % 2 == 0) && RewardHasSkillChoice(level);
     pendingSkillDraft = (relic && skill) ? 1 : 0;
     skillPickTotal = (relic && skill) ? 2 : 1;
     skillPickRound = 1;
@@ -335,8 +341,11 @@ void CloseSkillPick(void) {
         skillPickRound = 2;
         if (skillPickTotal < 2) skillPickTotal = 2;
         OpenSkillPick();
-        if(runInProgress && !trainingMode)SaveGame();
-        return;
+        if (currentState==STATE_SKILL_PICK) {
+            if(runInProgress && !trainingMode)SaveGame();
+            return;
+        }
+        RewardResetPending();
     }
     ForceCursor(currentState!=STATE_PLAYING);
     firstMouseMove=1;
