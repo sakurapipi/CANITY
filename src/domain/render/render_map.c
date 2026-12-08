@@ -10,7 +10,6 @@
 #include "ui_text.h"
 #include "map_rooms.h"
 #include "hatch.h"
-#include "upgrade_run.h"
 #include "player_api.h"
 #include "world_api.h"
 #include "lang.h"
@@ -199,15 +198,8 @@ void RenderMap(void) {
            原来写死 "-10/S"，玩家升了「小地图省电」还是显示 -10，等于骗人。
            另外全屏地图现在**不耗电**（游戏也暂停），所以标 FREE 而不是数字。 */
 
-        static char labelBuf[80];
-        if (mapFullScreen)
-            snprintf(labelBuf, sizeof(labelBuf), "MAP FREE  M: CLOSE");
-        else if (RoomThemeFreeMapRemaining()>0)
-            snprintf(labelBuf,sizeof(labelBuf),"MAP FREE %.1fs / GRID LINK",(double)RoomThemeFreeMapRemaining());
-        else
-            snprintf(labelBuf, sizeof(labelBuf), "MAP  -%d/S   HOLD TAB   M: FULL",
-                     (int)(RunUpgMapDrainPct() + 0.5f));
-        const char* label = labelBuf;
+        char label[80];
+        MapStatusText(label,sizeof(label),mapFullScreen);
         int tw = TextWidthRaw(label);
         int tx = mapFullScreen ? mapStartX+(mapW-tw)/2 : mapStartX;
         /* 小地图在右下角，标题从左往右排会顶出窗口 —— 夹回来 */

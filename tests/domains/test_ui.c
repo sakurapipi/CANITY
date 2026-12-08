@@ -213,6 +213,7 @@ static void test_pause_has_no_dream_overflow(void){
 #include "../../src/domain/render/map_markers.h"
 #include "protocol.h"
 #include "difficulty.h"
+#include "room_theme.h"
 
 static void test_map_legend_modes(void) {
     const int savedStory=protocolRun.story,savedFlags=protocolRun.flags;
@@ -279,7 +280,56 @@ static void test_spider_timer_view(void) {
     difficulty = savedDifficulty;
 }
 
+static void test_map_status_text(void) {
+    const int savedKey=g_bindings[ACT_MAP],savedStory=protocolRun.story,savedFlags=protocolRun.flags;
+    const int savedLevel=RunUpgMapDrainLevel();
+    const float savedAmbient=roomTheme.ambientClock,savedElapsed=roomTheme.elapsed;
+    int savedEvent;
+    float savedTime;
+    RoomThemeSaveEvent(&savedEvent,&savedTime);
+    char hint[80];
+    RoomThemeLoadEvent(-1,0);
+    protocolRun.story=0;
+    protocolRun.flags=0;
+    RunUpgSetLevel(RUN_UPG_MINIMAP,0);
+
+    g_bindings[ACT_MAP]='M';
+    MapStatusText(hint,sizeof hint,1);
+    CHECK(!strcmp(hint,"MAP FREE  M: CLOSE"),"default full-map title retains its standard binding");
+    MapStatusText(hint,sizeof hint,0);
+    CHECK(!strcmp(hint,"MAP  -10/S   HOLD TAB   M: FULL"),"default minimap displays the active drain");
+
+    g_bindings[ACT_MAP]='K';
+    RunUpgSetLevel(RUN_UPG_MINIMAP,3);
+    MapStatusText(hint,sizeof hint,1);
+    CHECK(!strcmp(hint,"MAP FREE  K: CLOSE"),"full map shows the rebound close key");
+    MapStatusText(hint,sizeof hint,0);
+    CHECK(!strcmp(hint,"MAP  -4/S   HOLD TAB   K: FULL"),"minimap shows the rebound key and current upgrade");
+
+    RoomThemeLoadEvent(HATCH_POWER,35.0f);
+    MapStatusText(hint,sizeof hint,0);
+    CHECK(!strcmp(hint,"MAP FREE 15.0s / GRID LINK"),"temporary grid free time keeps the existing countdown");
+    RoomThemeLoadEvent(HATCH_POWER,19.0f);
+    MapStatusText(hint,sizeof hint,0);
+    CHECK(!strcmp(hint,"MAP  -4/S   HOLD TAB   K: FULL"),"map reveal alone does not waive drain");
+
+    protocolRun.story=2;
+    protocolRun.flags=PROTOCOL_MISSIONS;
+    MapStatusText(hint,sizeof hint,0);
+    CHECK(!strcmp(hint,"MAP FREE   HOLD TAB   K: FULL"),"peaceful story minimap reports no drain");
+    RoomThemeLoadEvent(HATCH_POWER,35.0f);
+    MapStatusText(hint,sizeof hint,0);
+    CHECK(!strcmp(hint,"MAP FREE   HOLD TAB   K: FULL"),"peaceful minimap does not imply charging after a grid timer");
+
+    g_bindings[ACT_MAP]=savedKey;
+    protocolRun.story=savedStory;protocolRun.flags=savedFlags;
+    RunUpgSetLevel(RUN_UPG_MINIMAP,savedLevel);
+    RoomThemeLoadEvent(savedEvent,savedTime);
+    roomTheme.ambientClock=savedAmbient;roomTheme.elapsed=savedElapsed;
+}
+
 void TestSuite_ui(void) {
+    test_map_status_text();
     test_spider_timer_view();
     test_map_legend_modes();
     test_pause_has_no_dream_overflow();

@@ -378,7 +378,9 @@ static void probe_pause_menu_mouse_and_hide_priority(void) {
    同时：CANITY_DATA_DIR 只是首选目录，不可写时必须继续尝试 exe 目录等
    兜底位置，而不是把整张候选表都指向同一个坏路径。 */
 static void probe_save_failure_must_not_trap_pause_menu(void) {
-    char saved[512];
+    char saved[MAX_PATH], blocked[MAX_PATH];
+    HANDLE anchor;
+    int length;
     char fallback[MAX_PATH];
     const char* cur;
     enter_playing();
@@ -390,19 +392,26 @@ static void probe_save_failure_must_not_trap_pause_menu(void) {
     CHECK(menuSelection == 2, "pause menu must reach its Main Menu row");
 
     cur = getenv("CANITY_DATA_DIR");
-    snprintf(saved, sizeof(saved), "%s", cur ? cur : "");
-    _putenv_s("CANITY_DATA_DIR", "Q:\\canity-unwritable-probe");
-    _putenv_s("CANITY_DATA_DIR_AUTO", "1");
+    CHECK(cur && *cur && strlen(cur) < sizeof(saved), "fallback probe needs an isolated profile");
+    snprintf(saved, sizeof(saved), "%s", cur);
+    length = snprintf(blocked, sizeof(blocked), "%s\\fallback-blocker", saved);
+    CHECK(length > 0 && length < (int)sizeof blocked, "fallback fixture path fits");
+    anchor = CreateFileA(blocked, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    CHECK(anchor != INVALID_HANDLE_VALUE, "create a non-directory inside the synthetic profile");
+    CloseHandle(anchor);
+    CHECK(_putenv_s("CANITY_DATA_DIR", blocked) == 0 && _putenv_s("CANITY_DATA_DIR_AUTO", "1") == 0,
+          "fallback probe selects the blocked automatic data path");
     CanityKeyDown(VK_RETURN, 0);
     CHECK(currentState == STATE_MAIN_MENU,
           "a failed save must not trap the player in the pause menu");
     CHECK(g_saveState == 1,
           "an unwritable auto-selected data dir must fall back to a writable location");
-    CHECK(strncmp(g_savePath, "Q:", 2) != 0,
+    CHECK(strncmp(g_savePath, blocked, strlen(blocked)) != 0,
           "the fallback save must name the location that actually accepted it");
     snprintf(fallback, sizeof(fallback), "%s", g_savePath);
     _putenv_s("CANITY_DATA_DIR", saved);
     _putenv_s("CANITY_DATA_DIR_AUTO", "0");
+    DeleteFileA(blocked);
     if (fallback[0]) {
         char bak[MAX_PATH + 8];
         remove(fallback);

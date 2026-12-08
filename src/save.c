@@ -1433,6 +1433,12 @@ static double PathWriteTime(const char* path) {
     return PlatFileTime(path);
 }
 
+/* A duplicate in an old backup is corruption, not a reason to hide a
+   healthy primary. Other protected backups (e.g. newer format) stay visible. */
+static int SaveBackupProtectedWithValidPrimary(int status) {
+    return status != SAVE_ERR_DUP_CHUNK && SaveStatusProtected(status);
+}
+
 static int FindNewestSaveSlot(void) {
     int oldSlot = g_saveSlot;
     int bestSlot = -1;
@@ -1452,7 +1458,7 @@ static int FindNewestSaveSlot(void) {
                 if (bestSlot < 0 || ft > bestTime) {
                     /* With a healthy primary, neither an old nor an unreadable
                        backup may choose this slot. Keep protected versions visible. */
-                    if (bak && SavePathStatus(p)==1 && !SaveStatusProtected(SavePathStatus(path))) continue;
+                    if (bak && SavePathStatus(p)==1 && !SaveBackupProtectedWithValidPrimary(SavePathStatus(path))) continue;
                     bestSlot = slot;
                     bestTime = ft;
                 }
@@ -1537,7 +1543,8 @@ static int ReadSettingsCandidate(LoadedSaveInfo* info) {
             int status=SavePathStatus(path);
             if(!backup)primaryStatus=status;
             if(!status && PlatPathExists(path)!=0)unreadable=1;
-            if(SaveStatusProtected(status)){
+            if(SaveStatusProtected(status) &&
+               (!backup || primaryStatus!=1 || SaveBackupProtectedWithValidPrimary(status))){
                 g_saveState=2;g_saveError=s_saveReadOnly=status;
                 SaveCarryDirectoryClear(&s_carry);
                 return 0;
@@ -1980,6 +1987,7 @@ int SaveSelectSlot(int slot){
     LoadedSaveInfo info;memset(&info,0,sizeof(info));
     int found=ReadSettingsCandidate(&info);
     if(found && !MigrateSettingsCandidate(&info))found=-1;
+    if(!found && g_saveError==SAVE_ERR_DUP_CHUNK)found=-1;
     if(!found){
         for(int i=0;i<SAVE_CAND_COUNT;i++){char path[MAX_PATH];SavePathCand(i,path,sizeof(path));if(PlatFileTime(path)>0)found=-1;}
     }

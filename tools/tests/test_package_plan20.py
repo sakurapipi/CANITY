@@ -57,6 +57,59 @@ class Plan20Package(unittest.TestCase):
         with self.assertRaises(SystemExit): pkg.verified_window(a, exe, 'f'*40)
         self.assertFalse(pkg.verified_window({}, exe, commit))
 
+
+    def fresh_window_receipt(self, include_bat=True):
+        exe, commit, bat = 'a'*64, 'b'*40, 'c'*64
+        entries = [{'entry':'direct', 'pid':1024, 'window':'CANITY Preview',
+                    'native_window_run':True}]
+        if include_bat:
+            entries.append(dict(entries[0], entry='launcher', pid=1025))
+        proof = {'native_window_run':True, 'source_commit':commit, 'exe_sha256':exe,
+                 'entry_schema':1, 'entries':entries}
+        if include_bat:
+            proof['launcher_sha256'] = bat
+        return {'native_window_run':True, 'native_window_evidence':proof}, exe, commit, bat
+
+    def test_window_receipt_distinguishes_legacy_direct_and_both(self):
+        a, exe, commit, bat = self.fresh_window_receipt()
+        self.assertEqual(pkg.verified_window_coverage(a, exe, commit, bat), 'direct_exe_and_bat')
+        direct, *_ = self.fresh_window_receipt(False)
+        self.assertEqual(pkg.verified_window_coverage(direct, exe, commit), 'direct_exe')
+        del a['native_window_evidence']['entry_schema']  # P21/P22's unversioned entries
+        self.assertTrue(pkg.verified_window(a, exe, commit))
+        self.assertEqual(pkg.verified_window_coverage(a, exe, commit, bat), 'legacy_window_unscoped')
+        self.assertEqual(pkg.verified_window_coverage({}, exe, commit, bat), 'not_run')
+
+    def test_window_receipt_rejects_a_different_or_missing_launcher(self):
+        a, exe, commit, bat = self.fresh_window_receipt()
+        with self.assertRaisesRegex(SystemExit, 'packaged BAT'):
+            pkg.verified_window_coverage(a, exe, commit, 'd'*len(bat))
+        with self.assertRaisesRegex(SystemExit, 'packaged BAT'):
+            pkg.verified_window_coverage(a, exe, commit)  # single-EXE package
+
+    def test_window_receipt_needs_two_distinct_valid_observations_for_both(self):
+        for patch in (
+                {'entry':'direct'}, {'entry':'unknown'}, {'pid':1024}, {'pid':False}, {'pid':0},
+                {'window':'   '}, {'native_window_run':False}):
+            with self.subTest(patch=patch):
+                a, exe, commit, bat = self.fresh_window_receipt()
+                a['native_window_evidence']['entries'][1].update(patch)
+                with self.assertRaisesRegex(SystemExit, 'invalid native entrypoint'):
+                    pkg.verified_window_coverage(a, exe, commit, bat)
+
+    def test_lone_bat_or_unversioned_success_claim_cannot_prove_freshness(self):
+        a, exe, commit, bat = self.fresh_window_receipt()
+        del a['native_window_evidence']['entries'][0]
+        with self.assertRaisesRegex(SystemExit, 'include direct EXE'):
+            pkg.verified_window_coverage(a, exe, commit, bat)
+        a['native_window_run'] = False
+        with self.assertRaisesRegex(SystemExit, 'without a successful'):
+            pkg.verified_window_coverage(a, exe, commit, bat)
+        a['native_window_run'] = True
+        a['native_window_evidence']['entry_schema'] = True
+        with self.assertRaisesRegex(SystemExit, 'Unsupported'):
+            pkg.verified_window_coverage(a, exe, commit, bat)
+
     def test_package_only_embeds_bound_executed_focused_logs(self):
         log = self.root/'work/codex-build/validation-012.log'
         log.parent.mkdir(parents=True); log.write_bytes(b'12 passed\n')

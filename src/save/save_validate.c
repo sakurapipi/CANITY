@@ -68,7 +68,7 @@ int SaveValidateStatus(const void* bytes, size_t length) {
     for (int i = 0; i < count; i++) {
         SaveChunkDesc desc; const void* body = NULL;
         if (!SaveContainerAt(payload, payloadBytes, i, &desc, &body)) return 0;
-        for (int j = 0; j < i; j++) if (ids[j] == desc.id) return 0;
+        for (int j = 0; j < i; j++) if (ids[j] == desc.id) return SAVE_ERR_DUP_CHUNK;
         ids[i] = desc.id;
         if (!SaveChunkSchemaSupported(desc.id, desc.schema)) return SAVE_ERR_SCHEMA;
         if (!EvolutionChunkValid(desc.id,desc.schema,body,(int)desc.size)) return 0;
@@ -108,7 +108,7 @@ int SaveValidateStatus(const void* bytes, size_t length) {
 }
 
 int SaveStatusProtected(int status) {
-    return status == SAVE_ERR_CANDIDATE || status == SAVE_ERR_SCHEMA || status == SAVE_ERR_EVENT || status == SAVE_ERR_FUTURE_BLOB;
+    return status == SAVE_ERR_DUP_CHUNK || status == SAVE_ERR_CANDIDATE || status == SAVE_ERR_SCHEMA || status == SAVE_ERR_EVENT || status == SAVE_ERR_FUTURE_BLOB;
 }
 
 int SaveValidateBytes(const void *bytes,size_t length) { return SaveValidateStatus(bytes,length)==1; }

@@ -8,6 +8,7 @@
 #include "room_theme.h"
 #include "room_template.h"
 #include "cell_meta.h"
+#include "lockbox.h"
 
 static void test_global_balance_invariants(void) {
     extern int BatteryMax(void);
@@ -1306,8 +1307,35 @@ static void test_drop_preview_matches_wallet(void) {
     StartFreshTestRun();
 }
 
+/* Real lockbox API, with another owner changing the canonical container rows. */
+static void test_lock_overlay_preserves_container_updates(void) {
+    StartFreshTestRun();
+    const int gold = carryGold, opened = locksOpened;
+    containerCount = 2;
+    containers[0] = (Container){.active=1, .locked=1, .lockType=LOCK_TYPE_DIAL, .lockCode=0x111};
+    containers[1] = (Container){.active=1, .locked=1, .lockType=LOCK_TYPE_TUNE, .lockCode=0x49};
+    LockOpenFor(0, LOCK_TYPE_DIAL);
+    CHECK(lockActive, "valid box opens the lock overlay");
+    containers[1].locked = containers[1].lockCode = 0;
+    containers[1].lockType = LOCK_TYPE_DIAL;
+    CloseLockOverlay();
+    CHECK(!containers[1].locked && !containers[1].lockCode && containers[1].lockType == LOCK_TYPE_DIAL,
+          "closing an overlay never re-locks a different container");
+    CHECK(containers[0].locked && containers[0].lockCode == 0x111, "cancel leaves the target locked");
+
+    LockOpenFor(0, LOCK_TYPE_DIAL);
+    containers[0].lockType = LOCK_TYPE_EQ;
+    containers[0].lockCode = 0x49;
+    LockTick(0.01f);
+    CHECK(!lockActive && containers[0].locked && containers[0].lockType == LOCK_TYPE_EQ &&
+          containers[0].lockCode == 0x49, "a stale overlay closes without altering the replacement lock");
+    CHECK(carryGold == gold && locksOpened == opened, "discarding a stale overlay awards nothing");
+    StartFreshTestRun();
+}
+
 extern void TestCandidateDaily(void);
 void TestSuite_world(void) {
+    test_lock_overlay_preserves_container_updates();
     test_drop_preview_matches_wallet();
     test_pressure_reaches_monster_rules();
     test_global_balance_invariants();

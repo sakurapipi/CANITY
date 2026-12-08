@@ -1018,6 +1018,117 @@ static void test_scavenger_damage_markers(void) {
     clear_meta(); activeKeystone=-1; hiddenIn=-1; counterKillUsed=0;
 }
 
+/* Observe actual sanity deltas through each production encounter hook, not
+ * merely the standalone skill multiplier. Geometry and progression are fixed. */
+enum ArmorContact {
+    ARMOR_HUNTER, ARMOR_SCAV_FIELD, ARMOR_SCAV_LOCKER, ARMOR_LIGHT,
+    ARMOR_MIMIC_BITE, ARMOR_MIMIC_CHASE, ARMOR_CONTACT_COUNT
+};
+
+static float armor_contact_loss(enum ArmorContact contact, int armor, int stacked) {
+    extern void ScavengerForcePlace(float,float), ScavengerGrabTest(int);
+    extern int ScavengerWarnExpireTest(void), counterKillUsed;
+    extern int CatchCountThisFloor(void);
+    const float before = 90.0f;
+
+    RunSkillsReset();
+    if (armor) RunSkillTake(IR_ARMOR);
+    RunUpgSetLevel(1, stacked ? 2 : 0); /* RESISTANCE: two levels = x0.80 */
+    benchOwned = stacked ? (UINT64_C(1) << BENCH_THICK_SKIN) : 0;
+    CatchCountResetFloor();
+    hiddenIn = -1; counterKillUsed = 0;
+    posX = posY = 12.5f; dirX = 1; dirY = 0;
+    sanity = before; tookDamage = floorTookDamage = 0;
+    ClearFx();
+
+    switch (contact) {
+    case ARMOR_HUNTER:
+        memset(monHunters, 0, sizeof(monHunters));
+        monHunters[0] = (Monster){.active=1,.x=posX+.2f,.y=posY,.wanderTimer=10};
+        UpdateMonster(.016f);
+        CHECK(CatchCountThisFloor() == 1, "fixture produced exactly one hunter catch");
+        break;
+    case ARMOR_SCAV_FIELD:
+    case ARMOR_SCAV_LOCKER:
+        ScavengerReset();
+        ScavengerForcePlace(posX+.2f,posY);
+        if (contact == ARMOR_SCAV_LOCKER) {
+            hiddenIn = 0; hideSpots[0].active = 1; hideSpots[0].broken = 0;
+            ScavengerGrabTest(0);
+            ScavengerWarnExpireTest();
+            CHECK(hiddenIn < 0 && hideSpots[0].broken,
+                  "contact mitigation does not prevent forced exit or locker damage");
+        } else {
+            UpdateScavenger(.016f);
+            CHECK(fabsf(FxStrength(FX_SLOW) * .45f - .30f) < .001f,
+                  "contact mitigation preserves the scavenger's 30% slow");
+        }
+        break;
+    case ARMOR_LIGHT:
+        lightBeasts[0] = (Monster){.active=1,.x=posX+.2f,.y=posY,.wanderTimer=10};
+        UpdateLightBeast(.016f);
+        break;
+    case ARMOR_MIMIC_BITE:
+    case ARMOR_MIMIC_CHASE:
+        MimicReset(); mimicCount = 1; bottles = flares = 1;
+        containers[0].active = containers[0].mimicHost = 1;
+        mimics[0] = (Mimic){.state=contact == ARMOR_MIMIC_BITE ? MIM_DISGUISED : MIM_ANGRY,
+                            .x=posX+.2f,.y=posY,.containerIdx=0};
+        if (contact == ARMOR_MIMIC_BITE)
+            CHECK(MimicOnSearchStep(0,1.0f), "fixture produced an actual mimic bite");
+        else {
+            MimicTick(.016f);
+            CHECK(mimics[0].state == MIM_GONE && !bottles && !flares,
+                  "the actual mimic chase catch still removes both items");
+        }
+        break;
+    default:
+        CHECK(0, "unknown fixture contact");
+    }
+
+    CHECK(sanity < before && sanity > 0 && tookDamage && floorTookDamage,
+          "a real positive, unclamped loss must mark both damage flags");
+    return before - sanity;
+}
+
+static void test_thick_hide_contacts(void) {
+    /* The card's scope is narrower than its current generic label. These are
+     * observed exclusions, not a judgment that light/mimic should stay exempt. */
+    static const struct { const char *name; int applies; } cases[ARMOR_CONTACT_COUNT] = {
+        [ARMOR_HUNTER] = {"hunter",1}, [ARMOR_SCAV_FIELD] = {"scavenger field",1},
+        [ARMOR_SCAV_LOCKER] = {"scavenger locker",1}, [ARMOR_LIGHT] = {"light chaser",0},
+        [ARMOR_MIMIC_BITE] = {"mimic bite",0}, [ARMOR_MIMIC_CHASE] = {"mimic chase",0}
+    };
+    clear_meta(); bankGold = 0; dailyMode = trainingMode = campaignMode = 0;
+    StartFreshTestRun();
+    ProtocolFloorReset(); memset(&protocolRun,0,sizeof(protocolRun));
+    currentState = STATE_PLAYING; currentLevel = 5; levelEvent = -1;
+    playerInSafe = exitChoiceOpen = breakerOpen = flashlightOn = roomPropCount = 0;
+    carryGold = 0;
+    memset(worldMap,0,sizeof(worldMap)); memset(thrown,0,sizeof(thrown));
+    ThreatTierRestore(currentLevel,0,0);
+
+    for (int i = 0; i < ARMOR_CONTACT_COUNT; i++) {
+        float raw = armor_contact_loss(i,0,0);
+        float reduced = armor_contact_loss(i,1,0);
+        float expected = raw * (cases[i].applies ? .65f : 1.0f);
+        printf("Thick Hide %-16s: %.3f -> %.3f sanity lost\n",cases[i].name,raw,reduced);
+        CHECK(fabsf(reduced-expected) < .001f,
+              "affected contact gets one 35% card reduction; unaffected contact keeps its loss");
+        if (i == ARMOR_HUNTER) {
+            float other = armor_contact_loss(i,0,1);
+            float all = armor_contact_loss(i,1,1);
+            CHECK(fabsf(other - raw * .80f * .80f) < .001f &&
+                  fabsf(all - other * .65f) < .001f,
+                  "hunter applies bench resistance, run upgrades and Thick Hide once each");
+        }
+    }
+
+    benchOwned = 0;
+    RunUpgReset(); RunSkillsReset(); ClearFx();
+    ScavengerReset(); MimicReset();
+}
+
 static void test_mimic_walls_block_contact_and_chase(void) {
     clear_meta(); StartFreshTestRun(); ProtocolFloorReset();
     memset(&protocolRun,0,sizeof(protocolRun));
@@ -1169,6 +1280,7 @@ void TestSuite_actors(void) {
     test_scavenger_quiet_timer_gates_the_trigger();
     test_contact_damage_markers();
     test_scavenger_damage_markers();
+    test_thick_hide_contacts();
     test_mimic_walls_block_contact_and_chase();
     test_powered_exit_protects_captures_before_panel();
     test_solid_corner_occludes_direct_monster_contacts();

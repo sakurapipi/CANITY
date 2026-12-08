@@ -12,6 +12,8 @@
 #include "world_api.h"
 #include "player_api.h"
 #include "protocol.h"
+#include "present_api.h"
+#include "upgrade_run.h"
 /* Translate story identity to a presentation icon in one place. Unknown
    chapters use the generic device glyph instead of indexing past the table. */
 static int StoryObjectiveIcon(int story) {
@@ -30,6 +32,21 @@ unsigned MapLegendIconMask(void) {
     if(protocolRun.flags&PROTOCOL_MISSIONS) mask|=1u<<StoryObjectiveIcon(protocolRun.story);
     if(ProtocolPeacefulStory()) mask|=1u<<MAP_ICON_RECORD;
     return mask;
+}
+void MapStatusText(char* out,size_t capacity,int fullScreen) {
+    const char* key=VkName(g_bindings[ACT_MAP]);
+    if(fullScreen) {
+        snprintf(out,capacity,"MAP FREE  %s: CLOSE",key);
+    } else if(ProtocolPeacefulStory()) {
+        snprintf(out,capacity,"MAP FREE   HOLD TAB   %s: FULL",key);
+    } else {
+        const float freeSeconds=RoomThemeFreeMapRemaining();
+        if(freeSeconds>0)
+            snprintf(out,capacity,"MAP FREE %.1fs / GRID LINK",(double)freeSeconds);
+        else
+            snprintf(out,capacity,"MAP  -%d/S   HOLD TAB   %s: FULL",
+                     (int)(RunUpgMapDrainPct()+0.5f),key);
+    }
 }
 unsigned MapIconColor(int kind) {
     static const unsigned colors[MAP_ICON_COUNT]={

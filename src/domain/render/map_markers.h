@@ -1,5 +1,6 @@
 #ifndef CANITY_MAP_MARKERS_H
 #define CANITY_MAP_MARKERS_H
+#include <stddef.h>
 enum {
     MAP_ICON_CRATE, MAP_ICON_FUSE, MAP_ICON_BREAKER, MAP_ICON_SAFE,
     MAP_ICON_HIDE, MAP_ICON_BROKEN, MAP_ICON_DEVICE, MAP_ICON_SPENT,
@@ -7,6 +8,7 @@ enum {
 };
 /* Visible non-player legend icons for the current run, sampled by value. */
 unsigned MapLegendIconMask(void);
+void MapStatusText(char* out,size_t capacity,int fullScreen);
 unsigned MapIconColor(int kind);
 int MapIconPixel(int kind,int x,int y);
 void DrawMapMarkers(int originX,int originY,int cellSize);

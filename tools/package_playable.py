@@ -128,15 +128,65 @@ def require_focused_stages(stages):
         raise SystemExit('Incomplete or duplicated Plan 2.0 runs: ' + ', '.join(sorted(expected - set(names))))
 
 
+def _matches_receipt_digest(value, expected):
+    return isinstance(value, str) and isinstance(expected, str) and value.lower() == expected.lower()
+
+
 def verified_window(acceptance, exe_hash, source_commit):
     if not acceptance or not acceptance.get('native_window_run'):
         return False
-    proof = acceptance.get('native_window_evidence') or {}
-    if proof.get('exe_sha256','').lower() != exe_hash or proof.get('native_window_run') is not True:
+    proof = acceptance.get('native_window_evidence')
+    if (acceptance['native_window_run'] is not True or not isinstance(proof, dict) or
+            proof.get('native_window_run') is not True or
+            not _matches_receipt_digest(proof.get('exe_sha256'), exe_hash)):
         raise SystemExit('Window receipt does not match this packaged EXE.')
-    if source_commit and proof.get('source_commit','').lower() != source_commit.lower():
+    if source_commit and not _matches_receipt_digest(proof.get('source_commit'), source_commit):
         raise SystemExit('Window receipt does not match this source commit.')
     return True
+
+
+def verified_window_coverage(acceptance, exe_hash, source_commit, launcher_hash=None):
+    """Label receipt scope, not interactive play or an independent attestation.
+
+    Older receipts only bind the binary/commit. Entry schema 1 adds a fresh
+    observed process ID and nonempty window title per entry, and the exact BAT
+    hash when an observed launch used it. The smoke runner observes Windows;
+    packaging validates the resulting claims against the artifacts it writes.
+    """
+    proof = (acceptance or {}).get('native_window_evidence')
+    has_entry_schema = isinstance(proof, dict) and 'entry_schema' in proof
+    if not verified_window(acceptance, exe_hash, source_commit):
+        if has_entry_schema:
+            raise SystemExit('Entrypoint receipt supplied without a successful native window run.')
+        return 'not_run'
+    if not has_entry_schema:
+        return 'legacy_window_unscoped'
+    if type(proof['entry_schema']) is not int or proof['entry_schema'] != 1:
+        raise SystemExit('Unsupported native entrypoint receipt schema.')
+    rows = proof.get('entries')
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 2:
+        raise SystemExit('Expected one or two native entrypoint observations.')
+
+    pids, entries = set(), set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise SystemExit('Malformed native entrypoint observation.')
+        entry, pid, title = row.get('entry'), row.get('pid'), row.get('window')
+        if (entry not in ('direct', 'launcher') or entry in entries or
+                type(pid) is not int or pid <= 0 or pid in pids or
+                row.get('native_window_run') is not True or
+                not isinstance(title, str) or not title.strip()):
+            raise SystemExit('Missing, duplicate or invalid native entrypoint observation.')
+        pids.add(pid)
+        entries.add(entry)
+
+    if 'direct' not in entries:
+        raise SystemExit('Native entrypoint receipt must include direct EXE observation.')
+    if 'launcher' in entries:
+        if not _matches_receipt_digest(proof.get('launcher_sha256'), launcher_hash):
+            raise SystemExit('Window receipt does not match this packaged BAT launcher.')
+        return 'direct_exe_and_bat'
+    return 'direct_exe'
 
 
 def main():
@@ -219,7 +269,6 @@ def main():
         raise SystemExit('Windows release packaging requires strip.exe alongside the compiler.')
     strip_reproducibly(strip, folder/'canity.exe')
     exe_hash = file_digest(folder/'canity.exe')
-    native_window = verified_window(acceptance, exe_hash, args.source_commit)
     if compiler:
         compiler_bin = Path(compiler).resolve().parent
         objdump = compiler_bin/'objdump.exe'
@@ -241,8 +290,12 @@ def main():
                 result = subprocess.run([str(objdump), '-p', str(dll)], capture_output=True,
                                         text=True, encoding='utf-8', errors='replace', check=True)
                 pending.extend(re.findall(r'DLL Name:\s*(\S+)', result.stdout))
+    launcher_hash = None
     if not args.single_exe:
-        write_windows_launcher(folder/'开始游戏.bat')
+        launcher = folder/'开始游戏.bat'
+        write_windows_launcher(launcher)
+        launcher_hash = file_digest(launcher)
+    native_window_coverage = verified_window_coverage(acceptance, exe_hash, args.source_commit, launcher_hash)
     save_header = (ROOT/'include/save.h').read_text(encoding='utf-8-sig')
     save_version = int(re.search(r'^#define\s+SAVE_VERSION\s+(\d+)', save_header, re.M)[1])
     focused = 0
@@ -265,7 +318,8 @@ def main():
                 'exe_sha256':exe_hash, 'runtime_dlls':runtime,
                 'windows_compiled':True, 'web_included':args.include_web,
                 'web_sha256':{p.name:file_digest(p) for p in web_files} if args.include_web else {},
-                'game_launched':native_window, 'acceptance_tests_run':bool(acceptance),
+                'game_launched':native_window_coverage != 'not_run',
+                'native_window_coverage':native_window_coverage, 'acceptance_tests_run':bool(acceptance),
                 'acceptance_verdict':'AUTOMATED_PASS; interactive gameplay not implied' if acceptance else 'not_run',
                 'plan20_native_runs':focused,
                 'plan20_report_sha256':file_digest(folder/'evidence/plan20.json') if focused else None,

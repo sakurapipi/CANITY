@@ -1233,6 +1233,84 @@ static void test_protected_event_schema_and_retired_story(void) {
     SaveTestClearReadOnly();
 }
 
+static void test_duplicate_chunk_primary_protection(void) {
+    g_saveSlot=0;
+    ResetRunModeFlags();
+    currentState=STATE_MAIN_MENU;
+    SaveTestClearReadOnly();
+    static SaveBlob blob;
+    memset(&blob,0,sizeof blob);
+    blob.magic=SAVE_MAGIC;
+    blob.version=SAVE_VERSION;
+    blob.bankGoldSave=456;
+    blob.bankHistMaxSave=456;
+    unsigned char opaque[]={0x2a,0x4c};
+    SaveChunkDesc chunks[]={{SC_LEGACY29,1,sizeof blob},{0x7081,1,1},{0x7081,1,1}};
+    const void *parts[]={&blob,&opaque[0],&opaque[1]};
+    static unsigned char invalid[sizeof blob+128],valid[sizeof blob+128],onDisk[sizeof invalid];
+    SaveEnvelope h;
+    int n=SaveContainerPack(chunks,parts,3,invalid+sizeof h,sizeof invalid-sizeof h,NULL);
+    int good=SaveContainerPack(chunks,parts,2,valid+sizeof h,sizeof valid-sizeof h,NULL);
+    if (n<=0 || good<=0) { CHECK(0,"pack synthetic duplicate and healthy envelopes"); return; }
+    SaveEnvelopeSeal(&h,invalid+sizeof h,n,1000);
+    memcpy(invalid,&h,sizeof h);
+    SaveEnvelopeSeal(&h,valid+sizeof h,good,900);
+    memcpy(valid,&h,sizeof h);
+    n+=(int)sizeof h;
+    good+=(int)sizeof h;
+
+    char primary[MAX_PATH],backup[MAX_PATH+16];
+    SavePathForSlot(0,0,primary,sizeof primary);
+    snprintf(backup,sizeof backup,"%s.bak",primary);
+    if (SaveBackendWrite(primary,invalid,(size_t)n) || SaveBackendWrite(backup,valid,(size_t)good)) {
+        CHECK(0,"write duplicate primary beside a sound older synthetic backup");
+        return;
+    }
+    const double newest=PlatFileTime(primary)+120.0;
+    CHECK(PlatSetFileTime(primary,newest)==0,"select synthetic duplicate-primary slot");
+    int resumable=LoadSettings();
+    int blocked=!resumable && g_saveSlot==0 && g_saveState==2 && g_saveError==SAVE_ERR_DUP_CHUNK;
+    SaveGame();
+    CHECK(SaveBackendRead(primary,onDisk,sizeof onDisk)==n && !memcmp(onDisk,invalid,(size_t)n),
+          "autosave must not overwrite an ambiguous duplicate primary");
+    CHECK(blocked && g_saveState==2 && g_saveError==SAVE_ERR_DUP_CHUNK,
+          "a good backup must not hide ambiguous chunks in the primary");
+    CHECK(SaveValidateStatus(invalid,(size_t)n)==SAVE_ERR_DUP_CHUNK,
+          "sealed duplicate directory reports a specific error");
+    CHECK(SaveBackendRead(backup,onDisk,sizeof onDisk)==good && !memcmp(onDisk,valid,(size_t)good),
+          "the healthy backup remains intact for recovery");
+
+    /* Ordinary truncation still permits fallback; an ambiguous old sidecar
+       must not block a valid authoritative primary. */
+    CHECK(SaveBackendWrite(primary,"bad",3)==0 && PlatSetFileTime(primary,newest)==0 &&
+          !LoadSettings() && g_saveSlot==0 && !g_saveError && WalletBank()==456,
+          "ordinary damaged primary still falls back to the healthy backup");
+    CHECK(SaveBackendWrite(primary,valid,(size_t)good)==0 &&
+          SaveBackendWrite(backup,invalid,(size_t)n)==0 &&
+          PlatSetFileTime(primary,newest)==0 && PlatSetFileTime(backup,newest+60)==0 &&
+          !LoadSettings() && g_saveSlot==0 && !g_saveError && WalletBank()==456,
+          "explicit recovery restores write access even with an ambiguous stale sidecar");
+    SaveGame();
+    CHECK(g_saveState==1 && !g_saveError &&
+          SaveBackendRead(primary,onDisk,sizeof onDisk)>0,
+          "a recovered profile can be saved normally");
+
+    char other[MAX_PATH];
+    SavePathForSlot(0,2,other,sizeof other);
+    snprintf(backup,sizeof backup,"%s.bak",other);
+    const int empty=PlatPathExists(other)==0 && PlatPathExists(backup)==0;
+    CHECK(empty,"isolated slot for orphaned backup starts empty");
+    if (empty) {
+        CHECK(SaveBackendWrite(backup,invalid,(size_t)n)==0,"write only an ambiguous synthetic sidecar");
+        const int switched=SaveSelectSlot(2);
+        CHECK(!switched && g_saveSlot==0 && PlatPathExists(other)==0 &&
+              SaveBackendRead(backup,onDisk,sizeof onDisk)==n && !memcmp(onDisk,invalid,(size_t)n),
+              "switching slots cannot treat an orphaned duplicate backup as a new profile");
+        CHECK(PlatDeletePath(backup)==0,"remove the synthetic orphaned backup");
+        if (switched) SaveSelectSlot(0);
+    }
+}
+
 void TestSuite_candidate_save(void);
 void TestSuite_save(void) {
     TestSuite_candidate_save();
@@ -1260,6 +1338,7 @@ void TestSuite_save(void) {
     test_daily_clear_reward_persists();
     test_role_reward_persists_once();
     test_protected_event_schema_and_retired_story();
+    test_duplicate_chunk_primary_protection();
     test_save_unknown_chunk_roundtrip();
     test_save_backend_errors();
 }

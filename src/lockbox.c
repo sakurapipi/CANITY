@@ -1,10 +1,4 @@
-/*
- * Canity — 上锁箱子实现（v3.0，代码移植自上游 v2.2.0）
- *
- * 上游把锁状态放在 game.c 的三个平行数组里（contLocked/contLockType/contLockCode）。
- * 我们给 Container 加了对应字段，这里用 g_lock* 访问器桥接，
- * 抄过来的逻辑一行都不用改。
- */
+/* Lock puzzles own transient controls; Container owns persistent lock fields. */
 #include "common.h"
 #include "wallet.h"
 #include "room_theme.h"
@@ -64,31 +58,12 @@ static int LockHitTest(int mx, int my, int* action);
    这里恢复成 600 基准，只作用于锁盘内部。 */
 #define LUIS(v) ((int)((v) * winH / 600 + 0.5f))   /* winH == renderH（SyncWindowSize 保证） */
 
-/* ---- 桥接层：把 Container 的字段暴露成上游那三个数组的名字 ---- */
-static int g_lockCont[MAX_CONTAINERS];
-static int g_lockType_[MAX_CONTAINERS];
-static int g_lockCode_[MAX_CONTAINERS];
-
-static void LockSyncFromContainers(void) {
-    for (int i = 0; i < MAX_CONTAINERS; i++) {
-        g_lockCont[i]  = containers[i].locked;
-        g_lockType_[i] = containers[i].lockType;
-        g_lockCode_[i] = containers[i].lockCode;
-    }
-}
-static void LockSyncToContainers(void) {
-    for (int i = 0; i < MAX_CONTAINERS; i++) {
-        containers[i].locked   = g_lockCont[i];
-        containers[i].lockType = g_lockType_[i];
-        containers[i].lockCode = g_lockCode_[i];
-    }
-}
-
 /* 上游的全局状态 */
 int lockActive = 0;
 static int lockTarget = -1;
 static int lockCursor = 0;
 static int lockType = LOCK_TYPE_DIAL;
+static int lockCode;  /* Identifies the puzzle at opening; never written back. */
 static int lockDigits[LOCK_DIALS] = {0, 0, 0};
 static int lockWireSel = -1;
 static int lockWireLink[LOCK_WIRES] = {-1, -1, -1};
@@ -118,21 +93,15 @@ static float lockSawLastX = 0.0f;   /* 上一帧鼠标 X（算拖动量） */
 static int   lockSawArm   = 0;      /* 已经按下过才算拖动 */
 
 int locksOpened = 0;
-static float lockCooldown = 0.0f;
-
-/* 上游用 contLocked[] / contLockType[] / contLockCode[]，
-   这里用宏把它们映射到桥接数组，抄过来的代码不用改。 */
-#define contLocked   g_lockCont
-#define contLockType g_lockType_
-#define contLockCode g_lockCode_
-#define MAX_CONT  MAX_CONTAINERS
-
 /* 对外的开关 */
 void LockOpenFor(int idx, int type) {
-    if (idx < 0 || idx >= MAX_CONTAINERS) return;
-    LockSyncFromContainers();
+    if (idx < 0 || idx >= containerCount || idx >= MAX_CONTAINERS ||
+        type < 0 || type >= LOCK_TYPE_COUNT) return;
+    const Container* box = &containers[idx];
+    if (!box->active || !box->locked || box->lockType != type) return;
     lockTarget = idx;
     lockType = type;
+    lockCode = box->lockCode;
     lockActive = 1;
     /* 打开锁盘的就是交互键。它现在还是按下状态，WM_KEYDOWN 的自动重复
        会立刻命中「任意键退出」，锁盘刚出现就被关掉。记录这个键，
@@ -153,7 +122,7 @@ void LockOpenFor(int idx, int type) {
     lockSawStall    = 0.0f;
     lockSawArm      = 0;
     /* 过载的绿区位置由这个箱子的 lockCode 决定，同一个箱子每次重开位置一致 */
-    lockOvTarget = 0.42f + (float)((contLockCode[idx] >> 2) % 34) * 0.01f;
+    lockOvTarget = 0.42f + (float)((lockCode >> 2) % 34) * 0.01f;
     /* v3.0：**必须释放鼠标** —— 上游 OpenLockOverlay 有这段，我移植时漏了。
        不释放的话：光标还在隐藏（游戏内 ForceCursor(0)），
        鼠标还被锁在屏幕中心做视角控制，玩家既看不到指针也移不动，
@@ -195,11 +164,9 @@ static void LockAdjustDigit(int dial, int delta) {
 
 void CloseLockOverlay(void) {
     int wasActive = lockActive;
-    LockSyncToContainers();   /* v3.0：关锁盘时统一同步 */
     lockActive = 0;
     lockTarget = -1;
     lockIgnoreVK = 0;
-    lockCooldown = 0.35f;
     /* v3.0：**解锁后短暂禁止进藏身点** ——
        用户实测「长按解锁箱完之后会被自动吸附到柜子里」：
        E 还按着 -> 自动重复再置 keyPressed -> 藏身分支接管。
@@ -218,14 +185,26 @@ void CloseLockOverlay(void) {
     uiDirty = 1;
 }
 
-/* v3.0：上游这个入口和我们的 LockOpenFor 是**两套重复逻辑**（死代码，零调用点）。
-   保留符号但改成委托，避免以后有人调它时拿到不一致的行为。 */
-/* 开锁成功：三种锁型共用这一段 */
-static void LockUnlock(int idx) {
-    if (idx < 0 || idx >= MAX_CONTAINERS) return;
-    g_lockCont[idx] = 0;
-    g_lockType_[idx] = LOCK_TYPE_DIAL;      /* 开了就不必再留着谜题参数 */
-    g_lockCode_[idx] = 0;
+static int LockTargetMatches(void) {
+    if (lockTarget < 0 || lockTarget >= containerCount || lockTarget >= MAX_CONTAINERS) return 0;
+    const Container* box = &containers[lockTarget];
+    return box->active && box->locked && box->lockType == lockType && box->lockCode == lockCode;
+}
+
+static int LockKeepLive(void) {
+    if (!lockActive) return 0;
+    if (LockTargetMatches()) return 1;
+    CloseLockOverlay();  /* Another owner retired or changed the lock. */
+    return 0;
+}
+
+static void LockUnlock(void) {
+    if (!LockKeepLive()) return;
+    const int idx = lockTarget;
+    Container* box = &containers[idx];
+    box->locked = 0;
+    box->lockType = LOCK_TYPE_DIAL;
+    box->lockCode = 0;
     locksOpened++;              /* LOCKSMITH 成就 */
     /* Vault receipts already include the puzzle: no extra gold outside its pool. */
     if(!RoomThemeVaultChest(idx)) {
@@ -241,11 +220,6 @@ static void LockUnlock(int idx) {
     PlaySfx(SFX_POWER, 0.7f);
     pickupMsg = "UNLOCKED";
     pickupMsgTimer = 2.0f;
-    /* v3.0：必须写回容器，否则箱子永久锁死 */
-    if (idx >= 0 && idx < MAX_CONTAINERS) {
-        containers[idx].locked = 0;   /* v3.0：双保险，直接落盘 */
-    }
-    LockSyncToContainers();
     CloseLockOverlay();
 }
 
@@ -254,13 +228,13 @@ static void LockUnlock(int idx) {
 static int LockDialSolved(int dial) {
     if (!lockActive || lockTarget < 0 || lockTarget >= containerCount) return 0;
     if (dial < 0 || dial >= LOCK_DIALS) return 0;
-    return lockDigits[dial] == LockDigit(g_lockCode_[lockTarget], dial);
+    return lockDigits[dial] == LockDigit(lockCode, dial);
 }
 
 /* 三个拨盘是否都停在正确数字上 */
 static int LockAllCorrect(void) {
     if (lockTarget < 0 || lockTarget >= containerCount) return 0;
-    return LockCorrectCount(g_lockCode_[lockTarget], lockDigits) == LOCK_DIALS;
+    return LockCorrectCount(lockCode, lockDigits) == LOCK_DIALS;
 }
 
 /* ---- 拨盘锁 ---- */
@@ -270,15 +244,13 @@ static void LockTurnDial(int dial, int delta) {
     if (!lockActive || lockType != LOCK_TYPE_DIAL) return;
     if (lockTarget < 0 || lockTarget >= containerCount) return;
     if (dial < 0 || dial >= LOCK_DIALS) return;
-    int idx = lockTarget;
-    if (!g_lockCont[idx]) { CloseLockOverlay(); return; }
 
     LockAdjustDigit(dial, delta);
     lockCursor = dial;
-    int right = (lockDigits[dial] == LockDigit(g_lockCode_[idx], dial));
+    int right = (lockDigits[dial] == LockDigit(lockCode, dial));
     PlaySfx(right ? SFX_PICKUP : SFX_GLASS, right ? 0.60f : 0.45f);
 
-    if (LockAllCorrect()) LockUnlock(idx);
+    if (LockAllCorrect()) LockUnlock();
     uiDirty = 1;
 }
 
@@ -297,7 +269,7 @@ static int LockWireColor(int leftIdx) {
 static int LockWireRightColor(int rightIdx) {
     if (rightIdx < 0 || rightIdx >= LOCK_WIRES) return -1;
     if (lockTarget < 0 || lockTarget >= containerCount) return -1;
-    int p = g_lockCode_[lockTarget] % 6;
+    int p = lockCode % 6;
     if (p < 0) p += 6;
     return kWirePerm[p][rightIdx];
 }
@@ -319,7 +291,7 @@ static int LockWireConnect(int left, int right) {
 
     int all = 1;
     for (int i = 0; i < LOCK_WIRES; i++) if (lockWireLink[i] < 0) all = 0;
-    if (all && lockTarget >= 0) LockUnlock(lockTarget);
+    if (all) LockUnlock();
     uiDirty = 1;
     return 1;
 }
@@ -335,12 +307,12 @@ static void LockWireClickNode(int idx, int side) {
 }
 
 /* ---- 均衡器锁 ----
-   3 根推子各 0..LOCK_EQ_STEPS-1 档，目标高度藏在 contLockCode 里。
+   3 根推子各 0..LOCK_EQ_STEPS-1 档，目标高度藏在 lockCode 里。
    拨到正确档位给「咔哒」，否则沉闷；三根都对自动开锁。 */
 static int LockEqTarget(int band) {
     if (band < 0 || band >= LOCK_EQ_BANDS) return 0;
     if (lockTarget < 0 || lockTarget >= containerCount) return 0;
-    return (g_lockCode_[lockTarget] >> (band * 3)) & 7;
+    return (lockCode >> (band * 3)) & 7;
 }
 
 static int LockEqSolved(void) {
@@ -354,14 +326,13 @@ static void LockEqAdjust(int band, int delta) {
     if (!lockActive || lockType != LOCK_TYPE_EQ) return;
     if (lockTarget < 0 || lockTarget >= containerCount) return;
     if (band < 0 || band >= LOCK_EQ_BANDS) return;
-    int idx = lockTarget;
     int v = lockEqVal[band] + delta;
     v %= LOCK_EQ_STEPS;
     if (v < 0) v += LOCK_EQ_STEPS;
     lockEqVal[band] = v;
 
     PlaySfx(v == LockEqTarget(band) ? SFX_PICKUP : SFX_GLASS, 0.50f);
-    if (LockEqSolved()) LockUnlock(idx);
+    if (LockEqSolved()) LockUnlock();
     uiDirty = 1;
 }
 
@@ -372,7 +343,7 @@ static void LockEqAdjust(int band, int delta) {
 static int LockTuneTarget(int knob) {
     if (knob < 0 || knob >= LOCK_TUNE_KNOBS) return 0;
     if (lockTarget < 0 || lockTarget >= containerCount) return 0;
-    return (g_lockCode_[lockTarget] >> (knob * 3)) & 7;
+    return (lockCode >> (knob * 3)) & 7;
 }
 
 static int LockTuneSolved(void) {
@@ -386,14 +357,13 @@ static void LockTuneAdjust(int knob, int delta) {
     if (!lockActive || lockType != LOCK_TYPE_TUNE) return;
     if (lockTarget < 0 || lockTarget >= containerCount) return;
     if (knob < 0 || knob >= LOCK_TUNE_KNOBS) return;
-    int idx = lockTarget;
     int v = lockTuneVal[knob] + delta;
     v %= LOCK_TUNE_STEPS;
     if (v < 0) v += LOCK_TUNE_STEPS;
     lockTuneVal[knob] = v;
 
     PlaySfx(v == LockTuneTarget(knob) ? SFX_PICKUP : SFX_GLASS, 0.50f);
-    if (LockTuneSolved()) LockUnlock(idx);
+    if (LockTuneSolved()) LockUnlock();
     uiDirty = 1;
 }
 
@@ -437,7 +407,7 @@ static void OverloadRelease(void) {
     if (d < 0.0f) d = -d;
 
     if (d <= LOCK_OV_ZONE_W) {
-        if (lockTarget >= 0) LockUnlock(lockTarget);
+        LockUnlock();
         PlaySfx(SFX_POWER, 0.9f);
     } else {
         /* 没进绿区就松手 = 空放：不炸，但要重来 */
@@ -458,7 +428,7 @@ static void SawStall(void) {
 }
 
 void LockHoldBegin(void) {
-    if (!lockActive) return;
+    if (!LockKeepLive()) return;
     lockMouseDown = 1;
     lockSawArm    = 1;
     lockSawLastX  = (float)g_mousePos.x;
@@ -466,7 +436,7 @@ void LockHoldBegin(void) {
 }
 
 void LockHoldEnd(void) {
-    if (!lockActive) return;
+    if (!LockKeepLive()) return;
     lockMouseDown = 0;
     lockSawArm    = 0;
     if (lockType == LOCK_TYPE_OVERLOAD) OverloadRelease();
@@ -474,7 +444,7 @@ void LockHoldEnd(void) {
 }
 
 void LockTick(float dt) {
-    if (!lockActive) return;
+    if (!LockKeepLive()) return;
     if (dt < 0.0f) dt = 0.0f;
     if (dt > 0.10f) dt = 0.10f;          /* 掉帧时不要把充能一次性推过头 */
 
@@ -523,7 +493,7 @@ void LockTick(float dt) {
             if (lockSawProgress < 0.0f) lockSawProgress = 0.0f;
             if (lockSawProgress >= 1.0f) {
                 lockSawProgress = 1.0f;
-                if (lockTarget >= 0) LockUnlock(lockTarget);
+                LockUnlock();
             }
             uiDirty = 1;
         }
@@ -533,6 +503,7 @@ void LockTick(float dt) {
 }
 
 void LockClick(int mx, int my) {
+    if (!LockKeepLive()) return;
     int a = -1;
     int hit = LockHitTest(mx, my, &a);
     if (hit == LOCK_HIT_BACK) { CloseLockOverlay(); return; }
@@ -1085,7 +1056,7 @@ static void LockDrawSawBody(int hit, int ha) {
 }
 
 void DrawLockOverlay(void) {
-    if (!lockActive) return;   /* v3.0：没开锁盘就什么都不画 */
+    if (!lockActive || !LockTargetMatches()) return;   /* v3.0：没开锁盘就什么都不画 */
     /* v3.0：**面板尺寸兜底** ——
        用户反馈开锁后程序崩溃。锁盘的坐标全部走 LUIS()（按 winH 缩放），
        窗口很小时 LOCK_TYPE_TUNE 的 LUIS(680) 可能算出倒挂的矩形
