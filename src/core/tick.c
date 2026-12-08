@@ -1,6 +1,6 @@
 /* Observe frame order without making gameplay depend on the diagnostics. */
+#include "common.h"
 #include "core_tick.h"
-#include <stdio.h>
 
 static int s_highest = -1;
 static int s_violations = 0;

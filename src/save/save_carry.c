@@ -1,7 +1,6 @@
+#include "common.h"
 #include "save_carry.h"
 #include "save_format.h"
-#include <stdlib.h>
-#include <string.h>
 
 void SaveCarryDirectoryClear(SaveCarryDirectory *dir) {
     for (int i = 0; i < dir->count; ++i) {
