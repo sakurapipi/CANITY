@@ -253,8 +253,10 @@ void SpiderTick(float dt) {
             /* BREAK FREE increases progress per press, not time under control. */
             float webWin = SPIDER_WEB_WINDOW * DiffQteWindowMul();
             float perPress = SPIDER_WEB_REDUCE * (SkillCounterFreeOwned() ? 1.5f : 1.0f);
-            if (ControlBeginTimed(CTRL_SPIDER_WEB, webWin, perPress,
-                                  SPIDER_WEB_MIN)) {
+            /* The powered exit gives the player a chance to reach its prompt
+               without a new immobilizing catch from an ordinary monster. */
+            if (!PlayerInsidePoweredExitSafety() &&
+                ControlBeginTimed(CTRL_SPIDER_WEB, webWin, perPress, SPIDER_WEB_MIN)) {
                 BestiaryMarkCaught(BST_ID_SPIDER);
                 PlaySfx(SFX_GLUE, 0.9f);
                 /* 2026-11-06（用户要求）：命中时屏幕上给明确提示 */

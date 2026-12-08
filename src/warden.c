@@ -620,6 +620,11 @@ float WardenSpotFrac(void) {
     float f = warden.spotT / total;
     return f < 0.0f ? 0.0f : (f > 1.0f ? 1.0f : f);
 }
+static int WardenCanTouchPlayer(void) {
+    return Dist2(posX, posY, warden.x, warden.y) < WARDEN_TOUCH_R * WARDEN_TOUCH_R &&
+           HasLOS(warden.x, warden.y, posX, posY);
+}
+
 /* Private warden phases; keep the original short-circuit order. */
 static int WardenPreflight(float dt) {
 
@@ -645,8 +650,7 @@ static int WardenPreflight(float dt) {
          CHASE  追上你   → **不传送**，只让你减速 40% 持续 4 秒
        这样它永远不会「堵住一条路」，只会「守住一个点」。 */
     if (warden.state == WD_BLOCK && !TrialPassage()) {
-        float tdx = posX - warden.x, tdy = posY - warden.y;
-        if (tdx * tdx + tdy * tdy < WARDEN_TOUCH_R * WARDEN_TOUCH_R) {
+        if (WardenCanTouchPlayer()) {
             SendPlayerToStart();
             (void)0; /* No contact narration. */
             (void)0; /* No encounter-toast timer. */
@@ -701,7 +705,9 @@ static int WardenTickState(float dt) {
 
         /* 玩家走进出口区域 → 送回起点 */
         float pdx = posX - exitX, pdy = posY - exitY;
-        if (!protocolRun.story && !TrialPassage() && pdx * pdx + pdy * pdy < WARDEN_EXIT_R * WARDEN_EXIT_R) {
+        if (!protocolRun.story && !TrialPassage() &&
+            pdx * pdx + pdy * pdy < WARDEN_EXIT_R * WARDEN_EXIT_R &&
+            HasLOS(exitX, exitY, posX, posY)) {
             SendPlayerToStart();
             (void)0; /* Enemy encounter narration removed. */
             (void)0; /* No encounter-toast timer. */
@@ -772,8 +778,7 @@ static int WardenTickState(float dt) {
            传送是守门人的核心威胁，不能拿掉。
            防堵路已经由「巡逻不推人 + 一局最多堵 2 次」解决了。 */
         {
-            float tdx = posX - warden.x, tdy = posY - warden.y;
-            if (tdx * tdx + tdy * tdy < WARDEN_TOUCH_R * WARDEN_TOUCH_R) {
+            if (WardenCanTouchPlayer()) {
                 SendPlayerToStart();
                 (void)0; /* Enemy encounter narration removed. */
                 (void)0; /* No encounter-toast timer. */

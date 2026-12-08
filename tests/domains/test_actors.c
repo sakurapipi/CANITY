@@ -1296,7 +1296,56 @@ static void test_warden_floor_reset_clears_detection(void) {
     WardenReset(); protocolRun.story=0; breakerOpen=0;
 }
 
+static void test_warden_corner_blocks_capture(void) {
+    clear_meta();StartFreshTestRun();ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+    memset(thrown,0,sizeof thrown);roomPropCount=0;
+    currentState=STATE_PLAYING;currentLevel=4;levelEvent=-1;
+    dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;playerInSafe=0;
+    protocolRun.story=8;breakerOpen=breaker.active=1;exitX=11.14f;exitY=11.74f;
+    ThreatTierRestore(currentLevel,0,0);
+    for(int wall=1;wall>=0;wall--) {
+        worldMap[12][12]=0;
+        WardenReset();WardenSpawnIfPowered();
+        posX=WardenX()+2;posY=WardenY();playerMoveSpeedNow=2;
+        UpdateWarden(2.0f); /* Deterministic setup: finish detection before movement. */
+        CHECK(WardenActive() && WardenChasing(),"warden enters its real chase state");
+        posX=11.74f;posY=12.34f;
+        worldMap[12][12]=wall;
+        CHECK(!Blocked(WardenX(),WardenY()) && !Blocked(posX,posY) &&
+              HasLOS(WardenX(),WardenY(),posX,posY)==!wall,
+              "touch-range legal positions differ only by corner line of sight");
+        UpdateWarden(.016f);
+        const int moved=posX!=11.74f || posY!=12.34f;
+        CHECK(moved==!wall,"warden can catch through a clear path but not a solid corner");
+    }
+    WardenReset();protocolRun.story=0;breakerOpen=0;
+}
+
+static void test_spider_cannot_web_powered_exit(void) {
+    extern void SpiderDebugPlace(float,float);
+    clear_meta();StartFreshTestRun();ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+    currentState=STATE_PLAYING;currentLevel=4;levelEvent=-1;
+    dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;playerInSafe=0;
+    roomPropCount=0;ThreatTierRestore(currentLevel,0,0);
+    for(int i=0;i<3;i++) {
+        SpiderReset();ControlReset();EvolutionResetFloor();
+        posX=posY=12.5f;exitX=posX+(i==2?1.41f:1.39f);exitY=posY;breakerOpen=i!=0;
+        SpiderDebugPlace(posX+2, posY);
+        CHECK(PlayerInsidePoweredExitSafety()==(i==1),
+              "spider fixture uses the exact powered-exit safety boundary");
+        for(int n=0;n<64 && SpiderState()!=SPIDER_COOLDOWN;n++)SpiderTick(1.f/32.f);
+        CHECK(SpiderState()==SPIDER_COOLDOWN,"the real spider has aimed and fired in each fixture");
+        CHECK(i==1?!ControlActive():ControlCurrent()==CTRL_SPIDER_WEB,
+              "the powered exit protects against a fresh web without changing nearby open-floor catches");
+    }
+    ControlReset();SpiderReset();breakerOpen=0;
+}
+
 void TestSuite_actors(void) {
+    test_warden_corner_blocks_capture();
+    test_spider_cannot_web_powered_exit();
     test_scavenger_locker_needs_clear_approach();
     test_warden_floor_reset_clears_detection();
     test_jumper_removed_spider_takes_over();

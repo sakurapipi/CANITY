@@ -36,6 +36,24 @@
  * 但没有 CreateWindowEx / 消息循环，改成 emscripten_set_main_loop。
  * ================================================================ */
 #ifndef CANITY_WEB
+#include <imm.h>
+
+typedef BOOL (WINAPI *CanityImeAssociate)(HWND, HIMC, DWORD);
+
+/* The Handbook search accepts text. Elsewhere letter keys are controls,
+ * not Pinyin/IME composition. Change only this window, never the user's IME. */
+static void SyncWindowIme(void) {
+    static CanityImeAssociate associate;
+    static int initialized, enabled = -1;
+    const int wanted = currentState == STATE_HELP;
+    if (!initialized) {
+        initialized = 1;
+        HMODULE ime = LoadLibraryExW(L"imm32.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (ime) associate = (CanityImeAssociate)(void *)GetProcAddress(ime, "ImmAssociateContextEx");
+    }
+    if (associate && enabled != wanted && associate(g_hwnd, NULL, wanted ? IACE_DEFAULT : 0))
+        enabled = wanted;
+}
 /* ------------------------------------------------------------------ */
 /* 入口：固定步长逻辑 + 可限帧渲染                                      */
 /* ------------------------------------------------------------------ */
@@ -251,6 +269,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
                             CW_USEDEFAULT, CW_USEDEFAULT, 816, 639,
                             NULL, NULL, hInstance, NULL);
     if (!g_hwnd) return 1;
+    SyncWindowIme();
 
     ShowWindow(g_hwnd, nCmdShow);
     /* ==================================================================
@@ -295,6 +314,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     MSG msg;
 
     while (running) {
+        SyncWindowIme();
 
         SyncWindowSize();   /* v2.2：每帧对齐 winW/winH（DPI/最大化/改窗口都能兜住） */
         int guard = 0;
@@ -302,6 +322,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
             if (msg.message == WM_QUIT) { running = 0; break; }
             TranslateMessage(&msg);
             DispatchMessage(&msg);
+            SyncWindowIme();
             if (++guard > 256) break;   /* 防止任何消息风暴把渲染饿死 */
         }
         if (!running) break;
