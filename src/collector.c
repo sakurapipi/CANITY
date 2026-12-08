@@ -309,6 +309,13 @@ void CollectorHitByWrench(float hx, float hy) {
     }
 }
 
+static int CollectorProtectedPlayer(void) {
+    /* Collector advances in preflight, before this frame updates playerInSafe. */
+    return exitChoiceOpen || PlayerInsidePoweredExitSafety() ||
+           (safeRoom.active &&
+            Dist2(posX,posY,safeRoom.x,safeRoom.y) < SAFE_ZONE_RADIUS*SAFE_ZONE_RADIUS);
+}
+
 static void UpdateCollectorMotion(float dt) {
     {  if (trainingMode) return; }
     if (!collector.active) return;
@@ -419,7 +426,7 @@ static void UpdateCollectorMotion(float dt) {
     {
         float dx = posX - collector.x, dy = posY - collector.y;
         float d = sqrtf(dx * dx + dy * dy);
-        if (hiddenIn<0 && !playerInSafe && d < COLLECTOR_TOUCH) {
+        if (hiddenIn<0 && !CollectorProtectedPlayer() && d < COLLECTOR_TOUCH) {
 
             int pct = COLLECTOR_STEAL_BASE + (runEncounters>0?runEncounters-1:0)*10;
             if (pct > COLLECTOR_STEAL_MAX) pct = COLLECTOR_STEAL_MAX;

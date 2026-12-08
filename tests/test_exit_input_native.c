@@ -7,6 +7,8 @@
 #include "run_rewards.h"
 #include "plat.h"
 #include "wallet.h"
+#include "tactical_tools.h"
+#include "control_effect.h"
 #include <stdio.h>
 #include <string.h>
 /* Include the Windows adapter so the fixture can replace only its XInput provider. */
@@ -32,6 +34,22 @@ static void start(void){
 static void kDown(int vk){physical[vk]=1;WindowProc(NULL,WM_KEYDOWN,vk,0);}
 static void kUp(int vk){physical[vk]=0;WindowProc(NULL,WM_KEYUP,vk,0);}
 static void frame(void){PollInput();Update(.01f);}
+static void test_single_press_solvent(void) {
+ focus=1;start();exitChoiceOpen=exitChoiceConfirm=0;currentState=STATE_PLAYING;
+ g_bindings[ACT_THROW]=VK_RBUTTON;throwSelected=TOOL_FIRST_ITEM+TOOL_SOLVENT;
+ tactical.inventory[TOOL_SOLVENT]=4; ControlReset();frame();
+ C(ControlBeginTimed(CTRL_SPIDER_WEB,5.0f,.5f,1.0f));
+ physical[VK_RBUTTON]=1;frame();
+ C(tactical.inventory[TOOL_SOLVENT]==3 && !isCharging);
+ for(int i=0;i<8;i++)frame();
+ C(tactical.inventory[TOOL_SOLVENT]==3);
+ physical[VK_RBUTTON]=0;frame();
+ C(tactical.inventory[TOOL_SOLVENT]==3 && !isCharging);
+ physical[VK_RBUTTON]=1;frame();
+ C(tactical.inventory[TOOL_SOLVENT]==2);
+ physical[VK_RBUTTON]=0;frame();ControlReset();
+}
+
 int main(void){
  pGetState=fakePad;start();
  C(exitChoiceOpen && exitChoiceSelection==0);
@@ -72,6 +90,7 @@ int main(void){
  int oldBank=bankGold; focus=0;frame();
  printf("After focus loss: state=%d paused=%d open=%d confirm=%d run=%d bank=%d prior=%d\n",currentState,STATE_PAUSED,exitChoiceOpen,exitChoiceConfirm,runInProgress,bankGold,oldBank);
  C(currentState==STATE_PAUSED && !exitChoiceOpen && runInProgress && bankGold==oldBank);
+ test_single_press_solvent();
  printf("Wrapper-focused exit checks: %d/%d pass\n",checks-failed,checks);
  return failed?1:0;
 }

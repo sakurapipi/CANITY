@@ -16,6 +16,7 @@
 #include "protocol.h"
 #include "player_api.h"
 #include "player_tick.h"
+#include "tactical_tools.h"
 #include "present_api.h"
 #include "world_api.h"
 
@@ -1371,7 +1372,63 @@ static void test_full_map_freezes_floor_threats(void) {
     isMapOpen=mapFullScreen=0;ScavengerReset();
 }
 
+static void test_struggle_assist_clears_on_release(void) {
+    clear_meta();StartFreshTestRun();ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+    currentState=STATE_PLAYING;currentLevel=4;levelEvent=-1;
+    dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;playerInSafe=0;
+    roomPropCount=0;breakerOpen=exitChoiceOpen=0;posX=posY=12.5f;
+    dirX=1;dirY=0;sanity=90;flashlightOn=0;battery=100;
+    isMapOpen=mapFullScreen=0;ThreatTierRestore(currentLevel,0,0);
+    tactical.assistEscape=1;ControlReset();SpiderReset();ScavengerReset();CollectorResetRun();
+    const float dt=1.0f/128.0f;
+    Update(dt); /* No control present: even a previous fixture cannot leave hold progress. */
+    keys[g_bindings[ACT_DODGE]]=1;
+    CHECK(ControlBeginTimed(CTRL_SPIDER_WEB,.35f,.50f,.20f),"first controlled hold begins");
+    for(int i=0;i<55;i++)Update(dt);
+    CHECK(!ControlActive(),"first web expires with incomplete assist progress");
+    keys[g_bindings[ACT_DODGE]]=0;
+    for(int i=0;i<512;i++)Update(dt);
+    CHECK(ControlBeginTimed(CTRL_SPIDER_WEB,5.f,.50f,1.f),"second controlled hold begins after immunity");
+    keys[g_bindings[ACT_DODGE]]=1;
+    for(int i=0;i<63;i++)Update(dt);
+    CHECK(fabsf(ControlTimeLeft()-(5.f-63*dt))<.001f,
+          "next web cannot inherit a fractional hold from an expired web");
+    Update(dt);
+    CHECK(fabsf(ControlTimeLeft()-(4.5f-64*dt))<.001f,
+          "next web still grants exactly one half-second assist on the 0.5-second threshold");
+    keys[g_bindings[ACT_DODGE]]=0;tactical.assistEscape=0;ControlReset();
+}
+
+static void test_collector_uses_current_player_safety(void) {
+    clear_meta();StartFreshTestRun();ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+    currentState=STATE_PLAYING;currentLevel=16;levelEvent=-1;
+    dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;roomPropCount=0;
+    exitChoiceOpen=safeRoom.active=0;
+    for(int i=0;i<3;i++) {
+        breakerOpen=0;posX=posY=17.5f;
+        for(int n=0;n<64;n++){
+            CollectorResetRun();CollectorSpawnIfEligible();
+            if(CollectorActive() && CollectorX()>4 && CollectorX()<MAP_WIDTH-4)break;
+        }
+        CHECK(CollectorActive() && CollectorX()>4 && CollectorX()<MAP_WIDTH-4,
+              "an actual floor spawns a legal collector away from the fixture player");
+        posX=CollectorX()-.30f;posY=CollectorY();
+        exitX=posX+(i==1?1.41f:1.39f);exitY=posY; breakerOpen=i!=0;
+        playerInSafe=i!=2; /* Deliberately opposite the actual position's safety. */
+        carryGold=1000;
+        CHECK(PlayerInsidePoweredExitSafety()==(i==2),"precise powered-exit boundary is established");
+        UpdateCollector(.016f);
+        CHECK(i==2?carryGold==1000:carryGold<1000,
+              "collector respects current exit protection without granting stale protection outside");
+    }
+    CollectorResetRun();breakerOpen=playerInSafe=0;
+}
+
 void TestSuite_actors(void) {
+    test_struggle_assist_clears_on_release();
+    test_collector_uses_current_player_safety();
     test_full_map_freezes_floor_threats();
     test_warden_corner_blocks_capture();
     test_spider_cannot_web_powered_exit();

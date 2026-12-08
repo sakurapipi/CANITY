@@ -1330,7 +1330,11 @@ static int UpdateThrowInput(float dt) {
     int mouseLeftNow = (!lockActive) && ActionIsDown(ACT_THROW);
     int mouseRightNow = (!lockActive) && ActionIsDown(ACT_CANCEL_CHARGE);   /* 左键：现在只用于取消 */
 
-    if (mouseLeftNow && !mouseLeftPrev && throwCd <= 0.0f && !holdingNow && !cranking) {
+    if (mouseLeftNow && !mouseLeftPrev && TacticalEmergencySolvent()) {
+        /* One physical throw press can use one solvent, never also charge a throw. */
+        isCharging = 0;
+        mouseCharge = 0.0f;
+    } else if (mouseLeftNow && !mouseLeftPrev && throwCd <= 0.0f && !holdingNow && !cranking) {
         /* 未按下 -> 按下：开始蓄力 */
         isCharging = 1;
         mouseCharge = 0.0f;
@@ -1562,9 +1566,8 @@ static void UpdateWorldThreats(float dt, const PlayerFrameInput* movement) {
      * ================================================================ */
     {
 
+        static float heldEscape=0;
         if (ControlActive()) {
-            if(IsActionPressed(ACT_THROW) && TacticalEmergencySolvent())keyPressed[g_bindings[ACT_THROW]]=0;
-            static float heldEscape=0;
             if(tactical.assistEscape && ActionIsDown(ACT_DODGE)){heldEscape+=dt;if(heldEscape>=.5f){ControlPress();heldEscape-=.5f;}}else heldEscape=0;
             if (IsActionPressed(ACT_DODGE)) {
                 ControlPress();
@@ -1580,7 +1583,7 @@ static void UpdateWorldThreats(float dt, const PlayerFrameInput* movement) {
                 keyPressed[g_bindings[ACT_DODGE]] = 0;
             }
             if (ControlActive() && ControlTimeLeft() <= 0.0f) ControlTimeout();
-        }
+        } else heldEscape=0.0f; /* Progress never transfers to a later control effect. */
     }
     {  SpiderTick(dt); }   /* 2026-11-06 第 5 轮 */
     {  FlareHealTick(dt); }   /* 2026-11-06 第 10 轮 */

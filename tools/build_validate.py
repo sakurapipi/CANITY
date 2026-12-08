@@ -50,7 +50,7 @@ WINDRES = tool('CANITY_WINDRES', 'windres')
 sys.path.insert(0, str(root / 'tools'))
 from build_sources import game_sources, test_canity_sources  # noqa: E402
 from run_plan20_trials import ARMS as PLAN20_ARMS, has_arm_receipt, isolated_env as plan20_env
-from build_cache import file_digest, inputs_digest, include_digest, tool_identity, read_profile, write_profile, validation_digest  # noqa: E402
+from build_cache import file_digest, inputs_digest, include_digest, tool_identity, read_profile, write_profile, validation_digest, native_resource_digest  # noqa: E402
 
 cache = root / 'work' / 'codex-build'
 cache.mkdir(parents=True, exist_ok=True)
@@ -108,12 +108,7 @@ print('toolchain: windres=%s' % WINDRES, flush=True)
 # ---- 资源：图标、清单或 windres 改变也不能复用旧资源 ----
 res_o = root / 'res' / 'canity_res.o'
 rc = root / 'res' / 'canity.rc'
-resource_inputs = [p for p in (root / 'res').rglob('*')
-                   if p.is_file() and p.suffix.lower() in {'.rc', '.h', '.ico', '.manifest', '.bmp', '.png'}]
-# Lite（默认）不把 MP3 当资源输入；Full 才需要它们参与指纹并嵌入。
-if args.embed_music:
-    resource_inputs += sorted((root/'music').glob('*.mp3'))
-resources = dict(compiler=tool_identity(WINDRES), inputs=inputs_digest(root, resource_inputs),
+resources = dict(compiler=tool_identity(WINDRES), inputs=native_resource_digest(root, args.embed_music),
                  embed_music=bool(args.embed_music))
 if not res_o.exists() or previous.get('resources') != resources:
     rc_flags = ['-D', 'CANITY_EMBED_MUSIC'] if args.embed_music else []

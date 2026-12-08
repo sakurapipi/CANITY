@@ -21,7 +21,7 @@ import subprocess
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from build_sources import game_sources
-from build_cache import (file_digest, include_digest, is_validation_input,
+from build_cache import (file_digest, include_digest, is_validation_input, native_resource_digest,
                          validation_digest, validation_input_paths)
 from run_plan20_trials import ARMS
 
@@ -95,6 +95,13 @@ def strip_reproducibly(strip, exe):
         f.seek(4, 1); timestamp, = struct.unpack('<I', f.read(4))
     subprocess.run([str(strip), '--strip-unneeded', str(exe)], check=True,
                    env=dict(os.environ, SOURCE_DATE_EPOCH=str(timestamp)))
+
+
+def require_current_native_resources(root, profile):
+    resources = profile.get('resources')
+    if (not isinstance(resources, dict) or type(resources.get('embed_music')) is not bool or
+            resources.get('inputs') != native_resource_digest(root, resources['embed_music'])):
+        raise SystemExit('Native resources changed or were not recorded; rebuild before packaging.')
 
 
 def require_embedded_music(profile, binary, tracks):
@@ -301,6 +308,7 @@ def main():
         key = source.relative_to(ROOT).as_posix()
         if profile.get('sources', {}).get(key) != file_digest(source):
             raise SystemExit('源码已改变，请先重新编译再打包：'+key)
+    require_current_native_resources(ROOT, profile)
     needed = [ROOT/'music'/(scene+suffix)
               for scene in SCENES for suffix in ('.mp3', '.chart.json')]
     needed += [ROOT/'music/score-manifest.json']

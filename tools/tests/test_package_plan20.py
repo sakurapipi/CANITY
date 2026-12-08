@@ -100,6 +100,16 @@ class Plan20Package(unittest.TestCase):
         self.assertNotEqual(pkg.source_tree_digest(lf_clean),
                             pkg.source_tree_digest(pkg.source_file_hashes(roots[1])[1]))
 
+    def test_native_windows_resource_edit_cannot_package_old_executable(self):
+        res = self.root/'res/canity.rc'
+        res.parent.mkdir()
+        res.write_bytes(b'FileVersion 2.5.0.30')
+        profile = {'resources': {'embed_music': False, 'inputs': pkg.native_resource_digest(self.root)}}
+        pkg.require_current_native_resources(self.root, profile)
+        res.write_bytes(b'FileVersion 2.5.0.31')
+        with self.assertRaisesRegex(SystemExit, 'Native resources changed'):
+            pkg.require_current_native_resources(self.root, profile)
+
     def test_full_music_cannot_be_asserted_from_lite_or_mismatched_binary(self):
         image = self.root/'candidate.exe'
         tracks = [self.root/'menu.mp3', self.root/'chase.mp3']
