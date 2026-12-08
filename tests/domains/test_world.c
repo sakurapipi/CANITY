@@ -1088,6 +1088,18 @@ static void test_sound_propagation(void) {
     SoundPropBuild(2.5f, 5.5f);
     CHECK(SoundPropCostAt(7.5f,5.5f)==5,"the same source follows a restored floor grid");
 
+    int builds = SoundPropBuildCount();
+    CHECK(SoundReachBuilt(7.5f,5.5f,7.5f,5.5f,10.0f)==1.0f,
+          "a reused query from a different source must not use stale path lengths");
+    CHECK(SoundPropBuildCount()==builds+1, "changing the listener rebuilds the field once");
+    CHECK(SoundReachBuilt(7.5f,5.5f,2.5f,5.5f,10.0f)==0.25f && SoundPropBuildCount()==builds+1,
+          "matching prebuilt queries reuse the new field");
+    SoundPropBuild(-1.0f,5.5f);
+    CHECK(SoundPropSourceCell()==-1 && SoundPropCostAt(7.5f,5.5f)==PROP_UNREACHABLE,
+          "invalid coordinates retire the cached source and field together");
+    CHECK(SoundReachBuilt(7.5f,5.5f,7.5f,5.5f,NAN)==0.0f,
+          "invalid radius cannot emit a non-finite sound score");
+
     /* ---- ⑥ 封死的格子：不可达 ---- */
     {
         /* (20,20) 四周全是墙，从来没被打通 */

@@ -214,6 +214,7 @@ static void test_pause_has_no_dream_overflow(void){
 #include "protocol.h"
 #include "difficulty.h"
 #include "room_theme.h"
+#include "lang.h"
 
 static void test_map_legend_modes(void) {
     const int savedStory=protocolRun.story,savedFlags=protocolRun.flags;
@@ -328,7 +329,25 @@ static void test_map_status_text(void) {
     roomTheme.ambientClock=savedAmbient;roomTheme.elapsed=savedElapsed;
 }
 
+static void test_thick_hide_copy(void) {
+    const int savedLang=g_lang;
+    const InRunDef* card=&inRunDefs[IR_ARMOR];
+    g_lang=LANG_EN;
+    CHECK(!strcmp(Tr(card->desc,card->descZh),"-35% sanity loss on Sound Hunter/Scavenger grabs"),
+          "English draft limits sanity reduction to Sound Hunter and Scavenger grabs");
+    g_lang=LANG_ZH;
+    CHECK(!strcmp(Transl(card->desc), "被听声鬼或清道夫抓到时，理智损失 -35%") &&
+          !strcmp(Tr(card->desc,card->descZh),card->descZh),
+          "Chinese draft, translation table and fallback name the same affected grabs");
+    for (const char* glyph=card->descZh; *glyph; ) {
+        const unsigned int cp=CjkDecodeOne(&glyph);
+        if (cp>=0x80) CHECK(CjkRows(cp,1)!=NULL,"compact Chinese card has every required glyph");
+    }
+    g_lang=savedLang;
+}
+
 void TestSuite_ui(void) {
+    test_thick_hide_copy();
     test_map_status_text();
     test_spider_timer_view();
     test_map_legend_modes();

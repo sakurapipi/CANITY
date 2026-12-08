@@ -20,6 +20,68 @@ class Plan20Package(unittest.TestCase):
         self.root = Path(temp.name)
 
 
+    def git_fixture(self):
+        def run(*args):
+            return subprocess.check_output(['git', *args], cwd=self.root, stderr=subprocess.PIPE).strip()
+        if not shutil.which('git'):
+            self.skipTest('Git executable unavailable')
+        run('init', '-q')
+        run('config', 'user.name', 'CANITY test')
+        run('config', 'user.email', 'test@example.test')
+        run('config', 'core.autocrlf', 'true')
+        for name, data in {
+            '.gitignore': b'/work/\n/dist/\n/tools/_*.py\n',
+            'src/model.c': b'int is_ready(void) { return 1; }\n',
+            'docs/readme.txt': b'notes\n',
+            'tools/test_runner.py': b'# tested\n',
+        }.items():
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        run('add', '.')
+        run('-c', 'commit.gpgsign=false', 'commit', '-qm', 'Isolated provenance fixture')
+        return run('rev-parse', 'HEAD').decode('ascii')
+
+    def test_commit_provenance_accepts_crlf_and_ignores_non_input_changes(self):
+        head = self.git_fixture()
+        src = self.root/'src/model.c'
+        src.write_bytes(src.read_bytes().replace(b'\n', b'\r\n'))
+        unrelated = self.root/'docs/readme.txt'
+        unrelated.write_text('scratch draft', encoding='utf-8')
+        build_output = self.root/'work/compiled.c'
+        build_output.parent.mkdir()
+        build_output.write_text('ignored build output', encoding='utf-8')
+        self.assertTrue(pkg.verify_source_commit(self.root, head))
+        with self.assertRaisesRegex(SystemExit, 'docs/readme.txt'):
+            pkg.verify_source_commit(self.root, head, [unrelated])
+
+    def test_commit_provenance_rejects_wrong_head_missing_and_ignored_inputs(self):
+        head = self.git_fixture()
+        with self.assertRaisesRegex(SystemExit, 'checkout HEAD'):
+            pkg.verify_source_commit(self.root, '0'*40)
+        extra = self.root/'tools/_additional_fixture.py'
+        extra.write_text('# used by evidence', encoding='utf-8')
+        with self.assertRaisesRegex(SystemExit, 'tools/_additional_fixture.py'):
+            pkg.verify_source_commit(self.root, head)
+        extra.unlink()
+        (self.root/'tools/test_runner.py').unlink()
+        with self.assertRaisesRegex(SystemExit, 'tools/test_runner.py'):
+            pkg.verify_source_commit(self.root, head)
+
+    def test_commitless_builds_do_not_require_git(self):
+        self.assertFalse(pkg.verify_source_commit(self.root, None))
+        with self.assertRaisesRegex(SystemExit, 'Cannot verify'):
+            pkg.verify_source_commit(self.root, 'f'*40)
+
+    def test_commit_provenance_rejects_external_packaged_notes(self):
+        head = self.git_fixture()
+        with tempfile.TemporaryDirectory() as outside:
+            notes = Path(outside)/'notes.txt'
+            notes.write_text('not in the source checkout', encoding='utf-8')
+            with self.assertRaisesRegex(SystemExit, 'external or linked'):
+                pkg.verify_source_commit(self.root, head, [notes])
+
+
     def test_source_lf_digest_matches_across_checkout_line_endings(self):
         roots = [self.root/'clean', self.root/'mixed']
         first = b"// one\n// two\nthree\n"

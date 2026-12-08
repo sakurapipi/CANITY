@@ -70,6 +70,7 @@ void UiHint(int cx, int y, const char* s);
 void DrawTitleWin(const char* t, int yWin, unsigned int color);
 void DrawTextInRow(const char* text, RECT row, unsigned int color);
 
+int UiSkillPickPanelWidth(void);
 void UiDrawMenuPages(void);
 
 /* 定义在 ui.c（RenderFrame 与改造树都用），拆出去后需要跨文件可见 */

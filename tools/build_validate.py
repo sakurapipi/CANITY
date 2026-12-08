@@ -69,7 +69,7 @@ if not isinstance(previous_sources, dict):
 
 
 results=[]
-def run(cmd,env=None,label=None,timeout=300,cwd=None,evidence_type=None,arm_receipt=None):
+def run(cmd,env=None,label=None,timeout=300,cwd=None,evidence_type=None,arm_receipt=None,required_output=()):
     command=[str(x) for x in cmd];label=label or ' '.join(command[:2])
     start=time.monotonic();log=cache/('validation-%03d.log'%len(results))
     try:
@@ -78,6 +78,11 @@ def run(cmd,env=None,label=None,timeout=300,cwd=None,evidence_type=None,arm_rece
         if arm_receipt and code==0 and not has_arm_receipt(arm_receipt,output):
             output+=f'\nMissing final native assertion receipt for {arm_receipt}.\n'.encode('ascii')
             code=1
+        if code==0:
+            missing=[line for line in required_output if line not in output]
+            if missing:
+                output+=b'\nMissing runtime output: '+b'; '.join(missing)+b'\n'
+                code=1
     except subprocess.TimeoutExpired as exc:
         output=(exc.stdout or b'')+b'\nTIMEOUT\n';code=124
     except OSError as exc:
@@ -169,6 +174,9 @@ if run([GCC,*cloud_sources,'-DSAVE_BACKEND_TEST','-Iinclude','-std=c99','-Wall',
 # Run every runtime domain in its own process/directory so a failing assertion
 # cannot hide another domain or contaminate its save state.
 suites=('base','evolution','events','phase','hatch','collapse','throwing','core','ui','localization','update','progress','actors','world','warden','map_rooms','rooms','save','delivery','existing_save','legacy_fixtures')
+aggregate_label='runtime aggregate launcher'
+aggregate_kind='native child-process orchestration; repeats named assertions, not new cases'
+aggregate_suites=tuple(s for s in suites if s not in ('existing_save','legacy_fixtures'))
 runtime=cache/'test_runtime.exe'
 test_srcs=['tests/test_runtime.c']+sorted(str(q) for q in (root/'tests/domains').glob('*.c'))
 if objects_ok and run([GCC,*test_srcs,*objects,'-Iinclude','-std=c99','-Wall','-Wextra',*libs,'-o',runtime],label='compile runtime domains'):
@@ -187,8 +195,24 @@ if objects_ok and run([GCC,*test_srcs,*objects,'-Iinclude','-std=c99','-Wall','-
                 env['CANITY_EXISTING_SAVE']=str(copied)
                 print('existing_save input: '+('explicit user copy' if os.environ.get('CANITY_EXISTING_SAVE') else 'synthetic v44 contract fixture'),flush=True)
             run([runtime,'--suite',suite],env,label='runtime '+suite,timeout=180)
+    # The legacy no-argument entry must launch clean children, not just return
+    # zero. Its reused suites do not increase the unique case count.
+    with tempfile.TemporaryDirectory(prefix='runtime-aggregate-',dir=cache) as temp:
+        env=dict(os.environ,CANITY_DATA_DIR=temp,CANITY_DATA_DIR_AUTO='0')
+        for key in ('CANITY_EXISTING_SAVE','CANITY_EVIDENCE_DIR','CANITY_SHOT','CANITY_PLAN20_TRIAL'):
+            env.pop(key,None)
+        receipts=[f'CANITY runtime suite {suite}: PASS ('.encode('ascii')
+                  for suite in aggregate_suites]
+        # Allow the launcher to enforce its own 180 s per-child timeout and
+        # cleanly finish every other lane before this outer guard can fire.
+        run([runtime],env,label=aggregate_label,timeout=60+190*len(aggregate_suites),
+            evidence_type=aggregate_kind,
+            required_output=(*receipts,b'CANITY runtime integration: PASS ('))
 else:
-    for suite in suites:results.append(dict(stage='runtime '+suite,returncode=2,error='runtime executable unavailable after compilation failure'))
+    for stage in ('runtime '+suite for suite in suites):
+        results.append(dict(stage=stage,returncode=2,error='runtime executable unavailable after compilation failure'))
+    results.append(dict(stage=aggregate_label,returncode=2,evidence_type=aggregate_kind,
+                        error='runtime executable unavailable after compilation failure'))
 
 # Design experiments are distinct named *executions*, not source-file inventory
 # or compiler successes. Runtime harnesses use the same object files as the EXE.

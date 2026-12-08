@@ -409,7 +409,7 @@ MenuGeo GetMenuGeo(void) {
                     snprintf(pickTitle, sizeof(pickTitle), "%s", base);
             }
             return MakeGeo(pickTitle,
-                           INRUN_CHOICES, UIS(48), UIS(30), UIS(780), UIS(56), STATE_SKILL_PICK);
+                           INRUN_CHOICES, UIS(48), UIS(30), UiSkillPickPanelWidth(), UIS(56), STATE_SKILL_PICK);
         }
         case STATE_WEAPON_PICK: return MakeGeo(Tr("CHOOSE WEAPON", "选择初始武器"), WPN_COUNT, UIS(52), UIS(32), UIS(760), UIS(60), STATE_WEAPON_PICK);
         /* v2.9：安全屋不画大红标题 —— 顶部页签已经说清是哪个页面，

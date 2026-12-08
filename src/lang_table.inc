@@ -613,7 +613,7 @@ static const TrEntry kTrTable[] = {
     { "LONG WIND", "长气" },
     { "Stamina +25, heal -10%", "体力 +25，治疗 -10%" },
     { "THICK HIDE", "厚皮" },
-    { "Grab sanity loss -35%", "被抓扣理智 -35%" },
+    { "-35% sanity loss on Sound Hunter/Scavenger grabs", "被听声鬼或清道夫抓到时，理智损失 -35%" },
     { "SILENT BOTTLE", "静音瓶" },
     { "Silent breaks, dmg -10%", "瓶子不发声，伤害 -10%" },
     { "DARK WALK", "暗行" },

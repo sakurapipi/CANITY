@@ -508,7 +508,7 @@ const InRunDef inRunDefs[INRUN_COUNT] = {
     {"FAST SEARCH", "Search -25% time, noise +10%", IRK_PASSIVE, 0, "快手", "翻找时间 -25%，噪声 +10%"},
     {"SAVER", "Drain -15%, cap -5", IRK_PASSIVE, 0, "节能", "耗电 -15%，电量上限 -5"},
     {"LONG WIND", "Stamina +25, heal -10%", IRK_PASSIVE, 0, "长气", "体力 +25，治疗 -10%"},
-    {"THICK HIDE", "Grab sanity loss -35%", IRK_PASSIVE, 1, "厚皮", "被抓扣理智 -35%"},
+    {"THICK HIDE", "-35% sanity loss on Sound Hunter/Scavenger grabs", IRK_PASSIVE, 1, "厚皮", "被听声鬼或清道夫抓到时，理智损失 -35%"},
     /* 规则（3，稀有） */
     {"WIDE PULSE", "Jammer radius +0.5 cells", IRK_RULE, 1, "广域脉冲", "断路脉冲半径 +0.5格"},
     {"DARK WALK", "Off-light +12%, drain +10%", IRK_RULE, 1, "暗行", "关灯移速 +12%，流失 +10%"},

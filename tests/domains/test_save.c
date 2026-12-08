@@ -1295,6 +1295,28 @@ static void test_duplicate_chunk_primary_protection(void) {
           SaveBackendRead(primary,onDisk,sizeof onDisk)>0,
           "a recovered profile can be saved normally");
 
+    /* Disk can change after the verified load, e.g. a copy restored by a
+       backup utility. Exercise both progress and settings-only writes. */
+    for (int settingsOnly=0; settingsOnly<2; ++settingsOnly) {
+        CHECK(SaveBackendWrite(primary,invalid,(size_t)n)==0 &&
+              SaveBackendWrite(backup,valid,(size_t)good)==0 &&
+              PlatSetFileTime(primary,newest)==0,"replace the primary while a healthy slot is open");
+        trainingMode=settingsOnly;
+        SaveGame();
+        trainingMode=0;
+        CHECK(SaveBackendRead(primary,onDisk,sizeof onDisk)==n && !memcmp(onDisk,invalid,(size_t)n),
+              "an on-disk duplicate primary discovered during save stays intact");
+        CHECK(g_saveState==2 && g_saveError==SAVE_ERR_DUP_CHUNK &&
+              SaveBackendRead(backup,onDisk,sizeof onDisk)==good && !memcmp(onDisk,valid,(size_t)good),
+              "both write paths retain the duplicate diagnosis and recovery backup");
+        CHECK(!LoadSettings() && g_saveSlot==0 && g_saveError==SAVE_ERR_DUP_CHUNK,
+              "reopening still protects the ambiguous source");
+        CHECK(SaveBackendWrite(primary,valid,(size_t)good)==0 &&
+              PlatSetFileTime(primary,newest)==0 && !LoadSettings() &&
+              g_saveSlot==0 && !g_saveError && WalletBank()==456,
+              "explicit replacement with the known-good backup clears protection");
+    }
+
     char other[MAX_PATH];
     SavePathForSlot(0,2,other,sizeof other);
     snprintf(backup,sizeof backup,"%s.bak",other);

@@ -218,9 +218,89 @@ static int rescue_presentations(void){
     CK(!rescue_native_chord());
     return 0;
 }
+/* Both isolated Warden arms drive the same spawn, failed chase and return.
+ * The timing probe stays out of the cue radius; the separate close pass tests
+ * actually exercise pushback and a delayed approach inside the opening. */
+static int warden_block_fixture(void) {
+    currentLevel=10; ThreatTierRestore(currentLevel,2,0);
+    breakerOpen=breaker.active=1; exitX=exitY=12.5f; hiddenIn=-1;
+    memset(worldMap,0,sizeof(worldMap));
+    WardenReset(); WardenSpawnIfPowered(); CK(WardenActive());
+    for(int t=0;t<240 && !WardenChasing();t++){
+        posX=WardenX()+3.f; posY=WardenY(); playerMoveSpeedNow=1.f; UpdateWarden(.025f);
+    }
+    CK(WardenChasing());
+    for(int t=0;t<2400 && !WardenBlocking();t++){
+        posX=25.5f; posY=15.5f; playerMoveSpeedNow=0; UpdateWarden(.025f);
+    }
+    CK(WardenBlocking());
+    return 0;
+}
+
+static int warden_window_measure(int treatment) {
+    const float dt=1.0f/32;
+    int watched=0, open=0, intervals=0, priorOpen=0;
+    CK(!warden_block_fixture());
+    posX=exitX+14; posY=exitY; pickupMsg=NULL; pickupMsgTimer=0;
+    while(WardenWatching() && watched<32*25) {
+        int pass=!WardenBlocking();
+        if(pass) { ++open; if(!priorOpen) ++intervals; }
+        priorOpen=pass; ++watched; UpdateWarden(dt);
+    }
+    CK(!WardenWatching() && !pickupMsg);
+    CK(watched==20*32 && open==(treatment?3*32:0) && intervals==treatment);
+    printf("Warden III: watches %.2fs; contiguous passage %.2fs; blocked %.2fs\n",
+           watched/32.0,open/32.0,(watched-open)/32.0);
+    return 0;
+}
+
+/* The off and mimic arms run all conditions in separate processes/profiles.
+ * Check cue text, not whether audio hardware played a sound. */
+static int mimic_cue_matrix(int treatment) {
+    enum { CUE_READY, CUE_AWAY, CUE_WALL, CUE_FAR, CUE_NO_BREATH, CUE_HIDING, CUE_TIER_II, CUE_DAILY, CUE_OCCUPIED, CUE_CASES };
+    static const char *const earlierNotice="Existing notice";
+    int cues=0, caught=bestiaryCaught[BST_ID_MIMIC], escaped=bestiaryEscapes[BST_ID_MIMIC];
+    int funds=carryGold, bank=bankGold, rewards=mimicsEscapedThisRun;
+    float san=sanity;
+    int prevLevel=currentLevel, prevLang=g_lang;
+    currentLevel=MonsterMinimumFloor(SPAWN_MIMIC); g_lang=LANG_EN;
+    CK(Plan20PrototypeEnabled(P20_MIMIC_CUE)==treatment);
+    for(int row=0;row<CUE_CASES;row++){
+        posX=posY=12.5f; dirX=row==CUE_AWAY?-1:1; dirY=0;
+        hiddenIn=row==CUE_HIDING?0:-1; dailyMode=row==CUE_DAILY;
+        ThreatTierRestore(currentLevel,row==CUE_TIER_II?1:0,0);
+        memset(worldMap,0,sizeof(worldMap));
+        if(row==CUE_WALL)worldMap[12][13]=1;
+        MimicReset(); mimicCount=1;
+        mimics[0]=(Mimic){.state=MIM_DISGUISED,.x=posX+(row==CUE_WALL?2:row==CUE_FAR?3:1),
+                          .y=posY,.containerIdx=0,.breathPh=row==CUE_NO_BREATH?5.7f:6.27f};
+        containers[0].active=containers[0].mimicHost=1; containers[0].mimicShell=0;
+        pickupMsg=row==CUE_OCCUPIED?earlierNotice:NULL; pickupMsgTimer=row==CUE_OCCUPIED?1.f:0;
+        CK(!Blocked(mimics[0].x,mimics[0].y));
+        if(row==CUE_WALL)CK(!HasLOS(posX,posY,mimics[0].x,mimics[0].y));
+        MimicTick(.02f);
+        if(row==CUE_READY && treatment){
+            CK(pickupMsg && strstr(pickupMsg,"latch") && fabsf(pickupMsgTimer-1.2f)<.001f);
+            ++cues;
+        }else if(row==CUE_OCCUPIED)CK(pickupMsg==earlierNotice && pickupMsgTimer==1.f);
+        else CK(!pickupMsg && pickupMsgTimer==0);
+        CK(mimics[0].state==MIM_DISGUISED && !mimics[0].marked && containers[0].mimicHost &&
+           !containers[0].mimicShell && sanity==san && carryGold==funds && bankGold==bank &&
+           bestiaryCaught[BST_ID_MIMIC]==caught && bestiaryEscapes[BST_ID_MIMIC]==escaped &&
+           mimicsEscapedThisRun==rewards);
+    }
+    printf("Mimic cue: %d/%d textual tells; no reveal, gold, sanity or encounter credit changes\n",cues,CUE_CASES);
+    MimicReset(); hiddenIn=-1; dailyMode=0; dirX=1;
+    currentLevel=prevLevel; g_lang=prevLang;
+    ThreatTierRestore(currentLevel,0,0);
+    pickupMsg=NULL; pickupMsgTimer=0;
+    return 0;
+}
+
 static int cases(const char *mode){
     PrototypeWire w; const int exp=!strcmp(mode,"rescue"),off=!strcmp(mode,"off") || !strcmp(mode,"mismatch");
     init();
+    if(!strcmp(mode,"off"))CK(!mimic_cue_matrix(0));
     if(!strcmp(mode,"ghost")){
         float saved[4];CK(Plan20TrialProfile(P20_GHOST_STEP) && Plan20PrototypeEnabled(P20_GHOST_STEP));
         CK(!Plan20PrototypeEnabled(P20_SEALED) && !SkillGhostFormOwned());
@@ -315,17 +395,10 @@ static int cases(const char *mode){
     if(!strncmp(mode,"warden",6)){
         int treatment=!strcmp(mode,"warden"),seen=0,pass=0,closed=0;
         CK(Plan20WardenGap(7)==treatment && Plan20WardenGap(4.01f)==treatment && !Plan20WardenGap(7.01f) && !Plan20WardenGap(4));
-        currentLevel=10;ThreatTierRestore(currentLevel,2,0);breakerOpen=breaker.active=1;exitX=exitY=12.5f;
-        memset(worldMap,0,sizeof(worldMap));
-        WardenReset();WardenSpawnIfPowered();CK(WardenActive());
-        for(int t=0;t<240 && !WardenChasing();t++){
-            posX=WardenX()+3.f;posY=WardenY();playerMoveSpeedNow=1.f;UpdateWarden(.025f);
-        }
-        CK(WardenChasing());
-        for(int t=0;t<2400 && !WardenBlocking();t++){
-            posX=25.5f;posY=15.5f;playerMoveSpeedNow=0;UpdateWarden(.025f);
-        }
-        CK(WardenBlocking()); /* both arms: real spawn, lock-on, missed chase and return to exit */
+        CK(!warden_window_measure(treatment));
+        CK(!warden_block_fixture());
+        posX=exitX;posY=exitY;UpdateWarden(.025f);
+        CK(posX!=exitX || posY!=exitY); /* Both arms really repel before the opening. */
         /* Spend the first open tick outside the cue radius, then approach
          * with line of sight. The same brief opening must remain readable. */
         pickupMsg=NULL;pickupMsgTimer=0;g_lang=LANG_EN;
@@ -353,20 +426,16 @@ static int cases(const char *mode){
         dailyMode=1;CK(!Plan20WardenGap(5));return 0;
     }
     if(!strcmp(mode,"mimic")){
-        ThreatTierRestore(2,0,0);mimicCount=1;mimics[0]=(Mimic){0};
-        mimics[0].state=MIM_DISGUISED;mimics[0].x=posX+1;mimics[0].y=posY;mimics[0].containerIdx=0;
-        mimics[0].breathPh=6.27f;pickupMsgTimer=0;MimicTick(.02f);
-        CK(pickupMsgTimer>0 && mimics[0].state==MIM_DISGUISED && !mimics[0].marked);
-        float san=sanity;int funds=carryGold;dirX=-1;mimics[0].breathPh=6.27f;pickupMsgTimer=0;MimicTick(.02f);
-        CK(pickupMsgTimer==0 && sanity==san && carryGold==funds);
-        dailyMode=1;dirX=1;mimics[0].breathPh=6.27f;MimicTick(.02f);CK(pickupMsgTimer==0);dailyMode=0;
+        CK(!mimic_cue_matrix(1));
+        float san;
 
         /* A wrench reveal is free; the following real chase catch is not
          * an escape. Still keep the dropped shell and original penalties. */
         int caught=bestiaryCaught[BST_ID_MIMIC],escaped=bestiaryEscapes[BST_ID_MIMIC];
         sanity=90;bottles=flares=1;mimicsEscapedThisRun=0;
         containers[0].active=1;containers[0].mimicHost=1;containers[0].mimicShell=0;
-        mimics[0].x=posX+.5f;
+        mimicCount=1;
+        mimics[0]=(Mimic){.state=MIM_DISGUISED,.x=posX+.5f,.y=posY,.containerIdx=0};
         CK(MimicWrenchSweep(posX,posY,0.f,1.f) && mimics[0].state==MIM_ANGRY && sanity==90);
         MimicTick(.02f);
         CK(mimics[0].state==MIM_GONE && sanity<90 && !bottles && !flares);

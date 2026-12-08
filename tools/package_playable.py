@@ -21,7 +21,8 @@ import subprocess
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from build_sources import game_sources
-from build_cache import file_digest, include_digest, validation_digest
+from build_cache import (file_digest, include_digest, is_validation_input,
+                         validation_digest, validation_input_paths)
 from run_plan20_trials import ARMS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -189,6 +190,53 @@ def verified_window_coverage(acceptance, exe_hash, source_commit, launcher_hash=
     return 'direct_exe'
 
 
+def _git_bytes(root, *args):
+    try:
+        result = subprocess.run(['git', '--no-optional-locks', *args], cwd=root, capture_output=True, check=True)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise SystemExit('Cannot verify the requested source commit in this checkout.') from exc
+    return result.stdout
+
+
+def _git_paths(output):
+    return {os.fsdecode(name) for name in output.split(b'\0') if name}
+
+
+def verify_source_commit(root, commit, packaged_paths=()):
+    """An optional Git claim must match HEAD and its packaged/validated inputs."""
+    if not commit:
+        return False
+    if not re.fullmatch(r'[0-9a-fA-F]{40}', commit):
+        raise SystemExit('source commit must be a complete Git SHA')
+    if _git_bytes(root, 'rev-parse', '--show-prefix').strip():
+        raise SystemExit('Source commit must describe the package checkout root.')
+    head = _git_bytes(root, 'rev-parse', '--verify', 'HEAD').decode('ascii').strip()
+    if head != commit.lower():
+        raise SystemExit('Requested source commit does not match this checkout HEAD.')
+
+    repo = root.resolve()
+    extras = set()
+    for path in packaged_paths:
+        try:
+            relative = Path(os.path.abspath(path)).relative_to(repo)
+            if path.is_file() and path.resolve() != repo/relative:
+                raise ValueError('linked packaged input')
+            extras.add(relative.as_posix())
+        except ValueError as exc:
+            if path.is_file():
+                raise SystemExit('A packaged input is external or linked: ' + path.name) from exc
+    current = {path.relative_to(root).as_posix() for path in validation_input_paths(root)}
+    current.update(path for path in extras if (root/path).is_file())
+    committed = _git_paths(_git_bytes(root, 'ls-tree', '-r', '-z', '--full-tree', '--name-only', head))
+    tracked_changes = _git_paths(_git_bytes(root, 'diff', '--name-only', '-z', '--no-renames', head, '--'))
+    drift = (current - committed) | {path for path in tracked_changes if path in extras or is_validation_input(path)}
+    if drift:
+        sample = ', '.join(sorted(drift)[:5])
+        raise SystemExit('Packaged or validated inputs do not match the requested source commit: ' + sample)
+    return True
+
+
+
 def main():
     version = re.search(r'^#define\s+CANITY_VERSION_STR\s+"([^"]+)"',
                         (ROOT/'include/common.h').read_text(encoding='utf-8-sig'), re.M)[1]
@@ -203,13 +251,15 @@ def main():
     parser.add_argument('--label', default='CANITY_'+preview.replace(' ', '_'))
     parser.add_argument('--notes', type=Path, default=Path('docs/plan20-isolated-trials.md'))
     parser.add_argument("--acceptance-report", type=Path)
-    parser.add_argument("--source-commit", default=os.environ.get("GITHUB_SHA"))
+    parser.add_argument("--source-commit", default=os.environ.get("GITHUB_SHA"),
+                        help="Require this Git HEAD and matching package inputs (defaults to GITHUB_SHA if set)")
     args = parser.parse_args()
     if args.single_exe and not args.embed_music:
         raise SystemExit('默认是 Lite 构建：EXE 不含 MP3，必须保留 music/ 目录。'
                          '只有用 build_validate.py --embed-music 重建后才可使用 --single-exe --embed-music。')
-    if args.source_commit and not re.fullmatch(r"[0-9a-fA-F]{40}",args.source_commit):
-        raise SystemExit("source commit must be a complete Git SHA")
+    static = [ROOT/relative for relative in ('LICENSE', 'l10n/OFL-NotoSansSC.txt', str(args.notes),
+              'docs/标准化创作工作流.md', 'third_party/minimp3/minimp3-LICENSE.txt')]
+    commit_verified = verify_source_commit(ROOT, args.source_commit, static)
     acceptance = json.loads(args.acceptance_report.read_text(encoding="utf-8-sig")) if args.acceptance_report else None
     if args.acceptance_report:
         if not isinstance(acceptance,dict) or acceptance.get('validation_inputs_sha256') != validation_digest(ROOT):
@@ -252,8 +302,7 @@ def main():
     if args.include_web:
         for path in web_files:
             shutil.copy2(path, folder/path.name)
-    for relative in ('LICENSE', 'l10n/OFL-NotoSansSC.txt', str(args.notes), 'docs/标准化创作工作流.md', 'third_party/minimp3/minimp3-LICENSE.txt'):
-        source = ROOT/relative
+    for source in static:
         if source.is_file():
             shutil.copy2(source, folder/source.name)
     # Local candidate helpers only: no stock profile is implicitly converted.
@@ -307,7 +356,9 @@ def main():
     source_hashes, source_lf_hashes = source_file_hashes(ROOT)
     manifest = {'built_at':datetime.now().isoformat(timespec='seconds'),
                 'source':('commit '+args.source_commit) if args.source_commit else 'local working tree; no commit attached',
-                'source_git_commit':args.source_commit, 'save_version':save_version,
+                'source_git_commit':args.source_commit, 'source_git_verified':commit_verified,
+                'source_git_verification_scope':'packaged_and_validation_inputs' if commit_verified else None,
+                'save_version':save_version,
                 'game_version':f'{version} / {preview}', 'game_base_version':version, 'preview_label':preview, 'handoff':args.notes.name,
                 'map_size':[36,36], 'container_slots':12, 'sprite_capacity':64,
                 # Preserve the byte-exact historical receipt; the additional

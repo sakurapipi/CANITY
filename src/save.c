@@ -282,9 +282,6 @@ void SaveDiag(const char* fmt, ...) {
 #endif
 }
 
-static int WriteWholeFile(const char* path, const void* data, size_t n) {
-    return SaveBackendWrite(path, data, n);
-}
 static long ReadWholeFile(const char* path, void* buf, size_t cap) {
     return SaveBackendRead(path, buf, cap);
 }
@@ -619,10 +616,21 @@ static int SavePathStatus(const char* path) {
     free(data);
     return valid;
 }
-static void BackupSavePath(const char* path){
-    if(SavePathStatus(path)!=1)return;
-    char backup[MAX_PATH+16];snprintf(backup,sizeof(backup),"%s.bak",path);
-    PlatCopyPath(path,backup);
+static int WriteSaveWithBackup(const char* path,const void* data,size_t length) {
+    const int status=SavePathStatus(path);
+    /* A file restored while the game is open also deserves the same
+       protection as one discovered at startup. Never back it up over
+       a healthy previous copy or use another candidate after observing it. */
+    if(status==SAVE_ERR_DUP_CHUNK) {
+        s_saveReadOnly=status;
+        return status;
+    }
+    if(status==1) {
+        char backup[MAX_PATH+16];
+        snprintf(backup,sizeof backup,"%s.bak",path);
+        PlatCopyPath(path,backup);
+    }
+    return SaveBackendWrite(path,data,length);
 }
 
 /* ==================================================================
@@ -712,12 +720,12 @@ static void SaveProfileAndSettings(int saveBank) {
         /* v2.4-alpha R10：走唯一序列化出口，容量按未知块动态算 */
         unsigned char* wbuf = NULL;
         int wn = SaveFileBytes(&tmp, &wbuf);
-        if(wn>0)BackupSavePath(p);
-        int werr = (wn > 0) ? WriteWholeFile(p, wbuf, (size_t)wn) : wn;
+        int werr = (wn > 0) ? WriteSaveWithBackup(p, wbuf, (size_t)wn) : wn;
         int wok = (wn > 0) && werr == 0;
         if(!wok)g_saveError=werr;
         if (wbuf) { free(wbuf); wbuf = NULL; }
         SaveDiag("SETTINGS cand[%d]=%s bytes=%d err=%d ok=%d", i, p, wn, werr, wok);
+        if (werr==SAVE_ERR_DUP_CHUNK) break;
         if (wok) {
             g_save = tmp;
             g_saveState = 1; SaveBackendUpload(p);
@@ -1279,8 +1287,7 @@ static void WriteSaveCandidates(void) {
         int wn2 = SaveFileBytes(&g_save, &wbuf2);
         int err;
         if (wn2 > 0) {
-            BackupSavePath(p);
-            err = WriteWholeFile(p, wbuf2, (size_t)wn2);
+            err = WriteSaveWithBackup(p, wbuf2, (size_t)wn2);
         } else {
             err = wn2;
             g_saveError = wn2;
@@ -1293,9 +1300,10 @@ static void WriteSaveCandidates(void) {
             g_savePath[sizeof(g_savePath) - 1] = 0;
             return;
         }
-        if (i == 0) firstErr = err;
+        if (i == 0 || err==SAVE_ERR_DUP_CHUNK) firstErr = err;
         g_saveErrAll[i] = err;
         SaveDiag("PROGRESS cand[%d]=%s bytes=%d err=%d", i, p, wn2, err);
+        if (err==SAVE_ERR_DUP_CHUNK) break;
     }
     /* 一个都写不进去：记下 exe 目录那次的错误码 + 路径，UI 会显示出来 */
     SaveDiag("PROGRESS FAILED all %d candidates firstErr=%d", (int)SAVE_CAND_COUNT, firstErr);

@@ -145,6 +145,25 @@ static int MenuItemIndex(void) {
     return menuSelection;
 }
 
+static void FormatRunSkillLabel(char* out,size_t capacity,int id) {
+    const InRunDef* d=&inRunDefs[id];
+    snprintf(out,capacity,"%s: %s",Tr(d->name,d->nameZh),Tr(d->desc,d->descZh));
+}
+
+int UiSkillPickPanelWidth(void) {
+    const int width=UIS(780);
+    if (pickMode==1 || renderW<=0) return width;
+    for (int i=0;i<INRUN_CHOICES;i++) if (skillPickOptions[i]==IR_ARMOR) {
+        char label[128];
+        FormatRunSkillLabel(label,sizeof label,IR_ARMOR);
+        /* The normal panel contracts with font scaling. Reserve enough space
+         * for this precise caption at 1x, within MakeGeo's viewport cap. */
+        const int textW=(TextSmallLiteralWidth(label)*winW+renderW-1)/renderW;
+        const int reqW=textW+2*(UIS(18)+UIS(8))+2;
+        return reqW>width?reqW:width;
+    }
+    return width;
+}
 static const char* MenuLabel(int i) {
     static char buf[128];
     switch (currentState) {
@@ -259,12 +278,13 @@ static const char* MenuLabel(int i) {
                         Tr(rd->descEn, rd->descZh));
             } else {
                 /* v2.9：三选一用中文（原来 24 条技能整页英文） */
-        sprintf(pb, "%s: %s", Tr(inRunDefs[id].name, inRunDefs[id].nameZh),
-                Tr(inRunDefs[id].desc, inRunDefs[id].descZh));
+                FormatRunSkillLabel(pb,sizeof pb,id);
             }
             {
                 MenuGeo g = GetMenuGeo();
-                ClampRowText(pb, (g.panel.right - g.panel.left) - UIS(56));
+                /* This card's scope must reach the painter before fitting. */
+                if (pickMode == 1 || id != IR_ARMOR)
+                    ClampRowText(pb, (g.panel.right - g.panel.left) - UIS(56));
             }
             return pb;
         }
@@ -881,6 +901,26 @@ static void DrawGenericMenuTitle(MenuGeo g) {
 
 
 
+/* Fit this longer card label at the actual render resolution. Other cards
+ * retain their existing row renderer. */
+static void DrawThickHideRow(const char* label,RECT row,unsigned color) {
+    const int roomW=(row.right-row.left-2*UIS(8))*renderW/winW;
+    const int roomH=(row.bottom-row.top)*renderH/winH;
+    const int fullW=TextWidthWin(label),fullH=TextHeightWin();
+    if (fullW<=roomW && fullH<=roomH) {
+        DrawTextWin((row.left+row.right-fullW*winW/renderW)/2,
+                    (row.top+row.bottom-fullH*winH/renderH)/2,label,color);
+    } else {
+        char compact[128];
+        snprintf(compact,sizeof compact,"%s",label);
+        UiTrimSmallText(compact,roomW);
+        const int smallW=TextSmallLiteralWidth(compact)*winW/renderW;
+        const int smallH=FONT_H*winH/renderH;
+        DrawTextSmallLiteralWin((row.left+row.right-smallW)/2,
+                               (row.top+row.bottom-smallH)/2,compact,color);
+    }
+}
+
 static void DrawGenericMenuRows(MenuGeo g, int sel, int popupOpen, const int* idx, int pageItemCount) {
     /* THE HUB 升级页：价格列宽度按**本页最宽的价格**算一次，
        等级点列锚在它左边。这样每行都对齐，也不会出现
@@ -1054,6 +1094,8 @@ static void DrawGenericMenuRows(MenuGeo g, int sel, int popupOpen, const int* id
             char text[256]; snprintf(text,sizeof(text),"%s",MenuLabel(i));
             ClampRowText(text,row.right-row.left-UIS(8));
             DrawTextInRowLeft(text,row,c);
+        } else if(currentState==STATE_SKILL_PICK && pickMode!=1 && skillPickOptions[i]==IR_ARMOR) {
+            DrawThickHideRow(MenuLabel(i),RowRect(g,i),c);
         } else DrawTextInRow(MenuLabel(i), RowRect(g, i), c);
     }
 

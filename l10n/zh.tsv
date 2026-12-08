@@ -613,7 +613,7 @@ Drain -15%, cap -5	耗电 -15%，上限 -5	table
 LONG WIND	长气	table
 Stamina +25, heal -10%	体力 +25，治疗 -10%	table
 THICK HIDE	厚皮	table
-Grab sanity loss -35%	被抓扣理智 -35%	table
+-35% sanity loss on Sound Hunter/Scavenger grabs	被听声鬼或清道夫抓到时，理智损失 -35%	table
 SILENT BOTTLE	静音瓶	table
 Silent breaks, dmg -10%	瓶子不发声，伤害 -10%	table
 DARK WALK	暗行	table
