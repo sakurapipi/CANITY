@@ -346,7 +346,30 @@ static void test_thick_hide_copy(void) {
     g_lang=savedLang;
 }
 
+static void test_medium_map_legend_fits(void) {
+    const int savedW=winW,savedH=winH,savedScale=renderScaleIndex,savedFull=mapFullScreen;
+    const int savedLang=g_lang,savedStory=protocolRun.story,savedFlags=protocolRun.flags;
+    winW=800;winH=600;renderScaleIndex=1;mapFullScreen=1;
+    protocolRun.story=2;protocolRun.flags=PROTOCOL_MISSIONS;
+    InitPixels();
+    CHECK(pixels && renderW==600 && renderH==450,"native 75% map regression uses its real framebuffer");
+    for (g_lang=LANG_EN;g_lang<LANG_COUNT;g_lang++) {
+        memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
+        UiLayoutBegin();RenderMap();
+        int ink=0,atEdge=0;
+        for (int y=0;y<renderH;y++) for (int x=0;x<renderW;x++) {
+            if (pixels[(size_t)y*renderW+x]!=0x00C5D7E8u) continue;
+            ink++;
+            if (x>=renderW-5) atEdge++;
+        }
+        CHECK(ink>100 && !atEdge,"English and Chinese map legends draw without reaching the right gutter");
+    }
+    winW=savedW;winH=savedH;renderScaleIndex=savedScale;mapFullScreen=savedFull;
+    g_lang=savedLang;protocolRun.story=savedStory;protocolRun.flags=savedFlags;
+    InitPixels();UiLayoutBegin();
+}
 void TestSuite_ui(void) {
+    test_medium_map_legend_fits();
     test_thick_hide_copy();
     test_map_status_text();
     test_spider_timer_view();

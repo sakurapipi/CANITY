@@ -22,23 +22,38 @@
 /* 原来定义在 render.c 里的小地图格子尺寸；随本簇一起搬过来。 */
 #define MAP_CORNER_CELL 8
 
+static const struct {int kind;const char* en;const char* zh;} items[]={
+    {-1,"YOU","你"}, {MAP_ICON_EXIT,"EXIT","出口"},
+    {MAP_ICON_COIL,"DISPATCH COIL","调度线圈"}, {MAP_ICON_RECEIVER,"WITNESS RECEIVER","证词接收器"},
+    {MAP_ICON_SHUTTER,"PRESSURE SHUTTER","泄压闸"}, {MAP_ICON_TERMINAL,"TERMINAL","剧情终端"}, {MAP_ICON_RECORD,"EVIDENCE","关键证据"},
+    {MAP_ICON_CRATE,"CHEST","宝箱"}, {MAP_ICON_FUSE,"FUSE CHEST","保险丝箱"},
+    {MAP_ICON_BREAKER,"BREAKER","配电箱"}, {MAP_ICON_SAFE,"SAFE ROOM","安全屋"},
+    {MAP_ICON_HIDE,"HIDE SPOT","隐藏点"}, {MAP_ICON_BROKEN,"BROKEN HIDE","损坏隐藏点"},
+    {MAP_ICON_DEVICE,"ROOM DEVICE","主题装置"}, {MAP_ICON_SPENT,"DEVICE USED","装置已使用"},
+    {MAP_ICON_THREAT,"ECHO THREAT","回声威胁"}, {MAP_ICON_MIMIC,"MIMIC","宝箱怪"},{MAP_ICON_CACHE,"SUPPLY CACHE","异常补给"}
+};
+
 static int LegendWidth(void) {
     int width=winW*30/100;
     if(width>UIS(170))width=UIS(170);
     if(width<96)width=96;
+    if(renderScaleIndex>0 && renderW>0 && renderW<winW) {
+        int glyphWidth=0;
+        for (unsigned i=0;i<sizeof(items)/sizeof(items[0]);i++) {
+            const int text=TextSmallLiteralWidth(g_lang==LANG_ZH?items[i].zh:items[i].en);
+            if(text>glyphWidth)glyphWidth=text;
+        }
+        const int fittingWidth=(glyphWidth*winW+renderW-1)/renderW+25;
+        const int cap=winW*30/100;
+        if(width<fittingWidth && width<cap)width=fittingWidth<cap?fittingWidth:cap;
+    }
     return width;
 }
+static int LegendGlyphBudget(int width) {
+    /* Small literal text paints in framebuffer pixels, not window pixels. */
+    return renderScaleIndex>0 && renderW<winW ? width*renderW/winW : width;
+}
 static void DrawMapLegend(void) {
-    static const struct {int kind;const char* en;const char* zh;} items[]={
-        {-1,"YOU","你"}, {MAP_ICON_EXIT,"EXIT","出口"},
-        {MAP_ICON_COIL,"DISPATCH COIL","调度线圈"}, {MAP_ICON_RECEIVER,"WITNESS RECEIVER","证词接收器"},
-        {MAP_ICON_SHUTTER,"PRESSURE SHUTTER","泄压闸"}, {MAP_ICON_TERMINAL,"TERMINAL","剧情终端"}, {MAP_ICON_RECORD,"EVIDENCE","关键证据"},
-        {MAP_ICON_CRATE,"CHEST","宝箱"}, {MAP_ICON_FUSE,"FUSE CHEST","保险丝箱"},
-        {MAP_ICON_BREAKER,"BREAKER","配电箱"}, {MAP_ICON_SAFE,"SAFE ROOM","安全屋"},
-        {MAP_ICON_HIDE,"HIDE SPOT","隐藏点"}, {MAP_ICON_BROKEN,"BROKEN HIDE","损坏隐藏点"},
-        {MAP_ICON_DEVICE,"ROOM DEVICE","主题装置"}, {MAP_ICON_SPENT,"DEVICE USED","装置已使用"},
-        {MAP_ICON_THREAT,"ECHO THREAT","回声威胁"}, {MAP_ICON_MIMIC,"MIMIC","宝箱怪"},{MAP_ICON_CACHE,"SUPPLY CACHE","异常补给"}
-    };
     int indices[sizeof(items)/sizeof(items[0])],count=0;
     const unsigned visibleIcons=MapLegendIconMask();
     for (unsigned i=0;i<sizeof(items)/sizeof(items[0]);i++) {
@@ -63,11 +78,11 @@ static void DrawMapLegend(void) {
             if(items[i].kind<0?(gx==2 || gy==2):MapIconPixel(items[i].kind,gx,gy))
                 BlendRectWin(ix+gx*2,iy+gy*2,ix+gx*2+2,iy+gy*2+2,color,1);
         char label[80];snprintf(label,sizeof(label),"%s",g_lang==LANG_ZH?items[i].zh:items[i].en);
-        UiTrimSmallText(label,width-25);
+        UiTrimSmallText(label,LegendGlyphBudget(width-25));
         DrawTextSmallLiteralWin(x+22,iy,label,0xC5D7E8);
     }
     char note[96];snprintf(note,sizeof(note),"%s",Tr("WHITE DOT: SHARED CELL","白点：同格多项"));
-    UiTrimSmallText(note,width-12);
+    UiTrimSmallText(note,LegendGlyphBudget(width-12));
     DrawTextSmallLiteralWin(x+6,y+6+visible*row,note,0xA9B6C5);
 }
 
