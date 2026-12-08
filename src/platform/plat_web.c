@@ -36,19 +36,35 @@ EM_JS(void, js_plat_init, (void), {
     if (!Module._listenersInstalled) {
         Module._listenersInstalled = true;
 
+        function browserControl(e) {
+            return e.target && e.target.closest &&
+                e.target.closest('a[href],button,input,select,textarea,[contenteditable=true]');
+        }
+        function setVirtualKey(vk, down) {
+            if (down && !Module._keys[vk]) Module._keyPulses[vk]=1;
+            Module._keys[vk]=down?1:0;
+        }
         function setKey(e, down) {
             var c = e.keyCode | 0;
+            if (down && (e.defaultPrevented || browserControl(e))) return;
+            // The title and pause menus leave Tab to the browser toolbar.
+            // Active game surfaces still use it for the map or in-game tabs.
+            if (down && c === 9 && Module._CanityUiFlags && (Module._CanityUiFlags() & 32)) return;
             if(c>=0 && c<256){
-                if(down && !Module._keys[c])Module._keyPulses[c]=1;
-                Module._keys[c]=down?1:0;
+                if (c >= 16 && c <= 18 && (e.location === 1 || e.location === 2)) {
+                    var left = 160 + (c - 16) * 2;
+                    setVirtualKey(left + e.location - 1, down);
+                    down = Module._keys[left] || Module._keys[left+1];
+                }
+                setVirtualKey(c, down);
             }
             /* 方向键/空格会滚动页面，游戏里必须吃掉 */
             if (down && (c === 32 || c === 33 || c === 34 || (c >= 37 && c <= 40) || c === 9)) e.preventDefault();
         }
         window.addEventListener('keydown', function (e) { setKey(e, true); }, false);
         window.addEventListener('keyup', function (e) { setKey(e, false); }, false);
-        window.addEventListener('keydown', function(e){if(!e.isComposing && !e.repeat && e.key.length===1 && Module._HelpBookText)Module._HelpBookText(e.key.codePointAt(0));});
-        window.addEventListener('compositionend', function(e){if(Module._HelpBookText)for(var ch of e.data)Module._HelpBookText(ch.codePointAt(0));});
+        window.addEventListener('keydown', function(e){if(!browserControl(e) && !e.isComposing && !e.repeat && e.key.length===1 && Module._HelpBookText)Module._HelpBookText(e.key.codePointAt(0));});
+        window.addEventListener('compositionend', function(e){if(!browserControl(e) && Module._HelpBookText)for(var ch of e.data)Module._HelpBookText(ch.codePointAt(0));});
         window.addEventListener('blur', function () {
             if (Module._keys) Module._keys.fill(0);
             if(Module._keyPulses)Module._keyPulses.fill(0);
@@ -100,6 +116,7 @@ EM_JS(void, js_plat_init, (void), {
            浏览器里没有 WM_MOUSEWHEEL，这里自己收 wheel 事件，
            累加成一个"待处理滚轮量"，由主循环交给 CanityMouseWheel。 */
         cv.addEventListener('wheel', function (e) {
+            if (e.deltaY === 0) return; // Horizontal gestures do not zoom the skill tree.
             Module._pendingWheel = (Module._pendingWheel || 0) +
                                    (e.deltaY < 0 ? 120 : -120);
             var p = toRender(e);

@@ -172,12 +172,14 @@
 #treeZoom button{width:44px;height:40px;background:#102432eF;color:#e6f5ff;border:1px solid #7bc9e8;border-radius:5px;font-size:25px;touch-action:none}
 #saveToggle{display:none;position:fixed;left:80px;top:4px;z-index:111;background:#142334;color:#daeaf5;border:1px solid #72accc;min-height:28px}
 #entry{z-index:112}#saveSlotChoice{max-width:90px;background:#122334;color:white;min-height:30px}
+#saveFeedback{position:fixed;bottom:calc(70px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);z-index:113;max-width:80vw;background:#101824;color:#ffe18a;border:1px solid #a78943;border-radius:5px;padding:8px 12px;pointer-events:none;text-align:center}
+#saveFeedback:empty{opacity:0}
 @media(pointer:coarse){#saveToggle{display:block}#entry.saveopen{display:flex;left:5px;right:auto;bottom:55px;gap:4px;background:#091320;flex-wrap:wrap;max-width:90vw}}
 body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{display:flex}
 </style>
 </head>
 <body>
-<div id="stage"><canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas></div>
+<div id="stage"><canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas></div>
 
 <div id="boot">
   <h1>CANITY</h1>
@@ -226,6 +228,7 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
          style="display:none">
 </div>
 
+<div id="saveFeedback" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="screenTools"><button id="fullscreenBtn" type="button">全屏 / 窗口</button><button id="mapClose" data-act="MAP" type="button" style="display:none">收起地图</button></div>
 <div id="treeZoom" aria-label="技能树缩放"><button data-tree-zoom="1">+</button><button data-tree-zoom="-1">−</button></div>
 <div id="menuNav" aria-label="菜单导航">
@@ -341,9 +344,18 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
       if (el) { el.textContent = msg; el.style.color = '#e8c040'; }
     }
 
+    var exportFeedbackTimer;
+    function showExportFeedback(msg) {
+      var el = document.getElementById('saveFeedback');
+      if (!el) return;
+      clearTimeout(exportFeedbackTimer);
+      el.textContent=msg;
+      exportFeedbackTimer=setTimeout(function(){el.textContent='';},3500);
+    }
+
     if (eBtn) eBtn.addEventListener('click', function () {
       var b = exportBytes();
-      if (!b) { toast('还没有存档可导出'); return; }
+      if (!b) { showExportFeedback('还没有存档可导出'); return; }
       var blob = new Blob([b], { type: 'application/octet-stream' });
       var a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
@@ -351,7 +363,7 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
       document.body.appendChild(a);
       a.click();
       setTimeout(function () { document.body.removeChild(a); }, 200);
-      toast('已导出当前选择的存档');
+      showExportFeedback('已导出当前选择的存档');
     });
 
     if (iBtn && file) {
@@ -444,8 +456,8 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
      *    用户实测「摇电没有用」就是这个。
      * ================================================================== */
     Module._held = Module._held || {};
-    function key(vk, on) {
-      if (!Module._keys) return;
+    function key(vk, on, immediateRelease) {
+      if (!Module._keys || vk <= 0 || vk >= 256) return;
       if (on) {
         Module._held[vk] = 1;
         if(!Module._keys[vk] && Module._keyPulses)Module._keyPulses[vk]=1;
@@ -453,6 +465,10 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
       } else {
         Module._held[vk] = 0;
         clearTimeout(Module['_kt' + vk]);
+        if (immediateRelease) {
+          Module._keys[vk]=0;
+          return;
+        }
         Module['_kt' + vk] = setTimeout(function () {
           if (!Module._held[vk]) Module._keys[vk] = 0;
         }, 90);
@@ -502,8 +518,9 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
     var moveId = null, originX = 0, originY = 0;
     var STICK_R = 46,lastMoveX=0,lastMoveY=0;
 
+    var moveKeys = {};
     function clearMove() {
-      key(87, 0); key(83, 0); key(65, 0); key(68, 0);
+      for(var direction in moveKeys) if(moveState[direction])key(moveKeys[direction],0,true);
       moveState.up = moveState.down = moveState.left = moveState.right = 0;
     }
     /* 2026-11-06（用户实测：**移动一卡一卡**）
@@ -513,7 +530,7 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
     var moveState = { up: 0, down: 0, left: 0, right: 0 };
     function setMove(vk, cur, next) {
       if(cur===next && !!Module._keys[vk]===!!next)return cur;
-      key(vk, next ? 1 : 0);
+      key(vk, next ? 1 : 0, true);
       return next;
     }
     function axis(pos, neg, d) {
@@ -533,10 +550,10 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
       if (dx < -14) left = 1; else if (dx > -7) left = 0; else left = moveState.left;
       if (dx > 14) right = 1; else if (dx < 7) right = 0; else right = moveState.right;
 
-      moveState.up    = setMove(87, moveState.up, up);
-      moveState.down  = setMove(83, moveState.down, down);
-      moveState.left  = setMove(65, moveState.left, left);
-      moveState.right = setMove(68, moveState.right, right);
+      moveState.up    = setMove(moveKeys.up, moveState.up, up);
+      moveState.down  = setMove(moveKeys.down, moveState.down, down);
+      moveState.left  = setMove(moveKeys.left, moveState.left, left);
+      moveState.right = setMove(moveKeys.right, moveState.right, right);
     }
     function moveStickKnob(dx, dy) {
       if (!knob) return;
@@ -550,6 +567,8 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
         if(moveId!==null)return;
         var t = e.changedTouches[0];
         moveId = t.identifier;
+        moveKeys = {up:resolveName('MOVE_FWD'),down:resolveName('MOVE_BACK'),
+                    left:resolveName('MOVE_LEFT'),right:resolveName('MOVE_RIGHT')};
         originX = t.clientX; originY = t.clientY;
         if (stickEl) {
           stickEl.style.left = originX + 'px';
@@ -603,8 +622,8 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
     // 问不到绑定（-1）就把按钮隐藏 —— 宁可少一个键，
     // 也不要让它指向一个错的键，那比没有更糟。
     // ==================================================================
-    function resolveAct(b) {
-      var name = b.getAttribute('data-act');
+    function resolveAct(b) { return resolveName(b.getAttribute('data-act')); }
+    function resolveName(name) {
       if (!name) return -1;
       try {
         if (Module._CanityActionVk) {
@@ -786,7 +805,11 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
     function fullElement(){return document.fullscreenElement || document.webkitFullscreenElement || document.webkitCurrentFullScreenElement;}
     function fullLabel(){fullscreen.textContent=fullElement()?'退出全屏':'进入全屏';}
     fullLabel();
-    function done(){clearInput();fullLabel();if(Module._measure)Module._measure();}
+    function done(){
+      clearInput();fullLabel();if(Module._measure)Module._measure();
+      // In a live run, clicking fullscreen must not strand controls on its button.
+      if(document.activeElement===fullscreen && Module._CanityUiFlags && (Module._CanityUiFlags()&1))cv.focus();
+    }
     fullscreen.addEventListener('click',function(){
       var doc=document,host=document.documentElement;
       try {

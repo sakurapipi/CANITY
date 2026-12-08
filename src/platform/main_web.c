@@ -54,6 +54,22 @@ static int    s_booted = 0;
 EM_JS(int, js_menu_command, (void), {
     return Module._menuQueue && Module._menuQueue.length ? Module._menuQueue.shift() : 0;
 });
+/* Browser modifier events carry both a side and the Win32-compatible
+   aggregate. In the binding dialog prefer the real side; in gameplay do
+   not dispatch an otherwise unused alias as an extra button press. */
+static int WebDispatchInputKey(int vk) {
+    if (vk >= VK_SHIFT && vk <= VK_MENU && currentState==STATE_SETTINGS && rebindingAct>=0) {
+        const int left=VK_LSHIFT+(vk-VK_SHIFT)*2;
+        if (PlatKeyDown(left) || PlatKeyDown(left+1)) return 0;
+    }
+    if (vk >= VK_LSHIFT && vk <= VK_RMENU) {
+        if (currentState==STATE_SETTINGS && rebindingAct>=0) return 1;
+        for (int action=0;action<ACT_COUNT;action++) if (g_bindings[action]==vk) return 1;
+        return 0;
+    }
+    return 1;
+}
+
 static void WebFrame(void) {
     double now = PlatNow();
     double dt = now - s_prev;
@@ -180,7 +196,7 @@ static void WebFrame(void) {
         static int prevKey[256];
         for (int vk = 1; vk < 256; vk++) {
             int down = PlatKeyDown(vk);
-            if (down && !prevKey[vk]) CanityKeyDown(vk, 0);
+            if (down && !prevKey[vk] && WebDispatchInputKey(vk)) CanityKeyDown(vk, 0);
             if (!down && prevKey[vk]) CanityKeyUp(vk);
             prevKey[vk] = down;
         }
@@ -491,7 +507,7 @@ int main(void) {
     return 0;
 }
 
-EMSCRIPTEN_KEEPALIVE int CanityUiFlags(void){return (currentState==STATE_PLAYING && !calibActive && !lockActive && !exitChoiceOpen && !TacticalPanelOpen() && !(isMapOpen && mapFullScreen)?1:0)|(calibActive?2:0)|(hiddenIn>=0?4:0)|((currentState==STATE_HUB || (currentState==STATE_SAFEHOUSE && shopPage==SHP_TREE))?8:0)|(currentState==STATE_PLAYING && RoomThemeGuideVisible()?16:0);}
+EMSCRIPTEN_KEEPALIVE int CanityUiFlags(void){return (currentState==STATE_PLAYING && !calibActive && !lockActive && !exitChoiceOpen && !TacticalPanelOpen() && !(isMapOpen && mapFullScreen)?1:0)|(calibActive?2:0)|(hiddenIn>=0?4:0)|((currentState==STATE_HUB || (currentState==STATE_SAFEHOUSE && shopPage==SHP_TREE))?8:0)|(currentState==STATE_PLAYING && RoomThemeGuideVisible()?16:0)|((currentState==STATE_MAIN_MENU || currentState==STATE_PAUSED) && !LoopRunReplacementPending()?32:0);}
 EMSCRIPTEN_KEEPALIVE void CanityWebPointer(int phase,int x,int y){
     if(phase==0)CanityPointerDown(x,y);else if(phase==1)CanityPointerMove(x,y);else if(phase==2)CanityPointerUp(x,y);else CanityPointerCancel();
 }

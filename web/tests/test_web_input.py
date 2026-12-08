@@ -1,0 +1,238 @@
+"""Headless loopback regression for Web gameplay input and browser controls."""
+import argparse
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import json
+import os
+from threading import Thread
+
+from playwright.sync_api import sync_playwright
+
+
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+
+def fresh(browser, base, touch=False):
+    ctx = browser.new_context(viewport={"width": 960, "height": 540}, is_mobile=touch,
+                              has_touch=touch, service_workers="block")
+    ctx.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base)
+              else route.abort())
+    page = ctx.new_page()
+    page.goto(base + ("?touch=1" if touch else ""))
+    page.wait_for_function("window.__canityReady && Module._CanityProbeState()===0", timeout=15000)
+    page.wait_for_timeout(240)
+    return ctx, page
+
+
+def press(page, key):
+    page.keyboard.down(key)
+    page.wait_for_timeout(90)
+    page.keyboard.up(key)
+    page.wait_for_timeout(145)
+
+
+def state(page):
+    return page.evaluate("Module._CanityProbeState()")
+
+
+def probe(page, field):
+    return page.evaluate("(field)=>Module._CanityWebInputState(field)", field)
+
+
+def resolve_binding(page, name):
+    return page.evaluate("""name=>{
+        const p=Module._malloc(name.length+1);
+        try { Module.stringToUTF8(name,p,name.length+1);return Module._CanityActionVk(p); }
+        finally { Module._free(p); }
+    }""", name)
+
+
+def open_movement_settings(page):
+    for k in ("3","7","ArrowUp","ArrowUp","Enter"):
+        press(page,k)
+    assert state(page)==3, (state(page),page.evaluate("Module._CanityProbeMenu()"))
+    for k in ("ArrowDown","Enter","Enter","Enter"):
+        press(page,k)
+
+
+def keyboard_html_focus(ctx, page):
+    before = page.evaluate("document.activeElement.tagName")
+    visited = []
+    opened = False
+    for _ in range(14):
+        press(page, "Tab")
+        after = page.evaluate("({tag:document.activeElement.tagName,id:document.activeElement.id})")
+        visited.append(after["id"] or after["tag"])
+        if after["id"]=="fullscreenBtn":
+            press(page,"Space")
+            opened=page.evaluate("!!document.fullscreenElement")
+            break
+    still_menu=state(page)==0
+    # An ordinary new page keeps game Tab (held small map) distinct from toolbar navigation.
+    game=ctx.new_page()
+    game.goto(page.url)
+    game.wait_for_function("window.__canityReady && Module._CanityProbeState()===0")
+    game.wait_for_timeout(200)
+    press(game,"Enter");press(game,"Enter")
+    assert state(game)==1,state(game)
+    game.keyboard.down("Tab")
+    game.wait_for_timeout(150)
+    held=probe(game,0)
+    game.keyboard.up("Tab")
+    game.wait_for_timeout(150)
+    released=probe(game,0)
+    game.locator("#fullscreenBtn").click()
+    game.wait_for_function("!!document.fullscreenElement")
+    captured_focus=game.evaluate("document.activeElement.id")
+    press(game,"m")
+    game_map=probe(game,0)
+    return {"pass":"saveSlotChoice" in visited and opened and still_menu and held==1 and released==0 and game_map==3,
+            "before":before,"visited":visited,"opened":opened,"still_menu":still_menu,
+            "game_tab":[held,released],"game_fullscreen_focus":captured_focus,"game_map":game_map}
+
+
+def horizontal_wheel_zoom(ctx, page):
+    press(page,"3")
+    press(page,"5")
+    page.wait_for_function("Module._CanityProbeState()===5", timeout=5000)
+    page.mouse.move(475,280)
+    for _ in range(3):
+        page.mouse.wheel(0,-120)
+        page.wait_for_timeout(120)
+    initial = probe(page,3)
+    page.mouse.wheel(120,0)
+    page.wait_for_timeout(180)
+    horizontal = probe(page,3)
+    page.mouse.wheel(0,-120)
+    page.wait_for_timeout(180)
+    vertical = probe(page,3)
+    return {"pass": horizontal==initial and vertical>horizontal, "initial": initial,
+            "horizontal": horizontal, "vertical": vertical}
+
+
+def side_specific_modifiers(ctx, page):
+    required = {"ShiftLeft":160, "ShiftRight":161, "ControlLeft":162,
+                "ControlRight":163, "AltLeft":164, "AltRight":165}
+    page.evaluate("""window.observed=[];window.addEventListener('keydown',
+        e=>window.observed.push([e.code,e.location,e.keyCode]));""")
+    seen = {}
+    for name in required:
+        page.keyboard.down(name)
+        page.wait_for_timeout(150)
+        seen[name] = page.evaluate("""({event:observed.at(-1),
+            vk:[16,17,18,160,161,162,163,164,165].filter(x=>Module._keys[x])})""")
+        page.keyboard.up(name)
+        page.wait_for_timeout(100)
+    page.keyboard.down("ShiftLeft")
+    page.keyboard.down("ShiftRight")
+    page.keyboard.up("ShiftLeft")
+    page.wait_for_timeout(100)
+    generic_held = page.evaluate("!!Module._keys[16]")
+    page.keyboard.up("ShiftRight")
+    generic_released = page.evaluate("!Module._keys[16]")
+    open_movement_settings(page)
+    press(page,"ControlRight")
+    rebound = resolve_binding(page,"MOVE_FWD")
+    return {"pass": all(v in seen[k]["vk"] for k,v in required.items())
+                    and generic_held and generic_released and rebound==163,
+            "seen": seen, "generic_held":generic_held, "generic_released":generic_released,
+            "rebound":rebound}
+
+
+def empty_export_visible(ctx, page):
+    page.locator("#savExport").click()
+    observation = page.evaluate("""() => {
+        const boot=document.getElementById('boot'), el=document.getElementById('status');
+        const status=[...document.querySelectorAll('[role=status],[role=alert]')]
+            .find(x=>x.textContent.trim()&&Number(getComputedStyle(x).opacity)>0);
+        return {message:el.textContent,opacity:getComputedStyle(boot).opacity,
+                visibleStatus:status?.textContent||null};
+    }""")
+    return {"pass": bool(observation["visibleStatus"]) or float(observation["opacity"])>0,
+            "observation": observation}
+
+
+def drag_move(ctx,page):
+    client=ctx.new_cdp_session(page)
+    for kind,y in [("touchStart",360),("touchMove",295)]:
+        client.send("Input.dispatchTouchEvent",{"type":kind,"touchPoints":[{"x":155,"y":y,"id":1}]})
+    page.wait_for_timeout(150)
+    return client
+
+
+def touch_lift_stop(ctx, page):
+    press(page,"Enter")
+    press(page,"Enter")
+    page.wait_for_function("Module._CanityProbeState()===1",timeout=5000)
+    client = drag_move(ctx,page)
+    active = page.evaluate("Module._CanityProbeGameKey(87)&1")
+    page.evaluate("""window.lift=null;
+        document.getElementById('movezone').addEventListener('touchend',
+        ()=>window.lift={t:performance.now(),js:Module._keys[87],updates:Module._CanityProbeUpdates()});
+    """)
+    client.send("Input.dispatchTouchEvent",{"type":"touchEnd","touchPoints":[]})
+    page.wait_for_function("window.lift && Module._CanityProbeUpdates()>window.lift.updates",timeout=1200)
+    observation = page.evaluate("({lift,elapsed:performance.now()-lift.t,afterStep:Module._CanityProbeGameKey(87)&1})")
+    return {"pass":active==1 and observation["lift"]["js"]==0 and observation["afterStep"]==0,
+            "active":active, "observation":observation}
+
+
+def touch_forward_binding(ctx, page):
+    open_movement_settings(page)
+    press(page,"y")
+    forward = resolve_binding(page,"MOVE_FWD")
+    assert forward==89, forward
+    for _ in range(3):
+        press(page,"Escape")
+    press(page,"b")
+    page.wait_for_function("Module._CanityProbeState()===1",timeout=5000)
+    client = drag_move(ctx,page)
+    sample = page.evaluate("({old:Module._CanityProbeGameKey(87)&1,bound:Module._CanityProbeGameKey(89)&1})")
+    client.send("Input.dispatchTouchEvent",{"type":"touchEnd","touchPoints":[]})
+    return {"pass":sample["bound"]==1 and sample["old"]==0,"bound":forward,"sample":sample}
+
+
+CASES=(keyboard_html_focus,horizontal_wheel_zoom,side_specific_modifiers,
+       empty_export_visible,touch_lift_stop,touch_forward_binding)
+
+
+def main():
+    ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("dist", type=Path)
+    ap.add_argument("--only", action="append")
+    executable=Path(os.getenv("ProgramFiles(x86)", "C:/Program Files (x86)"))/"Microsoft/Edge/Application/msedge.exe"
+    ap.add_argument("--browser", default=os.getenv("CANITY_TEST_BROWSER") or (str(executable) if executable.is_file() else None))
+    args=ap.parse_args()
+    assert (args.dist/"index.wasm").is_file(), "Build the Web target before running this test."
+    handler=partial(QuietHandler,directory=str(args.dist.resolve()))
+    with ThreadingHTTPServer(("127.0.0.1",0),handler) as server:
+        Thread(target=server.serve_forever,daemon=True).start()
+        base=f"http://127.0.0.1:{server.server_port}/"
+        failed=False
+        try:
+            with sync_playwright() as pw:
+                browser=pw.chromium.launch(executable_path=args.browser,headless=True,
+                        args=["--disable-background-networking","--disable-component-update"])
+                for case in CASES:
+                    if args.only and case.__name__ not in args.only:
+                        continue
+                    ctx,page=fresh(browser,base,case.__name__.startswith("touch_"))
+                    try:
+                        result=case(ctx,page)
+                    except Exception as exc:
+                        result={"pass":False,"error":str(exc)}
+                    finally:
+                        ctx.close()
+                    failed |= not result["pass"]
+                    print(case.__name__,json.dumps(result,ensure_ascii=False),flush=True)
+                browser.close()
+        finally:
+            server.shutdown()
+    return int(failed)
+
+
+if __name__=="__main__":
+    raise SystemExit(main())
