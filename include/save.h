@@ -73,6 +73,8 @@ int SaveChunkSchemaSupported(unsigned short id,unsigned short schema);
 /* Immutable, verified snapshots. Existing different bytes are never replaced. */
 int SaveBackendKeepSnapshot(const char* base, const char* kind, const void* data,
                              size_t length, char* savedPath, size_t pathCapacity);
+int SaveBackendReadSlotChoice(double *stamp);
+int SaveBackendWriteSlotChoice(int slot);
 int SaveBackendRecoverDelete(int slot);
 int SaveBackendDeleteSlot(int slot);
 int SaveBackendCloudBlocked(int slot);
@@ -400,6 +402,7 @@ void DeleteSave(void);
 
 int SaveAwardTrainingGraduation(void);
 int SaveUnlockRole(int role);
+int SaveHubSkills(void);
 /* 2026-11-16：存档诊断（只读记录，写入 canity_save.log）。 */
 void SaveDiag(const char* fmt, ...);
 /* Actual diagnostics destination, or empty when no writable sink was found. */

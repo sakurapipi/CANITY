@@ -49,6 +49,41 @@ long SaveBackendRead(const char* path, void* buf, size_t cap) {
     return (long)PlatReadFilePath(path, buf, (int)cap);
 }
 
+/* Profile selection is local preference, deliberately outside every v47 save.
+   Its time competes with existing candidates so a newer external restore still
+   works, and the preference never rewrites any profile or cloud metadata. */
+#define SLOT_CHOICE_MAGIC 0x43534c31u
+static int SlotChoicePath(int candidate,char *path,size_t cap) {
+    char base[MAX_PATH];
+    SavePathForSlot(candidate,0,base,sizeof base);
+    if(!base[0])return 0;
+    int n=snprintf(path,cap,"%s.selected-slot",base);
+    return n>0 && n<MAX_PATH && (size_t)n<cap;
+}
+int SaveBackendReadSlotChoice(double *stamp) {
+    if(!stamp)return -1;
+    int selected=-1;*stamp=0;
+    for(int i=0;i<SAVE_CAND_COUNT;i++){
+        char path[MAX_PATH+24];unsigned value[2];unsigned char bytes[sizeof value+1];
+        if(!SlotChoicePath(i,path,sizeof path))continue;
+        double time=PlatFileTime(path);
+        if(time<=*stamp || SaveBackendRead(path,bytes,sizeof bytes)!=(long)sizeof value)continue;
+        memcpy(value,bytes,sizeof value);
+        if(value[0]!=SLOT_CHOICE_MAGIC || value[1]>=SAVE_SLOTS)continue;
+        selected=(int)value[1];*stamp=time;
+    }
+    return selected;
+}
+int SaveBackendWriteSlotChoice(int slot) {
+    if((unsigned)slot>=SAVE_SLOTS)return 0;
+    const unsigned value[2]={SLOT_CHOICE_MAGIC,(unsigned)slot};
+    for(int i=0;i<SAVE_CAND_COUNT;i++){
+        char path[MAX_PATH+24];
+        if(SlotChoicePath(i,path,sizeof path) && !SaveBackendWrite(path,value,sizeof value))return 1;
+    }
+    return 0;
+}
+
 /* ================================================================== */
 /* 云同步                                                              */
 /* ================================================================== */
@@ -251,12 +286,13 @@ static void CloudRestoreNew(int slot, const char* path, void* data, int* first) 
     CloudRecordError(first, path, error);
 }
 void SaveBackendSyncAll(void) {
+#ifndef SAVE_BACKEND_TEST
+    /* Local preview boot's LoadSettings owns scoped journal recovery. */
+    return;
+#endif
     int first = 0;
     for (int slot = 0; slot < SAVE_SLOTS; slot++)
         CloudRecordError(&first, "delete-journal", SaveBackendRecoverDelete(slot));
-#ifndef SAVE_BACKEND_TEST
-    if (first) {g_saveState=2;g_saveError=first;} return;
-#endif
     if (!SteamZoneReady()) {
         if (first) { g_saveState = 2; g_saveError = first; }
         return;

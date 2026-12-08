@@ -1291,12 +1291,22 @@ void ActivateHubRow(void) {
     /* v2.8：HUB 只剩技能树一页（基础属性升级已折进节点），节点式操作，
        Esc 回主菜单。原来那套"6 行升级 + Back 行"的分支整段删掉了。 */
     if (hubSelection < 0 || hubSelection >= SKILL_COUNT) return;
+    const int oldRank=skillRank[hubSelection],oldKeystone=activeKeystone;
+    const WalletBankCredit wallet=WalletGrantBankCredit(0);
+    P20LedgerState ledger;EconomyStateExport(&ledger);
+    int start=0,base=0,seal=0,rate=0;
+    const int receipt=EconomyReceiptGet(&start,&base,&seal,&rate);
     int ok = 0;
     if (SkillCanBuy(hubSelection))            ok = SkillBuy(hubSelection);
     else if (SkillSwitchable(hubSelection))   ok = SkillSwitchKeystone(hubSelection);
     if (ok) {
-        PlaySfx(SFX_POWER, 0.8f);
-        SaveGame();
+        if(SaveHubSkills()) PlaySfx(SFX_POWER, 0.8f);
+        else{
+            skillRank[hubSelection]=oldRank;activeKeystone=oldKeystone;
+            WalletRollbackBankCredit(wallet);
+            EconomyStateImport(&ledger);EconomyReceiptSet(receipt,start,base,seal,rate);
+            pickupMsg=Tr("PURCHASE NOT SAVED. TRY AGAIN.","购买未保存，请重试。");pickupMsgTimer=3;
+        }
     } else {
         /* ============================================================
          * 修：**买不了的时候完全没反馈**

@@ -700,7 +700,8 @@ static void CopyDisplaySettings(SaveBlob* s) {
 
 /* 训练场里 SaveGame 会整份跳过；但设置是在训练场里改的也得存。
    把当前存档读出来（没有就新建一份空档），只覆盖设置字段。 */
-static void SaveProfileAndSettings(int saveBank) {
+static void CaptureSkillRanks(SaveBlob* blob);
+static void SaveProfileAndSettings(int saveBank,int saveSkills) {
     SaveBlob tmp = g_save;
     if (tmp.magic != SAVE_MAGIC || tmp.version != SAVE_VERSION ||
         tmp.saveSlot != g_saveSlot) {
@@ -719,6 +720,7 @@ static void SaveProfileAndSettings(int saveBank) {
     /* 训练场不写进度，但「通关过」和「无尽已解锁」是跨局记录，
        不能被一次只写设置的存档覆盖掉。 */
     tmp.gameClearedSave = gameCleared;
+    if(saveSkills){CaptureSkillRanks(&tmp);tmp.activeKeystone=activeKeystone;}
 
     char p[MAX_PATH];
     for (int i = 0; i < SAVE_CAND_COUNT; i++) {
@@ -744,7 +746,8 @@ static void SaveProfileAndSettings(int saveBank) {
     SaveDiag("SETTINGS FAILED all %d candidates", (int)SAVE_CAND_COUNT);
     g_saveState = 2;
 }
-static void SaveSettingsOnly(void) { SaveProfileAndSettings(0); }
+static void SaveSettingsOnly(void) { SaveProfileAndSettings(0,0); }
+int SaveHubSkills(void) { SaveProfileAndSettings(1,1); return g_saveState==1; }
 
 int SaveRetiredStoryPending(void) { return retiredStoryPending; }
 const char* SaveRetiredStoryArchiveName(void) {
@@ -781,14 +784,14 @@ typedef char save_skill_regions_check[(sizeof(g_save.skillRank)/sizeof(int) == 2
     sizeof(g_save.metaExpansionRanks)/sizeof(int) == 4 && sizeof(g_save.commonSkillRanks)/sizeof(int) >= SKILL_COUNT-45) ? 1 : -1];
 typedef char save_bestiary_regions_check[(sizeof(g_save.bestiaryKnowledge)/sizeof(int) == BESTIARY_LEGACY_VALUES &&
     sizeof(g_save.bestiaryExtraKnowledge)/sizeof(int) == BESTIARY_EXTRA_VALUES) ? 1 : -1];
-static void CaptureSkillRanks(void) {
+static void CaptureSkillRanks(SaveBlob* blob) {
     for (int id = 0; id < SKILL_COUNT; id++) {
         int rank = SkillClampRank(id, skillRank[id]);
-        if (id < 26) g_save.skillRank[id] = rank;
-        else if (id < 30) g_save.extraSkillRanks[id-26] = rank;
-        else if(id<41)g_save.archetypeRanks[id-30] = rank;
-        else if(id<45)g_save.metaExpansionRanks[id-41]=rank;
-        else g_save.commonSkillRanks[id-45]=rank;
+        if (id < 26) blob->skillRank[id] = rank;
+        else if (id < 30) blob->extraSkillRanks[id-26] = rank;
+        else if(id<41)blob->archetypeRanks[id-30] = rank;
+        else if(id<45)blob->metaExpansionRanks[id-41]=rank;
+        else blob->commonSkillRanks[id-45]=rank;
     }
 }
 static void RestoreSkillRanks(void) {
@@ -1029,7 +1032,7 @@ static void CaptureSaveProgress(void) {
     g_save.curWeapon = curWeapon;
     g_save.runUltimate = runUltimate;
 
-    CaptureSkillRanks();
+    CaptureSkillRanks(&g_save);
     g_save.cores = cores;
     g_save.activeKeystone = activeKeystone;
     g_save.bestMainScore = bestMainScore;
@@ -1385,7 +1388,7 @@ void SaveGame(void) {
         g_save.protocolProfileSave=protocolProfile;
         g_save.cores=cores; g_save.activeKeystone=activeKeystone;
         g_save.gameClearedSave=gameCleared;
-        CaptureSkillRanks();
+        CaptureSkillRanks(&g_save);
         BestiarySave(g_save.bestiaryKnowledge); BestiarySaveExtra(g_save.bestiaryExtraKnowledge);
         g_save.seenMonsters=bestiarySeen;
         for (int i=0;i<ACH_COUNT;i++) {
@@ -1453,12 +1456,13 @@ static int SaveBackupProtectedWithValidPrimary(int status) {
     return status != SAVE_ERR_DUP_CHUNK && SaveStatusProtected(status);
 }
 
-static int FindNewestSaveSlot(void) {
+static int FindNewestSaveSlot(const int recovery[SAVE_SLOTS]) {
     int oldSlot = g_saveSlot;
-    int bestSlot = -1;
     double bestTime = 0.0;
-
+    int bestSlot = SaveBackendReadSlotChoice(&bestTime);
+    if (bestSlot >= 0 && recovery[bestSlot]) { bestSlot = -1; bestTime = 0.0; }
     for (int slot = 0; slot < SAVE_SLOTS; slot++) {
+        if (recovery[slot]) continue;
         g_saveSlot = slot;
         for (int i = 0; i < SAVE_CAND_COUNT; i++) {
             char p[MAX_PATH];
@@ -1528,7 +1532,6 @@ static void RestoreBankFromSave(void) {
 typedef char container_must_be_40[(sizeof(Container) == 40) ? 1 : -1];
 typedef char map_must_be_at_least_24[((MAP_WIDTH >= 24) && (MAP_HEIGHT >= 24)) ? 1 : -1];
 
-
 typedef struct {
     size_t fileSize;
     int hasMusicField, hasDynamicResField, hasGameClearedField;
@@ -1542,13 +1545,12 @@ static int ReadSettingsCandidate(LoadedSaveInfo* info) {
     retiredStoryArchive[0]=0;
     s_saveReadOnly=0;
     g_saveState=g_saveError=0;
-    for (int slot = 0; slot < SAVE_SLOTS; slot++) {
-        int error = SaveBackendRecoverDelete(slot);
-        if (error) { g_saveState = 2; g_saveError = error; s_saveReadOnly = 1; return 0; }
-    }
+    int recovery[SAVE_SLOTS];
+    for(int slot=0;slot<SAVE_SLOTS;slot++) recovery[slot]=SaveBackendRecoverDelete(slot);
+    memset(&g_save,0,sizeof(g_save));SaveCarryDirectoryClear(&s_carry);
+    if(forcedSaveSlot>=0)g_saveSlot=forcedSaveSlot;else FindNewestSaveSlot(recovery);
+    if(recovery[g_saveSlot]){g_saveState=2;g_saveError=recovery[g_saveSlot];s_saveReadOnly=1;return 0;}
     char p[MAX_PATH],best[MAX_PATH]={0};double newest=-1;int unreadable=0;
-    memset(&g_save,0,sizeof(g_save));
-    if(forcedSaveSlot>=0)g_saveSlot=forcedSaveSlot;else FindNewestSaveSlot();
     for(int i=0;i<SAVE_CAND_COUNT;i++){
         SavePathCand(i,p,sizeof(p));
         int primaryStatus=0;
@@ -1963,7 +1965,6 @@ static void RestoreLoadedProgress(const LoadedSaveInfo* info) {
         gameCleared = (g_achievements[1].unlocked != 0);
     }
 
-
     /* v37：幽灵流派 30..33 */
     SkillInitOnce();
     RestoreSkillRanks();
@@ -2011,11 +2012,12 @@ int SaveSelectSlot(int slot){
     LoadedSaveInfo info;memset(&info,0,sizeof(info));
     int found=ReadSettingsCandidate(&info);
     if(found && !MigrateSettingsCandidate(&info))found=-1;
-    if(!found && g_saveError==SAVE_ERR_DUP_CHUNK)found=-1;
+    if(!found && g_saveState==2)found=-1;
     if(!found){
         for(int i=0;i<SAVE_CAND_COUNT;i++){char path[MAX_PATH];SavePathCand(i,path,sizeof(path));if(PlatFileTime(path)>0)found=-1;}
     }
     if(found<0){g_saveSlot=previous;forcedSaveSlot=previous;LoadSettings();forcedSaveSlot=-1;return 0;}
+    if(!SaveBackendWriteSlotChoice(slot))SaveDiag("PROFILE SLOT selection saved in session only: slot=%d",slot);
     if(!found){
         memset(&g_save,0,sizeof(g_save));g_save.magic=SAVE_MAGIC;g_save.version=SAVE_VERSION;g_save.gameVersion=CANITY_VERSION_NUM;
         CopyDisplaySettings(&g_save);g_save.difficultyPlus1=difficulty+1;
@@ -2574,7 +2576,7 @@ int SaveUnlockRole(int role) {
     if(freeReward)protocolProfile.endings|=PROTOCOL_STORY_ROLE_CLAIMED;
     protocolProfile.unlocked|=1u<<role;
     ProtocolSelectRole(role);
-    SaveProfileAndSettings(1);
+    SaveProfileAndSettings(1,0);
     if(g_saveState==1)return 1;
     protocolProfile=before;
     bankGold=bankBefore;

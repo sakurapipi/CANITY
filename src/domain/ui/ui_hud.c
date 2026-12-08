@@ -83,9 +83,13 @@ static HudBarLayout HudBuildBarLayout(void) {
     /* v1.9：两行标签原来固定差 UIS(22)，而一行文字就有 30 逻辑像素高，
        于是 LIGHT 和 RUN 叠在一起（截图里能看到两个词压成一团）。
        现在行距 = 实际文字高度 + 一点间隙，任何窗口尺寸都不会重叠。 */
-    int rowGap = TextHeightWin() + UIS(8);
-    int y1 = winH - UIS(60) - rowGap;
-    int y2 = y1 + rowGap;
+    /* Glyphs are painted in render pixels, while these rows use window coordinates. */
+    const int fbH=renderH>0?renderH:winH>0?winH:1;
+    const int lineH=(TextHeightWin()*winH+fbH-1)/fbH;
+    const int rowGap=lineH+UIS(8);
+    const int bottomBand=rowGap+lineH;
+    const int y2=winH-(bottomBand>UIS(60)?bottomBand:UIS(60));
+    const int y1=y2-rowGap;
 
 
     HudBarLayout layout = { barW, barH, labelX, barX, rowGap, y1, y2 };

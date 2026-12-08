@@ -405,7 +405,9 @@ static void test_low_resolution_text_and_minimap(void) {
     posX=savedX;posY=savedY;InitPixels();UiLayoutBegin();
 }
 
+void TestUiScaledOverlays(void);
 void TestSuite_ui(void) {
+    TestUiScaledOverlays();
     test_low_resolution_text_and_minimap();
     test_medium_map_legend_fits();
     test_thick_hide_copy();

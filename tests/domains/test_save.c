@@ -1410,6 +1410,139 @@ static void test_selected_profile_updates_display(void){
 }
 
 
+static void test_selected_profile_survives_plain_close(void){
+#ifndef CANITY_WEB
+    char chosen[MAX_PATH],other[MAX_PATH],backup[MAX_PATH+16],choice[MAX_PATH+24];
+    static unsigned char before[65536],after[65536];
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;SaveTestClearReadOnly();g_saveSlot=0;
+    SavePathForSlot(0,0,chosen,sizeof chosen);SavePathForSlot(0,2,other,sizeof other);
+    snprintf(backup,sizeof backup,"%s.bak",other);snprintf(choice,sizeof choice,"%s.selected-slot",chosen);
+    CHECK(PlatPathExists(other)==0 && PlatDeletePath(backup)>=0,"older profile fixture has a spare isolated slot");
+    WalletAddBank(30);SaveGame();const int expected=WalletBank();
+    CHECK(g_saveState==1 && SaveSelectSlot(2),"set up second profile through normal save/select");
+    WalletAddBank(expected+73);SaveGame();
+    CHECK(g_saveState==1 && PlatSetFileTime(chosen,PlatFileTime(other)-20)==0,
+          "target existing profile starts older than the outgoing profile");
+    long bytes=SaveBackendRead(chosen,before,sizeof before);
+    CHECK(bytes>0,"read the ordinary target profile before selecting it");
+    int row=-1;
+    for(int i=0;i<SETTING_COUNT;i++)if(settings[i].value==&g_saveSlot){row=i;break;}
+    CHECK(row>=0,"locate Profile Slot in Settings");currentState=STATE_SETTINGS;ApplySetting(row,0);
+    CHECK(g_saveSlot==0 && WalletBank()==expected,"the requested selection takes effect in session");
+    CHECK(SaveBackendRead(chosen,after,sizeof after)==bytes && !memcmp(before,after,(size_t)bytes),
+          "persisting the preference does not rewrite the selected profile's bytes");
+    /* Native shutdown from settings does not run another SaveGame. Cold
+       loading must honor the selection, not the previous slot just flushed. */
+    currentState=STATE_MAIN_MENU;g_saveSlot=0;LoadSettings();
+    CHECK(g_saveSlot==0 && !g_saveError && WalletBank()==expected,
+          "explicit selection survives closing the window before any other save");
+    CHECK(PlatSetFileTime(other,PlatFileTime(chosen)+3600)==0,"simulate intentionally restoring a newer archive");
+    g_saveSlot=0;LoadSettings();CHECK(g_saveSlot==2,"newer externally restored profiles remain discoverable");
+    CHECK(SaveBackendWrite(choice,"bad",3)==0 && PlatSetFileTime(choice,PlatFileTime(other)+60)==0,
+          "make the preference unreadable while leaving genuine profiles valid");
+    g_saveSlot=0;LoadSettings();CHECK(g_saveSlot==2,"invalid preference cannot affect fallback or hide a healthy save");
+    HANDLE locked=CreateFileA(choice,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+    CHECK(locked!=INVALID_HANDLE_VALUE,"ordinary backup has preference record open");
+    const int selected=SaveSelectSlot(0);CloseHandle(locked);
+    CHECK(selected && g_saveSlot==0,"unwritable optional preference never blocks an otherwise valid in-session switch");
+    CHECK(SaveSelectSlot(2) && SaveSelectSlot(0),"restore primary fixture after releasing preference lock");
+    CHECK(PlatDeletePath(other)==0 && PlatDeletePath(backup)>=0 && PlatDeletePath(choice)>=0,
+          "remove isolated alternate and preference fixture");
+#endif
+}
+
+
+static void test_recovery_error_stays_in_its_slot(void) {
+#ifndef CANITY_WEB
+    char active[MAX_PATH],blocked[MAX_PATH],journal[MAX_PATH+32];
+    static unsigned char before[65536],after[65536];
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;SaveTestClearReadOnly();g_saveSlot=0;
+    SavePathForSlot(0,0,active,sizeof active);SavePathForSlot(0,2,blocked,sizeof blocked);
+    char prior[MAX_PATH+16];snprintf(prior,sizeof prior,"%s.bak",blocked);
+    CHECK(PlatPathExists(blocked)==0 && PlatDeletePath(prior)>=0,"journal isolation fixture clears the prior test shadow");
+    CHECK(SaveSelectSlot(2),"journal fixture selects secondary slot");
+    WalletAddBank(245);SaveGame();CHECK(g_saveState==1,"create genuine secondary profile");
+    CHECK(SaveSelectSlot(0),"return to normal primary slot");
+    StartFreshTestRun();SaveGame();ResetRunModeFlags();currentState=STATE_MAIN_MENU;
+    CHECK(g_saveState==1 && SaveHasPendingRun(),"healthy slot zero has saved run");
+    const double activeTime=PlatFileTime(active),otherTime=PlatFileTime(blocked);
+    CHECK(PlatSetFileTime(active,otherTime+20)==0,"healthy slot would win automatic selection");
+    const long n=SaveBackendRead(active,before,sizeof before);
+    CHECK(n>0 && SaveValidateBytes(before,(size_t)n),"healthy source is a valid authored save");
+    HANDLE held=CreateFileA(blocked,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+    CHECK(held!=INVALID_HANDLE_VALUE,"hold secondary profile with ordinary backup-reader sharing");
+    CHECK(SaveBackendDeleteSlot(2)==ERROR_SHARING_VIOLATION,"real delete leaves prepared recovery journal");
+    CloseHandle(held);
+    snprintf(journal,sizeof journal,"%s.delete-journal",blocked);
+    held=CreateFileA(journal,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+    CHECK(held!=INVALID_HANDLE_VALUE,"hold the genuine sidecar while backup software reads");
+    SaveBackendSyncAll();
+    const int startupError=g_saveState==2 ? g_saveError : 0;
+    const int loaded=LoadSettings();
+    CloseHandle(held);
+    CHECK(loaded && g_saveSlot==0 && !g_saveError && !startupError && SaveHasPendingRun(),
+          "secondary journal failure never prevents loading an independent healthy run");
+    CHECK(SaveBackendRead(active,after,sizeof after)==n && !memcmp(before,after,(size_t)n),
+          "isolated recovery cannot change healthy player bytes");
+    held=CreateFileA(journal,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+    CHECK(held!=INVALID_HANDLE_VALUE,"pin the secondary journal again");
+    CHECK(!SaveSelectSlot(2) && g_saveSlot==0,"the affected slot itself remains unavailable and cannot replace the current slot");
+    CloseHandle(held);
+    const int retry=SaveBackendRecoverDelete(2);
+    const int switched=retry==0 ? SaveSelectSlot(2) : 0;
+    if(retry || !switched || WalletBank()!=245)fprintf(stderr,"P35 recovery diagnostics ret=%d selected=%d bank=%d state=%d error=%d pending=%d\n",retry,switched,WalletBank(),g_saveState,g_saveError,SaveHasPendingRun());
+    CHECK(!retry && switched && WalletBank()==245,
+          "closed handle lets the genuine secondary profile recover and switch normally");
+    CHECK(SaveSelectSlot(0),"restore test slot");
+    CHECK(PlatSetFileTime(active,activeTime)==0 && PlatDeletePath(blocked)==0,"reset test-only primary and time");
+    CHECK(PlatDeletePath(prior)>=0,"reset test-only secondary backup");
+#endif
+}
+
+
+#include "plan20_ledger.h"
+static void test_hub_purchase_requires_durable_save(void){
+#ifndef CANITY_WEB
+    char path[MAX_PATH];
+    static unsigned char before[65536],after[65536];
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;SaveTestClearReadOnly();g_saveSlot=0;
+    clear_meta();StartFreshTestRun();SaveGame();ResetRunModeFlags();currentState=STATE_HUB;
+    WalletAddBank(20000);SaveGame();
+    CHECK(g_saveState==1 && SaveHasPendingRun(),"prepare affordable native hub profile with a valid pending run");
+    static SaveBlob saved;memcpy(&saved,SaveTestBlob(),sizeof saved);
+    SkillInitOnce();hubSelection=-1;
+    for(int i=0;i<SKILL_COUNT;i++)if(SkillCanBuy(i)){hubSelection=i;break;}
+    CHECK(hubSelection>=0,"choose an available normal skill");
+    const int bank=WalletBank(),rank=skillRank[hubSelection],keystone=activeKeystone;
+    P20LedgerState oldLedger,afterLedger;EconomyLedgerBegin(bank);EconomyStateExport(&oldLedger);
+    EconomyReceiptSet(1,bank,12,3,25);
+    SavePathForSlot(0,0,path,sizeof path);
+    const long n=SaveBackendRead(path,before,sizeof before);
+    CHECK(n>0,"capture exact committed profile bytes");
+    HANDLE held=CreateFileA(path,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+    CHECK(held!=INVALID_HANDLE_VALUE,"ordinary backup reads the active save");
+    ActivateHubRow();CloseHandle(held);
+    CHECK(g_saveState==2 && g_saveError && WalletBank()==bank && skillRank[hubSelection]==rank && activeKeystone==keystone,
+          "failed disk write cannot grant a hub purchase or charge gold");
+    CHECK(currentState==STATE_HUB && g_saveSlot==0 && SaveHasPendingRun() &&
+          !memcmp(&saved,SaveTestBlob(),sizeof saved),
+          "failure preserves the pending run, exact in-memory save blob, slot, and hub state");
+    EconomyStateExport(&afterLedger);int start=0,base=0,seal=0,rate=0;
+    CHECK(afterLedger.bankSpent==oldLedger.bankSpent && afterLedger.countersSaturated==oldLedger.countersSaturated &&
+          EconomyReceiptGet(&start,&base,&seal,&rate) && start==bank && base==12 && seal==3 && rate==25,
+          "failed skill purchase also restores all affected accounting and receipt data");
+    CHECK(SaveBackendRead(path,after,sizeof after)==n && !memcmp(before,after,(size_t)n),
+          "already saved profile remains byte-identical after failure");
+    ActivateHubRow();CHECK(g_saveState==1 && WalletBank()<bank && skillRank[hubSelection]==rank+1,
+          "the same purchase works once after the lock clears");
+    currentState=STATE_MAIN_MENU;LoadSettings();
+    CHECK(skillRank[hubSelection]==rank+1 && WalletBank()<bank && SaveHasPendingRun() &&
+          SaveTestBlob()->level==saved.level && SaveTestBlob()->posX==saved.posX && SaveTestBlob()->posY==saved.posY,
+          "the successful retry is durable across cold load without rewriting pending run progress");
+#endif
+}
+
+
 void TestSuite_candidate_save(void);
 void TestSuite_save(void) {
     TestSuite_candidate_save();
@@ -1440,6 +1573,9 @@ void TestSuite_save(void) {
     test_duplicate_chunk_primary_protection();
     test_p30_profile_preservation();
     test_selected_profile_updates_display();
+    test_selected_profile_survives_plain_close();
+    test_recovery_error_stays_in_its_slot();
+    test_hub_purchase_requires_durable_save();
     test_save_unknown_chunk_roundtrip();
     test_save_backend_errors();
 }
