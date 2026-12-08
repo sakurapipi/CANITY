@@ -33,7 +33,7 @@ unsigned MapLegendIconMask(void) {
     if(ProtocolPeacefulStory()) mask|=1u<<MAP_ICON_RECORD;
     return mask;
 }
-void MapStatusText(char* out,size_t capacity,int fullScreen) {
+void MapStatusText(char* out,unsigned capacity,int fullScreen) {
     const char* key=VkName(g_bindings[ACT_MAP]);
     if(fullScreen) {
         snprintf(out,capacity,"MAP FREE  %s: CLOSE",key);
