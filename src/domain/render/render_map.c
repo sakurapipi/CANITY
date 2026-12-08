@@ -127,9 +127,10 @@ void RenderMap(void) {
              ② 只抬不管上界   → 顶到右上角的道具栏（1 FLARE / 2 BOTTLE）
            这次算清楚可用区间；塞不下就**缩小格子**，绝不叠 HUD。 */
         {
-            int itemsBot = UIS(115);             /* 顶部留白：给 LEVEL/SANITY 那一列让位 */
+            int itemsBot = UIS(115)*renderH/winH;             /* 顶部留白：给 LEVEL/SANITY 那一列让位 */
             /* 可用高度 = 顶部留白 到 底部 UI 带的上沿 */
-            int room = (renderH - UIS(152)) - itemsBot;
+            const int uiBandTop = renderH - UIS(152)*renderH/winH;
+            int room = uiBandTop - itemsBot;
             if (room < UIS(60)) room = UIS(60);
 
             /* 塞不下就缩格子（3px 是下限，再小就看不清了） */
@@ -149,10 +150,11 @@ void RenderMap(void) {
                  · 道具栏三行（右侧）  y 409..501
                  · LIGHT/RUN 条（左侧） y 443 起
                地图底边必须停在 401 以上，否则压住道具栏（用户截图）。 */
-            int uiBandTop = renderH - UIS(152);        /* 401 */
+            /* uiBandTop and itemsBot are framebuffer coordinates. */        /* 401 */
             mapStartX = renderW - mapW - UIS(14);
             mapStartY = uiBandTop - mapH;
             if (mapStartY < itemsBot) mapStartY = itemsBot;   /* 上界：别顶到画面顶部 */
+            if (mapStartY + mapH + 2 > renderH) mapStartY = renderH - mapH - 2;
             if (mapStartX < 0) mapStartX = 0;
             if (mapStartY < 0) mapStartY = 0;
         }

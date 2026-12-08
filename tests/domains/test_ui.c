@@ -368,7 +368,32 @@ static void test_medium_map_legend_fits(void) {
     g_lang=savedLang;protocolRun.story=savedStory;protocolRun.flags=savedFlags;
     InitPixels();UiLayoutBegin();
 }
+static void test_low_resolution_text_and_minimap(void) {
+    const int savedW=winW,savedH=winH,savedScale=renderScaleIndex,savedFull=mapFullScreen,savedLang=g_lang;
+    const float savedX=posX,savedY=posY;
+    winW=800;winH=600;mapFullScreen=0;g_lang=LANG_EN;
+    for (renderScaleIndex=0;renderScaleIndex<=3;renderScaleIndex++) {
+        InitPixels();
+        if (!pixels) {CHECK(0,"low-resolution layout needs the native framebuffer");break;}
+        memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
+        DrawTextCenterWin(winW/2,100,"MMMMMMMMMM",0xABCDEF);
+        int lo=renderW,hi=-1;
+        for (int y=0;y<renderH;y++) for (int x=0;x<renderW;x++)
+            if (pixels[(size_t)y*renderW+x]==0xABCDEF) {if(x<lo)lo=x;if(x>hi)hi=x;}
+        CHECK(hi>lo && abs((lo+hi)-(renderW-1))<=4,"centered menu text remains centered in the rendered image");
+        memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
+        posX=MAP_WIDTH/2+.5f;posY=MAP_HEIGHT-1.5f;
+        UiLayoutBegin();RenderMap();
+        int playerInk=0;
+        for (int i=0;i<renderW*renderH;i++) if(pixels[i]==0x30FF60)playerInk++;
+        CHECK(playerInk>0,"holding the minimap still shows a player in its southernmost walkable row");
+    }
+    winW=savedW;winH=savedH;renderScaleIndex=savedScale;mapFullScreen=savedFull;g_lang=savedLang;
+    posX=savedX;posY=savedY;InitPixels();UiLayoutBegin();
+}
+
 void TestSuite_ui(void) {
+    test_low_resolution_text_and_minimap();
     test_medium_map_legend_fits();
     test_thick_hide_copy();
     test_map_status_text();
