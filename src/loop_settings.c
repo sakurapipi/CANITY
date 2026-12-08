@@ -193,9 +193,17 @@ void ApplySetting(int item, int value) {
         RenderSetLookMode(value);SaveGame();return;
     }
     if(settings[item].value==&g_saveSlot){
+        const int oldRes=resIndex,oldFull=isFullscreen,oldScale=renderScaleIndex;
         if(!SaveSelectSlot(value)){
             pickupMsg=Tr("RETURN TO MENU OR CHECK SAVE SLOT","请返回主菜单或检查存档");pickupMsgTimer=3;uiDirty=1;return;
         }
+        if(resIndex!=oldRes || isFullscreen!=oldFull){
+            ApplyDisplayMode();
+#ifdef CANITY_WEB
+            if(renderScaleIndex!=oldScale) InitPixels();
+#endif
+        } else if(renderScaleIndex!=oldScale) InitPixels();
+        ApplyFov();UpdatePitch();
         uiDirty=1;return;
     }
     /* 按键绑定项存的是 VK 码（从 optKeyVKs 映射），其它列表项存下标 */

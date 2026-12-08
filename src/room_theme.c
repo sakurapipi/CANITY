@@ -196,7 +196,8 @@ void RoomThemeTick(float dt) {
     }
     if(eventKind==HATCH_FLESH && eventTime>0) {
         /* A loaded/newly spawned hunter must obey the same remaining stop window. */
-        Monster* actors[MON_HUNTER_MAX+1];int count=MonsterCollect(actors,MON_HUNTER_MAX+1,1);
+        Monster* actors[MON_HUNTER_MAX+LIGHTBEAST_MAX];
+        int count=MonsterCollect(actors,MON_HUNTER_MAX+LIGHTBEAST_MAX,1);
         for(int i=0;i<count;i++)actors[i]->stun=fmaxf(actors[i]->stun,eventTime);
     }
     if(!roomTheme.active || trainingMode)return;

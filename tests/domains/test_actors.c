@@ -16,6 +16,7 @@
 #include "protocol.h"
 #include "player_api.h"
 #include "player_tick.h"
+#include "present_api.h"
 #include "world_api.h"
 
 static void test_jumper_removed_spider_takes_over(void) {
@@ -1343,7 +1344,35 @@ static void test_spider_cannot_web_powered_exit(void) {
     ControlReset();SpiderReset();breakerOpen=0;
 }
 
+static void test_full_map_freezes_floor_threats(void) {
+    extern void ScavengerForcePlace(float,float);
+    for(int map=0;map<3;map++) {
+        clear_meta();StartFreshTestRun();ProtocolFloorReset();
+        memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+        currentState=STATE_PLAYING;currentLevel=4;levelEvent=-1;
+        dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;playerInSafe=0;
+        roomPropCount=0;breakerOpen=exitChoiceOpen=0;posX=posY=12.5f;
+        exitX=exitY=20;dirX=1;dirY=0;sanity=90;flashlightOn=0;battery=100;
+        isMapOpen=mapFullScreen=0;floorTime=17.0f;ThreatTierRestore(currentLevel,0,0);
+        ScavengerReset();ScavengerForcePlace(posX+.5f,posY);
+        if(map)CanityKeyDown(map==1?'M':VK_TAB,0);
+        CHECK(isMapOpen==(map!=0) && mapFullScreen==(map==1),
+              "the native map keys select either the paused route map or live mini-map");
+        Update(1.0f/120.0f);
+        CHECK(map==1?(sanity==90 && ScavengerActive() && floorTime==17.0f):
+                     (sanity<90 && !ScavengerActive() && floorTime>17.0f),
+              "only the full-screen map pauses the floor clock and scavenger contact");
+        if(map==1) {
+            CanityKeyDown('M',0);Update(1.0f/120.0f);
+            CHECK(!isMapOpen && sanity<90 && !ScavengerActive() && floorTime>17.0f,
+                  "closing the full-screen map resumes ordinary threats and floor time");
+        }
+    }
+    isMapOpen=mapFullScreen=0;ScavengerReset();
+}
+
 void TestSuite_actors(void) {
+    test_full_map_freezes_floor_threats();
     test_warden_corner_blocks_capture();
     test_spider_cannot_web_powered_exit();
     test_scavenger_locker_needs_clear_approach();

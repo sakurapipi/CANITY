@@ -151,6 +151,7 @@ static void UpdateSmokeBlindness(void) {
 
 /* Private update stages: return 0 to stop the current tick. */
 static int UpdatePreflight(float dt) {
+    const int fullMapPaused = currentState == STATE_PLAYING && isMapOpen && mapFullScreen;
 
     if(calibActive && (currentState==STATE_PLAYING || currentState==STATE_SAFEHOUSE)){
         CalibTick(dt);CalibHandleInput(0);return 0;
@@ -160,7 +161,7 @@ static int UpdatePreflight(float dt) {
     {  playerMoveSpeedNow = 0.0f; }   /* v8: 守门人判断「在动/冲刺」用 */
     /* v7：可疑点表每帧衰减 / 过期 */
     {  gameTime += dt; }   /* v2.4.3 全局秒表 */
-    SuspicionTick(dt);
+    if (!fullMapPaused) SuspicionTick(dt);
     /* v2.4-beta B01：清掉"本帧已见的 eventId"去重表。
        放在 Update 的帧首，和 DailyTick 同一处 —— 两者都是"每帧一次"的簿记。 */
     {  SoundEventTick(); }
@@ -170,7 +171,7 @@ static int UpdatePreflight(float dt) {
       AudioUpdateListener(posX, posY, dirX, dirY); }
     DailyTick();   /* Calendar rollover also applies while in menus. */
     if(currentState==STATE_PLAYING && exitChoiceOpen){RunExitChoiceTick(dt);return 0;}
-    if(currentState==STATE_PLAYING && !trainingMode) {
+    if(currentState==STATE_PLAYING && !trainingMode && !fullMapPaused) {
         unsigned int chasing=0u; int soundHunters=0;
         for(int i=0;i<MON_HUNTER_MAX;i++) {
             Monster* actor=&monHunters[i];
@@ -188,18 +189,23 @@ static int UpdatePreflight(float dt) {
         else if(chasing && !s_previousHuntMask) s_hidingEntireHunt=1;
         if(s_hidingEntireHunt && !chasing) { fullHideDone=1; s_hidingEntireHunt=0; }
         s_previousHuntMask=chasing;
-    } else { s_previousHuntMask=0; s_hidingEntireHunt=0; }
+    } else if(!fullMapPaused) { s_previousHuntMask=0; s_hidingEntireHunt=0; }
     {   /* v7 B4：第一次携带超过 8000 时提一句 */
         if (carryGold >= 8000) HintOnce(4);
     }
-    if(currentState==STATE_PLAYING && !exitChoiceOpen && !ProtocolPeacefulStory()) { UpdateCollector(dt); }
-    {   /* v7：清道夫 */
-
-        if (currentState == STATE_PLAYING) { floorTime += dt; if(!exitChoiceOpen)EventTick(dt); }
-        if(currentState==STATE_PLAYING && !exitChoiceOpen && !ProtocolPeacefulStory()) { ScavengerTickTrigger(dt); UpdateScavenger(dt); }
+    /* The full-screen route map pauses floor simulation just like the main
+       playable stage below. Keep daily, UI and mini-map behavior unchanged. */
+    if (!fullMapPaused) {
+        if(currentState==STATE_PLAYING && !exitChoiceOpen && !ProtocolPeacefulStory()) UpdateCollector(dt);
+        if(currentState==STATE_PLAYING) { floorTime += dt; if(!exitChoiceOpen)EventTick(dt); }
+        if(currentState==STATE_PLAYING && !exitChoiceOpen && !ProtocolPeacefulStory()) {
+            ScavengerTickTrigger(dt); UpdateScavenger(dt);
+        }
+        if(wrenchCd > 0.0f) {
+            wrenchCd -= dt*SkillCounterCooldownRate();
+            if(wrenchCd < 0.0f) wrenchCd = 0.0f;
+        }
     }
-    /* v7：扳手冷却递减 */
-    {  if (wrenchCd > 0.0f) { wrenchCd -= dt*SkillCounterCooldownRate(); if (wrenchCd < 0.0f) wrenchCd = 0.0f; } }
 
     /* Playable timers are advanced only after the pause/map gate. */
     /* v2.1 屏幕特效推进：抖动 / 红闪 / 枪口闪 */

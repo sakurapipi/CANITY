@@ -8,6 +8,7 @@ enum {
 /* Visible non-player legend icons for the current run, sampled by value. */
 unsigned MapLegendIconMask(void);
 void MapStatusText(char* out,unsigned capacity,int fullScreen);
+void MapStatusTextMode(char* out,unsigned capacity,int fullScreen,int compact);
 unsigned MapIconColor(int kind);
 int MapIconPixel(int kind,int x,int y);
 void DrawMapMarkers(int originX,int originY,int cellSize);

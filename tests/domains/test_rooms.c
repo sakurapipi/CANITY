@@ -4,6 +4,7 @@
 #include "room_theme.h"
 #include "floor_routes.h"
 #include "core_rng.h"
+#include "daily_candidate.h"
 
 static void layout_paths(void) {
     for(int version=ROOM_LAYOUT_COMPACT;version<=ROOM_LAYOUT_CURRENT;version++)
@@ -131,7 +132,27 @@ static void vault_population_budget(void) {
         CHECK(containerCount==MAX_CONTAINERS && fuses==2,"vault placement preserves twelve slots and mandatory fuses");
     }
 }
+static void borrowed_heart_stops_all_hunters(void) {
+    ResetRunModeFlags();dailyMode=1;dailySeed=20261212;
+    DailyCandidateBegin((unsigned)dailySeed);
+    currentLevel=4;GenerateLevel();hiddenIn=-1;flares=2;
+    CHECK(hatchCount>0 && roomTheme.theme==HATCH_FLESH && lightBeasts[1].active,
+          "seeded Lightless Path F4 contains a Borrowed Heart and a second light hunter");
+    for(int i=0;i<roomPropCount;i++)
+        if(RoomPropIsControl(roomProps[i].kind))RoomThemeInteractFixture(i);
+    HatchSetState(0,HATCH_OPENING);
+    CHECK(HatchFireEffect(0) && flares==1 && RoomThemeEventRemaining()==20.f,
+          "paid activation starts exactly one 20-second heart window");
+    CHECK(lightBeasts[1].stun>=20.f,"activation stops the second light hunter too");
+    lightBeasts[1].stun=0.f; /* A restored/newly spawned actor has not yet inherited the window. */
+    RoomThemeTick(.1f);
+    CHECK(lightBeasts[1].stun==RoomThemeEventRemaining() && lightBeasts[1].stun>19.f,
+          "the ongoing heart window re-applies to the second light hunter");
+    DailyCandidateBegin(0);ResetRunModeFlags();
+}
+
 void TestSuite_rooms(void) {
     layout_paths();route_repair_cases();prepared_commit();choices_and_failures();vault_population_budget();
+    borrowed_heart_stops_all_hunters();
     RoomThemeSetMadness(0);RoomThemeLoadEvent(-1,0);HatchReset();RoomPropReset();RoomThemeBind();
 }

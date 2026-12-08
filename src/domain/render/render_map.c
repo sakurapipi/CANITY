@@ -217,6 +217,8 @@ void RenderMap(void) {
 
         char label[80];
         MapStatusText(label,sizeof(label),mapFullScreen);
+        if(TextWidthRaw(label)>renderW-4)
+            MapStatusTextMode(label,sizeof(label),mapFullScreen,1);
         int tw = TextWidthRaw(label);
         int tx = mapFullScreen ? mapStartX+(mapW-tw)/2 : mapStartX;
         /* 小地图在右下角，标题从左往右排会顶出窗口 —— 夹回来 */

@@ -16,6 +16,7 @@
 #include "warden.h"
 #include "mimic.h"
 #include "lang.h"
+#include "run_stats.h"
 
 extern int chargeBonus(float);
 
@@ -218,6 +219,8 @@ int ShotHitsActor(Shot *projectile, const ShotSpec *spec) {
         if (spec->effect==FX_GLUE) {
             actor->stun=fmaxf(actor->stun,2.f);
             actor->glued=1;
+            /* Unlike shard hits, this impact never calls ApplyDamage. */
+            if (!trainingMode) ++throwHitCountRun;
         }
         if (spec->effect!=FX_SHARDS) return 1;
         if (projectile->kind==9 && projectile->charge>.5f && !projectile->mirrorRebounded) {

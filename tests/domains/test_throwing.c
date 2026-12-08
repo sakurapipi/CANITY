@@ -318,6 +318,9 @@ static void test_glue_impact_only_settles_once(void) {
     throw_prepare(10,0);
     Monster *target=&monHunters[0];
     target->active=1;target->x=6.25f;target->y=8.5f;
+    DailyResetProfile();dailyMode=1;trainingMode=campaignMode=isEndlessRun=0;
+    dailySeed=20261213;DailyGenerateForDate((unsigned)dailySeed);
+    const int hitsBefore=throwHitCountRun;
     ThrowItem(3,.1f);
     for (int i=0;i<MAX_SHOTS;i++) if (shot[i].active) shot[i].life=.015f;
     UpdateShots(.03f);  /* The projectile hits and expires in the same update. */
@@ -325,6 +328,12 @@ static void test_glue_impact_only_settles_once(void) {
     for (int i=0;i<MAX_GLUE;i++) if (glues[i].active) areas++;
     CHECK(target->glued && target->stun>=2.f, "a direct glue hit immobilizes the hunter");
     CHECK(areas==1, "a direct glue hit deploys exactly one puddle");
+    DailyObserve(DQ_THROW,throwHitCountRun-hitsBefore);
+    CHECK(DailyGoalId()==DQ_THROW && throwHitCountRun==hitsBefore+1 && DailyCurrent()==1,
+          "Echo Marksman credits a direct glue hit once");
+    UpdateShots(.1f);
+    CHECK(throwHitCountRun==hitsBefore+1,"a settled glue puddle cannot count as a second direct hit");
+    DailyResetProfile();dailyMode=0;dailySeed=0;throwHitCountRun=hitsBefore;
     target->active=0;
 }
 

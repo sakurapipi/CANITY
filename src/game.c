@@ -430,8 +430,9 @@ int MonsterCollect(Monster** out, int maxOut, int includeLightBeast) {
     int n = 0;
     for (int i = 0; i < MON_HUNTER_MAX && n < maxOut; i++)
         if (monHunters[i].active) out[n++] = &monHunters[i];
-    if (includeLightBeast && lightBeast.active && n < maxOut)
-        out[n++] = &lightBeast;
+    if (includeLightBeast)
+        for (int i = 0; i < LIGHTBEAST_MAX && n < maxOut; i++)
+            if (lightBeasts[i].active) out[n++] = &lightBeasts[i];
     return n;
 }
 
@@ -439,8 +440,8 @@ int MonsterCollect(Monster** out, int maxOut, int includeLightBeast) {
 
 /* ==================== 实体 · 怪物 ==================== */
 void MonsterStunAll(float seconds) {
-    Monster* list[MON_HUNTER_MAX + 1];
-    int n = MonsterCollect(list, MON_HUNTER_MAX + 1, 1);
+    Monster* list[MON_HUNTER_MAX + LIGHTBEAST_MAX];
+    int n = MonsterCollect(list, MON_HUNTER_MAX + LIGHTBEAST_MAX, 1);
     for (int i = 0; i < n; i++) {
         list[i]->stun = seconds;
         list[i]->state = 0;

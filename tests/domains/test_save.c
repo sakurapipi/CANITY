@@ -1380,6 +1380,36 @@ static void test_p30_profile_preservation(void) {
 }
 
 
+static void test_selected_profile_updates_display(void){
+#ifndef CANITY_WEB
+    char alternate[MAX_PATH],backup[MAX_PATH+16];
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;SaveTestClearReadOnly();g_saveSlot=0;
+    resIndex=0;isFullscreen=0;renderScaleIndex=0;fovIndex=2;
+    SaveGame();CHECK(g_saveState==1,"save primary with full render scale");
+    SavePathForSlot(0,2,alternate,sizeof alternate);snprintf(backup,sizeof backup,"%s.bak",alternate);
+    CHECK(PlatPathExists(alternate)==0 && PlatDeletePath(backup)>=0,"discard prior fixture's shadow in isolated slot");
+    CHECK(SaveSelectSlot(2),"prepare second profile through slot API");
+    resIndex=0;isFullscreen=0;renderScaleIndex=1;fovIndex=3;SaveGame();
+    CHECK(g_saveState==1 && SaveSelectSlot(0),"save alternate and return to primary");
+    winW=800;winH=600;dirX=1;dirY=0;
+    InitPixels();ApplyFov();const float oldPlane=planeY;
+    CHECK(renderW==800 && renderH==600 && renderScaleIndex==0,"primary profile has active 100 percent");
+    int row=-1;
+    for(int i=0;i<SETTING_COUNT;i++)if(settings[i].value==&g_saveSlot){row=i;break;}
+    CHECK(row>=0,"find actual Profile Slot row");
+    currentState=STATE_SETTINGS;ApplySetting(row,2);
+    CHECK(g_saveSlot==2 && renderScaleIndex==1 && fovIndex==3,"Settings applies target values");
+    CHECK(renderW==600 && renderH==450,"changing profiles immediately rebuilds the active framebuffer");
+    CHECK(fabsf(planeY-oldPlane)>0.01f,"changing profiles immediately rebuilds camera projection");
+    ApplySetting(row,0);
+    CHECK(g_saveSlot==0 && renderW==800 && renderH==600 && fabsf(planeY-oldPlane)<0.001f,
+          "switching back restores active framebuffer and projection");
+    currentState=STATE_MAIN_MENU;
+    CHECK(PlatDeletePath(alternate)==0 && PlatDeletePath(backup)>=0,"clear temporary test profile");
+#endif
+}
+
+
 void TestSuite_candidate_save(void);
 void TestSuite_save(void) {
     TestSuite_candidate_save();
@@ -1409,6 +1439,7 @@ void TestSuite_save(void) {
     test_protected_event_schema_and_retired_story();
     test_duplicate_chunk_primary_protection();
     test_p30_profile_preservation();
+    test_selected_profile_updates_display();
     test_save_unknown_chunk_roundtrip();
     test_save_backend_errors();
 }
