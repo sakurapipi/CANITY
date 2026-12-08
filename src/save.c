@@ -401,17 +401,18 @@ static int SaveFileBytes(const SaveBlob* blob, unsigned char** out) {
         n++;
     }
 
-    /* 容量预算：信封 + 块表 + 各块数据 + 安全余量 */
-    long need = (long)sizeof(SaveEnvelope) + (long)SAVE_PAYLOAD_HEAD_SIZE
-              + (long)n * (long)sizeof(SaveChunkDesc)
-              + (long)sizeof(SaveBlob) + (long)SaveCarryDirectoryBytes(&s_carry) + 128L;
-    if (need <= 0 || need > (long)SAVE_MAX_FILE_BYTES) return SAVE_ERR_CAPACITY;
+    /* Enforce the same exact on-disk limit as the reader. Unused allocation
+       padding must not make a valid file impossible to rewrite. */
+    size_t need = sizeof(SaveEnvelope) + SAVE_PAYLOAD_HEAD_SIZE
+                + (size_t)n * sizeof(SaveChunkDesc)
+                + sizeof(SaveBlob) + (size_t)SaveCarryDirectoryBytes(&s_carry);
+    if (need > SAVE_MAX_FILE_BYTES) return SAVE_ERR_CAPACITY;
 
-    unsigned char* buf = (unsigned char*)malloc((size_t)need);
+    unsigned char* buf = (unsigned char*)malloc(need);
     if (!buf) return SAVE_ERR_CAPACITY;
 
     int pay = SaveContainerPack(desc, body, n, buf + sizeof(SaveEnvelope),
-                                (int)(need - (long)sizeof(SaveEnvelope)), NULL);
+                                (int)(need - sizeof(SaveEnvelope)), NULL);
     if (pay <= 0) { free(buf); return SAVE_ERR_CAPACITY; }
 
     SaveEnvelope h;

@@ -18,6 +18,45 @@
 #include "audio.h"
 #include "lang.h"
 
+#define LOCK_DIALS 3
+#define LOCK_DIGITS 8
+#define LOCK_WIRES 3
+#define LOCK_EQ_BANDS 3
+#define LOCK_EQ_STEPS 8
+#define LOCK_TUNE_KNOBS 3
+#define LOCK_TUNE_STEPS 8
+
+/* 过载：目标区半宽（0..1 的比例）与红线 */
+#define LOCK_OV_ZONE_W   0.10f
+#define LOCK_OV_RED      1.00f
+/* 锯锁：进度换算与卡锯阈值 */
+#define LOCK_SAW_GAIN    0.00035f
+#define LOCK_SAW_LOSS    0.00012f
+#define LOCK_SAW_BEAT_HZ 0.34f     /* 节拍往返频率（Hz），越小越慢 */
+#define LOCK_SAW_STALL   0.28f     /* 反向硬顶多久算卡锯（秒） */
+
+
+
+typedef struct { int x0, y0, x1, y1; } LockBox;
+
+/* Internal hit codes shared by pointer routing and the overlay. */
+enum {
+    LOCK_HIT_NONE = 0,
+    LOCK_HIT_DIAL,
+    LOCK_HIT_UP,
+    LOCK_HIT_DOWN,
+    LOCK_HIT_NODE_L,
+    LOCK_HIT_NODE_R,
+    LOCK_HIT_BAR_UP,
+    LOCK_HIT_BAR_DOWN,
+    LOCK_HIT_KNOB_INC,
+    LOCK_HIT_KNOB_DEC,
+    LOCK_HIT_HANDLE,      /* 2026-11-05：过载 / 锯锁的「按住」区域 */
+    LOCK_HIT_BACK
+};
+
+static int LockHitTest(int mx, int my, int* action);
+
 /* v3.0：**锁盘用自己的 UI 基准**。
    上游的 LUIS(v) 是 v*(winH/600)，我的 LUIS(v) 是 v*(renderH/458)。
    锁盘坐标是按上游 600 基准设计的，用我的 UIS 会放大 1.55 倍 ——
@@ -47,14 +86,14 @@ static void LockSyncToContainers(void) {
 
 /* 上游的全局状态 */
 int lockActive = 0;
-int lockTarget = -1;
-int lockCursor = 0;
-int lockType = LOCK_TYPE_DIAL;
-int lockDigits[LOCK_DIALS] = {0, 0, 0};
-int lockWireSel = -1;
-int lockWireLink[LOCK_WIRES] = {-1, -1, -1};
-int lockEqVal[LOCK_EQ_BANDS] = {0, 0, 0};
-int lockTuneVal[LOCK_TUNE_KNOBS] = {0, 0, 0};
+static int lockTarget = -1;
+static int lockCursor = 0;
+static int lockType = LOCK_TYPE_DIAL;
+static int lockDigits[LOCK_DIALS] = {0, 0, 0};
+static int lockWireSel = -1;
+static int lockWireLink[LOCK_WIRES] = {-1, -1, -1};
+static int lockEqVal[LOCK_EQ_BANDS] = {0, 0, 0};
+static int lockTuneVal[LOCK_TUNE_KNOBS] = {0, 0, 0};
 int lockIgnoreVK = 0;
 
 /* ==================================================================
@@ -68,13 +107,13 @@ int lockIgnoreVK = 0;
  *   · 旧四种零世界联动    → SAW 卡锯 / OVERLOAD 过载都会 MakeNoise
  *   · 旧四种技能维度单一  → 一个是节奏、一个是蓄力控制
  * ================================================================ */
-int   lockMouseDown   = 0;
-float lockOvVal       = 0.0f;
-float lockOvTarget    = 0.60f;
-float lockOvFlash     = 0.0f;
-float lockSawProgress = 0.0f;
-float lockSawBeat     = 0.0f;
-float lockSawStall    = 0.0f;
+static int   lockMouseDown   = 0;
+static float lockOvVal       = 0.0f;
+static float lockOvTarget    = 0.60f;
+static float lockOvFlash     = 0.0f;
+static float lockSawProgress = 0.0f;
+static float lockSawBeat     = 0.0f;
+static float lockSawStall    = 0.0f;
 static float lockSawLastX = 0.0f;   /* 上一帧鼠标 X（算拖动量） */
 static int   lockSawArm   = 0;      /* 已经按下过才算拖动 */
 
@@ -132,20 +171,13 @@ void LockOpenFor(int idx, int type) {
     }
     uiDirty = 1;
 }
-void LockClose(void) {
-    LockSyncToContainers();
-    lockActive = 0;
-    lockTarget = -1;
-    lockIgnoreVK = 0;
-    uiDirty = 1;
-}
-int LockDigit(int code, int dial) {
+static int LockDigit(int code, int dial) {
     if (dial < 0 || dial >= LOCK_DIALS) return 0;
     return (code >> (dial * 4)) & (LOCK_DIGITS - 1);
 }
 
 /* 比对「位置正确」的位数，用于给玩家反馈 */
-int LockCorrectCount(int code, const int* digits) {
+static int LockCorrectCount(int code, const int* digits) {
     if (!digits) return 0;
     int n = 0;
     for (int d = 0; d < LOCK_DIALS; d++)
@@ -153,7 +185,7 @@ int LockCorrectCount(int code, const int* digits) {
     return n;
 }
 
-void LockAdjustDigit(int dial, int delta) {
+static void LockAdjustDigit(int dial, int delta) {
     if (dial < 0 || dial >= LOCK_DIALS) return;
     int v = lockDigits[dial] + delta;
     v %= LOCK_DIGITS;
@@ -219,7 +251,7 @@ static void LockUnlock(int idx) {
 
 /* 某个拨盘是不是已经停在正确数字上。
    声音是主反馈，这个给的是视觉兜底（静音玩家 / 没听清时也能确认）。 */
-int LockDialSolved(int dial) {
+static int LockDialSolved(int dial) {
     if (!lockActive || lockTarget < 0 || lockTarget >= containerCount) return 0;
     if (dial < 0 || dial >= LOCK_DIALS) return 0;
     return lockDigits[dial] == LockDigit(g_lockCode_[lockTarget], dial);
@@ -234,7 +266,7 @@ static int LockAllCorrect(void) {
 /* ---- 拨盘锁 ---- */
 /* 拨一格：这一格**拨对了**给清脆的「咔哒」，拨错给沉闷的一声。
    玩家靠耳朵找数字，不需要任何密码提示；三个盘都对了直接开锁。 */
-void LockTurnDial(int dial, int delta) {
+static void LockTurnDial(int dial, int delta) {
     if (!lockActive || lockType != LOCK_TYPE_DIAL) return;
     if (lockTarget < 0 || lockTarget >= containerCount) return;
     if (dial < 0 || dial >= LOCK_DIALS) return;
@@ -257,12 +289,12 @@ static const int kWirePerm[6][LOCK_WIRES] = {
     {0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}
 };
 
-int LockWireColor(int leftIdx) {
+static int LockWireColor(int leftIdx) {
     if (leftIdx < 0 || leftIdx >= LOCK_WIRES) return -1;
     return leftIdx;
 }
 
-int LockWireRightColor(int rightIdx) {
+static int LockWireRightColor(int rightIdx) {
     if (rightIdx < 0 || rightIdx >= LOCK_WIRES) return -1;
     if (lockTarget < 0 || lockTarget >= containerCount) return -1;
     int p = g_lockCode_[lockTarget] % 6;
@@ -271,7 +303,7 @@ int LockWireRightColor(int rightIdx) {
 }
 
 /* 返回 1 = 配色正确、已连上；0 = 颜色不对（拨错，给沉闷声） */
-int LockWireConnect(int left, int right) {
+static int LockWireConnect(int left, int right) {
     if (!lockActive || lockType != LOCK_TYPE_WIRE) return 0;
     if (left < 0 || left >= LOCK_WIRES || right < 0 || right >= LOCK_WIRES) return 0;
     if (lockWireLink[left] >= 0) return 0;          /* 这根已经接好了 */
@@ -305,20 +337,20 @@ static void LockWireClickNode(int idx, int side) {
 /* ---- 均衡器锁 ----
    3 根推子各 0..LOCK_EQ_STEPS-1 档，目标高度藏在 contLockCode 里。
    拨到正确档位给「咔哒」，否则沉闷；三根都对自动开锁。 */
-int LockEqTarget(int band) {
+static int LockEqTarget(int band) {
     if (band < 0 || band >= LOCK_EQ_BANDS) return 0;
     if (lockTarget < 0 || lockTarget >= containerCount) return 0;
     return (g_lockCode_[lockTarget] >> (band * 3)) & 7;
 }
 
-int LockEqSolved(void) {
+static int LockEqSolved(void) {
     if (lockTarget < 0 || lockTarget >= containerCount) return 0;
     for (int b = 0; b < LOCK_EQ_BANDS; b++)
         if (lockEqVal[b] != LockEqTarget(b)) return 0;
     return 1;
 }
 
-void LockEqAdjust(int band, int delta) {
+static void LockEqAdjust(int band, int delta) {
     if (!lockActive || lockType != LOCK_TYPE_EQ) return;
     if (lockTarget < 0 || lockTarget >= containerCount) return;
     if (band < 0 || band >= LOCK_EQ_BANDS) return;
@@ -337,20 +369,20 @@ void LockEqAdjust(int band, int delta) {
    示波器上叠着两条波形：目标是暗色，玩家的是亮色。
    三个旋钮（振幅 / 频率 / 相位）拧到目标值，两条曲线就完全重合。
    旋钮到位给「咔哒」，没到位给沉闷声 —— 和另外两种锁一致。 */
-int LockTuneTarget(int knob) {
+static int LockTuneTarget(int knob) {
     if (knob < 0 || knob >= LOCK_TUNE_KNOBS) return 0;
     if (lockTarget < 0 || lockTarget >= containerCount) return 0;
     return (g_lockCode_[lockTarget] >> (knob * 3)) & 7;
 }
 
-int LockTuneSolved(void) {
+static int LockTuneSolved(void) {
     if (lockTarget < 0 || lockTarget >= containerCount) return 0;
     for (int k = 0; k < LOCK_TUNE_KNOBS; k++)
         if (lockTuneVal[k] != LockTuneTarget(k)) return 0;
     return 1;
 }
 
-void LockTuneAdjust(int knob, int delta) {
+static void LockTuneAdjust(int knob, int delta) {
     if (!lockActive || lockType != LOCK_TYPE_TUNE) return;
     if (lockTarget < 0 || lockTarget >= containerCount) return;
     if (knob < 0 || knob >= LOCK_TUNE_KNOBS) return;
@@ -676,7 +708,7 @@ static LockBox LockBackBox(void) {
     return b;
 }
 
-int LockHitTest(int mx, int my, int* a) {
+static int LockHitTest(int mx, int my, int* a) {
     if (a) *a = -1;
     if (LockIn(LockBackBox(), mx, my)) return LOCK_HIT_BACK;
 

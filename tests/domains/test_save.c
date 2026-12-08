@@ -999,6 +999,84 @@ static void test_full_chunk_capacity_and_schemas(void) {
     free(bytes);
 }
 
+/* Fixture at the real format limit, not just the maximum directory count. */
+static void test_exact_file_capacity_roundtrip(void) {
+    static SaveBlob blob, loaded;
+    memset(&blob,0,sizeof blob);
+    blob.magic=SAVE_MAGIC;
+    blob.version=SAVE_VERSION;
+    const size_t overhead=sizeof(SaveEnvelope)+SAVE_PAYLOAD_HEAD_SIZE+2*sizeof(SaveChunkDesc);
+    const unsigned extent=(unsigned)(SAVE_MAX_FILE_BYTES-overhead-sizeof blob);
+    const size_t v46=offsetof(SaveBlob,migratedFromV47);
+    unsigned char *extension=calloc(1,extent+sizeof blob-v46);
+    unsigned char *input=malloc(SAVE_MAX_FILE_BYTES), *output=NULL;
+    if (!extension || !input) {
+        CHECK(0,"allocate synthetic max-size envelope");
+        goto done;
+    }
+    extension[0]=0x71;
+    extension[extent/2]=0x3e;
+    extension[extent-1]=0xa2;
+    SaveChunkDesc desc[]={{SC_LEGACY29,1,sizeof blob},{0x7080,9,extent}};
+    const void *parts[]={&blob,extension};
+    int n=SaveContainerPack(desc,parts,2,input+sizeof(SaveEnvelope),
+                            SAVE_MAX_FILE_BYTES-(int)sizeof(SaveEnvelope),NULL);
+    if (n!=(int)(SAVE_MAX_FILE_BYTES-sizeof(SaveEnvelope))) {
+        CHECK(0,"pack synthetic envelope exactly at the save size limit");
+        goto done;
+    }
+    SaveEnvelope h;
+    SaveEnvelopeSeal(&h,input+sizeof h,n,1000);
+    memcpy(input,&h,sizeof h);
+    if (SaveTestDeserialize(input,SAVE_MAX_FILE_BYTES,&loaded)!=2) {
+        CHECK(0,"load v47 fixture exactly at the save size limit");
+        goto done;
+    }
+    loaded.lang=1;
+    n=SaveTestSerialize(&loaded,&output);
+    CHECK(n==(int)SAVE_MAX_FILE_BYTES && output,
+          "rewrite a valid max-size v47 file without charging non-wire padding");
+    if (n==(int)SAVE_MAX_FILE_BYTES && output) {
+        SaveChunkDesc got;
+        const void *body=NULL;
+        CHECK(SaveValidateBytes(output,(size_t)n),"max-size output validates");
+        CHECK(SaveContainerAt(output+sizeof h,n-(int)sizeof h,1,&got,&body) &&
+              got.id==desc[1].id && got.schema==desc[1].schema && got.size==extent &&
+              body && !memcmp(body,extension,extent),"max-size extension survives byte-for-byte");
+        CHECK(SaveTestDeserialize(output,n,&loaded)==2 && loaded.lang==1,
+              "known setting and max-size extension round trip together");
+    }
+
+    /* A shorter previous blob can physically fit, yet legitimately exceed
+       the bound when expanded to v47. Do not truncate its opaque extension. */
+    blob.version=46;
+    desc[0].size=(unsigned)v46;
+    desc[1].size=extent+(unsigned)(sizeof blob-v46);
+    n=SaveContainerPack(desc,parts,2,input+sizeof h,SAVE_MAX_FILE_BYTES-(int)sizeof h,NULL);
+    if (n!=(int)(SAVE_MAX_FILE_BYTES-sizeof h)) {
+        CHECK(0,"pack synthetic previous-version envelope at the save size limit");
+        goto done;
+    }
+    SaveEnvelopeSeal(&h,input+sizeof h,n,1000);
+    memcpy(input,&h,sizeof h);
+    if (SaveTestDeserialize(input,SAVE_MAX_FILE_BYTES,&loaded)!=2) {
+        CHECK(0,"older envelope is valid before v47 expansion");
+        goto done;
+    }
+    loaded.version=SAVE_VERSION;
+    free(output);
+    output=NULL;
+    CHECK(SaveTestSerialize(&loaded,&output)==SAVE_ERR_CAPACITY && !output,
+          "reject true byte growth beyond the size limit");
+
+done:
+    blob.version=SAVE_VERSION;
+    free(output);
+    free(input);
+    free(extension);
+    CHECK(SaveTestDeserialize(&blob,sizeof blob,&loaded)==1,"reset synthetic carry state");
+}
+
 static void test_daily_clear_reward_persists(void) {
     ResetRunModeFlags();
     dailyMode=1; dailySeed=(int)DailySeedToday();
@@ -1159,6 +1237,7 @@ void TestSuite_candidate_save(void);
 void TestSuite_save(void) {
     TestSuite_candidate_save();
     test_full_chunk_capacity_and_schemas();
+    test_exact_file_capacity_roundtrip();
     test_rc246_delete_results();
     test_rc246_log_bound();
     test_historical_v31_v32_layouts();

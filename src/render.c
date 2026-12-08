@@ -2124,16 +2124,7 @@ void Render3D(void) {
         /* 头文件已有原型，这里不要再写一遍（会撞类型） */
 
         if (ControlActive() && ControlCurrent() == CTRL_SPIDER_WEB) {
-            /* 越接近挣脱越淡（5 秒起步 -> 2 秒下限） */
-            /* 强度归一化**直接引用常量** ——
-               之前写死 (t-2)/3，下限从 2 改到 1 之后公式就不同步了。 */
-
-            float t = ControlTimeLeft();
-            float span = SPIDER_WEB_WINDOW - SPIDER_WEB_MIN;
-            float k = (span > 0.01f) ? (t - SPIDER_WEB_MIN) / span : 0.0f;
-            if (k < 0.0f) k = 0.0f;
-            if (k > 1.0f) k = 1.0f;
-            k = 0.45f + 0.55f * k;
+            const float k = 0.45f + 0.55f * ControlReadTimer().fractionAboveFloor;
 
             int w = renderW, h = renderH;
             int cx = w / 2, cy = h / 2;

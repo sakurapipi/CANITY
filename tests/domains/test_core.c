@@ -5,6 +5,7 @@
 #include "../test_common.h"
 #include "core_tick.h"
 #include "core_rng.h"
+#include "collapse.h"
 #include "tactical_tools.h"
 
 /* ---- tick 顺序守卫 ---- */
@@ -124,13 +125,39 @@ static void test_tick_marks_hold_in_a_real_frame(void) {
     TacticalInputKey(VK_ESCAPE, 0);
     Update(0.016f);
     CHECK(TickFrameComplete(), "closing the modal resumes the full sequence");
+}
 
+/* Exercise a mid-frame gate, not just a modal that returns before any tick. */
+static void test_collapse_stops_after_the_hatch_stage(void) {
+    const float dt = 0.016f;
+    int rerolls;
+    StartFreshTestRun();
+    currentState = STATE_PLAYING;
+    flashTime = 0.0f;
+    hatchGoldMulT = 0.5f;
+    smokes[0] = (SmokeCloud){ posX, posY, dt * 0.5f, 1 };
+    rerolls = CollapseRerollCount();
+
+    CollapseBegin();
+    Update(dt);
+    CHECK(hatchGoldMulT < 0.5f && hatchGoldMulT > 0.0f,
+          "hatch effect timer must advance before the collapse gate");
+    CHECK(CollapseBusy() && screenBlackout > 0.0f && CollapseRerollCount() == rerolls,
+          "real frame must reach the collapse fade before it rerolls");
+    CHECK(smokes[0].active && smokes[0].life == dt * 0.5f,
+          "collapse must block the later smoke tick");
+    CHECK(!TickFrameComplete() && TickOrderViolations() == 0 && TickLastViolation()[0] == '\0',
+          "collapse must end the frame at a valid partial sequence");
+
+    CollapseTick(2.0f);
+    CHECK(!CollapseBusy(), "complete the collapse before leaving this fixture");
 }
 
 void TestSuite_core(void) {
     test_tick_order_accepts_declared_sequence();
     test_tick_order_detects_invalid_sequences();
     test_tick_marks_hold_in_a_real_frame();
+    test_collapse_stops_after_the_hatch_stage();
     test_rng_same_seed_same_sequence();
     test_rng_different_seed_differs();
     test_rng_never_stuck_at_zero();

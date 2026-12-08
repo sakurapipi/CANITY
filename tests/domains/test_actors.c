@@ -5,13 +5,17 @@
  */
 #include "../test_common.h"
 #include "threat_tier.h"
+#include "difficulty.h"
 #include "monster_rules.h"
+#include "monster_evolution.h"
 #include "tutorial.h"
 #include "lang.h"
+#include "lockbox.h"
 #include "mimic.h"
 #include "run_stats.h"
 #include "protocol.h"
 #include "player_api.h"
+#include "player_tick.h"
 #include "world_api.h"
 
 static void test_jumper_removed_spider_takes_over(void) {
@@ -162,100 +166,91 @@ static void test_web_floor_ignores_press(void) {
     ControlReset();
 }
 
-static void test_spider_bind_no_damage(void) {
-    extern void  SpiderReset(void);
-    extern void  SpiderDebugPlace(float, float);
-    extern void  SpiderTick(float);
-    extern int   SpiderActive(void);
-    extern void  ControlReset(void);
-    extern int   ControlActive(void);
-    extern ControlType ControlCurrent(void);
-    extern int   ControlPress(void);
-    extern float ControlImmune(void);
-    extern float posX, posY;
+/* Real aim/fire, clock and movement paths, but no random map, other enemy,
+ * hardware input or wall-clock delay. 1/32 s is exactly representable. */
+static int spider_hold_frames(float window, int trained, int tapEvery) {
+    extern void SpiderDebugPlace(float, float);
+    const float x = 12.5f, y = 12.5f, dt = 1.0f / 32.0f;
+    int frames = 0, stationary = 1;
 
-    clear_meta(); bankGold = 0; dailyMode = 0; trainingMode = 0;
-    StartFreshTestRun();
-    currentLevel = 5;
-    GenerateLevel();
-
+    skillRank[SK_COUNTER_FREE] = trained;
     ControlReset();
     SpiderReset();
+    EvolutionResetFloor();
+    posX = x; posY = y; dirX = 1.0f; dirY = 0.0f;
+    sanity = 90.0f; tookDamage = floorTookDamage = 0;
+    SpiderDebugPlace(x + 2.0f, y);
 
-    /* 放到玩家身上：视线必然通，距离必然在射程内 → 一定会走完前摇并吐丝 */
-    SpiderDebugPlace(posX + 0.4f, posY);
-    CHECK(SpiderActive(), "the debug placement must activate the spider");
-
-    skillRank[SK_COUNTER_FREE]=1;
-    for(int i=0;i<200 && !ControlActive();i++)SpiderTick(.02f);
-    CHECK(ControlCurrent()==CTRL_SPIDER_WEB,"trained player is bound by this spider");
-    CHECK(fabsf(ControlTimeLeft()-5.0f)<.001f,"training must not lengthen the web's natural timer");
-    ControlPress();
-    CHECK(fabsf(ControlTimeLeft()-4.25f)<.001f,"trained struggle removes 0.75s instead of 0.5s");
-    for(int i=0;i<20;i++)ControlPress();
-    CHECK(fabsf(ControlTimeLeft()-SPIDER_WEB_MIN)<.001f,"trained struggle preserves minimum hold");
-    skillRank[SK_COUNTER_FREE]=0;
-    ControlReset();SpiderReset();SpiderDebugPlace(posX+.4f,posY);
-    float san0 = sanity;
-    int bound = 0;
-    for (int i = 0; i < 200 && !bound; i++) {
-        SpiderTick(0.02f);      /* 4 秒，够走完 0.8s 前摇 */
-        if (ControlActive() && ControlCurrent() == CTRL_SPIDER_WEB) bound = 1;
-    }
-    CHECK(bound == 1, "a spider in range with line of sight must web the player");
-
-    /* ---- 零伤害：束缚期间 sanity 一分不动 ---- */
-    for (int i = 0; i < 20; i++) SpiderTick(0.02f);
-    CHECK(sanity == san0,
-          "the spider must deal ZERO damage: sanity must not change at all");
+    for (int i = 0; i < 64 && !ControlActive(); i++) SpiderTick(dt);
     CHECK(ControlCurrent() == CTRL_SPIDER_WEB,
-          "the web control must still be the active one");
+          "the spider must actually fire and web the player on clear ground");
+    CHECK(fabsf(ControlTimeLeft() - window) < .001f,
+          "difficulty determines initial web time; Break Free does not extend it");
 
-    /* ==================================================================
-     * 2026-11-06（用户要求）：**限时挣脱**
-     * ------------------------------------------------------------------
-     * 用户原话：「控制住你 5 秒钟，连续戳每点一次减 0.5 秒，
-     *           解除上限是 2 秒钟 —— 你再怎么解除最快也要等 2 秒」。
-     * 所以不是"戳够几下就放"，而是"把 5 秒削到 2 秒，然后只能等"。
-     * ================================================================== */
-    {
-        extern float ControlTimeLeft(void);
-        extern void  ControlTick(float);
+    keys[g_bindings[ACT_MOVE_FWD]] = 1;
+    while (ControlActive() && frames < 32 * 9) {
+        PlayerFrameInput movement = PlayerPrepareMovement(dt);
+        PlayerApplyMovement(dt, &movement);
+        if (movement.moving || posX != x || posY != y) stationary = 0;
 
-        float t0 = ControlTimeLeft();
-        CHECK(t0 > 4.9f && t0 < 5.1f, "a web must start at 5 seconds");
-
-        /* 戳一下减 0.5 */
-        ControlPress();
-        CHECK(ControlTimeLeft() < 4.6f && ControlTimeLeft() > 4.4f,
-              "each escape press must shave 0.5 seconds");
-
-        /* 一直戳到底：不能低于**下限**（用常量，改参数时这条自动跟随） */
-        for (int i = 0; i < 20; i++) ControlPress();
-        CHECK(ControlTimeLeft() >= SPIDER_WEB_MIN - 0.001f,
-              "no amount of mashing may push the control below the floor");
-        CHECK(ControlTimeLeft() <= SPIDER_WEB_MIN + 0.001f,
-              "mashing to the floor must LAND ON the floor, not above it "
-              "(countdown and per-press reduction must share one clock)");
-        CHECK(ControlActive(),
-              "the player must still be controlled even after mashing to the floor");
-
-        /* 再等满下限时间才真的解除 */
-        for (int i = 0; i < 120; i++) ControlTick(0.02f);   /* 2.4 秒，够 1 秒下限 */
-        CHECK(ControlTimeLeft() <= 0.001f, "the floor must eventually run out");
-        {
-            extern void ControlTimeout(void);
-            ControlTimeout();
+        /* Same order as the playable frame: advance, consume a tap, release. */
+        ControlTick(dt);
+        frames++;
+        if (tapEvery && frames % tapEvery == 0) {
+            float before = ControlTimeLeft();
+            float expected = before;
+            if (before > SPIDER_WEB_MIN + .001f)
+                expected = fmaxf(SPIDER_WEB_MIN, before - (trained ? .75f : .50f));
+            ControlPress();
+            CHECK(fabsf(ControlTimeLeft() - expected) < .001f && ControlActive(),
+                  "each tap shaves the right amount without resetting or bypassing the hold floor");
         }
-        CHECK(!ControlActive(), "the control must end once the floor time passes");
+        if (ControlTimeLeft() <= 0.0f) ControlTimeout();
     }
-    CHECK(ControlImmune() > 0.0f,
-          "ending a web must grant an immunity window");
-    CHECK(sanity == san0,
-          "escaping must not change sanity either (still zero damage)");
+    CHECK(stationary, "forward input must not move the player throughout a spider hold");
+    CHECK(!ControlActive() && ControlImmune() == CONTROL_IMMUNE_TIME,
+          "expiry must release the web and grant the standard immunity window");
+    CHECK(frames * dt >= SPIDER_WEB_MIN, "taps cannot bypass the minimum hold");
+    CHECK(sanity == 90.0f && !tookDamage && !floorTookDamage,
+          "spider aim, catch and release must not inflict direct damage");
+    PlayerFrameInput released = PlayerPrepareMovement(dt);
+    PlayerApplyMovement(dt, &released);
+    CHECK(released.moving && posX > x && posY == y,
+          "the same forward input must move immediately once the web is released");
+    keys[g_bindings[ACT_MOVE_FWD]] = 0;
+    return frames;
+}
 
-    SpiderReset();
-    ControlReset();
+static void test_spider_difficulty_and_break_free(void) {
+    static const float natural[] = { 8.0f, 5.0f, 3.75f };
+    int oldDifficulty = difficulty;
+    clear_meta(); bankGold = 0; dailyMode = trainingMode = campaignMode = 0;
+    StartFreshTestRun();
+    currentLevel = 5; hiddenIn = -1;
+    lockActive = holdingNow = cranking = 0; jumperControlT = 0.0f;
+    memset(keys, 0, sizeof(keys));
+    memset(worldMap, 0, sizeof(worldMap));
+    roomPropCount = 0; ClearFx();
+    ThreatTierRestore(currentLevel, 0, 0);
+    CHECK(g_bindings[ACT_MOVE_FWD] > 0 && g_bindings[ACT_MOVE_FWD] < 256,
+          "fixture has a usable movement binding");
+
+    for (int d = 0; d < DIFF_COUNT; d++) {
+        difficulty = d;
+        int idle = spider_hold_frames(natural[d], 0, 0);
+        int idleTrained = spider_hold_frames(natural[d], 1, 0);
+        int tapping = spider_hold_frames(natural[d], 0, 8); /* four taps/s */
+        int trained = spider_hold_frames(natural[d], 1, 8);
+        CHECK(idle == (int)(natural[d] * 32) && idleTrained == idle,
+              "with no taps, both builds spend the full difficulty-scaled duration immobile");
+        CHECK(trained < tapping && tapping < idle,
+              "at the same tap cadence, Break Free shortens the hold on every difficulty");
+        printf("spider %-8s: no taps %.2fs (either build); 4 taps/s %.2fs, Break Free %.2fs\n",
+               DiffNameEn(d), idle / 32.0, tapping / 32.0, trained / 32.0);
+    }
+    difficulty = oldDifficulty;
+    skillRank[SK_COUNTER_FREE] = 0;
+    SpiderReset(); ControlReset();
 }
 
 static void test_floor_change_clears_field_state(void) {
@@ -1151,7 +1146,7 @@ void TestSuite_actors(void) {
     test_spider_spawn_curve();
     test_spider_dispel_cooldown();
     test_web_floor_ignores_press();
-    test_spider_bind_no_damage();
+    test_spider_difficulty_and_break_free();
     test_floor_change_clears_field_state();
     test_control_result_contract();
     test_control_layer();

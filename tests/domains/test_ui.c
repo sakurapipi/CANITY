@@ -212,6 +212,7 @@ static void test_pause_has_no_dream_overflow(void){
 
 #include "../../src/domain/render/map_markers.h"
 #include "protocol.h"
+#include "difficulty.h"
 
 static void test_map_legend_modes(void) {
     const int savedStory=protocolRun.story,savedFlags=protocolRun.flags;
@@ -233,7 +234,53 @@ static void test_map_legend_modes(void) {
     protocolRun.story=savedStory;protocolRun.flags=savedFlags;
 }
 
+static void test_spider_timer_view(void) {
+    const int savedDifficulty = difficulty;
+    for (difficulty = DIFF_EASY; difficulty < DIFF_COUNT; difficulty++) {
+        const float window = SPIDER_WEB_WINDOW * DiffQteWindowMul();
+        const float floor = SPIDER_WEB_MIN;
+        ControlReset();
+        CHECK(ControlBeginTimed(CTRL_SPIDER_WEB, window, SPIDER_WEB_REDUCE, floor),
+              "spider timer accepts the capture's difficulty-specific duration");
+        ControlTimerView view = ControlReadTimer();
+        CHECK(view.secondsLeft == window && view.fractionAboveFloor == 1.0f && view.canShorten,
+              "each difficulty begins with a full-strength web and accurate seconds");
+        ControlTick((window - floor) * 0.5f);
+        view = ControlReadTimer();
+        CHECK(fabsf(view.fractionAboveFloor - 0.5f) < 0.0001f,
+              "web presentation fades halfway through the variable-length range");
+        ControlPress();
+        const ControlTimerView shortened = ControlReadTimer();
+        CHECK(fabsf(shortened.secondsLeft - (view.secondsLeft - SPIDER_WEB_REDUCE)) < 0.0001f &&
+              shortened.fractionAboveFloor < view.fractionAboveFloor,
+              "press changes the displayed remaining seconds and strength in the same tick");
+        for (int press = 0; press < 20; press++) ControlPress();
+        view = ControlReadTimer();
+        CHECK(view.secondsLeft == floor && view.fractionAboveFloor == 0.0f && !view.canShorten,
+              "HUD switches to wait only when pressing can no longer shorten this timer");
+        ControlTick(floor);
+        CHECK(ControlReadTimer().secondsLeft == 0.0f, "HUD shares expired control timer");
+        ControlTimeout();
+        view = ControlReadTimer();
+        CHECK(view.secondsLeft == 0.0f && view.fractionAboveFloor == 0.0f && !view.canShorten,
+              "release does not leak a stale timer view");
+    }
+    ControlReset();
+    CHECK(ControlBeginTimed(CTRL_SPIDER_WEB, 1.0f, 0.75f, 5.0f), "accept clamped timer floor");
+    CHECK(ControlReadTimer().fractionAboveFloor == 0.0f && !ControlReadTimer().canShorten,
+          "clamped floor uses actual window without dividing by zero");
+    ControlReset();
+    CHECK(ControlBeginTimed(CTRL_SPIDER_WEB, 2.0f, 0.5f, 1.0f), "accept custom timed capture");
+    ControlTick(0.99f);
+    CHECK(ControlReadTimer().canShorten, "a remaining valid press must not show WAIT early");
+    ControlPress();
+    CHECK(!ControlReadTimer().canShorten, "same press that reaches the control floor updates the hint");
+    ControlReset();
+    difficulty = savedDifficulty;
+}
+
 void TestSuite_ui(void) {
+    test_spider_timer_view();
     test_map_legend_modes();
     test_pause_has_no_dream_overflow();
     test_ach_geo_stays_inside_window();

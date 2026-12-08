@@ -19,7 +19,7 @@ import os
 import re
 import sys
 
-from c_source import mask_comments
+from c_source import mask_comments, mask_directives, mask_non_code
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -103,73 +103,71 @@ def check_save_partition(bad):
 # 现在：桩回到各自分区（audio_web.c / music_web.c / ...），
 # 平台层只管平台。这条规则防止它再次退化。
 SYMBOL_OWNERS = {
-    'tutorial.h': (re.compile(r'(^|/)src/loop_tutorial\.c$'),),
-    'calibration.h': (re.compile(r'(^|/)src/loop_calibration\.c$'),),
-    'wrench.h': (re.compile(r'(^|/)src/loop_wrench\.c$'),),
-    'run_rewards.h': (re.compile(r'(^|/)src/loop_rewards\.c$'),),
-    'player_tick.h': (re.compile(r'(^|/)src/loop_player_tick\.c$'),),
-    'interaction.h': (re.compile(r'(^|/)src/loop_interaction\.c$'),),
-    'throwing_runtime.h': (re.compile(r'(^|/)src/domain/throwing/shot_impact\.c$'),),
-    'decoy_runtime.h': (re.compile(r'(^|/)src/domain/throwing/decoy_runtime\.c$'),),
-    'ui_frame_stats.h': (re.compile(r'(^|/)src/domain/ui/ui_frame_stats\.c$'),),
-    'item_effects.h': (re.compile(r'(^|/)src/loop_items\.c$'),),
-    'audio.h':       (re.compile(r'(^|/)audio(_[a-z0-9]+)?\.c$'),),
-    'music.h':       (re.compile(r'(^|/)music(_[a-z0-9]+)?\.c$'),),
-    'gamepad.h':     (re.compile(r'(^|/)gamepad(_[a-z0-9]+)?\.c$'),),
-    'steam_zone.h':  (re.compile(r'(^|/)steam_zone(_[a-z0-9]+)?\.c$'),),
+    'tutorial.h': ('src/loop_tutorial.c',),
+    'calibration.h': ('src/loop_calibration.c',),
+    'wrench.h': ('src/loop_wrench.c',),
+    'run_rewards.h': ('src/loop_rewards.c',),
+    'player_tick.h': ('src/loop_player_tick.c',),
+    'interaction.h': ('src/loop_interaction.c',),
+    'throwing_runtime.h': ('src/domain/throwing/shot_impact.c',),
+    'decoy_runtime.h': ('src/domain/throwing/decoy_runtime.c',),
+    'ui_frame_stats.h': ('src/domain/ui/ui_frame_stats.c',),
+    'item_effects.h': ('src/loop_items.c',),
+    'audio.h': ('src/audio.c', 'src/audio_atmosphere.c', 'src/audio_web.c'),
+    'music.h': ('src/music.c', 'src/music_pcm.c', 'src/music_proc.c', 'src/music_web.c'),
+    'gamepad.h': ('src/gamepad.c', 'src/gamepad_web.c'),
+    'steam_zone.h': ('src/steam/steam_zone.c', 'src/steam/steam_zone_web.c'),
 }
 
 
-def _declared_funcs(header_path):
-    """从分区头里抓出公开函数名。"""
-    try:
-        txt = io.open(header_path, encoding='utf-8', errors='replace').read()
-    except OSError:
-        return []
-    names = []
-    for ln in txt.split('\n'):
-        s = ln.strip()
-        if s.startswith('*') or s.startswith('/*') or s.startswith('//'):
-            continue
-        m = re.match(r'^(?:void|int|float|double|long|PlayerFrameInput|const\s+char\s*\*)\s+([A-Za-z_]\w*)\s*\(', s)
-        if m:
-            names.append(m.group(1))
-    return names
+PUBLIC_DECLARATOR = re.compile(
+    r'(?:^[ \t]*|(?<=[;}])[ \t]*)(?P<type>[A-Za-z_][A-Za-z_0-9 \t\r\n*]*?[ \t\r\n*])'
+    r'(?P<name>[A-Za-z_]\w*)\s*\([^;{}]*\)\s*(?P<end>[;{])', re.M)
 
 
-def _who_defines(func):
-    """找出哪些 .c 在文件作用域定义了这个函数。"""
-    # 必须带函数体（{）才算"定义"；不带的是原型/调用，不能判成归属
-    pat = re.compile(r'^(?:void|int|float|double|long|PlayerFrameInput|const\s+char\s*\*)\s+' +
-                     re.escape(func) + r'\s*\([^;{]*\)\s*\{', re.M)
-    hits = []
-    for root, _dirs, files in os.walk(os.path.join(ROOT, 'src')):
-        for f in sorted(files):
-            if not f.endswith('.c'):
-                continue
-            path = os.path.join(root, f)
-            try:
-                txt = io.open(path, encoding='utf-8', errors='replace').read()
-            except OSError:
-                continue
-            if pat.search(txt):
-                hits.append(os.path.relpath(path, ROOT).replace('\\', '/'))
-    return hits
+def _public_declarators(text, terminator):
+    """普通 C 声明/定义；不展开宏、不区分条件编译分支。"""
+    text = mask_directives(mask_non_code(text))
+    for m in PUBLIC_DECLARATOR.finditer(text):
+        if m['end'] == terminator and not re.search(r'\b(?:static|typedef)\b', m['type']):
+            yield m['name']
+
+
+def _read_source(path):
+    with io.open(path, encoding='utf-8-sig', errors='replace') as stream:
+        return stream.read()
 
 
 def check_symbol_ownership():
-    bad = []
-    for header, owners in SYMBOL_OWNERS.items():
-        hp = os.path.join(ROOT, 'include', header)
-        if not os.path.isfile(hp):
-            continue
-        for fn in _declared_funcs(hp):
-            hits = _who_defines(fn)
+    bad, declared, defined = [], {}, {}
+    for header in SYMBOL_OWNERS:
+        try:
+            names = sorted(set(_public_declarators(_read_source(os.path.join(ROOT, 'include', header)), ';')))
+        except FileNotFoundError:
+            names = []
+        if not names:
+            bad.append((None, header, None))  # registered header absent or no readable API
+        declared[header] = names
+        defined.update((name, set()) for name in names)
+    if not defined:
+        return bad
+
+    # One lexical pass per production file, then check all governed APIs.
+    wanted = re.compile(r'\b(?:' + '|'.join(map(re.escape, sorted(defined))) + r')\b')
+    for path in iter_files():
+        rel = os.path.relpath(path, ROOT).replace('\\', '/')
+        text = _read_source(path)
+        if wanted.search(text):
+            for name in _public_declarators(text, '{'):
+                if name in defined:
+                    defined[name].add(rel)
+    for header, names in declared.items():
+        for name in names:
+            hits = defined[name]
             if not hits:
-                continue          # 没定义（可能只有实现分部有），不判死
-            for h in hits:
-                if not any(o.search(h) for o in owners):
-                    bad.append((fn, header, h))
+                bad.append((name, header, None))
+            for where in sorted(hits.difference(SYMBOL_OWNERS[header])):
+                bad.append((name, header, where))
     return bad
 
 
@@ -262,9 +260,14 @@ def main():
             print('  ② 没包含 common.h      → 换成 #include "common.h"')
 
     if owner_bad:
-        print('partition: FAIL  —— 有 %d 个符号被别的分区代写了' % len(owner_bad))
+        print('partition: FAIL  —— 有 %d 处接口归属问题' % len(owner_bad))
         for fn, header, where in owner_bad:
-            print('  %-28s 属于 %-14s 却在 %s 里定义' % (fn, header, where))
+            if fn is None:
+                print('  include/%s 不存在或没有可识别的公开函数声明' % header)
+            elif where is None:
+                print('  %-28s 声明于 %-14s 但没有可识别的公开定义' % (fn, header))
+            else:
+                print('  %-28s 属于 %-14s 却在 %s 里定义' % (fn, header, where))
         print()
         print('为什么不行：分区一旦互相代写，改一个接口要动好几处，')
         print('而且平台层会慢慢变成"什么都懂一点"的杂物间。')

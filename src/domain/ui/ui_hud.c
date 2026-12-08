@@ -26,7 +26,6 @@
 #include "build_tags.h"
 #include "cell_meta.h"
 #include "plat.h"
-#include "spider.h"
 #include "control_effect.h"
 #include "hatch.h"
 #include "map_rooms.h"
@@ -1097,9 +1096,10 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
         /* 原型在 control_effect.h，这里不要再写（会撞类型） */
         if (currentState == STATE_PLAYING && ControlActive() &&
             ControlCurrent() == CTRL_SPIDER_WEB) {
-            float t = ControlTimeLeft();
+            const ControlTimerView timer = ControlReadTimer();
+            float t = timer.secondsLeft;
             static char wbuf[64];
-            int atFloor = (t <= SPIDER_WEB_MIN + 0.02f);
+            int atFloor = !timer.canShorten;
             if (atFloor)
                 snprintf(wbuf, sizeof(wbuf), "%s  %.1fs",
                          (g_lang == LANG_ZH) ? "只能等" : "WAIT", (double)t);
