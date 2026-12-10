@@ -127,8 +127,23 @@ const char* SavePathForSlot(int i, int slot, char* buf, size_t n) {
 /* v2.0：写盘前把旧档复制成 .bak */
 
 
+int SaveUsesPreviewProfile(void) {
+#ifdef CANITY_WEB
+    return 0;
+#else
+    const char *preview = getenv("CANITY_PLAN20_PROFILE");
+    const char *dir = getenv("CANITY_DATA_DIR");
+    const char *automatic = getenv("CANITY_DATA_DIR_AUTO");
+    return preview && !strcmp(preview,"1") && dir && *dir &&
+           (!automatic || !*automatic || *automatic=='0');
+#endif
+}
+
 static const char* SavePathCandSlot(int i, int slot, char* buf, size_t n) {
     buf[0] = 0;
+    char filename[32];
+    snprintf(filename, sizeof filename, SaveUsesPreviewProfile() ?
+             "canity-p20-%d.sav" : "canity%d.sav", slot);
     const char* isolated = getenv("CANITY_DATA_DIR");
     if (isolated && isolated[0]) {
         /* 用户指定的目录只作为**首选**，不再独占整张候选表。
@@ -139,11 +154,11 @@ static const char* SavePathCandSlot(int i, int slot, char* buf, size_t n) {
            才允许兜底；外部显式指定目录时它仍是权威，不能悄悄写到别处。 */
         const char* autoDir = getenv("CANITY_DATA_DIR_AUTO");
         if (!autoDir || !autoDir[0] || autoDir[0] == '0') {
-            snprintf(buf, n, "%s\\canity-p20-%d.sav", isolated, slot);
+            snprintf(buf, n, "%s\\%s", isolated, filename);
             return buf;
         }
         if (i == 0) {
-            snprintf(buf, n, "%s\\canity-p20-%d.sav", isolated, slot);
+            snprintf(buf, n, "%s\\%s", isolated, filename);
             return buf;
         }
         i -= 1;
@@ -152,30 +167,26 @@ static const char* SavePathCandSlot(int i, int slot, char* buf, size_t n) {
     if (i == 0) {
         /* 2026-11-06（R3）：目录名由平台层给（网页端为空 = 用相对名） */
         PlatExeDir(buf, (int)n);
-        {
-            char fn[64];
-            snprintf(fn, sizeof(fn), "canity-p20-%d.sav", slot);
-            strncat(buf, fn, n - strlen(buf) - 1);
-        }
+        strncat(buf, filename, n - strlen(buf) - 1);
         return buf;
     }
     const char* base = NULL;
     const char* sub = NULL;
-    if (i == 1)      { base = getenv("APPDATA");      sub = "CanityPlan20"; }
-    else if (i == 2) { base = getenv("LOCALAPPDATA"); sub = "CanityPlan20"; }
+    if (i == 1)      { base = getenv("APPDATA");      sub = "Canity"; }
+    else if (i == 2) { base = getenv("LOCALAPPDATA"); sub = "Canity"; }
     else if (i == 3) { base = getenv("TEMP");         sub = NULL;     }
     /* v3.0：**再补两条** —— 实测从某些启动方式下前四个候选全部返回
        ERROR_ACCESS_DENIED(5)，存档一次都没写成功（g_saveState=2）。
        Documents 和 TEMP 子目录是权限最稳的两个位置。 */
-    else if (i == 4) { base = getenv("USERPROFILE");  sub = "Documents\\CanityPlan20"; }
-    else if (i == 5) { base = getenv("TEMP");         sub = "CanityPlan20"; }
+    else if (i == 4) { base = getenv("USERPROFILE");  sub = "Documents\\Canity"; }
+    else if (i == 5) { base = getenv("TEMP");         sub = "Canity"; }
     /* RC4 起单 EXE 的默认落点（main.c 也会把它写进 CANITY_DATA_DIR）。
        这里显式保留一份，便于没有嵌入音乐资源、或环境变量被外部清掉的构建。 */
-    else             { base = getenv("LOCALAPPDATA"); sub = "CanityPlan20\\saves"; }
+    else             { base = getenv("LOCALAPPDATA"); sub = "Canity\\saves"; }
     if (!base || !*base) base = getenv("TEMP");
     if (!base || !*base) {
-        size_t need = strlen(SAVE_FILE) + 1;
-        if (n >= need) memcpy(buf, SAVE_FILE, need);
+        size_t need = strlen(filename) + 1;
+        if (n >= need) memcpy(buf, filename, need);
         else if (n) buf[0] = 0;
         return buf;
     }
@@ -196,10 +207,10 @@ static const char* SavePathCandSlot(int i, int slot, char* buf, size_t n) {
                 PlatMakeDir(lvl1);
             }
         }
-        char suffix[32]; snprintf(suffix,sizeof(suffix),"\\canity-p20-%d.sav",slot);
+        char suffix[32]; snprintf(suffix,sizeof(suffix),"\\%s",filename);
         if(strlen(dir)+strlen(suffix)<n) { strcpy(buf,dir); strcat(buf,suffix); }
     } else {
-        snprintf(buf, n, "%s\\canity-p20-%d.sav", base, slot);
+        snprintf(buf, n, "%s\\%s", base, filename);
     }
     return buf;
 }
@@ -1414,9 +1425,13 @@ void SaveStoryEntry(void) {
 
 int SaveRetryStory(void) {
     int i=StoryCheckpointIndex();
-    if (!ProtocolPeacefulStory() || i<0 || s_carry.chunks[i].schema!=1 || s_carry.chunks[i].size!=sizeof g_save) return 0;
-    SaveBlob entry;
-    memcpy(&entry,s_carry.chunks[i].data,sizeof entry);
+    if (!ProtocolPeacefulStory() || i<0 || s_carry.chunks[i].schema!=1) return 0;
+    const SaveCarryChunk *chunk=&s_carry.chunks[i];
+    int legacy=chunk->size==offsetof(SaveBlob,migratedFromV47) && g_save.migratedFromV47==46;
+    if(!legacy && chunk->size!=sizeof g_save) return 0;
+    SaveBlob entry={0};
+    memcpy(&entry,chunk->data,chunk->size);
+    if(legacy && entry.version==46) entry.version=SAVE_VERSION;
     if (entry.magic!=SAVE_MAGIC || entry.version!=SAVE_VERSION || !entry.hasRun ||
         entry.saveSlot!=g_saveSlot || !(entry.protocolRunSave.flags&PROTOCOL_MISSIONS) ||
         entry.protocolRunSave.story!=protocolRun.story) return 0;
@@ -1587,11 +1602,13 @@ static int ReadSettingsCandidate(LoadedSaveInfo* info) {
        matching current-format story checkpoint, not unrelated opaque data. */
     if(g_save.saveSlot!=g_saveSlot){
         int i=StoryCheckpointIndex(),from=g_save.saveSlot;
-        if(i>=0 && s_carry.chunks[i].schema==1 && s_carry.chunks[i].size==sizeof g_save){
+        if(i>=0 && s_carry.chunks[i].schema==1 &&
+           (s_carry.chunks[i].size==sizeof g_save ||
+            s_carry.chunks[i].size==offsetof(SaveBlob,migratedFromV47))){
             unsigned char *at=s_carry.chunks[i].data;
             int version,slot;memcpy(&version,at+offsetof(SaveBlob,version),sizeof version);
             memcpy(&slot,at+offsetof(SaveBlob,saveSlot),sizeof slot);
-            if(version==SAVE_VERSION && slot==from) memcpy(at+offsetof(SaveBlob,saveSlot),&g_saveSlot,sizeof g_saveSlot);
+            if((version==SAVE_VERSION || version==46) && slot==from) memcpy(at+offsetof(SaveBlob,saveSlot),&g_saveSlot,sizeof g_saveSlot);
         }
         g_save.saveSlot=g_saveSlot;
     }
@@ -1608,10 +1625,16 @@ static int CandidateRefuse(int error) {
 static int CandidateRunValid(const SaveBlob *b) {
     if(!b->hasRun)return 1;
     const float *g=b->candidateRun.ghost;
+    /* A migrated run may lack the runtime data first written by v47. */
+    const int migrated=!SaveUsesPreviewProfile() && b->migratedFromV47>=25 &&
+                       b->migratedFromV47<SAVE_VERSION;
+    const RoleRuntimeWire emptyRole={0};
     return RunPerformanceValid(b->protocolRunSave.used) &&
-      RoleRuntimeValid(&b->candidateRun.role,b->protocolRunSave.role,b->level,b->roomSeed) &&
+      (RoleRuntimeValid(&b->candidateRun.role,b->protocolRunSave.role,b->level,b->roomSeed) ||
+       (migrated && !memcmp(&b->candidateRun.role,&emptyRole,sizeof emptyRole))) &&
       DailyCandidateValidate(&b->candidateRun.daily) &&
-      ((b->dailyMode==1)==(b->candidateRun.daily.rules!=0)) &&
+      ((b->dailyMode==1)==(b->candidateRun.daily.rules!=0) ||
+       (migrated && !b->candidateRun.daily.rules)) &&
       (!b->candidateRun.daily.rules || (b->candidateRun.daily.day==(uint32_t)b->dailySeed && b->candidateRun.daily.floor==(uint32_t)b->level)) && PrototypeValidate(&b->candidateRun.trial) &&
       EconomyStateValid(&b->candidateRun.ledger) &&
       (!b->candidateRun.ledger.sealedFloor || (b->candidateRun.trial.mode==P20_SEALED && b->candidateRun.ledger.sealedFloor<=b->level)) &&
@@ -1630,6 +1653,7 @@ static int CommitCandidateProfile(LoadedSaveInfo *info,int source) {
     if(g_save.bankGoldSave>g_save.bankHistMaxSave)g_save.bankHistMaxSave=g_save.bankGoldSave;
     g_save.migratedFromV47=(uint64_t)source;g_save.fuseRefundV47=refund;
     memset(&g_save.candidateRun,0,sizeof g_save.candidateRun);
+    if(!CandidateRunValid(&g_save))return CandidateRefuse(SAVE_ERR_CANDIDATE);
     char primary[MAX_PATH];snprintf(primary,sizeof primary,"%s",info->usedPath);
     size_t len=strlen(primary);if(len>4&&!strcmp(primary+len-4,".bak"))primary[len-4]=0;
     unsigned char *bytes=NULL;
@@ -1637,51 +1661,23 @@ static int CommitCandidateProfile(LoadedSaveInfo *info,int source) {
     int err=n<=0?(n<0?n:SAVE_ERR_CANDIDATE):!SaveValidateBytes(bytes,(size_t)n)?SAVE_ERR_CANDIDATE:SaveBackendWrite(primary,bytes,(size_t)n);
     free(bytes);
     if(err)return CandidateRefuse(err);
+    SaveBackendUpload(primary);
     return 1;
 }
 static int MigrateSettingsCandidate(LoadedSaveInfo* info) {
     int originalVersion=g_save.version;
     if(originalVersion==SAVE_VERSION)return CandidateRunValid(&g_save)?1:CandidateRefuse(SAVE_ERR_CANDIDATE);
-    /* v2.5.0 keeps ownership of in-flight saves and their rules. */
-    if(originalVersion>=32 && originalVersion<SAVE_VERSION && g_save.hasRun)return CandidateRefuse(SAVE_ERR_CANDIDATE);
+    /* The isolated preview importer only accepts a settled profile. */
+    if(SaveUsesPreviewProfile() && g_save.hasRun)return CandidateRefuse(SAVE_ERR_CANDIDATE);
     if((originalVersion>=25 && originalVersion<=30) || (originalVersion>=31 && originalVersion<SAVE_VERSION)){
         int error=SaveBackendPreserveVersion(info->usedPath,originalVersion);
         if(error){g_saveState=2;g_saveError=error;s_saveReadOnly=1;return 0;}
     }
-    /* v24（2.3.3 及更早）的布局和现在不同：成就 40→32、技能树 20→26、
-       还删了 pendingShards。只在版本号和文件长度都精确匹配时迁移，
-       对不上就继续走“归档不解释”的安全路径。 */
-    /* 2026-11-06（P0-1）：**v24 的迁移本身是坏的，先停用**。
-       LegacySaveV24 定义时用的是**新版** Container（40 字节），
-       所以 `info->fileSize == sizeof(LegacySaveV24)` 对真实的 v24 文件
-       永远不成立；即使凑巧成立，那段 memcpy 也会把 cont[] 之后
-       整段读错。与其用错误的迁移静默毁档，不如归档不解释 ——
-       数据还在盘上（.v24.bak），可以人工回滚。 */
-    if (g_save.version == 24) {
-    }
-    /* v25 / v26 / v27：新字段都追加在结构末尾，前缀可以直接读。
-       v25 缺 runPrincipalSave，用本局本金兜底（和原来的迁移一致）；
-       v28 新增的 Dynamic Res / 通关记录由下面的 has*Field 判断补默认值。 */
-    /* ==================================================================
-     * 2026-11-06：v25 ~ v30 都需要**重排**，不只是改版本号
-     * ------------------------------------------------------------------
-     *   v25~v28 : Container 32 字节 + 地图 24x24
-     *   v29~v30 : Container 40 字节 + 地图 24x24
-     *   v31     : Container 40 字节 + 地图 36x36   ← 当前
-     *
-     * 旧代码只把 version 改成 SAVE_VERSION 就放行 —— 那就是 P0-1。
-     * ================================================================ */
+    /* v25–31 need the old container and map layouts decoded before applying settings. */
     if ((g_save.version >= 25 && g_save.version <= 30) || g_save.version == 31) {
         int legacyCont = (g_save.version <= 28) ? 32 : (int)sizeof(Container);
         int oldWidth=g_save.version==31?MAP_WIDTH:LEGACY_MAP_W;
         int oldHeight=g_save.version==31?MAP_HEIGHT:LEGACY_MAP_H;
-        /* ================================================================
-         * P0-1：**这里是真正的修复点**
-         * ----------------------------------------------------------------
-         * 旧代码只是把 version 改成 SAVE_VERSION 就放行 —— 但老文件里的
-         * Container 是 32 字节，`cont[8]` 之后的每一字节都错位 64。
-         * 现在重新读原始字节，按老布局重排。
-         * ================================================================ */
         unsigned char* raw = (unsigned char*)malloc(sizeof(SaveBlob) + 4096);
         int migrated = 0;
         /* Original bytes were preserved before entering this migration. */
@@ -1708,55 +1704,15 @@ static int MigrateSettingsCandidate(LoadedSaveInfo* info) {
             if (g_save.runPrincipalSave == 0) g_save.runPrincipalSave = g_save.carryGoldSave;
         }
     }
-    /* ==================================================================
-     * 2026-11-06（v2.4.1 / v34）：**v33 -> v34 只需要放行**
-     * ------------------------------------------------------------------
-     * v34 只在结构体**末尾**追加了 4 个 int，布局没有任何重排：
-     *   echoBolts / decoys / phaseBeacons / jumperSpawnedRun
-     * 所以 v33 的老档（比现在短 16 字节）按前缀读进来之后，
-     * 这 4 项本来就已经是 0（LoadSettings 开头 memset 过整份 g_save）。
-     *
-     * 但**必须在这里把版本号改掉** —— 下面那句
-     *   if (g_save.version != SAVE_VERSION) { 归档并 return 0; }
-     * 会直接拒档。不做这一步，玩家一更新版本就丢整局进度。
-     * 这正是"新增字段追加在末尾"还需要配套放行的原因。
-     * ================================================================ */
-    if (g_save.version == 31 || g_save.version == 32 || g_save.version == 33) {
-        g_save.version = SAVE_VERSION;
-    }
-    /* ==================================================================
-     * 2026-11-08（v35）：**v34 -> v35 只需要放行**
-     * ------------------------------------------------------------------
-     * v35 只在结构体末尾追加了一个 int（rngVersion），布局一点没动：
-     *   读进来的 v34 档比现在短 4 字节，memset 过之后 rngVersion 自然是 0，
-     *   而 0 的语义正好是"旧 rand 序列" —— 房间重放与玩家当年看到的一致。
-     *
-     * 所以这里不改任何字段，只把版本号改掉放行。
-     * 不做这一步，下面那句 != SAVE_VERSION 会把整个 v34 档归档拒掉。
-     * ================================================================ */
-    if (g_save.version == 34) {
-        g_save.version = SAVE_VERSION;
-    }
-    /* 2026-11-08（v36）：v35 -> v36 只需要放行 —— 末尾多一个 int
-       （difficultyPlus1），布局没重排，读到 0 就是"没设过难度"。 */
-    if (g_save.version == 35) {
-        g_save.version = SAVE_VERSION;
-    }
-    /* 2026-11-08（v37）：末尾多 ghostSkillRanks[4]，布局没重排 —— 放行即可。
-       v36 档比现在短 16 字节，memset 过之后该字段是 0（= 没买过）。 */
-    if (g_save.version == 36) {
-        g_save.version = SAVE_VERSION;
-    }
-    /* v38 appends only mimic knowledge; the zero-filled tail preserves v37 reads. */
-    /* Valid user display choices survive migration; normal validation clamps invalid values. */
-    if (g_save.version == 37 || g_save.version == 38 || g_save.version == 39 || g_save.version == 40 || g_save.version == 41 || g_save.version == 42 || g_save.version == 43 || g_save.version == 44 || g_save.version == 45 || g_save.version == 46) g_save.version = SAVE_VERSION;
+    /* Later versions only appended fields; ReadSaveFile zero-fills the missing tail. */
+    if (g_save.version >= 31 && g_save.version < SAVE_VERSION) g_save.version=SAVE_VERSION;
     if(originalVersion>=25 && originalVersion<40){
         g_save.archivedJumperKnowledge[0]=(g_save.seenMonsters>>2)&1;
         for(int i=0;i<3;i++){g_save.archivedJumperKnowledge[i+1]=g_save.bestiaryKnowledge[i*6+2];g_save.bestiaryKnowledge[i*6+2]=0;}
         g_save.seenMonsters&=~(1<<2);
         /* A historical face-jumper encounter cannot unlock the new spider. */
     }
-    if(g_save.version!=SAVE_VERSION || g_save.hasRun)return CandidateRefuse(SAVE_ERR_CANDIDATE);
+    if(g_save.version!=SAVE_VERSION)return CandidateRefuse(SAVE_ERR_CANDIDATE);
     return CommitCandidateProfile(info,originalVersion);
 }
 

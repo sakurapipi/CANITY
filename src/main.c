@@ -132,7 +132,7 @@ static int PrepareBundledMusic(void) {
     static const wchar_t* names[]={L"menu",L"explore",L"chase",L"safe",L"victory",L"defeat"};
     DWORD n=GetEnvironmentVariableW(L"LOCALAPPDATA",base,MAX_PATH);
     if(!n || n>MAX_PATH-90)return 0;
-    _snwprintf(cache,MAX_PATH,L"%ls\\CanityPlan20",base);CreateDirectoryW(cache,NULL);
+    _snwprintf(cache,MAX_PATH,L"%ls\\CANITY",base);CreateDirectoryW(cache,NULL);
     if(!GetEnvironmentVariableW(L"CANITY_DATA_DIR",path,MAX_PATH)) {
         _snwprintf(path,MAX_PATH,L"%ls\\saves",cache);CreateDirectoryW(path,NULL);
         SetEnvironmentVariableW(L"CANITY_DATA_DIR",path);
@@ -144,7 +144,7 @@ static int PrepareBundledMusic(void) {
         SetEnvironmentVariableW(L"CANITY_DATA_DIR_AUTO",L"1");
         _wputenv_s(L"CANITY_DATA_DIR_AUTO",L"1");
     }
-    _snwprintf(cache,MAX_PATH,L"%ls\\CanityPlan20\\audio-2.4.3",base);CreateDirectoryW(cache,NULL);
+    _snwprintf(cache,MAX_PATH,L"%ls\\CANITY\\audio-2.4.3",base);CreateDirectoryW(cache,NULL);
     for(int i=0;i<6;i++) {
         HRSRC res=FindResourceW(NULL,MAKEINTRESOURCEW(3000+i),MAKEINTRESOURCEW(10));
         if(!res)return 0;
@@ -180,7 +180,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     srand((unsigned int)time(NULL));
     timeBeginPeriod(1);
 
-    /* This local preview does not initialize Steam or write platform stats. */
+    if (!SaveUsesPreviewProfile()) SteamZoneInit();
     /* 2026-11-05：云->本地的回写搬到存档分区了。
        顺序很重要：必须在 LoadSettings() **之前**跑完，
        否则读到的还是旧档、云端赢的那份要等下次启动才生效。 */

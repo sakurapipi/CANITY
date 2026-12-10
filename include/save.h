@@ -34,7 +34,7 @@
 #define SAVE_SLOTS   3   /* v2.0：3 个存档槽 */
 /* 测试时可以把存档路径换掉，避免覆盖玩家真正的存档 */
 #ifndef SAVE_FILE
-#define SAVE_FILE "canity-p20-0.sav"
+#define SAVE_FILE "canity.sav"
 int SaveAwardTrainingGraduation(void);
 
 int SaveAwardDailyClear(void);
@@ -44,6 +44,7 @@ int SaveAwardSettlementBankAchievement(int idx);
 
 /* 存档结果（UI 要显示）：0 = 还没试过，1 = 写成功，2 = 一个位置都写不进去。
    失败时 g_saveError 是 exe 目录那次的 Win32 错误码。 */
+int SaveUsesPreviewProfile(void);
 extern int  g_saveState;
 extern int  g_saveError;
 extern int  g_saveSlot;      /* v2.0：当前存档槽 0..2 */

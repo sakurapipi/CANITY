@@ -64,16 +64,14 @@ def candidate_label(root):
 
 def windows_instructions(version, label, save_version, single_exe, web, acceptance, focused):
     lines = [f'CANITY {label}（基线 v{version}，候选存档 v{save_version}）', '',
-             '完整解压后双击 canity.exe。此预览版不替代正式版。',
+             '完整解压后双击 canity.exe。',
              '音乐已嵌入 EXE，首次运行缓存到用户目录。' if single_exe else
              '保留 music/ 和随包 DLL；双击“开始游戏.bat”和双击 EXE 使用相同存档。',
-             r'默认候选目录：%LOCALAPPDATA%\CanityPlan20\saves。已设置 CANITY_DATA_DIR 时，两种入口都使用指定目录。' if not single_exe else
-             r'默认候选目录：%LOCALAPPDATA%\CanityPlan20\saves；显式 CANITY_DATA_DIR 优先。',
-             '如在上一份预览包的 BAT 中有进度：把 CANITY_DATA_DIR 指向那份包已有的 saves 目录，再启动；无需移动、覆盖或导入。', '',
-             '旧正式版存档：不要把 CANITY_DATA_DIR 指向正式版目录。仅支持复制已结束对局的 Windows v2.5.0 / v46 存档。',
+             r'默认存档目录：%LOCALAPPDATA%\CANITY\saves。显式 CANITY_DATA_DIR 优先。',
+             '常规启动继续使用 v2.5.0 存档路径。升级 v46 时会保留原文件副本，也可继续在途对局。', '',
+             '要使用独立的旧预览存档，请设置 CANITY_PLAN20_PROFILE=1，并把 CANITY_DATA_DIR 指向该预览的存档目录。',
              r'可选导入（需 Python 3）：py tools\import_plan20_profile.py "旧存档文件" "新的空候选目录"',
-             '用绝对路径指定独立的空目录；成功后把 CANITY_DATA_DIR 设为此目录再开游戏。原件不变。',
-             '在途对局不能导入：请在原 v2.5.0 继续，结算后再复制。不要手工改存档。']
+             '独立预览的 v46 导入仅支持已结算存档。原正式版在途存档可通过常规启动继续。']
     if web:
         lines += ['', '附加网页版：通过 HTTP 打开 index.html；保留 index.js、index.wasm 和 music/。']
     lines += ['', ('自动化步骤明细见“验收摘要.json”；编译步骤、自动断言和窗口启动均不等于完整对局。' if acceptance else

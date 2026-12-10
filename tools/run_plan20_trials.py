@@ -21,7 +21,7 @@ def isolated_env(root, mode):
     # create a Unicode folder is not proof that this game can load its profile.
     validate_native_save_directory(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, CANITY_DATA_DIR=str(directory))
+    env = dict(os.environ, CANITY_DATA_DIR=str(directory), CANITY_PLAN20_PROFILE="1")
     env.pop('CANITY_DATA_DIR_AUTO', None)
     env.pop('CANITY_PLAN20_TRIAL', None)
     if mode not in ('off', 'economy'):

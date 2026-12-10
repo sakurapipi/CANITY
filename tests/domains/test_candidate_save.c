@@ -222,6 +222,52 @@ static void test_backup_recovery_pair(const char *base) {
 }
 #endif
 
+#ifndef CANITY_WEB
+static void test_production_upgrade(const char *base) {
+    char dir[MAX_PATH],path[MAX_PATH],archive[MAX_PATH+16];
+    CHECK(strlen(base)+24<sizeof dir,"production upgrade fixture path fits");
+    snprintf(dir,sizeof dir,"%s\\production-upgrade",base);
+    PlatMakeDir(dir);
+    _putenv_s("CANITY_DATA_DIR",dir);
+    _putenv_s("CANITY_PLAN20_PROFILE","");
+    SavePathForSlot(0,0,path,sizeof path);
+    CHECK(!SaveUsesPreviewProfile() && strstr(path,"\\canity0.sav"),"production uses the published slot filename");
+    snprintf(archive,sizeof archive,"%s.v46.bak",path);
+    for (int daily=0;daily<=1;daily++) {
+        ResetRunModeFlags();currentState=STATE_MAIN_MENU;
+        SaveTestClearReadOnly();g_saveSlot=0;
+        remove(path);remove(archive);
+        if(daily)StartDailyRun();else StartFreshTestRun();
+        if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
+        const int floor=currentLevel,seed=dailySeed;
+        bricks=3;energy=63;SaveGame();
+        CHECK(g_saveState==1 && SaveTestBlob()->hasRun,"create a live native save");
+        SaveBlob legacy=*SaveTestBlob();
+        legacy.version=46;
+        legacy.protocolRunSave.used&=(1u<<10)-1;
+        size_t size=offsetof(SaveBlob,migratedFromV47);
+        CHECK(!SaveBackendWrite(path,&legacy,size),"write the published save prefix to the production slot");
+        ResetRunModeFlags();currentState=STATE_MAIN_MENU;
+        CHECK(LoadSettings() && !g_saveError,"production opens the existing active v46 slot");
+        unsigned char archived[sizeof legacy];
+        CHECK(SaveBackendRead(archive,archived,sizeof archived)==(long)size &&
+              !memcmp(archived,&legacy,size),"migration archives the original bytes");
+        ContinueRun();
+        CHECK(runInProgress && dailyMode==daily && currentLevel==floor && bricks==3 &&
+              fabsf(energy-63)<.01f && (!daily || dailySeed==seed),"old run resumes with its floor, inventory and mode");
+        SaveGame();
+        CHECK(g_saveState==1 && SaveTestBlob()->version==47 && SaveTestBlob()->candidateRun.role.present,
+              "continued run saves the new snapshot");
+        ResetRunModeFlags();currentState=STATE_MAIN_MENU;
+        CHECK(LoadSettings(),"updated production save reopens");
+    }
+    _putenv_s("CANITY_PLAN20_PROFILE","1");
+    _putenv_s("CANITY_DATA_DIR",base);
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;
+    SaveTestClearReadOnly();g_saveSlot=0;LoadSettings();
+}
+#endif
+
 void TestSuite_candidate_save(void) {
     char base[MAX_PATH],dir[MAX_PATH],path[MAX_PATH],stock[MAX_PATH],bak[MAX_PATH+16];
     const char *root=getenv("CANITY_DATA_DIR");CHECK(root && *root && strlen(root)+32<sizeof dir,"requires isolated validation root");
@@ -310,5 +356,6 @@ void TestSuite_candidate_save(void) {
 #ifndef CANITY_WEB
     test_slot_after_pause_exit(base);
     test_backup_recovery_pair(base);
+    test_production_upgrade(base);
 #endif
 }

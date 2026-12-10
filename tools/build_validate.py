@@ -177,7 +177,7 @@ test_srcs=['tests/test_runtime.c']+sorted(str(q) for q in (root/'tests/domains')
 if objects_ok and run([GCC,*test_srcs,*objects,'-Iinclude','-std=c99','-Wall','-Wextra',*libs,'-o',runtime],label='compile runtime domains'):
     for suite in suites:
         with tempfile.TemporaryDirectory(prefix='runtime-'+suite+'-',dir=cache) as temp:
-            env=dict(os.environ,CANITY_DATA_DIR=temp)
+            env=dict(os.environ,CANITY_DATA_DIR=temp,CANITY_PLAN20_PROFILE="1")
             if suite=='existing_save':
                 # CI always has a deterministic synthetic input. A private user
                 # save is optional and explicitly identified, never implied.
@@ -193,7 +193,7 @@ if objects_ok and run([GCC,*test_srcs,*objects,'-Iinclude','-std=c99','-Wall','-
     # The legacy no-argument entry must launch clean children, not just return
     # zero. Its reused suites do not increase the unique case count.
     with tempfile.TemporaryDirectory(prefix='runtime-aggregate-',dir=cache) as temp:
-        env=dict(os.environ,CANITY_DATA_DIR=temp,CANITY_DATA_DIR_AUTO='0')
+        env=dict(os.environ,CANITY_DATA_DIR=temp,CANITY_DATA_DIR_AUTO='0',CANITY_PLAN20_PROFILE='1')
         for key in ('CANITY_EXISTING_SAVE','CANITY_EVIDENCE_DIR','CANITY_SHOT','CANITY_PLAN20_TRIAL'):
             env.pop(key,None)
         receipts=[f'CANITY runtime suite {suite}: PASS ('.encode('ascii')

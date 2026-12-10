@@ -26,7 +26,8 @@ static int SelectedTrial(void) {
 #else
     const char *d=getenv("CANITY_DATA_DIR"),*name=getenv("CANITY_PLAN20_TRIAL");
     const char *autoDir=getenv("CANITY_DATA_DIR_AUTO"), *leaf;
-    if(!d || !*d || !name || !*name || (autoDir && !strcmp(autoDir,"1")))return P20_OFF;
+    if(!SaveUsesPreviewProfile() || !d || !*d || !name || !*name ||
+       (autoDir && !strcmp(autoDir,"1")))return P20_OFF;
     leaf=d;
     for(const char *p=d; *p; ++p)if(*p=='/' || *p=='\\')leaf=p+1;
     if(leaf==d || strncmp(leaf,"plan20-trial-",13) || strcmp(leaf+13,name)) return P20_OFF;
