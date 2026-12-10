@@ -1705,7 +1705,11 @@ static int MigrateSettingsCandidate(LoadedSaveInfo* info) {
         }
     }
     /* Later versions only appended fields; ReadSaveFile zero-fills the missing tail. */
-    if (g_save.version >= 31 && g_save.version < SAVE_VERSION) g_save.version=SAVE_VERSION;
+    if (g_save.version >= 31 && g_save.version <= 36) g_save.version = SAVE_VERSION;
+    if (g_save.version == 37 || g_save.version == 38 || g_save.version == 39 ||
+        g_save.version == 40 || g_save.version == 41 || g_save.version == 42 ||
+        g_save.version == 43 || g_save.version == 44 || g_save.version == 45 ||
+        g_save.version == 46) g_save.version = SAVE_VERSION;
     if(originalVersion>=25 && originalVersion<40){
         g_save.archivedJumperKnowledge[0]=(g_save.seenMonsters>>2)&1;
         for(int i=0;i<3;i++){g_save.archivedJumperKnowledge[i+1]=g_save.bestiaryKnowledge[i*6+2];g_save.bestiaryKnowledge[i*6+2]=0;}

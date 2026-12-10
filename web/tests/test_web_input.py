@@ -195,8 +195,36 @@ def touch_forward_binding(ctx, page):
     return {"pass":sample["bound"]==1 and sample["old"]==0,"bound":forward,"sample":sample}
 
 
+def live_save_export(ctx, page):
+    press(page, "Enter")
+    press(page, "Enter")
+    assert state(page) == 1, "classic run started"
+    press(page, "Escape")
+    assert state(page) == 2, "game paused"
+    press(page, "ArrowUp")
+    press(page, "Enter")
+    assert state(page) == 0, "saved run and returned to the title"
+
+    storage = page.evaluate("""() => {
+        const stored = localStorage.getItem('canity:canity0.sav');
+        const exported = window.__canityExportBytes();
+        return {
+            can_export: !!stored && !!exported &&
+                btoa(String.fromCharCode(...exported)) === stored,
+            preview_key: localStorage.getItem('canity:canity-p20-0.sav')
+        };
+    }""")
+    assert storage["can_export"], "the exported bytes must be the active production save"
+    assert storage["preview_key"] is None, "standard Web saves must not use preview storage"
+    page.reload()
+    page.wait_for_function("window.__canityReady && Module._CanityProbeState()===0")
+    press(page, "Enter")
+    assert state(page) == 1, "the saved run can continue after the page is reloaded"
+    return {"pass": True}
+
+
 CASES=(keyboard_html_focus,horizontal_wheel_zoom,side_specific_modifiers,
-       empty_export_visible,touch_lift_stop,touch_forward_binding)
+       empty_export_visible,live_save_export,touch_lift_stop,touch_forward_binding)
 
 
 def main():
