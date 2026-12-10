@@ -57,13 +57,8 @@ def write_windows_launcher(path):
                       'exit /b %errorlevel%\r\n').encode('ascii'))
 
 
-def candidate_label(root):
-    header = (root / 'include/preview_version.h').read_text(encoding='utf-8-sig')
-    return re.search(r'^#define\s+CANITY_PREVIEW_LABEL\s+"([^"]+)"', header, re.M)[1]
-
-
-def windows_instructions(version, label, save_version, single_exe, web, acceptance, focused):
-    lines = [f'CANITY {label}（基线 v{version}，候选存档 v{save_version}）', '',
+def windows_instructions(version, save_version, single_exe, web, acceptance, focused):
+    lines = [f'CANITY v{version}（存档格式 v{save_version}）', '',
              '完整解压后双击 canity.exe。',
              '音乐已嵌入 EXE，首次运行缓存到用户目录。' if single_exe else
              '保留 music/ 和随包 DLL；双击“开始游戏.bat”和双击 EXE 使用相同存档。',
@@ -267,7 +262,6 @@ def verify_source_commit(root, commit, packaged_paths=()):
 def main():
     version = re.search(r'^#define\s+CANITY_VERSION_STR\s+"([^"]+)"',
                         (ROOT/'include/common.h').read_text(encoding='utf-8-sig'), re.M)[1]
-    preview = candidate_label(ROOT)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, default=Path.home()/'Desktop'/'GAME1')
     parser.add_argument('--include-web', action='store_true')
@@ -275,8 +269,8 @@ def main():
                         help='Only for a Full build made with build_validate.py --embed-music')
     parser.add_argument('--embed-music', action='store_true',
                         help='Assert that the compiled EXE already embeds MP3 resources (Full build)')
-    parser.add_argument('--label', default='CANITY_'+preview.replace(' ', '_'))
-    parser.add_argument('--notes', type=Path, default=Path('docs/plan20-isolated-trials.md'))
+    parser.add_argument('--label', default=f'CANITY_v{version}')
+    parser.add_argument('--notes', type=Path, default=Path(f'docs/RELEASE-v{version}.md'))
     parser.add_argument("--acceptance-report", type=Path)
     parser.add_argument("--source-commit", default=os.environ.get("GITHUB_SHA"),
                         help="Require this Git HEAD and matching package inputs (defaults to GITHUB_SHA if set)")
@@ -377,7 +371,7 @@ def main():
     if acceptance:
         shutil.copy2(args.acceptance_report,folder/'验收摘要.json')
         focused = copy_focused_evidence(ROOT,folder,acceptance['stages'])
-    instructions = windows_instructions(version,preview,save_version,args.single_exe,args.include_web,acceptance,focused)
+    instructions = windows_instructions(version,save_version,args.single_exe,args.include_web,acceptance,focused)
     (folder/'运行说明.txt').write_text(instructions,encoding='utf-8-sig')
     source_hashes, source_lf_hashes = source_file_hashes(ROOT)
     manifest = {'built_at':datetime.now().isoformat(timespec='seconds'),
@@ -385,7 +379,7 @@ def main():
                 'source_git_commit':args.source_commit, 'source_git_verified':commit_verified,
                 'source_git_verification_scope':'packaged_and_validation_inputs' if commit_verified else None,
                 'save_version':save_version,
-                'game_version':f'{version} / {preview}', 'game_base_version':version, 'preview_label':preview, 'handoff':args.notes.name,
+                'game_version':version, 'handoff':args.notes.name,
                 'map_size':[36,36], 'container_slots':12, 'sprite_capacity':64,
                 # Preserve the byte-exact historical receipt; the additional
                 # source digest is reproducible across CRLF/LF checkouts.

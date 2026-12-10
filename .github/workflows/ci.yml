@@ -83,6 +83,10 @@ jobs:
       # 技能四表是否对齐 / 图鉴是否完整 / 是否都登记进内容中枢。
       # 加一个检查器只要往 tools/checks/ 丢一个文件，不用改这里。
       # ================================================================
+      - name: Release identity and UI contracts
+        shell: pwsh
+        run: python -X utf8 tests/plan20_preview_ui.py
+
       - name: Content check (blocking)
         shell: pwsh
         run: |

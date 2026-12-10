@@ -6,11 +6,11 @@
 
 CANITY is an MIT-licensed, first-person pixel horror escape game written in C99. Explore floors, collect fuses, power exits, and decide when to extract. Enemy behavior responds to what you carry, how much noise you make, and where you shine your flashlight.
 
-**Current stable release · v2.5.0**
+**Current stable release · v2.5.1**
 
-- [Windows and Web downloads](https://github.com/sakurapipi/CANITY/releases/tag/v2.5.0)
+- [Windows and Web downloads](https://github.com/sakurapipi/CANITY/releases/tag/v2.5.1)
 - [Play in a desktop or mobile browser](https://sakurapipi.github.io/CANITY/)
-- [Bilingual release notes and save migration](docs/RELEASE-v2.5.0.md)
+- [Bilingual release notes and save migration](docs/RELEASE-v2.5.1.md)
 
 ## Play
 
@@ -27,7 +27,7 @@ CANITY is an MIT-licensed, first-person pixel horror escape game written in C99.
 
 ## Saves
 
-The stable release uses save format **v46**. Windows defaults to `%LOCALAPPDATA%/CANITY/saves/`. Set `CANITY_DATA_DIR` for an isolated save directory. Web storage belongs to the browser origin. Export or back up saves before clearing browser data or switching versions.
+The stable release uses save format **v47**. Upgrading from v2.5.0 keeps the existing slots and archives the original save. Active Classic and Daily runs can resume. Windows defaults to `%LOCALAPPDATA%/CANITY/saves/`. Set `CANITY_DATA_DIR` to choose a save directory. Web storage belongs to the browser origin. Export or back up saves before clearing browser data or switching versions.
 
 An in-progress run from the retired eight-floor story is archived before migration. The confirmation screen shows the archive filename. Confirm to retain your bank balance and profile unlocks. Use the RC3 release with a copy of the archive to finish the old route. A save written by a newer game version is left intact and can be reopened with the compatible version.
 

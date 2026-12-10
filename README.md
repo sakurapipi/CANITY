@@ -6,9 +6,9 @@
 
 一款以探索、声音、光线与资源取舍为核心的第一人称像素恐怖逃生游戏，使用 C99 编写。
 
-**当前正式版 v2.5.0。** 使用 v46 存档，升级前请备份旧档。
+**当前正式版 v2.5.1。** 使用 v47 存档，升级前请备份旧档。
 
-[下载正式版](https://github.com/sakurapipi/CANITY/releases/tag/v2.5.0) · [网页版与手机试玩](https://sakurapipi.github.io/CANITY/) · [中英双语发布说明](docs/RELEASE-v2.5.0.md)
+[下载正式版](https://github.com/sakurapipi/CANITY/releases/tag/v2.5.1) · [网页版与手机试玩](https://sakurapipi.github.io/CANITY/) · [中英双语发布说明](docs/RELEASE-v2.5.1.md)
 
 「失序协议」新增三章剧情。分别用维修员的过载防线、档案员的记忆替身和隔离警卫的战术防御推进故事。三章没有游荡怪物，包含独立的场景材质、装置、现场记录和地图地标。经典探索保留生存玩法，局外技能对所有角色通用。旧八层剧情已退役，旧跑局会先完整归档，确认后可进入新版并保留银行余额及已解锁内容。恢复旧跑局可使用 RC3。
 
@@ -112,7 +112,7 @@ python -m http.server 8080
 
 ## 存档与音频
 
-当前格式为 **v46**。v25–v45 历史迁移继续保留。主体版本过新、已知扩展版本不兼容或事件块损坏时，会保留原档并拒绝写回。读取包含旧版本迁移与位置恢复逻辑；保存前保留 `.bak`，部分迁移还会生成带版本的备份。兼容范围、字段处理及失败策略以 [存档实现](src/save.c) 为准，构造夹具不能替代真实历史玩家存档验收。
+当前格式为 **v47**。v2.5.0（v46）沿用原有槽位，升级时会保留原始存档副本，并可继续经典和每日对局。v25–v45 的历史迁移仍保留。主体版本过新、已知扩展版本不兼容或事件块损坏时，会保留原档并拒绝写回。读取包含旧版本迁移与位置恢复逻辑；保存前保留 `.bak`，部分迁移还会生成带版本的备份。兼容范围、字段处理及失败策略以 [存档实现](src/save.c) 为准，构造夹具不能替代真实历史玩家存档验收。
 
 2.4.6 统一校验本地及云端的完整存档结构。删除事务遇到内容不同的恢复目标时保留原始日志；云冲突标记写入失败也会独立尝试保留远端快照。每次启动重新确认云端版本：本地和云端不同则需要明确选择，未解决时正常本地保存不会自动上传。每次自动上传前再次核对远端是否仍是本次会话确认的版本，并保留替换前快照。此行为优先保护双设备进度，可能比旧版更频繁地询问版本选择。
 
@@ -155,7 +155,7 @@ python -X utf8 tools/build_web.py --single
 先完成对应平台构建，再打包；下列命令使用最近一次完整验证报告：
 
 ```sh
-python -X utf8 tools/package_playable.py --include-web --label CANITY_v2.5.0 --notes docs/RELEASE-v2.5.0.md --acceptance-report work/codex-build/validation-summary.json --source-commit <完整提交SHA>
+python -X utf8 tools/package_playable.py --include-web --label CANITY_v2.5.1 --notes docs/RELEASE-v2.5.1.md --acceptance-report work/codex-build/validation-summary.json --source-commit <完整提交SHA>
 ```
 
 `--include-web` 要求网页构建已存在。默认打包 **Lite**：复制 EXE 与 `music/`、谱面和清单；只有用 `--embed-music` 构建 Full 版后，才可加 `--single-exe --embed-music` 打单文件 EXE 包。运行包记录源码、资源和验证摘要；报告与当前验证输入不匹配时拒绝套用。生成安装包不等于已经完成真实桌面或手机验收。

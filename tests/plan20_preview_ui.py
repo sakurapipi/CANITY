@@ -1,4 +1,4 @@
-"""Offline source contracts for Plan 2.0 previews; this does not replace playing the Windows build."""
+"""Offline source contracts for release identity and Plan 2.0 UI."""
 from pathlib import Path
 import re
 import unittest
@@ -11,23 +11,21 @@ def source(path):
 
 
 class PreviewUi(unittest.TestCase):
-    def test_additive_candidate_identity(self):
-        header = source("include/preview_version.h")
-        label = re.search(r'^#define CANITY_PREVIEW_LABEL "([^"]+)"', header, re.M)[1]
-        match = re.fullmatch(r"Plan 2\.0 Preview ([1-9][0-9]*)", label)
-        self.assertIsNotNone(match)
-        number = match[1]
-        self.assertRegex(source("include/common.h"), r'#define CANITY_VERSION_STR "2\.5\.0"')
-        self.assertIn('CANITY_PREVIEW_LABEL " | v" CANITY_VERSION_STR', header)
+    def test_release_identity(self):
+        header = source("include/common.h")
+        version = re.search(r'^#define CANITY_VERSION_STR "([^"]+)"', header, re.M)[1]
+        self.assertRegex(version, r"^\d+\.\d+\.\d+$")
+        self.assertIn('#define CANITY_DISPLAY_VERSION "v" CANITY_VERSION_STR', header)
         self.assertRegex(source("src/main.c"), r'CreateWindowEx\(0, CLASS_NAME, "CANITY \| " CANITY_DISPLAY_VERSION')
         menu = source("src/domain/ui/ui_menu.c")
         self.assertGreaterEqual(menu.count("CANITY_DISPLAY_VERSION,UI_INK_DIM)"), 2)
         resource = source("res/canity.rc")
-        self.assertIn(label, resource)
-        self.assertRegex(resource, r'FILEFLAGS\s+0x0?2L')
-        self.assertRegex(resource, rf'(?m)^\s*FILEVERSION\s+2,5,0,{number}$')
-        self.assertRegex(resource, rf'VALUE\s+"FileVersion",\s*"2\.5\.0\.{number}"')
-        self.assertRegex(resource, r'PRODUCTVERSION\s+2,5,0,0')
+        numeric_version = version.replace(".", ",") + ",0"
+        self.assertRegex(resource, r'(?m)^\s*FILEFLAGS\s+0x0+L$')
+        for name in ("FILEVERSION", "PRODUCTVERSION"):
+            self.assertRegex(resource, rf'(?m)^\s*{name}\s+{numeric_version}$')
+        for name in ("FileVersion", "ProductVersion"):
+            self.assertRegex(resource, rf'VALUE\s+"{name}",\s*"{re.escape(version)}"')
 
     def test_refund_and_tier_text_are_the_localized_runtime_values(self):
         ui = source("src/domain/ui/ui_menu.c")
