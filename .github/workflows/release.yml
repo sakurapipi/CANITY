@@ -89,6 +89,11 @@ jobs:
         run: |
           $ver = (Select-String -Path include/common.h -Pattern 'CANITY_VERSION_STR\s+"([^"]+)"').Matches[0].Groups[1].Value
           $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v' + $ver.Replace(' ', '-') }
+          if ($tag -ne ('v' + $ver.Replace(' ', '-'))) {
+            throw "Release tag $tag does not match the compiled version $ver."
+          }
+          python -X utf8 tests/plan20_preview_ui.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $name = "CANITY_${tag}_win64"
           $notes = "docs/RELEASE-${tag}.md"
           python -X utf8 tools/package_playable.py --output stage --label $name --notes $notes --acceptance-report work/codex-build/validation-summary.json --source-commit $env:GITHUB_SHA

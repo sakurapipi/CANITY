@@ -141,11 +141,11 @@ class Plan20Package(unittest.TestCase):
                         self.assertFalse(copied.exists())
 
     def test_windows_help_matches_contents(self):
-        args = ('2.5.0', 'Example Preview', 47)
+        args = ('2.5.1', 47)
         text = pkg.windows_instructions(*args, False, False, True, 2)
         for word in ('index.html', '网页', '手机', 'APK'):
             self.assertNotIn(word, text)
-        for word in ('Example Preview', 'v46', '在途', '空候选目录', 'CANITY_DATA_DIR', 'evidence/plan20.json'):
+        for word in ('CANITY v2.5.1', 'v46', '在途', '空候选目录', 'CANITY_DATA_DIR', 'evidence/plan20.json'):
             self.assertIn(word, text)
         self.assertIn('index.html', pkg.windows_instructions(*args, False, True, False, 0))
         self.assertNotIn('evidence/plan20.json', pkg.windows_instructions(*args, True, False, False, 0))

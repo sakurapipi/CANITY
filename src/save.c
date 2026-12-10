@@ -1651,6 +1651,7 @@ static int CommitCandidateProfile(LoadedSaveInfo *info,int source) {
     g_save.skillRank[14]=raw>0?1:0;
     g_save.bankGoldSave+=refund;
     if(g_save.bankGoldSave>g_save.bankHistMaxSave)g_save.bankHistMaxSave=g_save.bankGoldSave;
+    g_save.gameVersion=CANITY_VERSION_NUM;
     g_save.migratedFromV47=(uint64_t)source;g_save.fuseRefundV47=refund;
     memset(&g_save.candidateRun,0,sizeof g_save.candidateRun);
     if(!CandidateRunValid(&g_save))return CandidateRefuse(SAVE_ERR_CANDIDATE);
