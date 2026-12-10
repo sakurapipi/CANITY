@@ -34,6 +34,16 @@ class BuildCacheCases(unittest.TestCase):
             (root / 'src' / 'table.inc').write_text('table', encoding='utf-8')
             self.assertNotEqual(changed, include_digest(root))
 
+    def test_edit_to_private_domain_header_invalidates_compilation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            private = root/'src/domain/story/layout.h'
+            private.parent.mkdir(parents=True)
+            private.write_text('#define WIDTH 1', encoding='ascii')
+            before = include_digest(root)
+            private.write_text('#define WIDTH 2', encoding='ascii')
+            self.assertNotEqual(before, include_digest(root))
+
     def test_missing_and_invalid_profiles_require_a_fresh_build(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'profile.json'

@@ -210,7 +210,210 @@ static void test_pause_has_no_dream_overflow(void){
     currentState=state;prevState=previous;free(original);
 }
 
+#include "../../src/domain/render/map_markers.h"
+#include "protocol.h"
+#include "difficulty.h"
+#include "room_theme.h"
+#include "lang.h"
+
+static void test_map_legend_modes(void) {
+    const int savedStory=protocolRun.story,savedFlags=protocolRun.flags;
+    const int objective[]={-1,MAP_ICON_COIL,MAP_ICON_RECEIVER,MAP_ICON_SHUTTER};
+    /* Normal play, chapter previews and all three active missions. */
+    for(int story=0;story<=3;story++) for(int active=0;active<=1;active++) {
+        protocolRun.story=story;
+        protocolRun.flags=PROTOCOL_EVAC_LAYOUT|(active?PROTOCOL_MISSIONS:0);
+        unsigned mask=MapLegendIconMask();
+        for(int kind=0;kind<MAP_ICON_COUNT;kind++) {
+            int visible=1;
+            if(kind==MAP_ICON_COIL || kind==MAP_ICON_RECEIVER || kind==MAP_ICON_SHUTTER)
+                visible=active && kind==objective[story];
+            else if(kind==MAP_ICON_TERMINAL) visible=story!=0;
+            else if(kind==MAP_ICON_RECORD) visible=active && story!=0;
+            CHECK(((mask>>kind)&1u)==(unsigned)visible,"map legend only shows the current mode's icons");
+        }
+    }
+    protocolRun.story=savedStory;protocolRun.flags=savedFlags;
+}
+
+static void test_spider_timer_view(void) {
+    const int savedDifficulty = difficulty;
+    for (difficulty = DIFF_EASY; difficulty < DIFF_COUNT; difficulty++) {
+        const float window = SPIDER_WEB_WINDOW * DiffQteWindowMul();
+        const float floor = SPIDER_WEB_MIN;
+        ControlReset();
+        CHECK(ControlBeginTimed(CTRL_SPIDER_WEB, window, SPIDER_WEB_REDUCE, floor),
+              "spider timer accepts the capture's difficulty-specific duration");
+        ControlTimerView view = ControlReadTimer();
+        CHECK(view.secondsLeft == window && view.fractionAboveFloor == 1.0f && view.canShorten,
+              "each difficulty begins with a full-strength web and accurate seconds");
+        ControlTick((window - floor) * 0.5f);
+        view = ControlReadTimer();
+        CHECK(fabsf(view.fractionAboveFloor - 0.5f) < 0.0001f,
+              "web presentation fades halfway through the variable-length range");
+        ControlPress();
+        const ControlTimerView shortened = ControlReadTimer();
+        CHECK(fabsf(shortened.secondsLeft - (view.secondsLeft - SPIDER_WEB_REDUCE)) < 0.0001f &&
+              shortened.fractionAboveFloor < view.fractionAboveFloor,
+              "press changes the displayed remaining seconds and strength in the same tick");
+        for (int press = 0; press < 20; press++) ControlPress();
+        view = ControlReadTimer();
+        CHECK(view.secondsLeft == floor && view.fractionAboveFloor == 0.0f && !view.canShorten,
+              "HUD switches to wait only when pressing can no longer shorten this timer");
+        ControlTick(floor);
+        CHECK(ControlReadTimer().secondsLeft == 0.0f, "HUD shares expired control timer");
+        ControlTimeout();
+        view = ControlReadTimer();
+        CHECK(view.secondsLeft == 0.0f && view.fractionAboveFloor == 0.0f && !view.canShorten,
+              "release does not leak a stale timer view");
+    }
+    ControlReset();
+    CHECK(ControlBeginTimed(CTRL_SPIDER_WEB, 1.0f, 0.75f, 5.0f), "accept clamped timer floor");
+    CHECK(ControlReadTimer().fractionAboveFloor == 0.0f && !ControlReadTimer().canShorten,
+          "clamped floor uses actual window without dividing by zero");
+    ControlReset();
+    CHECK(ControlBeginTimed(CTRL_SPIDER_WEB, 2.0f, 0.5f, 1.0f), "accept custom timed capture");
+    ControlTick(0.99f);
+    CHECK(ControlReadTimer().canShorten, "a remaining valid press must not show WAIT early");
+    ControlPress();
+    CHECK(!ControlReadTimer().canShorten, "same press that reaches the control floor updates the hint");
+    ControlReset();
+    difficulty = savedDifficulty;
+}
+
+static void test_map_status_text(void) {
+    const int savedKey=g_bindings[ACT_MAP],savedStory=protocolRun.story,savedFlags=protocolRun.flags;
+    const int savedLevel=RunUpgMapDrainLevel();
+    const float savedAmbient=roomTheme.ambientClock,savedElapsed=roomTheme.elapsed;
+    int savedEvent;
+    float savedTime;
+    RoomThemeSaveEvent(&savedEvent,&savedTime);
+    char hint[80];
+    RoomThemeLoadEvent(-1,0);
+    protocolRun.story=0;
+    protocolRun.flags=0;
+    RunUpgSetLevel(RUN_UPG_MINIMAP,0);
+
+    g_bindings[ACT_MAP]='M';
+    MapStatusText(hint,sizeof hint,1);
+    CHECK(!strcmp(hint,"MAP FREE  M: CLOSE"),"default full-map title retains its standard binding");
+    MapStatusText(hint,sizeof hint,0);
+    CHECK(!strcmp(hint,"MAP  -10/S   HOLD TAB   M: FULL"),"default minimap displays the active drain");
+
+    g_bindings[ACT_MAP]='K';
+    RunUpgSetLevel(RUN_UPG_MINIMAP,3);
+    MapStatusText(hint,sizeof hint,1);
+    CHECK(!strcmp(hint,"MAP FREE  K: CLOSE"),"full map shows the rebound close key");
+    MapStatusText(hint,sizeof hint,0);
+    CHECK(!strcmp(hint,"MAP  -4/S   HOLD TAB   K: FULL"),"minimap shows the rebound key and current upgrade");
+
+    RoomThemeLoadEvent(HATCH_POWER,35.0f);
+    MapStatusText(hint,sizeof hint,0);
+    CHECK(!strcmp(hint,"MAP FREE 15.0s / GRID LINK"),"temporary grid free time keeps the existing countdown");
+    RoomThemeLoadEvent(HATCH_POWER,19.0f);
+    MapStatusText(hint,sizeof hint,0);
+    CHECK(!strcmp(hint,"MAP  -4/S   HOLD TAB   K: FULL"),"map reveal alone does not waive drain");
+
+    protocolRun.story=2;
+    protocolRun.flags=PROTOCOL_MISSIONS;
+    MapStatusText(hint,sizeof hint,0);
+    CHECK(!strcmp(hint,"MAP FREE   HOLD TAB   K: FULL"),"peaceful story minimap reports no drain");
+    RoomThemeLoadEvent(HATCH_POWER,35.0f);
+    MapStatusText(hint,sizeof hint,0);
+    CHECK(!strcmp(hint,"MAP FREE   HOLD TAB   K: FULL"),"peaceful minimap does not imply charging after a grid timer");
+
+    /* A 160px buffer must fit the status and the rebound key together. */
+    g_bindings[ACT_MAP]=VK_RSHIFT;
+    MapStatusTextMode(hint,sizeof hint,0,1);
+    CHECK(!strcmp(hint,"FREE RShift: FULL") && TextWidthRaw(hint)<=156,"compact free map keeps full-map key");
+    MapStatusTextMode(hint,sizeof hint,1,1);
+    CHECK(!strcmp(hint,"FREE RShift: CLOSE") && TextWidthRaw(hint)<=156,"compact active map keeps close key");
+    protocolRun.story=protocolRun.flags=0;
+    MapStatusTextMode(hint,sizeof hint,0,1);
+    CHECK(!strcmp(hint,"MAP FREE 15.0s") && TextWidthRaw(hint)<=156,"compact map keeps grid timer");
+    RoomThemeLoadEvent(-1,0); MapStatusTextMode(hint,sizeof hint,0,1);
+    CHECK(!strcmp(hint,"-4/S  RShift: FULL") && TextWidthRaw(hint)<=156,"compact paid map keeps drain and key");
+    MapStatusTextMode(hint,sizeof hint,0,0);
+    CHECK(!strcmp(hint,"MAP  -4/S   HOLD TAB   RShift: FULL"),"wide mode retains long text");
+    g_bindings[ACT_MAP]=savedKey;
+    protocolRun.story=savedStory;protocolRun.flags=savedFlags;
+    RunUpgSetLevel(RUN_UPG_MINIMAP,savedLevel);
+    RoomThemeLoadEvent(savedEvent,savedTime);
+    roomTheme.ambientClock=savedAmbient;roomTheme.elapsed=savedElapsed;
+}
+
+static void test_thick_hide_copy(void) {
+    const int savedLang=g_lang;
+    const InRunDef* card=&inRunDefs[IR_ARMOR];
+    g_lang=LANG_EN;
+    CHECK(!strcmp(Tr(card->desc,card->descZh),"-35% sanity loss on Sound Hunter/Scavenger grabs"),
+          "English draft limits sanity reduction to Sound Hunter and Scavenger grabs");
+    g_lang=LANG_ZH;
+    CHECK(!strcmp(Transl(card->desc), "被听声鬼或清道夫抓到时，理智损失 -35%") &&
+          !strcmp(Tr(card->desc,card->descZh),card->descZh),
+          "Chinese draft, translation table and fallback name the same affected grabs");
+    for (const char* glyph=card->descZh; *glyph; ) {
+        const unsigned int cp=CjkDecodeOne(&glyph);
+        if (cp>=0x80) CHECK(CjkRows(cp,1)!=NULL,"compact Chinese card has every required glyph");
+    }
+    g_lang=savedLang;
+}
+
+static void test_medium_map_legend_fits(void) {
+    const int savedW=winW,savedH=winH,savedScale=renderScaleIndex,savedFull=mapFullScreen;
+    const int savedLang=g_lang,savedStory=protocolRun.story,savedFlags=protocolRun.flags;
+    winW=800;winH=600;renderScaleIndex=1;mapFullScreen=1;
+    protocolRun.story=2;protocolRun.flags=PROTOCOL_MISSIONS;
+    InitPixels();
+    CHECK(pixels && renderW==600 && renderH==450,"native 75% map regression uses its real framebuffer");
+    for (g_lang=LANG_EN;g_lang<LANG_COUNT;g_lang++) {
+        memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
+        UiLayoutBegin();RenderMap();
+        int ink=0,atEdge=0;
+        for (int y=0;y<renderH;y++) for (int x=0;x<renderW;x++) {
+            if (pixels[(size_t)y*renderW+x]!=0x00C5D7E8u) continue;
+            ink++;
+            if (x>=renderW-5) atEdge++;
+        }
+        CHECK(ink>100 && !atEdge,"English and Chinese map legends draw without reaching the right gutter");
+    }
+    winW=savedW;winH=savedH;renderScaleIndex=savedScale;mapFullScreen=savedFull;
+    g_lang=savedLang;protocolRun.story=savedStory;protocolRun.flags=savedFlags;
+    InitPixels();UiLayoutBegin();
+}
+static void test_low_resolution_text_and_minimap(void) {
+    const int savedW=winW,savedH=winH,savedScale=renderScaleIndex,savedFull=mapFullScreen,savedLang=g_lang;
+    const float savedX=posX,savedY=posY;
+    winW=800;winH=600;mapFullScreen=0;g_lang=LANG_EN;
+    for (renderScaleIndex=0;renderScaleIndex<=3;renderScaleIndex++) {
+        InitPixels();
+        if (!pixels) {CHECK(0,"low-resolution layout needs the native framebuffer");break;}
+        memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
+        DrawTextCenterWin(winW/2,100,"MMMMMMMMMM",0xABCDEF);
+        int lo=renderW,hi=-1;
+        for (int y=0;y<renderH;y++) for (int x=0;x<renderW;x++)
+            if (pixels[(size_t)y*renderW+x]==0xABCDEF) {if(x<lo)lo=x;if(x>hi)hi=x;}
+        CHECK(hi>lo && abs((lo+hi)-(renderW-1))<=4,"centered menu text remains centered in the rendered image");
+        memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
+        posX=MAP_WIDTH/2+.5f;posY=MAP_HEIGHT-1.5f;
+        UiLayoutBegin();RenderMap();
+        int playerInk=0;
+        for (int i=0;i<renderW*renderH;i++) if(pixels[i]==0x30FF60)playerInk++;
+        CHECK(playerInk>0,"holding the minimap still shows a player in its southernmost walkable row");
+    }
+    winW=savedW;winH=savedH;renderScaleIndex=savedScale;mapFullScreen=savedFull;g_lang=savedLang;
+    posX=savedX;posY=savedY;InitPixels();UiLayoutBegin();
+}
+
+void TestUiScaledOverlays(void);
 void TestSuite_ui(void) {
+    TestUiScaledOverlays();
+    test_low_resolution_text_and_minimap();
+    test_medium_map_legend_fits();
+    test_thick_hide_copy();
+    test_map_status_text();
+    test_spider_timer_view();
+    test_map_legend_modes();
     test_pause_has_no_dream_overflow();
     test_ach_geo_stays_inside_window();
     test_ach_geo_shrinks_rows_on_short_windows();

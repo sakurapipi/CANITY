@@ -135,24 +135,21 @@ void InitAchievements(void) {
     }
 }
 
-void AchUnlock(int idx) {
-    if (idx < 0 || idx >= ACH_COUNT || AchRetired(idx)) return;
-    if (g_achievements[idx].unlocked) return;
-
-    g_achievements[idx].unlocked = 1;
-    g_achievements[idx].progress = g_achievements[idx].target;
-
-    /* 奖励进银行（成就属于"跨局"的东西） */
-    WalletAddBank(kAchDefs[idx].reward);
+static void AnnounceAchievement(int idx,int credited) {
     MusicNotify(MUSIC_EVENT_ACHIEVEMENT);
 
     {
-
-
-
+        /* Several achievements can unlock before the HUD draws. Fold only a
+         * still-visible achievement receipt, never an unrelated pickup. */
         static char abuf[160];
-        snprintf(abuf, sizeof(abuf), Tr("+%d GOLD  %s", "+%d 金币  %s"),
-                 kAchDefs[idx].reward, Tr(kAchDefs[idx].nameEn, kAchDefs[idx].nameZh));
+        static int count,total;
+        if(pickupMsg!=abuf || pickupMsgTimer<=0){count=0;total=0;}
+        count++;total+=credited;
+        if(count==1)
+            snprintf(abuf,sizeof abuf,Tr("+%d BANK GOLD  %s","+%d 银行金币  %s"),
+                     total,Tr(kAchDefs[idx].nameEn,kAchDefs[idx].nameZh));
+        else
+            snprintf(abuf,sizeof abuf,Tr("+%d BANK GOLD  %d ACHIEVEMENTS","+%d 银行金币  %d 项成就"),total,count);
         pickupMsg = abuf;
         pickupMsgTimer = 2.2f;
         PlaySfx(SFX_POWER, 0.9f);
@@ -163,9 +160,31 @@ void AchUnlock(int idx) {
     if (kAchDefs[idx].steamId) {
         SteamZoneUnlockAchievement(kAchDefs[idx].steamId);
     }
+}
 
-    {
-        SaveGame();
+void AchUnlock(int idx) {
+    if (idx < 0 || idx >= ACH_COUNT || AchRetired(idx)) return;
+    if (g_achievements[idx].unlocked) return;
+
+    g_achievements[idx].unlocked = 1;
+    g_achievements[idx].progress = g_achievements[idx].target;
+
+    /* 奖励进银行（成就属于"跨局"的东西） */
+    int beforeBank=WalletBank();
+    WalletAddBank(kAchDefs[idx].reward);
+    int credited=WalletBank()-beforeBank;
+    AnnounceAchievement(idx,credited);
+    SaveGame();
+}
+
+void AchCheckBankAfterSettlement(void) {
+    if (g_saveState!=1) return;
+    for (int i=0;i<ACH_COUNT;i++) {
+        const AchDef *d=&kAchDefs[i];
+        if (d->kind!=AK_BANK || d->target>WalletBank() ||
+            g_achievements[i].unlocked || AchRetired(i)) continue;
+        int credited=SaveAwardSettlementBankAchievement(i);
+        if (credited>=0) AnnounceAchievement(i,credited);
     }
 }
 

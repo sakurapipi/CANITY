@@ -1,3 +1,4 @@
+#include "daily_candidate.h"
 #include "event_runtime.h"
 #include "progression.h"
 #include "monster_evolution.h"
@@ -178,8 +179,8 @@ static void colStepToPlayer(float* x, float* y, float sp, float dt) {
 
 static int findSpotFar(float* ox, float* oy) {
     for (int t = 0; t < 100; t++) {
-        float ang = (float)(rand() % 6283) / 1000.0f;
-        float d = 8.0f + (float)(rand() % 600) / 100.0f;
+        float ang = (float)(DailyCandidateSimRandom() % 6283) / 1000.0f;
+        float d = 8.0f + (float)(DailyCandidateSimRandom() % 600) / 100.0f;
         float x = posX + cosf(ang) * d;
         float y = posY + sinf(ang) * d;
         if (x < 1.5f || y < 1.5f || x > MAP_WIDTH - 1.5f || y > MAP_HEIGHT - 1.5f) continue;
@@ -219,7 +220,7 @@ void CollectorSpawnIfEligible(void) {
     attemptedFloor=currentLevel;
     CollectorReset();
     int chance=MonsterFloorChance(SPAWN_COLLECTOR,currentLevel);
-    if((int)(RunRngNext()%100u)>=chance)return;
+    if((int)((dailyMode ? (unsigned)DailyCandidateSimRandom() : RunRngNext())%100u)>=chance)return;
     float x, y;
     if (!findSpotFar(&x, &y)) return;
     collector.x = x;
@@ -306,6 +307,13 @@ void CollectorHitByWrench(float hx, float hy) {
         (void)0; /* Enemy encounter narration removed. */
         (void)0; /* No encounter-toast timer. */
     }
+}
+
+static int CollectorProtectedPlayer(void) {
+    /* Collector advances in preflight, before this frame updates playerInSafe. */
+    return exitChoiceOpen || PlayerInsidePoweredExitSafety() ||
+           (safeRoom.active &&
+            Dist2(posX,posY,safeRoom.x,safeRoom.y) < SAFE_ZONE_RADIUS*SAFE_ZONE_RADIUS);
 }
 
 static void UpdateCollectorMotion(float dt) {
@@ -418,7 +426,7 @@ static void UpdateCollectorMotion(float dt) {
     {
         float dx = posX - collector.x, dy = posY - collector.y;
         float d = sqrtf(dx * dx + dy * dy);
-        if (hiddenIn<0 && !playerInSafe && d < COLLECTOR_TOUCH) {
+        if (hiddenIn<0 && !CollectorProtectedPlayer() && d < COLLECTOR_TOUCH) {
 
             int pct = COLLECTOR_STEAL_BASE + (runEncounters>0?runEncounters-1:0)*10;
             if (pct > COLLECTOR_STEAL_MAX) pct = COLLECTOR_STEAL_MAX;

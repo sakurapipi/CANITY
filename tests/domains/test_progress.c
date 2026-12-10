@@ -6,6 +6,11 @@
 #include "../test_common.h"
 #include "player_api.h"
 #include "loop_private.h"
+#include "daily_candidate.h"
+#include "lang.h"
+#include "protocol.h"
+#include "run_rewards.h"
+#include "run_stats.h"
 
 static void test_daily(void) {
     unsigned goals=0,mods=0,res=0;
@@ -62,6 +67,7 @@ static void test_daily(void) {
     CHECK(DailyCurrent()==7,"resuming daily progress does not double count");
     saved[5]=20260101;DailyLoadFrom(saved);CHECK(DailyCurrent()==0,"previous date cannot restore progress");
     unsigned dates[]={20260129,20260130,20260131,20260201,20260202,20260203,20260204};
+    DailyResetProfile(); /* Independent synthetic calendar starts before the real date above. */
     int empty[15]={0};DailyLoadFrom(empty);bankGold=0;
     for(int i=0;i<7;++i) {dailySeed=(int)dates[i];DailyGenerateForDate(dates[i]);DailySetProgress(DailyGoalParam());}
     CHECK(DailyStreak()==7 && bankGold==7*400+300+900,"three/seven day streak bonuses across month boundary");
@@ -110,6 +116,25 @@ static void test_double_reward_rounds(void) {
     { extern void RewardScheduleForLevel(int); RewardScheduleForLevel(4); }
     CHECK(skillPickTotal == 1, "a plain even floor must announce a single reward");
 }
+
+static void test_empty_chained_draft_reports_only_one_reward(void) {
+    int old_reset;
+    unsigned saved_skill_mask;
+    clear_meta();bankGold=0;dailyMode=trainingMode=0;
+    StartFreshTestRun();
+    currentLevel=6;GenerateLevel();
+    saved_skill_mask=runSkillMask;
+    runSkillMask=~0u;
+    RewardScheduleForLevel(6);
+    CHECK(currentState==STATE_SKILL_PICK && pickMode==1 && skillPickTotal==1,
+          "single available relic is not presented as the first of two rewards");
+    old_reset=resetInputState;resetInputState=0;
+    CloseSkillPick();
+    CHECK(currentState==STATE_PLAYING && resetInputState==1,
+          "exiting the only reward restores gameplay input");
+    resetInputState=old_reset;runSkillMask=saved_skill_mask;
+}
+
 
 static void open_shop_from_test_cover(int from){
     CHECK(hideSpotCount>0,"shop fixture has a real hiding place");
@@ -194,6 +219,41 @@ static void test_shop_full_bag_no_charge(void) {
     ShopActivate();
     CHECK(carryGold + bankGold == before - priceNow,
           "battery is not bag-limited and must remain purchasable at full bag");
+    /* Product receipts reflect applied gains, including partial/fractional refills. */
+    { int savedLang=g_lang; float savedBattery=battery,savedSanity=sanity;
+      const float gaps[]={1.25f,40.0f};
+      const char *msg[2][2][2]={
+        {{"+1.25 BATTERY","+35 BATTERY"},{"+1.25 SANITY","+25 SANITY"}},
+        {{"+1.25 电量","+35 电量"},{"+1.25 理智","+25 理智"}}};
+      for(int lang=0;lang<2;++lang)for(int k=0;k<2;++k)for(int n=0;n<2;++n){
+        float *v=k?&sanity:&battery,top=k?SanityMax():(float)BatteryMax();
+        float gain=fminf(gaps[n],k?25.0f:35.0f);*v=top-gaps[n];float old=*v;
+        g_lang=lang;shopOffer[0]=6+k;shopRow=0;carryGold=500;int bank=bankGold;
+        ShopResetCooldowns();int price=ShopPriceAt(0);ShopActivate();
+        CHECK(*v-old==gain && carryGold==500-price && bankGold==bank,"partial and full refills charge only the quoted run price");
+        CHECK(pickupMsg && !strcmp(pickupMsg,msg[lang][k][n]),"bilingual supply receipts state actual fractional or full gain");
+      }
+      g_lang=savedLang;battery=savedBattery;sanity=savedSanity;
+    }
+}
+
+static void test_protocol_shop_refusal_receipts(void){
+    ProtocolRun previous=protocolRun;
+    int oldLang=g_lang,oldCover=hiddenIn,oldDaily=dailyMode,oldGold=carryGold,oldBank=bankGold;
+    int oldPage=shopPage,oldRow=shopRow,oldNode=shopNodeSel;
+    const char *oldNotice=pickupMsg;float oldTime=pickupMsgTimer;
+    /* First node short of funds; mutually exclusive branch; real missing prerequisite. */
+    const int ids[]={0,2,3}, masks[]={0,3,0}, cash[]={0,10000,10000};
+    hiddenIn=0;shopPage=SHP_TREE;shopRow=0;dailyMode=0;protocolRun=(ProtocolRun){0};
+    for(int lang=0;lang<2;++lang)for(int c=0;c<3;++c){
+        g_lang=lang;shopNodeSel=BENCH_COUNT+ids[c];protocolRun.nodes=(unsigned)masks[c];carryGold=cash[c];
+        const char *status=ProtocolNodeStatus(ids[c]);
+        ShopActivate();
+        CHECK(pickupMsg && status[0] && !strcmp(pickupMsg,status),"role purchase refusal matches localized status shown for this node");
+        CHECK(!BenchHas(shopNodeSel) && carryGold==cash[c] && bankGold==oldBank,"refused role purchase changes neither wallet nor ownership");
+    }
+    hiddenIn=oldCover;dailyMode=oldDaily;protocolRun=previous;g_lang=oldLang;carryGold=oldGold;bankGold=oldBank;
+    shopPage=oldPage;shopRow=oldRow;shopNodeSel=oldNode;pickupMsg=oldNotice;pickupMsgTimer=oldTime;
 }
 
 static void test_load_clamps_flags(void) {
@@ -204,6 +264,8 @@ static void test_load_clamps_flags(void) {
     blob.magic = SAVE_MAGIC;
     blob.version = SAVE_VERSION;
     blob.hasRun = 1;
+    RoleRuntimeCapture(&blob.candidateRun.role);blob.level=blob.candidateRun.role.floor;
+    blob.roomSeed=blob.candidateRun.role.roomSeed;blob.protocolRunSave.role=blob.candidateRun.role.role;
     blob.dailyMode = -1;          /* 坏值：看起来像真 */
     blob.dailySeed = 12345;
     blob.campaignMode = 7;        /* 坏值：不是 0/1 */
@@ -216,12 +278,12 @@ static void test_load_clamps_flags(void) {
        如果别的用例留下了 canity1/2.sav，写的 canity0 根本不会被读。 */
     for (int slot = 0; slot < 3; slot++) {
         char p3[MAX_PATH];
-        snprintf(p3, sizeof(p3), "%s\\canity%d.sav", dir, slot);
+        snprintf(p3, sizeof(p3), "%s\\canity-p20-%d.sav", dir, slot);
         remove(p3);
-        snprintf(p3, sizeof(p3), "%s\\canity%d.sav.bak", dir, slot);
+        snprintf(p3, sizeof(p3), "%s\\canity-p20-%d.sav.bak", dir, slot);
         remove(p3);
     }
-    snprintf(path, sizeof(path), "%s\\canity0.sav", dir);
+    snprintf(path, sizeof(path), "%s\\canity-p20-0.sav", dir);
     FILE* f = fopen(path, "wb");
     CHECK(f != NULL, "create the corrupt-flag fixture");
     CHECK(fwrite(&blob, 1, sizeof(blob), f) == sizeof(blob), "write the corrupt-flag fixture");
@@ -245,7 +307,9 @@ static void test_load_clamps_flags(void) {
     }
 
     /* 正常值必须原样保留 —— 夹取不能把合法存档也改坏 */
-    blob.dailyMode = 1;
+    blob.dailyMode = 1;blob.dailySeed=20261207;
+    dailyMode=1;DailyCandidateBegin((uint32_t)blob.dailySeed);DailyCandidateSeedFloor(blob.level,0);
+    DailyCandidateCapture(&blob.candidateRun.daily);
     blob.campaignMode = 1;
     blob.campaignStage = 2;
     blob.seenMonsters = 0x5;
@@ -261,22 +325,69 @@ static void test_load_clamps_flags(void) {
     CHECK(bestiarySeen == 0x5, "a valid bestiary mask must be preserved exactly");
 }
 
+static void test_candidate_carto_fuses(void) {
+    clear_meta();LoopQueueStart(START_NORMAL,0);StartFreshTestRun();
+    skillRank[SK_CARTO]=1;runSkillMask=0;
+    for(int mode=0;mode<2;mode++)for(int floor=1;floor<=9;floor+=4){
+        int expected=2+floor/3,baselineCount=0;
+        for(int rank=0;rank<=1;rank++) {
+            isEndlessRun=mode;currentLevel=floor;skillRank[SK_FUSE_LESS]=rank;
+            GenerateLevel();
+            CHECK(breaker.active && explored[(int)breaker.y][(int)breaker.x],
+                  "Carto reveals the breaker actually placed on this floor");
+            int closest=-1;float best=1e9f;
+            for(int i=0;i<hideSpotCount;i++)if(hideSpots[i].active && !hideSpots[i].broken){
+                float x=hideSpots[i].x-posX,y=hideSpots[i].y-posY,d=x*x+y*y;
+                if(d<best){best=d;closest=i;}
+            }
+            if(closest>=0)CHECK(explored[(int)hideSpots[closest].y][(int)hideSpots[closest].x],
+                                "Carto reveals the nearest usable hiding place");
+            if(!rank){baselineCount=fusesNeeded;CHECK(fusesNeeded==expected,"untrained fuse curve matches floor");}
+            else CHECK(fusesNeeded==(mode?baselineCount:(baselineCount>2?baselineCount-1:2)),
+                       "Fuse Smith discounts classic once, never discounts Endless, minimum two");
+        }
+    }
+    isEndlessRun=0;clear_meta();
+}
+
 static void test_trees_shop(void) {
     clear_meta();LoopQueueStart(START_NORMAL,0);StartFreshTestRun();
     bankGold=1000000;activeKeystone=-1;
     CHECK(SkillsSelfTest()==0,"skill data costs, ranks and prerequisites validate");
     for(int i=0;i<SKILL_COUNT;++i) CHECK(skillDefs[i].name && skillDefs[i].maxRank>0,"all thirty skills have definitions");
-    int before=bankGold;CHECK(SkillBuy(0),"buy a permanent skill from bank");
+    int before=bankGold;
+    CHECK(skillDefs[SK_FUSE_LESS].maxRank==1 && SkillLegacyFuseRefund(0)==0 &&
+          SkillLegacyFuseRefund(1)==0 && SkillLegacyFuseRefund(2)==2600 &&
+          SkillLegacyFuseRefund(3)==6500 && SkillLegacyFuseRefund(-1)<0 && SkillLegacyFuseRefund(4)<0,
+          "raw fuse ranks have exact v46 refund amounts before clamping");
+    CHECK(skillDefs[SK_SILENTRUN].prereq==SK_GHOST_LAND,"normal sprint crown does not require a retired skill");
+    if(!SkillCanEquipInProfile(SK_GHOST_FORM)) {
+        CHECK(!SkillBuy(SK_GHOST_FORM) && before==bankGold,"a retired crown cannot debit a new player");
+        skillRank[SK_GHOST_FORM]=1;
+        CHECK(!SkillSwitchKeystone(SK_GHOST_FORM) && before==bankGold,"a retired crown cannot charge legacy owners to equip");
+        skillRank[SK_GHOST_FORM]=0;
+    }
+    {
+      unsigned saved=runSkillMask;
+      runSkillMask=0; float speed=RunSpeedMul(),damage=RunDamageTakenMul(),quiet=QuietSoleMul();
+      runSkillMask=1u<<IR_ARMOR;
+      CHECK(fabsf(RunDamageTakenMul()-.65f*damage)<.0001f && RunSpeedMul()==speed,"Thick Hide has one 35% reduction and no speed tax");
+      runSkillMask=1u<<IR_DUSTCOAT;
+      CHECK(QuietSoleMul()==quiet,"Dust Coat does not secretly dampen footsteps");
+      runSkillMask=saved;
+    }
+    CHECK(SkillBuy(0),"buy a permanent skill from bank");
     CHECK(bankGold==before-SkillCost(0)/2 || bankGold<before,"permanent purchase charges bank");
     int cost=skillDefs[0].cost[0], archived=g_achievements[29].unlocked;
     before=bankGold;SkillResetAll();CHECK(bankGold==before+cost && skillRank[0]==0 && skillRank[SK_ORIGIN]==1 && g_achievements[29].unlocked==archived,"meta reset refunds cost and preserves archived achievement state");
     bankGold=1000000;
     for(int pass=0;pass<30;++pass)for(int id=0;id<SKILL_COUNT;++id)if(SkillCanBuy(id))SkillBuy(id);
     /* 2026-11-08：硬编码 30 会随节点增加而假失败 —— 用 SKILL_COUNT */
-    CHECK(SkillNodesLit()==SKILL_PLAYER_COUNT,"every network node must be reachable/buyable");
+    int reachable=SKILL_PLAYER_COUNT-(SkillCanEquipInProfile(SK_GHOST_FORM)?0:1);
+    CHECK(SkillNodesLit()==reachable,"each non-retired node is reachable and purchasable");
     CHECK(activeKeystone>=0 && SkillIsPlayerFacing(activeKeystone) && skillDefs[activeKeystone].isKeystone,"a collected crown is the active choice across all three archetypes");
     int equipped=activeKeystone;CHECK(SkillSwitchKeystone(equipped==16?17:16),"owned capstones switch without losing purchases");
-    CHECK(SkillNodesLit()==SKILL_PLAYER_COUNT,"capstone switching preserves the collected tree");
+    CHECK(SkillNodesLit()==reachable,"capstone switching preserves the collected tree");
     clear_meta();
     for(int col=0;col<4;++col) {
         BenchResetRun();ThreatReset();carryGold=10000;
@@ -1052,7 +1163,126 @@ static void test_triangular_paths_and_run_wallet(void) {
     BenchResetRun(); ThreatReset(); clear_meta();
 }
 
+/* These two cards affect carried coins only, even though their old English
+ * description and one old Chinese translation promised a bank deposit. */
+static void test_coin_cards_match_their_wallet_copy(void) {
+    const int ids[]={IR_SHARDBAG,IR_PACKRAT}, amount[]={40,30};
+    const char *const english[]={"+40 carried gold","+2 bottles, +30 carried gold"};
+    const char *const chinese[]={"+40 携带金币","+2 瓶子，+30 携带金币"};
+    const int savedLang=g_lang;
+    LoopQueueStart(START_NORMAL,0);StartFreshTestRun();
+    for(int i=0;i<2;i++){
+        int id=ids[i];
+        currentState=STATE_PLAYING;currentLevel=6;
+        RunSkillsReset();runSkillMask=((1u<<INRUN_COUNT)-1u) & ~(1u<<id);runSkillCount=INRUN_COUNT-1;
+        carryGold=100;bankGold=900;bottles=BottleCap()-1;
+        CHECK(RewardCandidateUsable(id) && RunSkillPickable(id,currentLevel),"coin card is eligible");
+        OpenSkillPick();
+        CHECK(currentState==STATE_SKILL_PICK && skillPickOptions[0]==id && skillPickOptions[1]==-1,
+              "real draft presents the only eligible card");
+        g_lang=LANG_EN;
+        CHECK(!strcmp(Tr(inRunDefs[id].desc,inRunDefs[id].descZh),english[i]),
+              "English draft tells the player the coins are carried");
+        g_lang=LANG_ZH;
+        CHECK(!strcmp(Tr(inRunDefs[id].desc,inRunDefs[id].descZh),chinese[i]),
+              "Chinese draft tells the player the coins are carried");
+        CloseSkillPick();
+        CHECK(WalletRun()==100+amount[i] && WalletBank()==900 && RunSkillOwned(id),
+              "draft grants the advertised carried coins, not bank funds");
+        CHECK(bottles==BottleCap()-1+i,"only Pack Rat grants bottles, capped at capacity");
+        CloseSkillPick();
+        CHECK(WalletRun()==100+amount[i] && WalletBank()==900,"reconfirm cannot duplicate coins");
+    }
+    g_lang=savedLang;
+}
+
+/* Achievement toasts must distinguish the bank from the on-run HUD. */
+static void test_achievement_reward_notices_match_wallet(void) {
+    const int savedLang=g_lang;
+    const Achievement saved=g_achievements[0];
+    const char *const notices[]={"+100 BANK GOLD  FIRST BREATH","+100 银行金币  第一次呼吸"};
+    const int languages[]={LANG_EN,LANG_ZH};
+    for(int i=0;i<2;i++){
+        g_lang=languages[i];g_achievements[0].unlocked=0;
+        carryGold=12;bankGold=1;pickupMsg=NULL;pickupMsgTimer=0;
+        AchRecordFlag(ACH_FLAG_STARTED);
+        CHECK(WalletRun()==12 && WalletBank()==101,"first breath credits only bank");
+        CHECK(pickupMsg && !strcmp(pickupMsg,notices[i]) && pickupMsgTimer>0,
+              "achievement toast explicitly identifies bank gold");
+        pickupMsg=NULL;pickupMsgTimer=0;
+        AchRecordFlag(ACH_FLAG_STARTED);
+        CHECK(WalletBank()==101 && WalletRun()==12 && !pickupMsg,"first breath does not pay or notify twice");
+    }
+    g_lang=savedLang;g_achievements[0]=saved;clear_meta();
+}
+
+/* A real frame can unlock First Breath and First Encounter together. */
+static void test_consecutive_achievement_notices(void) {
+    const int prevLang=g_lang,oldCash=carryGold,oldBank=bankGold,oldPeak=bankHistMax;
+    const char *oldNotice=pickupMsg;const float oldTimer=pickupMsgTimer;
+    Achievement old[ACH_COUNT];memcpy(old,g_achievements,sizeof old);
+    const int languages[]={LANG_EN,LANG_ZH};
+    const char *const summary[]={"+225 BANK GOLD  2 ACHIEVEMENTS","+225 银行金币  2 项成就"};
+    const char *const later[]={"+250 BANK GOLD  FIRST EXIT","+250 银行金币  第一次撤离"};
+    for(int i=0;i<2;i++)for(int end=0;end<2;end++){
+        InitAchievements();for(int j=0;j<ACH_COUNT;j++){g_achievements[j].unlocked=0;g_achievements[j].progress=0;}
+        g_lang=languages[i];carryGold=12;bankGold=0;bankHistMax=0;pickupMsg=NULL;pickupMsgTimer=0;
+        AchSnap snap={0};snap.level=1;snap.flags[ACH_FLAG_STARTED]=1;snap.bestiarySeenMask=1;
+        if(end)AchRecordFlag(ACH_FLAG_STARTED); /* also cover separate calls inside the visible window */
+        AchCheck(&snap);
+        CHECK(WalletBank()==225 && WalletRun()==12,"two nearby achievements credit the bank separately");
+        CHECK(pickupMsg && !strcmp(pickupMsg,summary[i]) && pickupMsgTimer>0,
+              "active achievement notice shows the combined bank reward and count");
+        AchCheck(&snap);
+        CHECK(WalletBank()==225 && pickupMsg && !strcmp(pickupMsg,summary[i]),"recheck neither repeats nor inflates visible rewards");
+        if(end)pickupMsg="UNRELATED PICKUP";else pickupMsgTimer=0;
+        AchRecordFlag(ACH_FLAG_FIRST_EXIT);
+        CHECK(WalletBank()==475 && WalletRun()==12 && pickupMsg && !strcmp(pickupMsg,later[i]),
+              "expired or displaced achievement toast starts a fresh named receipt");
+    }
+    memcpy(g_achievements,old,sizeof old);g_lang=prevLang;carryGold=oldCash;bankGold=oldBank;bankHistMax=oldPeak;
+    pickupMsg=oldNotice;pickupMsgTimer=oldTimer;
+}
+
+static void test_settlement_bank_achievement(void) {
+    Achievement previous[ACH_COUNT];
+    int oldDaily[7+DQ_COUNT], oldBank=bankGold,oldPeak=bankHistMax;
+    int index=-1;
+    DailySaveTo(oldDaily);memcpy(previous,g_achievements,sizeof previous);
+    for(int i=0;i<ACH_COUNT;i++)
+        if(kAchDefs[i].kind==AK_BANK && kAchDefs[i].target==20000)index=i;
+    CHECK(index>=0 && kAchDefs[index].reward==325,"fixture uses the actual PIGGY BANK threshold and award");
+    for(int daily=0;daily<2;daily++){
+        if(daily)daily_case(DQ_NOHIT,2);
+        LoopQueueStart(daily?START_DAILY:START_NORMAL,0);StartFreshTestRun();
+        for(int i=0;i<ACH_COUNT;i++)g_achievements[i].unlocked=(i!=index);
+        currentState=STATE_PLAYING;currentLevel=2;runInProgress=1;
+        carryAtRunStart=0;carryGold=1000;bankHistMax=20000;
+        tookDamage=floorTookDamage=0;
+        if(daily){floorsNoSanityLoss=1;DailyObserve(DQ_NOHIT,1);}
+        int quote=BankPreviewGain(1);
+        int before=20000-quote+(daily?-200:200),extra=daily?400:0;
+        bankGold=before;
+        CHECK(before<20000 && !g_achievements[index].unlocked,"bank begins below the threshold");
+        RunExitChoiceOpen();exitChoiceT=.25f;RunExitChoiceKey('2');
+        CHECK(exitChoiceConfirm && WalletBank()==before && !g_achievements[index].unlocked,"confirmation alone does not grant bank achievements");
+        exitChoiceT=.25f;RunExitChoiceKey('2');
+        CHECK(currentState==STATE_GAMEOVER && (!daily || DailyDone()) &&
+              g_achievements[index].unlocked,"bank threshold checks include completed Classic and Daily extraction payout");
+        CHECK(lastRunKept==quote && WalletBank()==before+quote+extra+325,
+              "PIGGY BANK is separate from unchanged settlement and daily credits");
+        CHECK(g_saveState==1 && SaveTestBlob()->achUnlocked[index] &&
+              SaveTestBlob()->bankGoldSave==WalletBank(),"achievement and its reward are persisted together");
+        int savedBank=WalletBank();LoopCheckAchievements();
+        CHECK(WalletBank()==savedBank,"the next ordinary achievement scan never re-awards");
+    }
+    DailyLoadFrom(oldDaily);memcpy(g_achievements,previous,sizeof previous);
+    bankGold=oldBank;bankHistMax=oldPeak;
+}
+
 void TestSuite_progress(void) {
+    test_achievement_reward_notices_match_wallet();
+    test_consecutive_achievement_notices();
     test_triangular_paths_and_run_wallet();
     test_bestiary_completion_uses_current_identities();
     test_developer_skill_is_not_player_content();
@@ -1061,8 +1291,11 @@ void TestSuite_progress(void) {
     test_bench_recover_runtime_rate();
     test_daily();
     test_double_reward_rounds();
+    test_empty_chained_draft_reports_only_one_reward();
     test_shop_full_bag_no_charge();
+    test_protocol_shop_refusal_receipts();
     test_load_clamps_flags();
+    test_candidate_carto_fuses();
     test_trees_shop();
     test_runs_and_layout();
     test_music();
@@ -1081,4 +1314,6 @@ void TestSuite_progress(void) {
     test_skills_registered_in_hub();
     test_shots_and_settings_in_hub();
     test_achievements_in_hub();
+    test_coin_cards_match_their_wallet_copy();
+    test_settlement_bank_achievement();
 }

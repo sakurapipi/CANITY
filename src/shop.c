@@ -1,3 +1,4 @@
+#include "daily_candidate.h"
 #include "tactical_tools.h"
 #include "common.h"
 #include "tutorial.h"
@@ -8,6 +9,7 @@
 #include "ui.h"
 #include "wallet.h"
 #include "shop.h"
+#include "protocol.h"
 #include "loop_api.h"
 #include "player_api.h"
 #include "world_api.h"
@@ -93,8 +95,8 @@ static void rollDiscount(void) {
     shopDiscountRow = -1;
     shopDiscountPct = 0.0f;
     /* Every floor has one discounted slot. */   /* 60% 概率出折扣 */
-    shopDiscountRow = rand() % SHOP_OFFERS;
-    shopDiscountPct = ((rand() % 100) < 55) ? 0.25f : 0.40f;
+    shopDiscountRow = DailyCandidateLootRandom() % SHOP_OFFERS;
+    shopDiscountPct = ((DailyCandidateLootRandom() % 100) < 55) ? 0.25f : 0.40f;
 }
 
 /* 某格的实际售价（含折扣） */
@@ -184,7 +186,7 @@ void ShopOpen(int level) {
      * 稳定性优先：恢复成调用方切状态，只保留价格/折扣的真修复。
      * ================================================================ */
 
-    /* v2.2 修复：原来每次按 E 进来都重新 rand() 三个报价 ——
+    /* v2.2 修复：原来每次按 E 进来都重新 DailyCandidateLootRandom() 三个报价 ——
        面板开着时游戏逻辑整段暂停（理智不流失、怪不动），
        于是"反复进出商店"等于免费无限重掷，直到刷出想要的配件。
        现在同一层只掷一次。 */
@@ -208,7 +210,7 @@ void ShopOpen(int level) {
            只在**第 3 层以后**、且 25% 概率时把它塞进候选池。 */
         int used[SHOP_ITEM_KINDS]={0};
         static const int survival[]={1,2,3,6};
-        int first=survival[rand()%4];shopOffer[0]=first;used[first]=1;
+        int first=survival[DailyCandidateLootRandom()%4];shopOffer[0]=first;used[first]=1;
         for(int k=1;k<SHOP_OFFERS;k++){
             int candidates[16],n=0;
             if(k>=2)for(int t=0;t<TOOL_COUNT;t++)if(ToolCanOffer(t)){
@@ -216,9 +218,9 @@ void ShopOpen(int level) {
                 if(!duplicate)candidates[n++]=TOOL_SHOP_FIRST+t;
             }
             if(k!=2 || !n)for(int j=0;j<8;j++)if(!used[j])candidates[n++]=j;
-            int kind=candidates[rand()%n];shopOffer[k]=kind;if(kind<8)used[kind]=1;
+            int kind=candidates[DailyCandidateLootRandom()%n];shopOffer[k]=kind;if(kind<8)used[kind]=1;
         }
-        if(rand()%100<2)shopOffer[3]=8;
+        if(DailyCandidateLootRandom()%100<2)shopOffer[3]=8;
         for(int k=0;k<SHOP_OFFERS;k++){int kind=shopOffer[k];const ToolDef* t=ToolDefinition(kind-TOOL_SHOP_FIRST);shopPrice[k]=t?t->price:kItemPrice[kind];}
 
     }
@@ -499,7 +501,10 @@ void ShopActivate(void) {
         } else if (r == 2) {
             pickupMsg = Tr("ALREADY OWNED", "已拥有");
         } else if (r == 3) {
-            pickupMsg = Tr("NEED PREVIOUS NODE", "需要先买上一层");
+            /* Protocol purchases share a generic refusal code; the node knows why. */
+            pickupMsg = shopNodeSel>=BENCH_COUNT && shopNodeSel<BENCH_GRAPH_COUNT
+                        ? ProtocolNodeStatus(shopNodeSel-BENCH_COUNT)
+                        : Tr("NEED PREVIOUS NODE", "需要先买上一层");
         } else if (r == 4) {
             pickupMsg = Tr("NOT ENOUGH GOLD", "金币不够");
         } else if (r == 5) {
@@ -588,16 +593,22 @@ void ShopActivate(void) {
                 pickupMsg = Tr("+1 ECHO", "+1 回声"); break;
         case 5: if (decoys < BottleCap()) decoys++;
                 pickupMsg = Tr("+1 DECOY", "+1 诱饵"); break;
-        case 6: battery += 35.0f; if (battery > (float)BatteryMax()) battery = (float)BatteryMax();
-                pickupMsg = Tr("+35 BATTERY", "+35 电量"); break;
+        case 6: case 7: {
+                    float *value=kind==6?&battery:&sanity;
+                    float before=*value, limit=kind==6?(float)BatteryMax():SanityMax();
+                    *value=fminf(limit,before+(kind==6?35.0f:25.0f));
+                    static char receipt[64];
+                    double shown=round((double)(*value-before)*100.0)/100.0;
+                    snprintf(receipt,sizeof(receipt),kind==6?Tr("+%g BATTERY","+%g 电量"):
+                                                           Tr("+%g SANITY","+%g 理智"),shown);
+                    pickupMsg=receipt;
+                } break;
         case 8: {
                     /* 2026-11-06：改成投掷物，可以叠加数量 */
 
                     if (phaseBeacons < BottleCap()) phaseBeacons++;
                     pickupMsg = Tr("+1 PHASE BEACON", "+1 相位信标");
                 } break;
-        default: sanity += 25.0f; if (sanity > SanityMax()) sanity = SanityMax();
-                pickupMsg = Tr("+25 SANITY", "+25 理智"); break;
         }
         /* 买入后该行进入冷却 */
         shopCooldown[idx] = kRowCd[idx];

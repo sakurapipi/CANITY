@@ -20,6 +20,8 @@
 #include "state.h"   /* v8: 走统一的全局状态入口 */
 #include "sound_propagation.h"
 #include "common.h"
+#include "entity.h"
+#include "world_api.h"
 #include "suspicion.h"
 
 SuspicionPoint susp[SUSP_MAX];
@@ -42,6 +44,10 @@ void SuspicionReset(void) {
  * 同源且距离很近的点会**合并**（取更高强度、更长寿），
  * 避免玩家连续走路时把 12 个槽位瞬间塞满。
  */
+static int ClueOnFloor(float x, float y) {
+    return x >= 0.0f && y >= 0.0f && x < MAP_WIDTH && y < MAP_HEIGHT &&
+           !worldMap[(int)y][(int)x];
+}
 void SuspicionAdd(float x, float y, float strength, float decay, float ttl, int source) {
     if (strength <= 0.0f || ttl <= 0.0f) return;
 
@@ -50,8 +56,12 @@ void SuspicionAdd(float x, float y, float strength, float decay, float ttl, int 
         if (susp[i].source != source || susp[i].strength <= 0.0f) continue;
         float dx = susp[i].x - x, dy = susp[i].y - y;
         if (dx * dx + dy * dy > 4.0f) continue;
-        susp[i].x = (susp[i].x + x) * 0.5f;
-        susp[i].y = (susp[i].y + y) * 0.5f;
+        const float midX = (susp[i].x + x) * 0.5f, midY = (susp[i].y + y) * 0.5f;
+        /* Sound clues on different sides of a wall have distinct destinations. */
+        if (!ClueOnFloor(x, y) || !ClueOnFloor(susp[i].x, susp[i].y) ||
+            !ClueOnFloor(midX, midY) || !HasLOS(susp[i].x, susp[i].y, x, y)) continue;
+        susp[i].x = midX;
+        susp[i].y = midY;
         if (strength > susp[i].strength) susp[i].strength = strength;
         if (ttl > susp[i].ttl) susp[i].ttl = ttl;
         if (decay < susp[i].decay) susp[i].decay = decay;

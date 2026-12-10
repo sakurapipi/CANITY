@@ -141,15 +141,6 @@ typedef struct {
 
 static DailyQuest s_daily;
 static int s_ready = 0;
-static int s_pendingSave = 0;     /* 其它原因导致的待落盘 */
-/* 2026-11-06（v2.4-alpha R13）：**奖励事务**
-   钱不能先到账再落盘 —— 中间崩溃会造成"看到了 +800 但存档里没有"，
-   而 lastCompleted 也没落盘，重启后可以再领一次（等于重发）。
-   现在：帧首统一做「加钱 → 同步落盘 → 成功才宣布」，失败回滚并重试。 */
-static int s_pendingReward = 0;
-static int s_rewardRetry   = 0;
-#define DAILY_REWARD_RETRY 3
-
 /* ------------------------------------------------------------------ */
 /* 确定性 RNG                                                          */
 /* ------------------------------------------------------------------ */
@@ -212,7 +203,7 @@ void DailyGenerateForDate(unsigned int seed) {
     unsigned int h3 = DailyHash(seed ^ 0x5A5A5A5Au);
 
     /* 连击：昨天完成过就续，否则归零 */
-    if (s_daily.lastCompleted && seed != s_daily.lastCompleted) {
+    if (s_daily.lastCompleted && seed > s_daily.lastCompleted) {
         int y = (int)(seed / 10000), m = (int)((seed / 100) % 100), d = (int)(seed % 100);
         struct tm day;
         memset(&day, 0, sizeof(day));
@@ -257,7 +248,7 @@ void DailyGenerateForDate(unsigned int seed) {
 void DailyGenerate(void) { DailyGenerateForDate(DailySeedToday()); }
 
 /* 新开一局：清空「上一次观测值」，增量从本局从 0 开始算 */
-void DailyResetProfile(void){memset(&s_daily,0,sizeof(s_daily));s_ready=0;s_pendingSave=0;s_pendingReward=0;s_rewardRetry=0;}
+void DailyResetProfile(void){memset(&s_daily,0,sizeof(s_daily));s_ready=0;}
 void DailyBeginRun(void) { memset(s_daily.samples, 0, sizeof(s_daily.samples)); }
 
 /* ================================================================== */
@@ -291,7 +282,7 @@ void DailyLoadFrom(const int* a) {
     memset(&s_daily, 0, sizeof(s_daily));
     s_daily.streak = (a[4] > 0) ? a[4] : 0;
     {
-        unsigned int fromSave = (unsigned)a[6];
+        unsigned int fromSave = a[6] > 0 && a[6] <= 99991231 ? (unsigned)a[6] : 0;
         s_daily.lastCompleted = (fromSave > memCompleted) ? fromSave : memCompleted;
         if (memStreak > s_daily.streak) s_daily.streak = memStreak;
     }
@@ -372,7 +363,7 @@ void DailyMarkDone(void) {
          · lastCompleted = 今天已经领过 800
        分开之后，「读旧档把 done 顶回 0」只能让任务重新显示为未完成，
        但**领不到第二份钱**。 */
-    if (s_daily.lastCompleted == s_daily.seed) return;
+    if (s_daily.seed <= s_daily.lastCompleted) return; /* A local calendar rollback cannot reopen a paid day. */
 
     s_daily.streak++;
     s_daily.lastCompleted = s_daily.seed;
@@ -381,53 +372,20 @@ void DailyMarkDone(void) {
     if (s_daily.streak == 3) reward += 300;
     if (s_daily.streak == 7) reward += 900;
 
-    /* ==================================================================
-     * 2026-11-06（v2.4-alpha R13）：**记下来，不在这一帧给钱**
-     * ------------------------------------------------------------------
-     * 原来这里是 WalletAddBank(reward) 然后打 s_pendingSave 标记，
-     * 下一帧才落盘。中间那段窗口里：钱已经在内存里，存档里还没有；
-     * 而 lastCompleted 同样没落盘 —— 崩溃重启后可以再领一次。
-     *
-     * 现在只记账，钱与落盘由 DailyTick 在**帧首**成对完成：
-     * 加钱 → 同步写盘 → 成功才宣布；失败回滚并重试 3 次。
-     * ================================================================== */
-    /* ==================================================================
-     * 2026-11-06（v2.4-alpha R13）：**加钱与落盘成对完成**
-     * ------------------------------------------------------------------
-     * 顺序：加钱 → 同步写盘 → 写成功才算数；失败就把钱退回去。
-     *
-     * 为什么不能"先加钱、下一帧再存"：中间那段窗口里钱只在内存，
-     * 而 lastCompleted 也没落盘 —— 崩溃重启后可以再领一次（重发）。
-     * 也不能"先存盘、再加钱"：那样存进去的是一份没有奖励的档，
-     * 重启后钱就没了（漏发）。
-     *
-     * 位置说明：DailyMarkDone ← DailySetProgress ← CheckAchievements，
-     * 而 CheckAchievements 在 Update 的**末尾**（帧内状态基本已结算完），
-     * 所以这里同步存一次是安全的。
-     *
-     * 失败时的取舍：把钱退回去，保留 done=1（当日不再发）。
-     * 代价是玩家可能损失一次奖励，但**绝不会重复发放**。
-     * ================================================================== */
+    /* A failed award must not count as spending or change the historic peak. */
     {
-
-
-
-
-        WalletAddBank(reward);
+        WalletBankCredit credit = WalletGrantBankCredit(reward);
         SaveGame();
 
         if (g_saveState == 1) {                 /* 1 = 写盘成功 */
             static char buf[80];
             snprintf(buf, sizeof(buf), g_lang == LANG_ZH
-                     ? "每日完成  +%d 金" : "DAILY DONE  +%d GOLD", reward);
+                     ? "每日完成  +%d 金" : "DAILY DONE  +%d GOLD", credit.added);
             pickupMsg = buf;
             pickupMsgTimer = 2.5f;
             PlaySfx(SFX_POWER, 1.0f);
         } else {
-            if (!WalletSpendBank(reward)) {
-                /* 理论上不会走到（刚加的钱一定够退）；保险起见记一笔 */
-                s_pendingReward = reward;
-            }
+            WalletRollbackBankCredit(credit);
             pickupMsg = (g_lang == LANG_ZH) ? "存档失败：今日奖励未发放"
                                             : "SAVE FAILED: DAILY REWARD NOT PAID";
             pickupMsgTimer = 3.0f;
@@ -441,21 +399,6 @@ void DailyMarkDone(void) {
 /* ================================================================== */
 
 void DailyTick(void) {
-    /* 奖励事务已在 DailyMarkDone 内同步完成（见那里的说明），
-       这里只处理"其它原因导致的待落盘"。 */
-    if (s_pendingSave) {
-        s_pendingSave = 0;
-        {  SaveGame(); }
-    }
-    /* 极端情况下（加钱后连退钱都失败）留一条待发奖励，下一帧再试 */
-    if (s_pendingReward > 0) {
-
-        int r = s_pendingReward;
-        WalletAddBank(r);
-        SaveGame();
-        if (g_saveState == 1) s_pendingReward = 0;
-        else { WalletSpendBank(r); if (++s_rewardRetry >= DAILY_REWARD_RETRY) s_pendingReward = 0; }
-    }
     if (!s_ready) { DailyGenerate(); return; }
 
     unsigned int today = DailySeedToday();

@@ -49,7 +49,8 @@ WINDRES = tool('CANITY_WINDRES', 'windres')
 # 唯一的源文件清单来源：CI 与 Release 都读它，避免三边命令漂移。
 sys.path.insert(0, str(root / 'tools'))
 from build_sources import game_sources, test_canity_sources  # noqa: E402
-from build_cache import file_digest, inputs_digest, include_digest, tool_identity, read_profile, write_profile, validation_digest  # noqa: E402
+from run_plan20_trials import ARMS as PLAN20_ARMS, has_arm_receipt, isolated_env as plan20_env
+from build_cache import file_digest, inputs_digest, include_digest, tool_identity, read_profile, write_profile, validation_digest, native_resource_digest  # noqa: E402
 
 cache = root / 'work' / 'codex-build'
 cache.mkdir(parents=True, exist_ok=True)
@@ -68,18 +69,27 @@ if not isinstance(previous_sources, dict):
 
 
 results=[]
-def run(cmd,env=None,label=None,timeout=300):
+def run(cmd,env=None,label=None,timeout=300,cwd=None,evidence_type=None,arm_receipt=None,required_output=()):
     command=[str(x) for x in cmd];label=label or ' '.join(command[:2])
     start=time.monotonic();log=cache/('validation-%03d.log'%len(results))
     try:
-        proc=subprocess.run(command,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=timeout)
+        proc=subprocess.run(command,env=env,cwd=cwd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=timeout)
         output=proc.stdout;code=proc.returncode
+        if arm_receipt and code==0 and not has_arm_receipt(arm_receipt,output):
+            output+=f'\nMissing final native assertion receipt for {arm_receipt}.\n'.encode('ascii')
+            code=1
+        if code==0:
+            missing=[line for line in required_output if line not in output]
+            if missing:
+                output+=b'\nMissing runtime output: '+b'; '.join(missing)+b'\n'
+                code=1
     except subprocess.TimeoutExpired as exc:
         output=(exc.stdout or b'')+b'\nTIMEOUT\n';code=124
     except OSError as exc:
         output=str(exc).encode('utf-8');code=127
     log.write_bytes(output)
-    results.append(dict(stage=label,returncode=code,seconds=round(time.monotonic()-start,3),log=log.relative_to(root).as_posix()))
+    results.append(dict(stage=label,returncode=code,seconds=round(time.monotonic()-start,3),log=log.relative_to(root).as_posix(),log_sha256=file_digest(log)))
+    if evidence_type:results[-1]["evidence_type"]=evidence_type
     if output:print(output.decode('utf-8',errors='replace'),end='',flush=True)
     if code:print('FAILED: %s (%d); continuing independent stages'%(label,code),flush=True)
     return code==0
@@ -98,12 +108,7 @@ print('toolchain: windres=%s' % WINDRES, flush=True)
 # ---- 资源：图标、清单或 windres 改变也不能复用旧资源 ----
 res_o = root / 'res' / 'canity_res.o'
 rc = root / 'res' / 'canity.rc'
-resource_inputs = [p for p in (root / 'res').rglob('*')
-                   if p.is_file() and p.suffix.lower() in {'.rc', '.h', '.ico', '.manifest', '.bmp', '.png'}]
-# Lite（默认）不把 MP3 当资源输入；Full 才需要它们参与指纹并嵌入。
-if args.embed_music:
-    resource_inputs += sorted((root/'music').glob('*.mp3'))
-resources = dict(compiler=tool_identity(WINDRES), inputs=inputs_digest(root, resource_inputs),
+resources = dict(compiler=tool_identity(WINDRES), inputs=native_resource_digest(root, args.embed_music),
                  embed_music=bool(args.embed_music))
 if not res_o.exists() or previous.get('resources') != resources:
     rc_flags = ['-D', 'CANITY_EMBED_MUSIC'] if args.embed_music else []
@@ -147,6 +152,13 @@ rule_sources=['tests/test_v5_rules.c','src/perception.c','src/map_topology.c','s
 if run([GCC,*rule_sources,'-Iinclude','-std=c99','-Wall','-Wextra','-o',rules,'-lm'],label='compile gameplay rules'):
     run([rules],label='gameplay rules')
 
+# Capture only synthetic in-memory chunks. Fault injection is confined to this
+# executable; the game uses the unwrapped allocator.
+carry=cache/'test_save_carry.exe'
+carry_sources=['tests/test_save_carry.c','src/save/save_carry.c','src/save/save_container.c']
+if run([GCC,*carry_sources,*compile_flags,'-Wl,--wrap=malloc,--wrap=free','-o',carry],label='compile save carry ownership'):
+    run([carry],label='save carry ownership')
+
 # Real save-backend behavior with in-memory filesystem/Steam doubles. The
 # production backend handles the capacity, conflict and restore branches.
 cloud=cache/'test_save_cloud_backend.exe'
@@ -157,12 +169,15 @@ if run([GCC,*cloud_sources,'-DSAVE_BACKEND_TEST','-Iinclude','-std=c99','-Wall',
 # Run every runtime domain in its own process/directory so a failing assertion
 # cannot hide another domain or contaminate its save state.
 suites=('base','evolution','events','phase','hatch','collapse','throwing','core','ui','localization','update','progress','actors','world','warden','map_rooms','rooms','save','delivery','existing_save','legacy_fixtures')
+aggregate_label='runtime aggregate launcher'
+aggregate_kind='native child-process orchestration; repeats named assertions, not new cases'
+aggregate_suites=tuple(s for s in suites if s not in ('existing_save','legacy_fixtures'))
 runtime=cache/'test_runtime.exe'
 test_srcs=['tests/test_runtime.c']+sorted(str(q) for q in (root/'tests/domains').glob('*.c'))
 if objects_ok and run([GCC,*test_srcs,*objects,'-Iinclude','-std=c99','-Wall','-Wextra',*libs,'-o',runtime],label='compile runtime domains'):
     for suite in suites:
         with tempfile.TemporaryDirectory(prefix='runtime-'+suite+'-',dir=cache) as temp:
-            env=dict(os.environ,CANITY_DATA_DIR=temp)
+            env=dict(os.environ,CANITY_DATA_DIR=temp,CANITY_PLAN20_PROFILE="1")
             if suite=='existing_save':
                 # CI always has a deterministic synthetic input. A private user
                 # save is optional and explicitly identified, never implied.
@@ -175,8 +190,69 @@ if objects_ok and run([GCC,*test_srcs,*objects,'-Iinclude','-std=c99','-Wall','-
                 env['CANITY_EXISTING_SAVE']=str(copied)
                 print('existing_save input: '+('explicit user copy' if os.environ.get('CANITY_EXISTING_SAVE') else 'synthetic v44 contract fixture'),flush=True)
             run([runtime,'--suite',suite],env,label='runtime '+suite,timeout=180)
+    # The legacy no-argument entry must launch clean children, not just return
+    # zero. Its reused suites do not increase the unique case count.
+    with tempfile.TemporaryDirectory(prefix='runtime-aggregate-',dir=cache) as temp:
+        env=dict(os.environ,CANITY_DATA_DIR=temp,CANITY_DATA_DIR_AUTO='0',CANITY_PLAN20_PROFILE='1')
+        for key in ('CANITY_EXISTING_SAVE','CANITY_EVIDENCE_DIR','CANITY_SHOT','CANITY_PLAN20_TRIAL'):
+            env.pop(key,None)
+        receipts=[f'CANITY runtime suite {suite}: PASS ('.encode('ascii')
+                  for suite in aggregate_suites]
+        # Allow the launcher to enforce its own 180 s per-child timeout and
+        # cleanly finish every other lane before this outer guard can fire.
+        run([runtime],env,label=aggregate_label,timeout=60+190*len(aggregate_suites),
+            evidence_type=aggregate_kind,
+            required_output=(*receipts,b'CANITY runtime integration: PASS ('))
 else:
-    for suite in suites:results.append(dict(stage='runtime '+suite,returncode=2,error='runtime executable unavailable after compilation failure'))
+    for stage in ('runtime '+suite for suite in suites):
+        results.append(dict(stage=stage,returncode=2,error='runtime executable unavailable after compilation failure'))
+    results.append(dict(stage=aggregate_label,returncode=2,evidence_type=aggregate_kind,
+                        error='runtime executable unavailable after compilation failure'))
+
+# Design experiments are distinct named *executions*, not source-file inventory
+# or compiler successes. Runtime harnesses use the same object files as the EXE.
+prod_obj=dict(zip((s.relative_to(root).as_posix() for s in sources),objects)) if objects_ok else {}
+flags=['-Iinclude','-std=c99','-Wall','-Wextra','-Werror']
+
+exit_input=cache/'test_exit_input_native.exe'
+exit_objects=[obj for key,obj in prod_obj.items() if key!='src/gamepad.c']
+exit_wrap=['-Wl,--wrap='+key for key in ('PlatFocused','PlatMinimized','PlatKeyDown','PlatShowCursor')]
+if objects_ok and run([GCC,'tests/test_exit_input_native.c',*exit_objects,*flags,*exit_wrap,*libs,'-o',exit_input],
+                      label='compile native exit input regression'):
+    with tempfile.TemporaryDirectory(prefix='p20-exit-input-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        run([exit_input],env,label='native exit input regression',cwd=directory,timeout=60,
+            evidence_type='native input and settlement path; mock XInput and Win32 key state')
+trials=cache/'test_plan20_prototypes.exe'
+trial_ok=objects_ok and run([GCC,'tests/plan20_prototypes_native.c',*objects,*flags,*libs,'-o',trials],
+                            label='compile Plan20 runtime harness')
+for arm in PLAN20_ARMS:
+    label='plan20 runtime '+arm
+    if not trial_ok:
+        results.append(dict(stage=label,returncode=2,error='runtime harness unavailable'))
+        continue
+    with tempfile.TemporaryDirectory(prefix='p20-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),arm)
+        run([trials,arm],env,label=label,timeout=60,cwd=directory,
+            evidence_type='native full-game objects; controlled runtime; not a playthrough',arm_receipt=arm)
+
+fixture_specs={
+    'economy':(['src/economy.c','src/wallet.c','src/plan20_ledger.c','src/telemetry.c'],
+               'native production accounting objects with synthetic gameplay inputs'),
+    'ghost':(['src/domain/evolution/ghost_shift.c'],
+             'native production ghost state machine; ownership and other-silence fixtures'),
+}
+for name,(keys,kind) in fixture_specs.items():
+    exe=cache/('test_plan20_'+name+'_fixture.exe')
+    ok=objects_ok and run([GCC,'tests/plan20_'+name+'_native.c',*(prod_obj[k] for k in keys),*flags,'-o',exe],
+                          label='compile Plan20 '+name+' fixture')
+    label='plan20 fixture '+name
+    if not ok:
+        results.append(dict(stage=label,returncode=2,error='fixture unavailable'))
+        continue
+    with tempfile.TemporaryDirectory(prefix='p20-fixture-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        run([exe],env,label=label,timeout=60,cwd=directory,evidence_type=kind)
 
 run([sys.executable,'-X','utf8','-m','unittest','discover','-s','tools/tests','-p','test_*.py'],label='maintenance tool regressions')
 

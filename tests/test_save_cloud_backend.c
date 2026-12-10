@@ -94,6 +94,7 @@ int PlatCopyPath(const char* from,const char* to) {
     File* file=find(from);if(!file)return -1;put(to,file->data,file->len);return 0;
 }
 int SteamZoneReady(void) { return 1; }
+int SaveUsesPreviewProfile(void) { return 0; }
 int SteamZoneCloudExists(const char* name) { return !strcmp(name,"canity0.sav"); }
 int SteamZoneCloudGetSize(const char* name) { (void)name;return cloudLen; }
 int SteamZoneCloudUpload(const char* name,const void* bytes,int len) {

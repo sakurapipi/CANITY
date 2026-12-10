@@ -16,19 +16,258 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from build_sources import game_sources
-from build_cache import file_digest, include_digest, validation_digest
+from build_cache import (file_digest, include_digest, is_validation_input, native_resource_digest,
+                         validation_digest, validation_input_paths)
+from run_plan20_trials import ARMS
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENES = ('menu', 'explore', 'chase', 'safe', 'victory', 'defeat')
 
 
+
+def source_file_hashes(root):
+    """Raw checkout bytes and a CRLF-neutral digest of the same text inventory."""
+    raw, lf = {}, {}
+    for directory in ('src', 'include', 'tools', 'tests', 'l10n', 'third_party'):
+        for path in sorted((root/directory).rglob('*')):
+            if path.is_file() and path.suffix in ('.c', '.h', '.inc', '.py', '.tsv', '.json'):
+                name = path.relative_to(root).as_posix()
+                data = path.read_bytes()
+                raw[name] = hashlib.sha256(data).hexdigest()
+                lf[name] = hashlib.sha256(data.replace(b'\r\n', b'\n')).hexdigest()
+    return raw, lf
+
+
+def source_tree_digest(files):
+    canonical = json.dumps(files, sort_keys=True, separators=(',', ':')).encode('utf-8')
+    return hashlib.sha256(canonical).hexdigest()
+
+
+def write_windows_launcher(path):
+    # Never choose/create a profile here. Direct and BAT starts must exercise
+    # precisely the same native default or caller-supplied CANITY_DATA_DIR.
+    path.write_bytes(('@echo off\r\nsetlocal\r\n'
+                      'if not defined CANITY_MUSIC set "CANITY_MUSIC=files"\r\n'
+                      'start "" /wait "%~dp0canity.exe"\r\n'
+                      'exit /b %errorlevel%\r\n').encode('ascii'))
+
+
+def candidate_label(root):
+    header = (root / 'include/preview_version.h').read_text(encoding='utf-8-sig')
+    return re.search(r'^#define\s+CANITY_PREVIEW_LABEL\s+"([^"]+)"', header, re.M)[1]
+
+
+def windows_instructions(version, label, save_version, single_exe, web, acceptance, focused):
+    lines = [f'CANITY {label}（基线 v{version}，候选存档 v{save_version}）', '',
+             '完整解压后双击 canity.exe。',
+             '音乐已嵌入 EXE，首次运行缓存到用户目录。' if single_exe else
+             '保留 music/ 和随包 DLL；双击“开始游戏.bat”和双击 EXE 使用相同存档。',
+             r'默认存档目录：%LOCALAPPDATA%\CANITY\saves。显式 CANITY_DATA_DIR 优先。',
+             '常规启动继续使用 v2.5.0 存档路径。升级 v46 时会保留原文件副本，也可继续在途对局。', '',
+             '要使用独立的旧预览存档，请设置 CANITY_PLAN20_PROFILE=1，并把 CANITY_DATA_DIR 指向该预览的存档目录。',
+             r'可选导入（需 Python 3）：py tools\import_plan20_profile.py "旧存档文件" "新的空候选目录"',
+             '独立预览的 v46 导入仅支持已结算存档。原正式版在途存档可通过常规启动继续。']
+    if web:
+        lines += ['', '附加网页版：通过 HTTP 打开 index.html；保留 index.js、index.wasm 和 music/。']
+    lines += ['', ('自动化步骤明细见“验收摘要.json”；编译步骤、自动断言和窗口启动均不等于完整对局。' if acceptance else
+                   '此包未附本轮自动化验收报告。')]
+    if focused:
+        lines.append('Plan 2.0 专项的逐组退出码、用时、日志路径及 SHA-256 见 evidence/plan20.json；不代表真人试玩或平衡性结论。')
+    return '\n'.join(lines) + '\n'
+
+
+def strip_reproducibly(strip, exe):
+    # MinGW strip rewrites the COFF timestamp with wall time, so even a second
+    # pack of the exact same tested executable otherwise invalidates its receipt.
+    with exe.open('rb') as f:
+        if f.read(2) != b'MZ':
+            raise SystemExit('Not a Windows executable.')
+        f.seek(60); offset, = struct.unpack('<I', f.read(4)); f.seek(offset)
+        if f.read(4) != b'PE\0\0':
+            raise SystemExit('Not a Windows PE file.')
+        f.seek(4, 1); timestamp, = struct.unpack('<I', f.read(4))
+    subprocess.run([str(strip), '--strip-unneeded', str(exe)], check=True,
+                   env=dict(os.environ, SOURCE_DATE_EPOCH=str(timestamp)))
+
+
+def require_current_native_resources(root, profile):
+    resources = profile.get('resources')
+    if (not isinstance(resources, dict) or type(resources.get('embed_music')) is not bool or
+            resources.get('inputs') != native_resource_digest(root, resources['embed_music'])):
+        raise SystemExit('Native resources changed or were not recorded; rebuild before packaging.')
+
+
+def require_embedded_music(profile, binary, tracks):
+    # Do not treat the command-line switch as proof. The profile records the
+    # windres build mode; checking the payloads also catches a stale Lite EXE.
+    if (profile.get('resources') or {}).get('embed_music') is not True:
+        raise SystemExit('Full package requires an embedded-music build; rebuild with --embed-music.')
+    image = binary.read_bytes()
+    for track in tracks:
+        data = track.read_bytes()
+        if not data or data not in image:
+            raise SystemExit('Full executable is missing the current music payload: ' + track.name)
+
+
+def copy_external_music(folder, needed, single_exe, include_web):
+    # Web Music fetches these URLs even when the native EXE embeds its own set.
+    if single_exe and not include_web:
+        return
+    music = folder/'music'
+    music.mkdir()
+    for path in needed:
+        shutil.copy2(path, music/path.name)
+
+
+def copy_focused_evidence(root, folder, stages):
+    rows = []
+    source_dir = (root / 'work/codex-build').resolve()
+    for index, stage in enumerate(stages):
+        if not stage['stage'].startswith('plan20 '):
+            continue
+        src = (root / stage['log']).resolve()
+        if src.parent != source_dir or not re.fullmatch(r'validation-\d+\.log', src.name):
+            raise SystemExit('Unexpected Plan 2.0 log path: ' + stage['stage'])
+        dst = folder / 'evidence' / f'plan20-{index:03}.log'
+        dst.parent.mkdir(exist_ok=True)
+        shutil.copyfile(src, dst)
+        digest = file_digest(dst)
+        if stage.get('log_sha256') != digest:
+            raise SystemExit('Plan 2.0 log missing its matching validation digest: ' + stage['stage'])
+        rows.append(dict(stage=stage['stage'], evidence_type=stage['evidence_type'],
+                         returncode=stage['returncode'], seconds=stage['seconds'],
+                         log=dst.relative_to(folder).as_posix(), log_sha256=digest))
+    if rows:
+        (folder/'evidence/plan20.json').write_text(json.dumps({'runs':rows,
+            'scope':'Executed native test processes, not interactive gameplay or balance approval.'},
+            ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
+    return len(rows)
+
+
+def require_focused_stages(stages):
+    names = [s['stage'] for s in stages if s['stage'].startswith('plan20 ')]
+    expected = {'plan20 runtime '+arm for arm in ARMS} | {'plan20 fixture economy', 'plan20 fixture ghost'}
+    if not expected.issubset(names) or len(names) != len(set(names)):
+        raise SystemExit('Incomplete or duplicated Plan 2.0 runs: ' + ', '.join(sorted(expected - set(names))))
+
+
+def _matches_receipt_digest(value, expected):
+    return isinstance(value, str) and isinstance(expected, str) and value.lower() == expected.lower()
+
+
+def verified_window(acceptance, exe_hash, source_commit):
+    if not acceptance or not acceptance.get('native_window_run'):
+        return False
+    proof = acceptance.get('native_window_evidence')
+    if (acceptance['native_window_run'] is not True or not isinstance(proof, dict) or
+            proof.get('native_window_run') is not True or
+            not _matches_receipt_digest(proof.get('exe_sha256'), exe_hash)):
+        raise SystemExit('Window receipt does not match this packaged EXE.')
+    if source_commit and not _matches_receipt_digest(proof.get('source_commit'), source_commit):
+        raise SystemExit('Window receipt does not match this source commit.')
+    return True
+
+
+def verified_window_coverage(acceptance, exe_hash, source_commit, launcher_hash=None):
+    """Label receipt scope, not interactive play or an independent attestation.
+
+    Older receipts only bind the binary/commit. Entry schema 1 adds a fresh
+    observed process ID and nonempty window title per entry, and the exact BAT
+    hash when an observed launch used it. The smoke runner observes Windows;
+    packaging validates the resulting claims against the artifacts it writes.
+    """
+    proof = (acceptance or {}).get('native_window_evidence')
+    has_entry_schema = isinstance(proof, dict) and 'entry_schema' in proof
+    if not verified_window(acceptance, exe_hash, source_commit):
+        if has_entry_schema:
+            raise SystemExit('Entrypoint receipt supplied without a successful native window run.')
+        return 'not_run'
+    if not has_entry_schema:
+        return 'legacy_window_unscoped'
+    if type(proof['entry_schema']) is not int or proof['entry_schema'] != 1:
+        raise SystemExit('Unsupported native entrypoint receipt schema.')
+    rows = proof.get('entries')
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 2:
+        raise SystemExit('Expected one or two native entrypoint observations.')
+
+    pids, entries = set(), set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise SystemExit('Malformed native entrypoint observation.')
+        entry, pid, title = row.get('entry'), row.get('pid'), row.get('window')
+        if (entry not in ('direct', 'launcher') or entry in entries or
+                type(pid) is not int or pid <= 0 or pid in pids or
+                row.get('native_window_run') is not True or
+                not isinstance(title, str) or not title.strip()):
+            raise SystemExit('Missing, duplicate or invalid native entrypoint observation.')
+        pids.add(pid)
+        entries.add(entry)
+
+    if 'direct' not in entries:
+        raise SystemExit('Native entrypoint receipt must include direct EXE observation.')
+    if 'launcher' in entries:
+        if not _matches_receipt_digest(proof.get('launcher_sha256'), launcher_hash):
+            raise SystemExit('Window receipt does not match this packaged BAT launcher.')
+        return 'direct_exe_and_bat'
+    return 'direct_exe'
+
+
+def _git_bytes(root, *args):
+    try:
+        result = subprocess.run(['git', '--no-optional-locks', *args], cwd=root, capture_output=True, check=True)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise SystemExit('Cannot verify the requested source commit in this checkout.') from exc
+    return result.stdout
+
+
+def _git_paths(output):
+    return {os.fsdecode(name) for name in output.split(b'\0') if name}
+
+
+def verify_source_commit(root, commit, packaged_paths=()):
+    """An optional Git claim must match HEAD and its packaged/validated inputs."""
+    if not commit:
+        return False
+    if not re.fullmatch(r'[0-9a-fA-F]{40}', commit):
+        raise SystemExit('source commit must be a complete Git SHA')
+    if _git_bytes(root, 'rev-parse', '--show-prefix').strip():
+        raise SystemExit('Source commit must describe the package checkout root.')
+    head = _git_bytes(root, 'rev-parse', '--verify', 'HEAD').decode('ascii').strip()
+    if head != commit.lower():
+        raise SystemExit('Requested source commit does not match this checkout HEAD.')
+
+    repo = root.resolve()
+    extras = set()
+    for path in packaged_paths:
+        try:
+            relative = Path(os.path.abspath(path)).relative_to(repo)
+            if path.is_file() and path.resolve() != repo/relative:
+                raise ValueError('linked packaged input')
+            extras.add(relative.as_posix())
+        except ValueError as exc:
+            if path.is_file():
+                raise SystemExit('A packaged input is external or linked: ' + path.name) from exc
+    current = {path.relative_to(root).as_posix() for path in validation_input_paths(root)}
+    current.update(path for path in extras if (root/path).is_file())
+    committed = _git_paths(_git_bytes(root, 'ls-tree', '-r', '-z', '--full-tree', '--name-only', head))
+    tracked_changes = _git_paths(_git_bytes(root, 'diff', '--name-only', '-z', '--no-renames', head, '--'))
+    drift = (current - committed) | {path for path in tracked_changes if path in extras or is_validation_input(path)}
+    if drift:
+        sample = ', '.join(sorted(drift)[:5])
+        raise SystemExit('Packaged or validated inputs do not match the requested source commit: ' + sample)
+    return True
+
+
+
 def main():
     version = re.search(r'^#define\s+CANITY_VERSION_STR\s+"([^"]+)"',
                         (ROOT/'include/common.h').read_text(encoding='utf-8-sig'), re.M)[1]
+    preview = candidate_label(ROOT)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, default=Path.home()/'Desktop'/'GAME1')
     parser.add_argument('--include-web', action='store_true')
@@ -36,23 +275,26 @@ def main():
                         help='Only for a Full build made with build_validate.py --embed-music')
     parser.add_argument('--embed-music', action='store_true',
                         help='Assert that the compiled EXE already embeds MP3 resources (Full build)')
-    parser.add_argument('--label', default=f'CANITY_{version}_完整运行包')
-    parser.add_argument('--notes', type=Path, default=Path(f'docs/RELEASE-v{version}.md'))
+    parser.add_argument('--label', default='CANITY_'+preview.replace(' ', '_'))
+    parser.add_argument('--notes', type=Path, default=Path('docs/plan20-isolated-trials.md'))
     parser.add_argument("--acceptance-report", type=Path)
-    parser.add_argument("--source-commit", default=os.environ.get("GITHUB_SHA"))
+    parser.add_argument("--source-commit", default=os.environ.get("GITHUB_SHA"),
+                        help="Require this Git HEAD and matching package inputs (defaults to GITHUB_SHA if set)")
     args = parser.parse_args()
     if args.single_exe and not args.embed_music:
         raise SystemExit('默认是 Lite 构建：EXE 不含 MP3，必须保留 music/ 目录。'
                          '只有用 build_validate.py --embed-music 重建后才可使用 --single-exe --embed-music。')
-    if args.source_commit and not re.fullmatch(r"[0-9a-fA-F]{40}",args.source_commit):
-        raise SystemExit("source commit must be a complete Git SHA")
-    acceptance = json.loads(args.acceptance_report.read_text(encoding="utf-8")) if args.acceptance_report else None
-    if acceptance and acceptance.get('validation_inputs_sha256'):
-        if acceptance['validation_inputs_sha256'] != validation_digest(ROOT):
+    static = [ROOT/relative for relative in ('LICENSE', 'l10n/OFL-NotoSansSC.txt', str(args.notes),
+              'docs/标准化创作工作流.md', 'third_party/minimp3/minimp3-LICENSE.txt')]
+    commit_verified = verify_source_commit(ROOT, args.source_commit, static)
+    acceptance = json.loads(args.acceptance_report.read_text(encoding="utf-8-sig")) if args.acceptance_report else None
+    if args.acceptance_report:
+        if not isinstance(acceptance,dict) or acceptance.get('validation_inputs_sha256') != validation_digest(ROOT):
             raise SystemExit('验证报告与当前源码、测试或工作流不匹配，请重新验证。')
-        if acceptance.get('build_only') or not acceptance.get('passed'):
+        if (acceptance.get('build_only') is not False or acceptance.get('passed') is not True or
+                not acceptance.get('stages') or any(s.get('returncode') != 0 for s in acceptance['stages'])):
             raise SystemExit('不能把仅编译或失败报告作为通过验收证据。')
-        acceptance['verdict']='AUTOMATED_PASS; desktop acceptance not implied'
+        require_focused_stages(acceptance['stages'])
     binary = ROOT/'canity_verify.exe'
     profile_file = ROOT/'work/codex-build/compile-profile.json'
     if not binary.is_file() or not profile_file.is_file():
@@ -64,12 +306,15 @@ def main():
         key = source.relative_to(ROOT).as_posix()
         if profile.get('sources', {}).get(key) != file_digest(source):
             raise SystemExit('源码已改变，请先重新编译再打包：'+key)
+    require_current_native_resources(ROOT, profile)
     needed = [ROOT/'music'/(scene+suffix)
               for scene in SCENES for suffix in ('.mp3', '.chart.json')]
     needed += [ROOT/'music/score-manifest.json']
     for path in needed:
         if not path.is_file():
             raise SystemExit('缺少运行资源，请先生成配乐并运行 tools/encode_music_mp3.py：'+str(path))
+    if args.embed_music:
+        require_embedded_music(profile, binary, [path for path in needed if path.suffix == '.mp3'])
     web_files = [ROOT/'web/dist'/name for name in ('index.html', 'index.js', 'index.wasm')]
     if args.include_web and not all(path.is_file() for path in web_files):
         raise SystemExit('缺少网页构建，请先运行 build_web.py。')
@@ -79,24 +324,26 @@ def main():
     folder = args.output/(args.label+'_'+stamp)
     folder.mkdir(parents=True, exist_ok=False)
     shutil.copy2(binary, folder/'canity.exe')
-    music = folder/'music'
-    if not args.single_exe:
-        music.mkdir()
-        for path in needed:
-            shutil.copy2(path, music/path.name)
+    copy_external_music(folder, needed, args.single_exe, args.include_web)
     if args.include_web:
         for path in web_files:
             shutil.copy2(path, folder/path.name)
-    for relative in ('LICENSE', 'l10n/OFL-NotoSansSC.txt', str(args.notes), 'docs/标准化创作工作流.md', 'third_party/minimp3/minimp3-LICENSE.txt'):
-        source = ROOT/relative
+    for source in static:
         if source.is_file():
             shutil.copy2(source, folder/source.name)
+    # Local candidate helpers only: no stock profile is implicitly converted.
+    helpers = ('run_plan20_trials.py', 'import_plan20_profile.py')
+    if all((ROOT/'tools'/name).is_file() for name in helpers):
+        (folder/'tools').mkdir()
+        for name in helpers:
+            shutil.copy2(ROOT/'tools'/name, folder/'tools'/name)
     compiler = os.environ.get('CANITY_GCC') or profile.get('configuration', {}).get('compiler', {}).get('path') or shutil.which('gcc')
     runtime = []
     strip = Path(compiler).resolve().parent/'strip.exe' if compiler else None
     if not strip or not strip.is_file():
         raise SystemExit('Windows release packaging requires strip.exe alongside the compiler.')
-    subprocess.run([str(strip), '--strip-unneeded', str(folder/'canity.exe')], check=True)
+    strip_reproducibly(strip, folder/'canity.exe')
+    exe_hash = file_digest(folder/'canity.exe')
     if compiler:
         compiler_bin = Path(compiler).resolve().parent
         objdump = compiler_bin/'objdump.exe'
@@ -118,52 +365,41 @@ def main():
                 result = subprocess.run([str(objdump), '-p', str(dll)], capture_output=True,
                                         text=True, encoding='utf-8', errors='replace', check=True)
                 pending.extend(re.findall(r'DLL Name:\s*(\S+)', result.stdout))
-    launcher = ('@echo off\r\nsetlocal\r\ncd /d "%~dp0"\r\n'
-                'if not exist "saves" mkdir "saves"\r\n'
-                'if not defined CANITY_DATA_DIR set "CANITY_DATA_DIR=%~dp0saves"\r\n'
-                'if not exist "%CANITY_DATA_DIR%" mkdir "%CANITY_DATA_DIR%"\r\n'
-                'if not defined CANITY_MUSIC set "CANITY_MUSIC=files"\r\n'
-                'start "" /wait "%~dp0canity.exe"\r\nendlocal\r\n')
-    if not args.single_exe:(folder/'开始游戏.bat').write_bytes(launcher.encode('ascii'))
-    version_header = (ROOT/'include/common.h').read_text(encoding='utf-8-sig')
-    game_version = re.search(r'^#define\s+CANITY_VERSION_STR\s+"([^"]+)"', version_header, re.M)[1]
+    launcher_hash = None
+    if not args.single_exe:
+        launcher = folder/'开始游戏.bat'
+        write_windows_launcher(launcher)
+        launcher_hash = file_digest(launcher)
+    native_window_coverage = verified_window_coverage(acceptance, exe_hash, args.source_commit, launcher_hash)
     save_header = (ROOT/'include/save.h').read_text(encoding='utf-8-sig')
     save_version = int(re.search(r'^#define\s+SAVE_VERSION\s+(\d+)', save_header, re.M)[1])
+    focused = 0
     if acceptance:
         shutil.copy2(args.acceptance_report,folder/'验收摘要.json')
-    description = ('音乐已嵌入 EXE，首次运行缓存到用户目录。' if args.single_exe else
-                   '默认 Lite 构建，必须保留 music/ 目录和随包 DLL。')
-    instructions = (f'CANITY {game_version} — 存档格式 v{save_version}\n\n'
-                    '完整解压后双击 canity.exe，无需 BAT 或 DAT。'+description+'\n'
-                    '直接运行默认使用 %LOCALAPPDATA%/CANITY/saves；尊重 CANITY_DATA_DIR。\n'
-                    '可选的“开始游戏.bat”使用包内 saves/，与直接运行的默认位置不同。\n'
-                    '升级前请备份自己的存档，不要用测试目录覆盖玩家数据。\n\n'
-                    '网页及手机：通过 HTTP 打开 index.html，保留 index.js、index.wasm 和 music/。\n'
-                    '手机推荐横屏；此包不是 APK。详细变更见随包修改说明。\n')
-    instructions += ('本轮自动化结果见验收摘要.json；不代表 Steam 双设备或实体手机实测。\n' if acceptance else
-                     '此包未附本轮验证报告，不能据此宣称通过验收。\n')
+        focused = copy_focused_evidence(ROOT,folder,acceptance['stages'])
+    instructions = windows_instructions(version,preview,save_version,args.single_exe,args.include_web,acceptance,focused)
     (folder/'运行说明.txt').write_text(instructions,encoding='utf-8-sig')
-    source_hashes = {}
-    for directory in ('src', 'include', 'tools', 'tests', 'l10n', 'third_party'):
-        for path in sorted((ROOT/directory).rglob('*')):
-            if path.is_file() and path.suffix in ('.c', '.h', '.inc', '.py', '.tsv', '.json'):
-                source_hashes[path.relative_to(ROOT).as_posix()] = file_digest(path)
-    canonical = json.dumps(source_hashes, sort_keys=True, separators=(',', ':')).encode()
-    save_header = (ROOT/'include/save.h').read_text(encoding='utf-8-sig')
-    version_header = (ROOT/'include/common.h').read_text(encoding='utf-8-sig')
-    save_version = int(re.search(r'^#define\s+SAVE_VERSION\s+(\d+)', save_header, re.M)[1])
-    game_version = re.search(r'^#define\s+CANITY_VERSION_STR\s+"([^"]+)"', version_header, re.M)[1]
+    source_hashes, source_lf_hashes = source_file_hashes(ROOT)
     manifest = {'built_at':datetime.now().isoformat(timespec='seconds'),
                 'source':('commit '+args.source_commit) if args.source_commit else 'local working tree; no commit attached',
-                'source_git_commit':args.source_commit, 'save_version':save_version,
-                'game_version':game_version, 'handoff':args.notes.name,
+                'source_git_commit':args.source_commit, 'source_git_verified':commit_verified,
+                'source_git_verification_scope':'packaged_and_validation_inputs' if commit_verified else None,
+                'save_version':save_version,
+                'game_version':f'{version} / {preview}', 'game_base_version':version, 'preview_label':preview, 'handoff':args.notes.name,
                 'map_size':[36,36], 'container_slots':12, 'sprite_capacity':64,
-                'source_tree_sha256':hashlib.sha256(canonical).hexdigest(),
-                'exe_sha256':file_digest(folder/'canity.exe'), 'runtime_dlls':runtime,
+                # Preserve the byte-exact historical receipt; the additional
+                # source digest is reproducible across CRLF/LF checkouts.
+                'source_tree_sha256':source_tree_digest(source_hashes),
+                'source_tree_lf_sha256':source_tree_digest(source_lf_hashes),
+                'source_tree_lf_schema':'sha256-file-map-crlf-to-lf-v1',
+                'exe_sha256':exe_hash, 'runtime_dlls':runtime,
                 'windows_compiled':True, 'web_included':args.include_web,
                 'web_sha256':{p.name:file_digest(p) for p in web_files} if args.include_web else {},
-                'game_launched':bool(acceptance and acceptance.get('native_window_run')), 'acceptance_tests_run':bool(acceptance),
-                'acceptance_verdict':acceptance.get('verdict') if acceptance else 'not_run',
+                'game_launched':native_window_coverage != 'not_run',
+                'native_window_coverage':native_window_coverage, 'acceptance_tests_run':bool(acceptance),
+                'acceptance_verdict':'AUTOMATED_PASS; interactive gameplay not implied' if acceptance else 'not_run',
+                'plan20_native_runs':focused,
+                'plan20_report_sha256':file_digest(folder/'evidence/plan20.json') if focused else None,
                 'acceptance_report_sha256':file_digest(args.acceptance_report) if acceptance else None,
                 'files':source_hashes}
     (folder/'build-info.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+'\n',encoding='utf-8')

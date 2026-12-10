@@ -36,6 +36,24 @@
  * 但没有 CreateWindowEx / 消息循环，改成 emscripten_set_main_loop。
  * ================================================================ */
 #ifndef CANITY_WEB
+#include <imm.h>
+
+typedef BOOL (WINAPI *CanityImeAssociate)(HWND, HIMC, DWORD);
+
+/* The Handbook search accepts text. Elsewhere letter keys are controls,
+ * not Pinyin/IME composition. Change only this window, never the user's IME. */
+static void SyncWindowIme(void) {
+    static CanityImeAssociate associate;
+    static int initialized, enabled = -1;
+    const int wanted = currentState == STATE_HELP;
+    if (!initialized) {
+        initialized = 1;
+        HMODULE ime = LoadLibraryExW(L"imm32.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (ime) associate = (CanityImeAssociate)(void *)GetProcAddress(ime, "ImmAssociateContextEx");
+    }
+    if (associate && enabled != wanted && associate(g_hwnd, NULL, wanted ? IACE_DEFAULT : 0))
+        enabled = wanted;
+}
 /* ------------------------------------------------------------------ */
 /* 入口：固定步长逻辑 + 可限帧渲染                                      */
 /* ------------------------------------------------------------------ */
@@ -63,7 +81,7 @@ static int FileExists(const char* path) {
 }
 
 /* ===== 崩溃定位器 =====
-   崩溃时把「异常地址 - 模块基址」写进 canity_crash.txt。
+   崩溃时把「异常地址 - 模块基址」写进 canity-plan20-crash.txt。
    canity.exe 没有 strip，拿到 RVA 就能用 nm 反查到函数名。 */
 LONG WINAPI CanityCrashHandler(EXCEPTION_POINTERS* ep) {
     /* v6 第 ㊽ 轮：**崩溃日志必须落在 exe 旁边**
@@ -75,7 +93,7 @@ LONG WINAPI CanityCrashHandler(EXCEPTION_POINTERS* ep) {
         DWORD n = GetModuleFileNameA(NULL, exe, sizeof(exe));
         char* slash = (n > 0 && n < sizeof(exe)) ? strrchr(exe, '\\') : NULL;
         if (slash) slash[1] = '\0'; else exe[0] = '\0';
-        snprintf(cpath, sizeof(cpath), "%scanity_crash.txt", exe);
+        snprintf(cpath, sizeof(cpath), "%scanity-plan20-crash.txt", exe);
     }
     FILE* f = fopen(cpath, "a");
     /* exe 目录只读（装在 Program Files / 只读介质）时，退到用户数据目录，
@@ -86,7 +104,7 @@ LONG WINAPI CanityCrashHandler(EXCEPTION_POINTERS* ep) {
         const char* dataDir = getenv("CANITY_DATA_DIR");
         if (dataDir && dataDir[0]) {
             char alt[MAX_PATH + 48];
-            snprintf(alt, sizeof(alt), "%s\\canity_crash.txt", dataDir);
+            snprintf(alt, sizeof(alt), "%s\\canity-plan20-crash.txt", dataDir);
             f = fopen(alt, "a");
         }
     }
@@ -162,7 +180,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     srand((unsigned int)time(NULL));
     timeBeginPeriod(1);
 
-    SteamZoneInit();
+    if (!SaveUsesPreviewProfile()) SteamZoneInit();
     /* 2026-11-05：云->本地的回写搬到存档分区了。
        顺序很重要：必须在 LoadSettings() **之前**跑完，
        否则读到的还是旧档、云端赢的那份要等下次启动才生效。 */
@@ -246,11 +264,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     RegisterClass(&wc);
 
-    g_hwnd = CreateWindowEx(0, CLASS_NAME, "Canity v" CANITY_VERSION_STR,
+    g_hwnd = CreateWindowEx(0, CLASS_NAME, "CANITY | " CANITY_DISPLAY_VERSION,
                             WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME,   /* v1.8：保留最大化按钮（原来被 ~WS_MAXIMIZEBOX 禁掉） */
                             CW_USEDEFAULT, CW_USEDEFAULT, 816, 639,
                             NULL, NULL, hInstance, NULL);
     if (!g_hwnd) return 1;
+    SyncWindowIme();
 
     ShowWindow(g_hwnd, nCmdShow);
     /* ==================================================================
@@ -295,6 +314,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     MSG msg;
 
     while (running) {
+        SyncWindowIme();
 
         SyncWindowSize();   /* v2.2：每帧对齐 winW/winH（DPI/最大化/改窗口都能兜住） */
         int guard = 0;
@@ -302,6 +322,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
             if (msg.message == WM_QUIT) { running = 0; break; }
             TranslateMessage(&msg);
             DispatchMessage(&msg);
+            SyncWindowIme();
             if (++guard > 256) break;   /* 防止任何消息风暴把渲染饿死 */
         }
         if (!running) break;

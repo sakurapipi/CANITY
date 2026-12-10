@@ -5,5 +5,6 @@
 void GamepadInit(void);
 void GamepadPoll(void);
 int  GamepadConnected(void);
+int  GamepadActionDown(int act);
 
 #endif

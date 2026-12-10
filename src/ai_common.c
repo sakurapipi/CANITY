@@ -12,6 +12,7 @@
  * 现在统一成 ai_common.c 里的两个函数，新加的怪一律调用它们。
  * 这也是「AI 区块」的第一块砖：AI 的公共能力集中在一处。
  */
+#include "daily_candidate.h"
 #include "common.h"
 #include "loop_api.h"
 #include "player_api.h"
@@ -27,8 +28,8 @@
 int AISpawnPointAround(float* ox, float* oy, float minD, float maxD) {
     if (maxD < minD) { float t = minD; minD = maxD; maxD = t; }
     for (int t = 0; t < 100; t++) {
-        float ang = (float)(rand() % 6283) / 1000.0f;
-        float d = minD + (float)(rand() % 1000) / 1000.0f * (maxD - minD);
+        float ang = (float)(DailyCandidateSimRandom() % 6283) / 1000.0f;
+        float d = minD + (float)(DailyCandidateSimRandom() % 1000) / 1000.0f * (maxD - minD);
         float x = posX + cosf(ang) * d;
         float y = posY + sinf(ang) * d;
         if (x < 1.5f || y < 1.5f || x > MAP_WIDTH - 1.5f || y > MAP_HEIGHT - 1.5f) continue;

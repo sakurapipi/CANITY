@@ -23,6 +23,31 @@ static PFN_XInputGetState pGetState = NULL;
 static int gpTried = 0;
 static int gpConnected = 0;
 static int prevBtn = 0;
+static unsigned motion;
+
+int GamepadActionDown(int act) {
+    return currentState == STATE_PLAYING && act >= ACT_MOVE_FWD && act <= ACT_SPRINT &&
+           (motion & (1u << (unsigned)act)) != 0;
+}
+
+/* Menu code consumes key-down dispatches, not gameplay's keyPressed[] buffer. */
+static void GamepadMenuEdge(int edge) {
+    static const struct { int mask; ActionId action; } button[] = {
+        {0x2000,ACT_MENU_CANCEL},{0x1000,ACT_MENU_CONFIRM},
+        {0x0001,ACT_MENU_UP},{0x0002,ACT_MENU_DOWN},
+        {0x0004,ACT_MENU_LEFT},{0x0008,ACT_MENU_RIGHT}
+    };
+    if (currentState == STATE_SETTINGS && rebindingAct >= 0) {
+        if (edge & 0x2000) CanityKeyDown(VK_ESCAPE,0);
+        return; /* Never bind a synthetic controller event as a keyboard key. */
+    }
+    for (unsigned i=0;i<sizeof(button)/sizeof(button[0]);i++) {
+        if (edge & button[i].mask) {
+            CanityGamepadMenuAction(button[i].action);
+            break; /* One press batch must not act on a newly opened screen. */
+        }
+    }
+}
 
 void GamepadInit(void) {
     if (gpTried) return;
@@ -46,9 +71,10 @@ static float deadzone(SHORT v) {
 }
 
 void GamepadPoll(void) {
+    motion=0;
     if (!pGetState) { GamepadInit(); if (!pGetState) return; }
     XGSTATE st;
-    if (pGetState(0, &st) != 0) { gpConnected = 0; return; }
+    if (pGetState(0, &st) != 0) { gpConnected = 0; prevBtn=0; return; }
     gpConnected = 1;
     XGPAD* g = &st.Gamepad;
     int packButtons=g->wButtons,packEdges=packButtons & ~prevBtn;
@@ -65,20 +91,29 @@ void GamepadPoll(void) {
     }
 
 
-    /* 移动：写到 keys[]，和键盘完全同一套逻辑 */
-    /* v2.2 修复：只在摇杆/扳机真的被推动时才写 keys[]。
-       原来无条件写 —— 插上手柄（哪怕没碰）键盘就走不了、也冲刺不了，
-       因为默认绑定正是 WASD + Shift。 */
-    float lx = deadzone(g->sThumbLX), ly = deadzone(g->sThumbLY);
-    int padMove = (lx != 0.0f || ly != 0.0f);
-    int padSprint = (g->bLeftTrigger > 100 || (g->wButtons & 0x0100));
-    if (padMove) {
-        keys['W'] = (ly > 0.35f);
-        keys['S'] = (ly < -0.35f);
-        keys['A'] = (lx < -0.35f);
-        keys['D'] = (lx > 0.35f);
+    if(currentState!=STATE_PLAYING) {
+        GamepadMenuEdge(packEdges);
+        prevBtn=packButtons;
+        return;
     }
-    if (padSprint) keys[VK_SHIFT] = 1;
+    if (exitChoiceOpen) {
+        /* The modal consumes one queued edge; horizontal and vertical input
+           cycle the same two options. No gameplay input leaks through it. */
+        if (packEdges&0x2000) keyPressed[VK_ESCAPE]=1;
+        else if (packEdges&0x1000) keyPressed[VK_RETURN]=1;
+        else if (packEdges&0x0005) keyPressed[VK_UP]=1;
+        else if (packEdges&0x000a) keyPressed[VK_DOWN]=1;
+        prevBtn=packButtons;
+        return;
+    }
+    /* Query controller movement as actions; rebinding a keyboard or mouse key
+       cannot disconnect the stick, or erase a physically held keyboard key. */
+    float lx=deadzone(g->sThumbLX),ly=deadzone(g->sThumbLY);
+    if (ly>0.35f) motion |= 1u << ACT_MOVE_FWD;
+    if (ly< -0.35f) motion |= 1u << ACT_MOVE_BACK;
+    if (lx< -0.35f) motion |= 1u << ACT_MOVE_LEFT;
+    if (lx>0.35f) motion |= 1u << ACT_MOVE_RIGHT;
+    if (g->bLeftTrigger>100 || (g->wButtons & 0x0100)) motion |= 1u << ACT_SPRINT;
 
     /* 转身：右摇杆直接改相机方向 */
     float rx = deadzone(g->sThumbRX);

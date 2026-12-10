@@ -51,8 +51,45 @@ extern int carryAtRunStart;
 #include "entity.h"
 #include "render.h"
 #include "skills.h"
+#include "plan20_prototypes.h"
 #include "bestiary.h"
 #include "lockbox.h"   /* v3.0：读档要关锁盘 */
+
+/* ProtocolRun.used is already the run-flag wire word. Bits 0..5 are
+   existing flags; 8..9 hold role rank. Keep the v47 layout unchanged. */
+enum {
+    SAVE_PERF_DAMAGE = 1u<<10,
+    SAVE_PERF_SPOTTED = 1u<<11,
+    SAVE_PERF_LIGHT = 1u<<12,
+    SAVE_PERF_FLOOR_DAMAGE = 1u<<13,
+    SAVE_PERF_FLOOR_SPOTTED = 1u<<14,
+    SAVE_PERF_PRESENT = 1u<<15,
+    SAVE_PERF_FLAGS = SAVE_PERF_DAMAGE | SAVE_PERF_SPOTTED | SAVE_PERF_LIGHT |
+                      SAVE_PERF_FLOOR_DAMAGE | SAVE_PERF_FLOOR_SPOTTED
+};
+static unsigned CaptureRunPerformance(void) {
+    return SAVE_PERF_PRESENT |
+        (tookDamage ? SAVE_PERF_DAMAGE : 0u) |
+        (runSpotted ? SAVE_PERF_SPOTTED : 0u) |
+        (runLightUse ? SAVE_PERF_LIGHT : 0u) |
+        (floorTookDamage ? SAVE_PERF_FLOOR_DAMAGE : 0u) |
+        (floorSpotted ? SAVE_PERF_FLOOR_SPOTTED : 0u);
+}
+static int RunPerformanceValid(unsigned bits) {
+    if (!(bits & SAVE_PERF_PRESENT)) return !(bits & SAVE_PERF_FLAGS);
+    return (!(bits & SAVE_PERF_FLOOR_DAMAGE) || (bits & SAVE_PERF_DAMAGE)) &&
+           (!(bits & SAVE_PERF_FLOOR_SPOTTED) || (bits & SAVE_PERF_SPOTTED));
+}
+static void RestoreRunPerformance(unsigned bits) {
+    /* Older v47 runs never recorded these facts. Retain the legacy clean
+       default for those runs; do not infer from sanity or current light. */
+    if (!(bits & SAVE_PERF_PRESENT)) bits=0;
+    tookDamage=!!(bits & SAVE_PERF_DAMAGE);
+    runSpotted=!!(bits & SAVE_PERF_SPOTTED);
+    runLightUse=!!(bits & SAVE_PERF_LIGHT);
+    floorTookDamage=!!(bits & SAVE_PERF_FLOOR_DAMAGE);
+    floorSpotted=!!(bits & SAVE_PERF_FLOOR_SPOTTED);
+}
 
 static SaveBlob g_save;
 static void ContinueSavedRun(int fromCheckpoint);
@@ -90,8 +127,23 @@ const char* SavePathForSlot(int i, int slot, char* buf, size_t n) {
 /* v2.0：写盘前把旧档复制成 .bak */
 
 
+int SaveUsesPreviewProfile(void) {
+#ifdef CANITY_WEB
+    return 0;
+#else
+    const char *preview = getenv("CANITY_PLAN20_PROFILE");
+    const char *dir = getenv("CANITY_DATA_DIR");
+    const char *automatic = getenv("CANITY_DATA_DIR_AUTO");
+    return preview && !strcmp(preview,"1") && dir && *dir &&
+           (!automatic || !*automatic || *automatic=='0');
+#endif
+}
+
 static const char* SavePathCandSlot(int i, int slot, char* buf, size_t n) {
     buf[0] = 0;
+    char filename[32];
+    snprintf(filename, sizeof filename, SaveUsesPreviewProfile() ?
+             "canity-p20-%d.sav" : "canity%d.sav", slot);
     const char* isolated = getenv("CANITY_DATA_DIR");
     if (isolated && isolated[0]) {
         /* 用户指定的目录只作为**首选**，不再独占整张候选表。
@@ -102,11 +154,11 @@ static const char* SavePathCandSlot(int i, int slot, char* buf, size_t n) {
            才允许兜底；外部显式指定目录时它仍是权威，不能悄悄写到别处。 */
         const char* autoDir = getenv("CANITY_DATA_DIR_AUTO");
         if (!autoDir || !autoDir[0] || autoDir[0] == '0') {
-            snprintf(buf, n, "%s\\canity%d.sav", isolated, slot);
+            snprintf(buf, n, "%s\\%s", isolated, filename);
             return buf;
         }
         if (i == 0) {
-            snprintf(buf, n, "%s\\canity%d.sav", isolated, slot);
+            snprintf(buf, n, "%s\\%s", isolated, filename);
             return buf;
         }
         i -= 1;
@@ -115,11 +167,7 @@ static const char* SavePathCandSlot(int i, int slot, char* buf, size_t n) {
     if (i == 0) {
         /* 2026-11-06（R3）：目录名由平台层给（网页端为空 = 用相对名） */
         PlatExeDir(buf, (int)n);
-        {
-            char fn[64];
-            snprintf(fn, sizeof(fn), "canity%d.sav", slot);
-            strncat(buf, fn, n - strlen(buf) - 1);
-        }
+        strncat(buf, filename, n - strlen(buf) - 1);
         return buf;
     }
     const char* base = NULL;
@@ -137,8 +185,8 @@ static const char* SavePathCandSlot(int i, int slot, char* buf, size_t n) {
     else             { base = getenv("LOCALAPPDATA"); sub = "Canity\\saves"; }
     if (!base || !*base) base = getenv("TEMP");
     if (!base || !*base) {
-        size_t need = strlen(SAVE_FILE) + 1;
-        if (n >= need) memcpy(buf, SAVE_FILE, need);
+        size_t need = strlen(filename) + 1;
+        if (n >= need) memcpy(buf, filename, need);
         else if (n) buf[0] = 0;
         return buf;
     }
@@ -159,10 +207,10 @@ static const char* SavePathCandSlot(int i, int slot, char* buf, size_t n) {
                 PlatMakeDir(lvl1);
             }
         }
-        char suffix[32]; snprintf(suffix,sizeof(suffix),"\\canity%d.sav",slot);
+        char suffix[32]; snprintf(suffix,sizeof(suffix),"\\%s",filename);
         if(strlen(dir)+strlen(suffix)<n) { strcpy(buf,dir); strcat(buf,suffix); }
     } else {
-        snprintf(buf, n, "%s\\canity%d.sav", base, slot);
+        snprintf(buf, n, "%s\\%s", base, filename);
     }
     return buf;
 }
@@ -182,6 +230,7 @@ char g_savePath[MAX_PATH] = "";/* 最近一次写入成功的路径 */
 
 /* Compatibility wrappers delegate all byte I/O to the save backend. */
 #include "save_format.h"
+#include "save_carry.h"
 
 /* Diagnostics never change save state. Prefer the user's explicit data
    directory, then the executable directory, then writable user locations. */
@@ -197,7 +246,7 @@ static FILE* SaveDiagOpen(const char* base, const char* child, size_t messageByt
     if (child && child[0]) PlatMakeDir(dir);
     size_t length = strlen(dir);
     int separator = length && dir[length - 1] != '/' && dir[length - 1] != '\\';
-    n = snprintf(path, sizeof(path), "%s%scanity_save.log", dir, separator ? "/" : "");
+    n = snprintf(path, sizeof(path), "%s%scanity_plan20_save.log", dir, separator ? "/" : "");
     if (n < 0 || (size_t)n >= sizeof(path)) return NULL;
     FILE* file = fopen(path, "a+b");
     if (!file) return NULL;
@@ -231,7 +280,7 @@ void SaveDiag(const char* fmt, ...) {
     PlatExeDir(exe, sizeof(exe));
     const char* bases[] = { getenv("CANITY_DATA_DIR"), exe,
         getenv("LOCALAPPDATA"), getenv("APPDATA"), getenv("TEMP") };
-    const char* children[] = { "", "", "CANITY", "CANITY", "CANITY" };
+    const char* children[] = { "", "", "CanityPlan20", "CanityPlan20", "CanityPlan20" };
     g_saveLogPath[0] = 0;
     for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]); i++) {
         FILE* file = SaveDiagOpen(bases[i], children[i], strlen(line));
@@ -244,9 +293,6 @@ void SaveDiag(const char* fmt, ...) {
 #endif
 }
 
-static int WriteWholeFile(const char* path, const void* data, size_t n) {
-    return SaveBackendWrite(path, data, n);
-}
 static long ReadWholeFile(const char* path, void* buf, size_t cap) {
     return SaveBackendRead(path, buf, cap);
 }
@@ -290,78 +336,10 @@ static long ReadWholeFile(const char* path, void* buf, size_t cap) {
  *   生成 .dup-id-<hex>.bak、报明确错误。在处理玩家存档时静默挑一份
  *   等于替玩家做决定。
  * ================================================================ */
-#define SAVE_CARRY_MAX SAVE_MAX_CHUNKS          /* 对齐 SaveContainerPack 的 n<=64 */
-
-typedef struct {
-    unsigned short id;
-    unsigned short schema;
-    unsigned int   size;
-    unsigned char* data;           /* SC_LEGACY29 这一项为 NULL（写盘时替换） */
-} SaveCarryChunk;
-
-static SaveCarryChunk s_carry[SAVE_CARRY_MAX];
-static int            s_carryCount = 0;
+static SaveCarryDirectory s_carry;
 static int retiredStoryPending;
 static char retiredStoryArchive[MAX_PATH+96];
 static int            s_saveReadOnly = 0;   /* 读档发现结构异常 → 拒绝改写 */
-
-static void SaveCarryClear(void) {
-    for (int i = 0; i < s_carryCount; i++) {
-        if (s_carry[i].data) { free(s_carry[i].data); s_carry[i].data = NULL; }
-    }
-    s_carryCount = 0;
-}
-
-/* 未知块原始字节总量（容量预算用） */
-static int SaveCarryBytes(void) {
-    int n = 0;
-    for (int i = 0; i < s_carryCount; i++) {
-        if (s_carry[i].data) n += (int)s_carry[i].size;
-    }
-    return n;
-}
-
-/* 从 payload 捕获完整有序目录。返回 1 = 成功，<0 = SAVE_ERR_*。
-   未知块的数据会**独立拷贝**一份 —— 调用方的 raw 缓冲马上就会被释放。 */
-static int SaveCarryCapture(const void* payload, int payLen) {
-    SaveCarryClear();
-    int cnt = SaveContainerCount(payload, payLen);
-    if (cnt < 0) return SAVE_ERR_PAYLOAD;
-
-    /* 重复 ID 检查（包括两块 SC_LEGACY29） */
-    for (int i = 0; i < cnt; i++) {
-        SaveChunkDesc di;
-        if (!SaveContainerAt(payload, payLen, i, &di, NULL)) return SAVE_ERR_PAYLOAD;
-        for (int j = 0; j < i; j++) {
-            SaveChunkDesc dj;
-            if (!SaveContainerAt(payload, payLen, j, &dj, NULL)) return SAVE_ERR_PAYLOAD;
-            if (di.id == dj.id) return SAVE_ERR_DUP_CHUNK;
-        }
-    }
-    if (cnt > SAVE_CARRY_MAX) return SAVE_ERR_CAPACITY;
-
-    for (int i = 0; i < cnt; i++) {
-        SaveChunkDesc d;
-        const void* body = NULL;
-        if (!SaveContainerAt(payload, payLen, i, &d, &body)) { SaveCarryClear(); return SAVE_ERR_PAYLOAD; }
-
-        s_carry[i].id = d.id;
-        s_carry[i].schema = (unsigned short)d.schema;
-        s_carry[i].size = d.size;
-        s_carry[i].data = NULL;
-
-        if (d.id == SC_LEGACY29) continue;     /* 写盘时用新的 SaveBlob 替换 */
-
-        if (d.size > 0) {
-            if (!body) { SaveCarryClear(); return SAVE_ERR_PAYLOAD; }
-            s_carry[i].data = (unsigned char*)malloc((size_t)d.size);
-            if (!s_carry[i].data) { SaveCarryClear(); return SAVE_ERR_CAPACITY; }
-            memcpy(s_carry[i].data, body, (size_t)d.size);
-        }
-    }
-    s_carryCount = cnt;
-    return 1;
-}
 
 /* ==================================================================
  * 打包：**唯一的 SaveBlob → 文件字节出口**
@@ -377,8 +355,8 @@ static int SaveCarryCapture(const void* payload, int payLen) {
 /* A future known extension can be preserved, but cannot be played or rewritten
  * by this executable. This applies to settings-only writes as well. */
 static int SaveCarriedSchemasSupported(void) {
-    for (int i = 0; i < s_carryCount; i++) {
-        if (!SaveChunkSchemaSupported(s_carry[i].id,s_carry[i].schema))
+    for (int i = 0; i < s_carry.count; i++) {
+        if (!SaveChunkSchemaSupported(s_carry.chunks[i].id,s_carry.chunks[i].schema))
             return 0;
     }
     return 1;
@@ -398,27 +376,27 @@ static int SaveFileBytes(const SaveBlob* blob, unsigned char** out) {
     if (restriction) return restriction;
 
     int containsLegacy = 0;
-    for (int i = 0; i < s_carryCount; i++)
-        if (s_carry[i].id == SC_LEGACY29) containsLegacy = 1;
-    int nChunks = s_carryCount + (containsLegacy ? 0 : 1);
-    if (nChunks > SAVE_CARRY_MAX) return SAVE_ERR_CAPACITY;
+    for (int i = 0; i < s_carry.count; i++)
+        if (s_carry.chunks[i].id == SC_LEGACY29) containsLegacy = 1;
+    int nChunks = s_carry.count + (containsLegacy ? 0 : 1);
+    if (nChunks > SAVE_MAX_CHUNKS) return SAVE_ERR_CAPACITY;
 
-    SaveChunkDesc desc[SAVE_CARRY_MAX + 1];
-    const void*   body[SAVE_CARRY_MAX + 1];
+    SaveChunkDesc desc[SAVE_MAX_CHUNKS + 1];
+    const void*   body[SAVE_MAX_CHUNKS + 1];
 
     int n = 0;
     int hadLegacy = 0;
-    for (int i = 0; i < s_carryCount; i++) {
-        desc[n].id     = s_carry[i].id;
-        desc[n].schema = s_carry[i].schema;
-        if (s_carry[i].id == SC_LEGACY29) {
+    for (int i = 0; i < s_carry.count; i++) {
+        desc[n].id     = s_carry.chunks[i].id;
+        desc[n].schema = s_carry.chunks[i].schema;
+        if (s_carry.chunks[i].id == SC_LEGACY29) {
             /* **原位替换**：位置不变，内容换成当前 SaveBlob */
             desc[n].size = (unsigned int)sizeof(SaveBlob);
             body[n] = (const void*)blob;
             hadLegacy = 1;
         } else {
-            desc[n].size = s_carry[i].size;
-            body[n] = s_carry[i].data;
+            desc[n].size = s_carry.chunks[i].size;
+            body[n] = s_carry.chunks[i].data;
         }
         n++;
     }
@@ -431,17 +409,18 @@ static int SaveFileBytes(const SaveBlob* blob, unsigned char** out) {
         n++;
     }
 
-    /* 容量预算：信封 + 块表 + 各块数据 + 安全余量 */
-    long need = (long)sizeof(SaveEnvelope) + (long)SAVE_PAYLOAD_HEAD_SIZE
-              + (long)n * (long)sizeof(SaveChunkDesc)
-              + (long)sizeof(SaveBlob) + (long)SaveCarryBytes() + 128L;
-    if (need <= 0 || need > (long)SAVE_MAX_FILE_BYTES) return SAVE_ERR_CAPACITY;
+    /* Enforce the same exact on-disk limit as the reader. Unused allocation
+       padding must not make a valid file impossible to rewrite. */
+    size_t need = sizeof(SaveEnvelope) + SAVE_PAYLOAD_HEAD_SIZE
+                + (size_t)n * sizeof(SaveChunkDesc)
+                + sizeof(SaveBlob) + (size_t)SaveCarryDirectoryBytes(&s_carry);
+    if (need > SAVE_MAX_FILE_BYTES) return SAVE_ERR_CAPACITY;
 
-    unsigned char* buf = (unsigned char*)malloc((size_t)need);
+    unsigned char* buf = (unsigned char*)malloc(need);
     if (!buf) return SAVE_ERR_CAPACITY;
 
     int pay = SaveContainerPack(desc, body, n, buf + sizeof(SaveEnvelope),
-                                (int)(need - (long)sizeof(SaveEnvelope)), NULL);
+                                (int)(need - sizeof(SaveEnvelope)), NULL);
     if (pay <= 0) { free(buf); return SAVE_ERR_CAPACITY; }
 
     SaveEnvelope h;
@@ -490,9 +469,9 @@ static int ExtractSaveFile(const void* buf, long n, SaveBlob* out, int* isEnvelo
             }
 
             /* 先捕获完整目录（含未知块），再取已知块 */
-            int cap = SaveCarryCapture(p + sizeof(h), payLen);
+            int cap = SaveCarryCapture(&s_carry, p + sizeof(h), payLen);
             if (cap < 0) {
-                SaveCarryClear();
+                SaveCarryDirectoryClear(&s_carry);
                 s_saveReadOnly = 1;                          /* 拒绝后续改写 */
                 g_saveError = cap;
                 return 0;
@@ -501,7 +480,7 @@ static int ExtractSaveFile(const void* buf, long n, SaveBlob* out, int* isEnvelo
             const void* b = NULL;
             int sz = 0;
             if (!SaveContainerFind(p + sizeof(h), payLen, SC_LEGACY29, &b, &sz) || !b || sz <= 0) {
-                SaveCarryClear();
+                SaveCarryDirectoryClear(&s_carry);
                 g_saveError = SAVE_ERR_PAYLOAD;
                 return 0;
             }
@@ -524,7 +503,7 @@ static int ExtractSaveFile(const void* buf, long n, SaveBlob* out, int* isEnvelo
         unsigned int magic = 0;
         memcpy(&magic, p, sizeof(magic));
         if (magic == SAVE_MAGIC) {
-            SaveCarryClear();
+            SaveCarryDirectoryClear(&s_carry);
             int copy = ((int)n < (int)sizeof(*out)) ? (int)n : (int)sizeof(*out);
             memset(out, 0, sizeof(*out));
             memcpy(out, p, (size_t)copy);
@@ -648,10 +627,27 @@ static int SavePathStatus(const char* path) {
     free(data);
     return valid;
 }
-static void BackupSavePath(const char* path){
-    if(SavePathStatus(path)!=1)return;
-    char backup[MAX_PATH+16];snprintf(backup,sizeof(backup),"%s.bak",path);
-    PlatCopyPath(path,backup);
+static int WriteSaveWithBackup(const char* path,const void* data,size_t length) {
+    unsigned char* prior=malloc(SAVE_MAX_FILE_BYTES);
+    if(!prior) return SAVE_ERR_CAPACITY;
+    long n=ReadWholeFile(path,prior,SAVE_MAX_FILE_BYTES);
+    const int status=n>0?SaveValidateStatus(prior,(size_t)n):0;
+    /* A file restored while the game is open also deserves the same
+       protection as one discovered at startup. Never back it up over
+       a healthy previous copy or use another candidate after observing it. */
+    if(status==SAVE_ERR_DUP_CHUNK) {
+        s_saveReadOnly=status;
+        free(prior);return status;
+    }
+    if(status==1) {
+        char backup[MAX_PATH+16];
+        snprintf(backup,sizeof backup,"%s.bak",path);
+        /* Atomic replacement also keeps the previous .bak intact on failure. */
+        int error=SaveBackendWrite(backup,prior,(size_t)n);
+        if(error){free(prior);return error;}
+    }
+    free(prior);
+    return SaveBackendWrite(path,data,length);
 }
 
 /* ==================================================================
@@ -672,7 +668,7 @@ long SaveTestPayloadLen(void) { return s_lastPayloadLen; }
 
 void SaveTestClearReadOnly(void) {
     s_saveReadOnly = 0;
-    SaveCarryClear();
+    SaveCarryDirectoryClear(&s_carry);
 }
 
 int SaveTestSerialize(const SaveBlob* blob, unsigned char** out) {
@@ -715,7 +711,8 @@ static void CopyDisplaySettings(SaveBlob* s) {
 
 /* 训练场里 SaveGame 会整份跳过；但设置是在训练场里改的也得存。
    把当前存档读出来（没有就新建一份空档），只覆盖设置字段。 */
-static void SaveProfileAndSettings(int saveBank) {
+static void CaptureSkillRanks(SaveBlob* blob);
+static void SaveProfileAndSettings(int saveBank,int saveSkills) {
     SaveBlob tmp = g_save;
     if (tmp.magic != SAVE_MAGIC || tmp.version != SAVE_VERSION ||
         tmp.saveSlot != g_saveSlot) {
@@ -734,6 +731,7 @@ static void SaveProfileAndSettings(int saveBank) {
     /* 训练场不写进度，但「通关过」和「无尽已解锁」是跨局记录，
        不能被一次只写设置的存档覆盖掉。 */
     tmp.gameClearedSave = gameCleared;
+    if(saveSkills){CaptureSkillRanks(&tmp);tmp.activeKeystone=activeKeystone;}
 
     char p[MAX_PATH];
     for (int i = 0; i < SAVE_CAND_COUNT; i++) {
@@ -741,12 +739,12 @@ static void SaveProfileAndSettings(int saveBank) {
         /* v2.4-alpha R10：走唯一序列化出口，容量按未知块动态算 */
         unsigned char* wbuf = NULL;
         int wn = SaveFileBytes(&tmp, &wbuf);
-        if(wn>0)BackupSavePath(p);
-        int werr = (wn > 0) ? WriteWholeFile(p, wbuf, (size_t)wn) : wn;
+        int werr = (wn > 0) ? WriteSaveWithBackup(p, wbuf, (size_t)wn) : wn;
         int wok = (wn > 0) && werr == 0;
         if(!wok)g_saveError=werr;
         if (wbuf) { free(wbuf); wbuf = NULL; }
         SaveDiag("SETTINGS cand[%d]=%s bytes=%d err=%d ok=%d", i, p, wn, werr, wok);
+        if (werr==SAVE_ERR_DUP_CHUNK) break;
         if (wok) {
             g_save = tmp;
             g_saveState = 1; SaveBackendUpload(p);
@@ -759,7 +757,8 @@ static void SaveProfileAndSettings(int saveBank) {
     SaveDiag("SETTINGS FAILED all %d candidates", (int)SAVE_CAND_COUNT);
     g_saveState = 2;
 }
-static void SaveSettingsOnly(void) { SaveProfileAndSettings(0); }
+static void SaveSettingsOnly(void) { SaveProfileAndSettings(0,0); }
+int SaveHubSkills(void) { SaveProfileAndSettings(1,1); return g_saveState==1; }
 
 int SaveRetiredStoryPending(void) { return retiredStoryPending; }
 const char* SaveRetiredStoryArchiveName(void) {
@@ -796,14 +795,14 @@ typedef char save_skill_regions_check[(sizeof(g_save.skillRank)/sizeof(int) == 2
     sizeof(g_save.metaExpansionRanks)/sizeof(int) == 4 && sizeof(g_save.commonSkillRanks)/sizeof(int) >= SKILL_COUNT-45) ? 1 : -1];
 typedef char save_bestiary_regions_check[(sizeof(g_save.bestiaryKnowledge)/sizeof(int) == BESTIARY_LEGACY_VALUES &&
     sizeof(g_save.bestiaryExtraKnowledge)/sizeof(int) == BESTIARY_EXTRA_VALUES) ? 1 : -1];
-static void CaptureSkillRanks(void) {
+static void CaptureSkillRanks(SaveBlob* blob) {
     for (int id = 0; id < SKILL_COUNT; id++) {
         int rank = SkillClampRank(id, skillRank[id]);
-        if (id < 26) g_save.skillRank[id] = rank;
-        else if (id < 30) g_save.extraSkillRanks[id-26] = rank;
-        else if(id<41)g_save.archetypeRanks[id-30] = rank;
-        else if(id<45)g_save.metaExpansionRanks[id-41]=rank;
-        else g_save.commonSkillRanks[id-45]=rank;
+        if (id < 26) blob->skillRank[id] = rank;
+        else if (id < 30) blob->extraSkillRanks[id-26] = rank;
+        else if(id<41)blob->archetypeRanks[id-30] = rank;
+        else if(id<45)blob->metaExpansionRanks[id-41]=rank;
+        else blob->commonSkillRanks[id-45]=rank;
     }
 }
 static void RestoreSkillRanks(void) {
@@ -818,10 +817,13 @@ static void RestoreSkillRanks(void) {
 }
 
 static void CaptureSaveWorld(void) {
+    uint64_t sourceVersion=g_save.migratedFromV47;
+    int refund=g_save.fuseRefundV47;
     int graduated=g_save.trainingGraduated;
     int legacyDynamicRes=g_save.dynamicRes;
     int archive[4];memcpy(archive,g_save.archivedJumperKnowledge,sizeof(archive));
     memset(&g_save, 0, sizeof(g_save));
+    g_save.migratedFromV47=sourceVersion;g_save.fuseRefundV47=refund;
     memcpy(g_save.archivedJumperKnowledge,archive,sizeof(archive));
     g_save.dynamicRes=legacyDynamicRes;
     g_save.trainingGraduated=graduated;g_save.runMadness=RoomThemeMadness();
@@ -831,6 +833,7 @@ static void CaptureSaveWorld(void) {
     g_save.protocolRunSave=protocolRun;
     if (playDeadUsed) g_save.protocolRunSave.used|=SAVE_RUN_PLAY_DEAD_USED;
     if (shortcutUsed) g_save.protocolRunSave.used|=SAVE_RUN_SHORTCUT_USED;
+    if (runInProgress) g_save.protocolRunSave.used|=CaptureRunPerformance();
     /* The high bits extend the existing wire field without moving v46 data. */
     g_save.protocolRunSave.used |= (unsigned)RunUpgLevel(RUN_UPG_ROLE)<<PROTOCOL_ROLE_RANK_SHIFT;
     g_save.protocolRunSave.threatRaw=ThreatRaw();
@@ -850,6 +853,13 @@ static void CaptureSaveWorld(void) {
     g_save.bestLevel = bestLevel;
 
     g_save.hasRun = runInProgress;
+    if(runInProgress) {
+        RoleRuntimeCapture(&g_save.candidateRun.role);
+        DailyCandidateCapture(&g_save.candidateRun.daily);
+        PrototypeCapture(&g_save.candidateRun.trial);
+        EconomyStateExport(&g_save.candidateRun.ledger);
+        BalanceGhostCapture(g_save.candidateRun.ghost);
+    }
     g_save.level = currentLevel;
     g_save.sanity = sanity;
     g_save.battery = battery;
@@ -954,6 +964,19 @@ static void CaptureSaveWorld(void) {
     }
 }
 
+static void CaptureDailyProfile(void) {
+      int da[15] = {0};
+      DailySaveTo(da);
+      g_save.dailyGoalId    = da[0];
+      g_save.dailyGoalParam = da[1];
+      g_save.dailyProgress  = da[2];
+      g_save.dailyDone      = da[3];
+      g_save.dailyStreak    = da[4];
+      g_save.dailyQuestDate = (unsigned)da[5];
+      g_save.dailyLastCompletedDate = (unsigned)da[6];
+      for (int j=0;j<8;++j) g_save.dailySamples[j] = da[7+j];
+}
+
 static void CaptureSaveProgress(void) {
     /* v7 新增：成就系统 */
     for (int i = 0; i < ACH_COUNT; i++) {
@@ -974,17 +997,7 @@ static void CaptureSaveProgress(void) {
     g_save.relicTotal = relicTotal;
     g_save.dailyMode = dailyMode;
     /* v7：每日任务进度存盘 */
-    { 
-      int da[15] = {0};
-      DailySaveTo(da);
-      g_save.dailyGoalId    = da[0];
-      g_save.dailyGoalParam = da[1];
-      g_save.dailyProgress  = da[2];
-      g_save.dailyDone      = da[3];
-      g_save.dailyStreak    = da[4];
-      g_save.dailyQuestDate = (unsigned)da[5];
-      g_save.dailyLastCompletedDate = (unsigned)da[6];
-      for (int j=0;j<8;++j) g_save.dailySamples[j] = da[7+j]; }
+    CaptureDailyProfile();
     { 
 
 
@@ -1030,7 +1043,7 @@ static void CaptureSaveProgress(void) {
     g_save.curWeapon = curWeapon;
     g_save.runUltimate = runUltimate;
 
-    CaptureSkillRanks();
+    CaptureSkillRanks(&g_save);
     g_save.cores = cores;
     g_save.activeKeystone = activeKeystone;
     g_save.bestMainScore = bestMainScore;
@@ -1048,16 +1061,16 @@ static void CaptureSaveProgress(void) {
  * Opaque chunks keep their original order/bytes, including future schemas. */
 int SaveEvolutionCanPersist(void) {
     int missing = 2, legacy = 0;
-    for (int i = 0; i < s_carryCount; i++) {
-        if (s_carry[i].id == SC_LEGACY29)
+    for (int i = 0; i < s_carry.count; i++) {
+        if (s_carry.chunks[i].id == SC_LEGACY29)
             legacy = 1;
-        if (s_carry[i].id == SC_EVOLUTION_V1 || s_carry[i].id == SC_TACTICAL_ITEMS_V1) {
-            if (s_carry[i].schema != 1)
+        if (s_carry.chunks[i].id == SC_EVOLUTION_V1 || s_carry.chunks[i].id == SC_TACTICAL_ITEMS_V1) {
+            if (s_carry.chunks[i].schema != 1)
                 return 0;
             missing--;
         }
     }
-    return s_carryCount + missing + !legacy <= SAVE_CARRY_MAX;
+    return s_carry.count + missing + !legacy <= SAVE_MAX_CHUNKS;
 }
 static int CaptureEvolutionChunks(void) {
     if (!SaveCarriedSchemasSupported()) return 0;
@@ -1083,18 +1096,18 @@ static int CaptureEvolutionChunks(void) {
     for (int k = 0; k < 2; k++) {
         if (sizes[k] <= 0 || !EvolutionChunkValid(ids[k], 1, bytes[k], sizes[k]))
             return 0;
-        for (int i = 0; i < s_carryCount; i++)
-            if (s_carry[i].id == ids[k]) {
-                if (s_carry[i].schema != 1)
+        for (int i = 0; i < s_carry.count; i++)
+            if (s_carry.chunks[i].id == ids[k]) {
+                if (s_carry.chunks[i].schema != 1)
                     return 0;
                 positions[k] = i;
             }
         needed += positions[k] < 0;
     }
     int legacy = 0;
-    for (int i = 0; i < s_carryCount; i++)
-        legacy |= s_carry[i].id == SC_LEGACY29;
-    if (s_carryCount + needed + !legacy > SAVE_CARRY_MAX)
+    for (int i = 0; i < s_carry.count; i++)
+        legacy |= s_carry.chunks[i].id == SC_LEGACY29;
+    if (s_carry.count + needed + !legacy > SAVE_MAX_CHUNKS)
         return 0;
     unsigned char *allocated[2] = {NULL, NULL};
     for (int k = 0; k < 2; k++) {
@@ -1109,10 +1122,10 @@ static int CaptureEvolutionChunks(void) {
     for (int k = 0; k < 2; k++) {
         int index = positions[k];
         if (index < 0)
-            index = s_carryCount++;
+            index = s_carry.count++;
         else
-            free(s_carry[index].data);
-        s_carry[index] = (SaveCarryChunk){ids[k], 1, (unsigned)sizes[k], allocated[k]};
+            free(s_carry.chunks[index].data);
+        s_carry.chunks[index] = (SaveCarryChunk){ids[k], 1, (unsigned)sizes[k], allocated[k]};
     }
     return 1;
 }
@@ -1120,9 +1133,9 @@ static int RestoreEvolutionChunks(int tierOnly) {
     int adjustedKeys=0;
     int restored = 0;
     EvolutionSnapshot snapshot;
-    for (int i = 0; i < s_carryCount; i++)
-        if (s_carry[i].id == SC_EVOLUTION_V1 && s_carry[i].schema == 1 &&
-            EvolutionWireDecode(&snapshot, s_carry[i].data, (int)s_carry[i].size) &&
+    for (int i = 0; i < s_carry.count; i++)
+        if (s_carry.chunks[i].id == SC_EVOLUTION_V1 && s_carry.chunks[i].schema == 1 &&
+            EvolutionWireDecode(&snapshot, s_carry.chunks[i].data, (int)s_carry.chunks[i].size) &&
             snapshot.floor == g_save.level) {
             restored = 1;
             break;
@@ -1150,11 +1163,11 @@ static int RestoreEvolutionChunks(int tierOnly) {
             if (evolution.zones[i].ttl > 0 && Blocked(evolution.zones[i].x, evolution.zones[i].y))
                 evolution.zones[i].ttl = 0;
     }
-    for (int i = 0; i < s_carryCount; i++)
-        if (s_carry[i].id == SC_TACTICAL_ITEMS_V1 && s_carry[i].schema == 1) {
+    for (int i = 0; i < s_carry.count; i++)
+        if (s_carry.chunks[i].id == SC_TACTICAL_ITEMS_V1 && s_carry.chunks[i].schema == 1) {
             TacticalState state;
             Shot flying[MAX_SHOTS];
-            if (TacticalWireDecode(&state, flying, s_carry[i].data, (int)s_carry[i].size)) {
+            if (TacticalWireDecode(&state, flying, s_carry.chunks[i].data, (int)s_carry.chunks[i].size)) {
                 tactical = state;
                 for (int slot=0;slot<4;slot++) {
                     if (!TacticalQuickKeyConflicts(tactical.key[slot])) continue;
@@ -1178,7 +1191,7 @@ static int RestoreEvolutionChunks(int tierOnly) {
 static int captureStoryEntry;
 
 static int StoryCheckpointIndex(void) {
-    for (int i=0;i<s_carryCount;i++) if (s_carry[i].id==SC_PROTOCOL_CHECKPOINT) return i;
+    for (int i=0;i<s_carry.count;i++) if (s_carry.chunks[i].id==SC_PROTOCOL_CHECKPOINT) return i;
     return -1;
 }
 static int CaptureStoryEntry(void) {
@@ -1187,18 +1200,18 @@ static int CaptureStoryEntry(void) {
     if (!bytes) return 0;
     if (i<0) {
         int legacy=0;
-        for (int n=0;n<s_carryCount;n++) legacy|=s_carry[n].id==SC_LEGACY29;
-        if (s_carryCount+!legacy>=SAVE_CARRY_MAX) {free(bytes);return 0;}
-        i=s_carryCount++;
-    } else free(s_carry[i].data);
+        for (int n=0;n<s_carry.count;n++) legacy|=s_carry.chunks[n].id==SC_LEGACY29;
+        if (s_carry.count+!legacy>=SAVE_MAX_CHUNKS) {free(bytes);return 0;}
+        i=s_carry.count++;
+    } else free(s_carry.chunks[i].data);
     memcpy(bytes,&g_save,sizeof g_save);
-    s_carry[i]=(SaveCarryChunk){SC_PROTOCOL_CHECKPOINT,1,sizeof g_save,bytes};
+    s_carry.chunks[i]=(SaveCarryChunk){SC_PROTOCOL_CHECKPOINT,1,sizeof g_save,bytes};
     return 1;
 }
 
 static int FloorRulesIndex(void) {
-    for (int i = 0; i < s_carryCount; i++)
-        if (s_carry[i].id == SC_FLOOR_RULES) return i;
+    for (int i = 0; i < s_carry.count; i++)
+        if (s_carry.chunks[i].id == SC_FLOOR_RULES) return i;
     return -1;
 }
 
@@ -1209,10 +1222,10 @@ static int CaptureFloorRules(void) {
     if (index < 0) {
         if (budget == FLARE_HEAL_FLOOR_BUDGET) return 1;
         int hasLegacy = 0;
-        for (int i = 0; i < s_carryCount; i++)
-            hasLegacy |= s_carry[i].id == SC_LEGACY29;
-        if (s_carryCount + !hasLegacy >= SAVE_CARRY_MAX) return 0;
-    } else if (s_carry[index].schema != 1) {
+        for (int i = 0; i < s_carry.count; i++)
+            hasLegacy |= s_carry.chunks[i].id == SC_LEGACY29;
+        if (s_carry.count + !hasLegacy >= SAVE_MAX_CHUNKS) return 0;
+    } else if (s_carry.chunks[index].schema != 1) {
         return 0;
     }
 
@@ -1220,9 +1233,9 @@ static int CaptureFloorRules(void) {
     if (!bytes) return 0;
     bytes[0] = 0; /* Older builds must not reinterpret a V1 event. */
     memcpy(bytes + 1, &budget, sizeof budget);
-    if (index < 0) index = s_carryCount++;
-    else free(s_carry[index].data);
-    s_carry[index] = (SaveCarryChunk){SC_FLOOR_RULES, 1, SAVE_FLOOR_RULES_BYTES, bytes};
+    if (index < 0) index = s_carry.count++;
+    else free(s_carry.chunks[index].data);
+    s_carry.chunks[index] = (SaveCarryChunk){SC_FLOOR_RULES, 1, SAVE_FLOOR_RULES_BYTES, bytes};
     return 1;
 }
 
@@ -1232,7 +1245,7 @@ static void RestoreFloorRules(int fromCheckpoint) {
     if (fromCheckpoint) return; /* Story checkpoints capture a fresh chapter. */
     int index = FloorRulesIndex();
     if (index < 0) return;
-    const SaveCarryChunk *chunk = &s_carry[index];
+    const SaveCarryChunk *chunk = &s_carry.chunks[index];
     if (chunk->schema != 1 || chunk->size != SAVE_FLOOR_RULES_BYTES) return;
     float budget;
     memcpy(&budget, chunk->data + 1, sizeof budget);
@@ -1242,41 +1255,42 @@ static void RestoreFloorRules(int fromCheckpoint) {
 static int CaptureEvents(void) {
     if (!g_save.hasRun || !runInProgress) return 1;
     int index=-1, legacy=0;
-    for(int i=0;i<s_carryCount;i++) {
-        if(s_carry[i].id==SC_EVENT_V1) index=i;
-        if(s_carry[i].id==SC_LEGACY29) legacy=1;
+    for(int i=0;i<s_carry.count;i++) {
+        if(s_carry.chunks[i].id==SC_EVENT_V1) index=i;
+        if(s_carry.chunks[i].id==SC_LEGACY29) legacy=1;
     }
     unsigned char bytes[EVENT_WIRE_BYTES];
     if (!EventWireEncode(bytes)) {
         if (levelEvent >= 0 || eventBonus != 0) return 0;
         if (index >= 0) {
-            free(s_carry[index].data);
-            --s_carryCount;
-            memmove(&s_carry[index], &s_carry[index + 1],
-                    (size_t)(s_carryCount - index) * sizeof(s_carry[0]));
+            free(s_carry.chunks[index].data);
+            --s_carry.count;
+            memmove(&s_carry.chunks[index], &s_carry.chunks[index + 1],
+                    (size_t)(s_carry.count - index) * sizeof(s_carry.chunks[0]));
         }
         return 1;
     }
-    if(index<0 && s_carryCount+!legacy>=SAVE_CARRY_MAX) return levelEvent<0 && eventBonus==0;
+    if(index<0 && s_carry.count+!legacy>=SAVE_MAX_CHUNKS) return levelEvent<0 && eventBonus==0;
     unsigned char *copy=malloc(sizeof bytes);
     if(!copy)return 0;
     memcpy(copy,bytes,sizeof bytes);
-    if(index<0)index=s_carryCount++;
-    else free(s_carry[index].data);
-    s_carry[index]=(SaveCarryChunk){SC_EVENT_V1,1,sizeof bytes,copy};
+    if(index<0)index=s_carry.count++;
+    else free(s_carry.chunks[index].data);
+    s_carry.chunks[index]=(SaveCarryChunk){SC_EVENT_V1,1,sizeof bytes,copy};
     return 1;
 }
 
 static void RestoreEvents(int fromCheckpoint) {
     if(fromCheckpoint || trainingMode || campaignMode || dailyMode || protocolRun.story) return;
-    for(int i=0;i<s_carryCount;i++) {
-        const SaveCarryChunk *chunk=&s_carry[i];
+    for(int i=0;i<s_carry.count;i++) {
+        const SaveCarryChunk *chunk=&s_carry.chunks[i];
         if(chunk->id!=SC_EVENT_V1 || chunk->schema!=1)continue;
         if(EventWireRestore(chunk->data,(int)chunk->size,currentLevel)) EventPlaceFloor();
         return;
     }
 }
 
+static int CandidateRunValid(const SaveBlob *b);
 static void WriteSaveCandidates(void) {
     if(!CaptureEvolutionChunks()){g_saveState=2;g_saveError=SaveCarriedSchemasSupported()?SAVE_ERR_CAPACITY:SAVE_ERR_PAYLOAD;return;}
     if (!CaptureFloorRules() || !CaptureEvents() || (captureStoryEntry && !CaptureStoryEntry())) {
@@ -1293,8 +1307,7 @@ static void WriteSaveCandidates(void) {
         int wn2 = SaveFileBytes(&g_save, &wbuf2);
         int err;
         if (wn2 > 0) {
-            BackupSavePath(p);
-            err = WriteWholeFile(p, wbuf2, (size_t)wn2);
+            err = WriteSaveWithBackup(p, wbuf2, (size_t)wn2);
         } else {
             err = wn2;
             g_saveError = wn2;
@@ -1307,9 +1320,10 @@ static void WriteSaveCandidates(void) {
             g_savePath[sizeof(g_savePath) - 1] = 0;
             return;
         }
-        if (i == 0) firstErr = err;
+        if (i == 0 || err==SAVE_ERR_DUP_CHUNK) firstErr = err;
         g_saveErrAll[i] = err;
         SaveDiag("PROGRESS cand[%d]=%s bytes=%d err=%d", i, p, wn2, err);
+        if (err==SAVE_ERR_DUP_CHUNK) break;
     }
     /* 一个都写不进去：记下 exe 目录那次的错误码 + 路径，UI 会显示出来 */
     SaveDiag("PROGRESS FAILED all %d candidates firstErr=%d", (int)SAVE_CAND_COUNT, firstErr);
@@ -1322,21 +1336,21 @@ static void WriteSaveCandidates(void) {
 
 int SaveInventoryOrder(void) {
     int index=-1,legacy=0;
-    for (int i=0;i<s_carryCount;i++) {
-        if(s_carry[i].id==SC_INVENTORY_ORDER) index=i;
-        if(s_carry[i].id==SC_LEGACY29) legacy=1;
+    for (int i=0;i<s_carry.count;i++) {
+        if(s_carry.chunks[i].id==SC_INVENTORY_ORDER) index=i;
+        if(s_carry.chunks[i].id==SC_LEGACY29) legacy=1;
     }
-    if (index>=0 && s_carry[index].schema!=1) return 0;
+    if (index>=0 && s_carry.chunks[index].schema!=1) return 0;
     int reserve=(!legacy)+2;
-    for (int i=0;i<s_carryCount;i++)
-        if (s_carry[i].id==SC_EVOLUTION_V1 || s_carry[i].id==SC_TACTICAL_ITEMS_V1) reserve--;
-    if(index<0 && s_carryCount+reserve>=SAVE_CARRY_MAX) return 0;
+    for (int i=0;i<s_carry.count;i++)
+        if (s_carry.chunks[i].id==SC_EVOLUTION_V1 || s_carry.chunks[i].id==SC_TACTICAL_ITEMS_V1) reserve--;
+    if(index<0 && s_carry.count+reserve>=SAVE_MAX_CHUNKS) return 0;
     unsigned char *order=malloc(ITEM_SLOT_COUNT);
     if (!order)return 0;
     InventoryOrderSave(order);
-    if (index<0) index=s_carryCount++;
-    else free(s_carry[index].data);
-    s_carry[index]=(SaveCarryChunk){SC_INVENTORY_ORDER,1,ITEM_SLOT_COUNT,order};
+    if (index<0) index=s_carry.count++;
+    else free(s_carry.chunks[index].data);
+    s_carry.chunks[index]=(SaveCarryChunk){SC_INVENTORY_ORDER,1,ITEM_SLOT_COUNT,order};
     SaveGame();
     return g_saveState!=2;
 }
@@ -1372,73 +1386,34 @@ void SaveGame(void) {
          prev.saveSlot == g_saveSlot &&   /* 刚切换存档槽时不要把旧槽的进度带过来 */
          currentState != STATE_PLAYING && currentState != STATE_PAUSED &&
          currentState != STATE_GAMEOVER);
-    /* ==================================================================
-     * 2026-11-07（v2.4.2 / B2）：**运行段用显式区段表，不再靠一个偏移范围**
-     * ------------------------------------------------------------------
-     * 原来的写法是
-     *     runLen = offsetof(hudDetail) - offsetof(hasRun)
-     * 也就是「从 hasRun 到 hudDetail 之间的字节都算运行态」。
-     * 问题：这个范围是**隐式**的，任何追加在 hudDetail 之后的运行态字段
-     * 都会自动逃出保护，而且没有编译期报错。
-     *
-     * 实测没被保护的是（偏移来自 offsetof）：
-     *     11600  isEndlessRunSaved
-     *     12400  roomSeed           ← 房间布局种子
-     *     12404  roomCount
-     *     12408  hatchUsedMask      ← 哪些舱门用过
-     *     12412  echoBolts / decoys / phaseBeacons / jumperSpawnedRun
-     * 后果：玩家回主菜单改个设置再 Continue，房间会重新生成、
-     *       已用舱门复位、三类投掷物与爆脸怪计数清零。
-     * ================================================================ */
-    enum { RUN_SPAN_COUNT = 5 };
-    typedef struct { size_t off, len; } RunSpan;
-    RunSpan runSpans[RUN_SPAN_COUNT];
-    runSpans[0].off = offsetof(SaveBlob, hasRun);
-    runSpans[0].len = offsetof(SaveBlob, hudDetail) - runSpans[0].off;
-    runSpans[1].off = offsetof(SaveBlob, isEndlessRunSaved);
-    runSpans[1].len = sizeof(int);
-    runSpans[3].off=offsetof(SaveBlob,roomEventSpent);
-    runSpans[3].len=offsetof(SaveBlob,protocolProfileSave)-runSpans[3].off;
-    runSpans[4].off = offsetof(SaveBlob, modBatteryMul);
-    runSpans[4].len = offsetof(SaveBlob, weaponAttach) - runSpans[4].off;
-    runSpans[2].off = offsetof(SaveBlob, roomSeed);
-    /* 第 6 轮：末尾多了 rngVersion —— 它也是"运行态"（读档重放要用），
-       所以这一段必须把它包进来，否则回主菜单存盘会把它清成 0（旧序列），
-       下一次读档房间就重放成另一套。 */
-    runSpans[2].len = (offsetof(SaveBlob, rngVersion) + sizeof(int)) - runSpans[2].off;
-
-    /* 编译期守卫：区段表的假设一旦被结构体改动打破，这里会编译失败。
-       roomSeed..rngVersion 目前正好是 8 个 int：
-         roomSeed / roomCount / hatchUsedMask / echoBolts / decoys /
-         phaseBeacons / jumperSpawnedRun
-       以后往这段里插字段，长度对不上就会编译失败，逼人重新核对区段表。 */
-    typedef char assert_run_block_size[
-        (((offsetof(SaveBlob, rngVersion) + (int)sizeof(int))
-          - offsetof(SaveBlob, roomSeed)) == 8 * (int)sizeof(int)) ? 1 : -1];
-    typedef char assert_run_span0_ends_at_hud[
-        (offsetof(SaveBlob, hasRun) < offsetof(SaveBlob, hudDetail)) ? 1 : -1];
-    typedef char assert_endless_flag_before_run_block[
-        (offsetof(SaveBlob, isEndlessRunSaved) < offsetof(SaveBlob, roomSeed)) ? 1 : -1];
-    /* 上面三个 typedef 是编译期断言，故意不引用；显式标明免得 -Wunused 报错。 */
-    (void)sizeof(assert_run_block_size);
-    (void)sizeof(assert_run_span0_ends_at_hud);
-    (void)sizeof(assert_endless_flag_before_run_block);
-    CaptureSaveWorld();
-    CaptureSaveProgress();
-    /* v28：没有活动对局（在菜单里改设置/买东西）→ 进度段沿用上一份存档，
-       不要让空的运行时世界把 Continue 覆盖掉。 */
     if (keepPendingRun) {
-        int si;
-        int graduated=g_save.trainingGraduated;
-        for (si = 0; si < RUN_SPAN_COUNT; si++) {
-            if (runSpans[si].len == 0) continue;
-            memcpy((char*)&g_save + runSpans[si].off,
-                   (const char*)&prev + runSpans[si].off,
-                   runSpans[si].len);
+        /* A cold hub has not restored the world yet. Keep the complete pending
+           checkpoint (including unknown chunks) and overlay only profile data
+           that the menu actually loads or may change. Never recapture a world
+           from menu defaults, even for an otherwise harmless settings change. */
+        CopyDisplaySettings(&g_save);
+        g_save.difficultyPlus1=difficulty+1;
+        g_save.bankGoldSave=WalletBank();
+        g_save.bankHistMaxSave=bankHistMax;
+        g_save.bankCarryPctSave=bankCarryPct;
+        g_save.protocolProfileSave=protocolProfile;
+        g_save.cores=cores; g_save.activeKeystone=activeKeystone;
+        g_save.gameClearedSave=gameCleared;
+        CaptureSkillRanks(&g_save);
+        BestiarySave(g_save.bestiaryKnowledge); BestiarySaveExtra(g_save.bestiaryExtraKnowledge);
+        g_save.seenMonsters=bestiarySeen;
+        for (int i=0;i<ACH_COUNT;i++) {
+            g_save.achUnlocked[i]=g_achievements[i].unlocked;
+            g_save.achProgress[i]=g_achievements[i].progress;
         }
-        g_save.trainingGraduated=graduated;
+        CaptureDailyProfile();
+    } else {
+        CaptureSaveWorld();
+        CaptureSaveProgress();
     }
-
+    if(!CandidateRunValid(&g_save)){
+        g_save=prev;g_saveState=2;g_saveError=SAVE_ERR_CANDIDATE;return;
+    }
     WriteSaveCandidates();
 }
 
@@ -1450,9 +1425,13 @@ void SaveStoryEntry(void) {
 
 int SaveRetryStory(void) {
     int i=StoryCheckpointIndex();
-    if (!ProtocolPeacefulStory() || i<0 || s_carry[i].schema!=1 || s_carry[i].size!=sizeof g_save) return 0;
-    SaveBlob entry;
-    memcpy(&entry,s_carry[i].data,sizeof entry);
+    if (!ProtocolPeacefulStory() || i<0 || s_carry.chunks[i].schema!=1) return 0;
+    const SaveCarryChunk *chunk=&s_carry.chunks[i];
+    int legacy=chunk->size==offsetof(SaveBlob,migratedFromV47) && g_save.migratedFromV47==46;
+    if(!legacy && chunk->size!=sizeof g_save) return 0;
+    SaveBlob entry={0};
+    memcpy(&entry,chunk->data,chunk->size);
+    if(legacy && entry.version==46) entry.version=SAVE_VERSION;
     if (entry.magic!=SAVE_MAGIC || entry.version!=SAVE_VERSION || !entry.hasRun ||
         entry.saveSlot!=g_saveSlot || !(entry.protocolRunSave.flags&PROTOCOL_MISSIONS) ||
         entry.protocolRunSave.story!=protocolRun.story) return 0;
@@ -1461,6 +1440,7 @@ int SaveRetryStory(void) {
     memcpy(&g_save.hasRun,&entry.hasRun,offsetof(SaveBlob,hudDetail)-offsetof(SaveBlob,hasRun));
     memcpy(&g_save.roomSeed,&entry.roomSeed,offsetof(SaveBlob,rngVersion)+sizeof(int)-offsetof(SaveBlob,roomSeed));
     memcpy(&g_save.roomEventSpent,&entry.roomEventSpent,offsetof(SaveBlob,protocolProfileSave)-offsetof(SaveBlob,roomEventSpent));
+    g_save.candidateRun=entry.candidateRun;
     g_save.threatSave=entry.threatSave;
     g_save.isEndlessRunSaved=0;
     g_save.campaignMode=0;
@@ -1485,12 +1465,19 @@ static double PathWriteTime(const char* path) {
     return PlatFileTime(path);
 }
 
-static int FindNewestSaveSlot(void) {
-    int oldSlot = g_saveSlot;
-    int bestSlot = -1;
-    double bestTime = 0.0;
+/* A duplicate in an old backup is corruption, not a reason to hide a
+   healthy primary. Other protected backups (e.g. newer format) stay visible. */
+static int SaveBackupProtectedWithValidPrimary(int status) {
+    return status != SAVE_ERR_DUP_CHUNK && SaveStatusProtected(status);
+}
 
+static int FindNewestSaveSlot(const int recovery[SAVE_SLOTS]) {
+    int oldSlot = g_saveSlot;
+    double bestTime = 0.0;
+    int bestSlot = SaveBackendReadSlotChoice(&bestTime);
+    if (bestSlot >= 0 && recovery[bestSlot]) { bestSlot = -1; bestTime = 0.0; }
     for (int slot = 0; slot < SAVE_SLOTS; slot++) {
+        if (recovery[slot]) continue;
         g_saveSlot = slot;
         for (int i = 0; i < SAVE_CAND_COUNT; i++) {
             char p[MAX_PATH];
@@ -1502,6 +1489,9 @@ static int FindNewestSaveSlot(void) {
                 double ft = PathWriteTime(path);
                 if (ft <= 0.0) continue;
                 if (bestSlot < 0 || ft > bestTime) {
+                    /* With a healthy primary, neither an old nor an unreadable
+                       backup may choose this slot. Keep protected versions visible. */
+                    if (bak && SavePathStatus(p)==1 && !SaveBackupProtectedWithValidPrimary(SavePathStatus(path))) continue;
                     bestSlot = slot;
                     bestTime = ft;
                 }
@@ -1557,7 +1547,6 @@ static void RestoreBankFromSave(void) {
 typedef char container_must_be_40[(sizeof(Container) == 40) ? 1 : -1];
 typedef char map_must_be_at_least_24[((MAP_WIDTH >= 24) && (MAP_HEIGHT >= 24)) ? 1 : -1];
 
-
 typedef struct {
     size_t fileSize;
     int hasMusicField, hasDynamicResField, hasGameClearedField;
@@ -1571,80 +1560,124 @@ static int ReadSettingsCandidate(LoadedSaveInfo* info) {
     retiredStoryArchive[0]=0;
     s_saveReadOnly=0;
     g_saveState=g_saveError=0;
-    for (int slot = 0; slot < SAVE_SLOTS; slot++) {
-        int error = SaveBackendRecoverDelete(slot);
-        if (error) { g_saveState = 2; g_saveError = error; s_saveReadOnly = 1; return 0; }
-    }
-    char p[MAX_PATH],best[MAX_PATH]={0};double newest=-1;
-    memset(&g_save,0,sizeof(g_save));
-    if(forcedSaveSlot>=0)g_saveSlot=forcedSaveSlot;else FindNewestSaveSlot();
+    int recovery[SAVE_SLOTS];
+    for(int slot=0;slot<SAVE_SLOTS;slot++) recovery[slot]=SaveBackendRecoverDelete(slot);
+    memset(&g_save,0,sizeof(g_save));SaveCarryDirectoryClear(&s_carry);
+    if(forcedSaveSlot>=0)g_saveSlot=forcedSaveSlot;else FindNewestSaveSlot(recovery);
+    if(recovery[g_saveSlot]){g_saveState=2;g_saveError=recovery[g_saveSlot];s_saveReadOnly=1;return 0;}
+    char p[MAX_PATH],best[MAX_PATH]={0};double newest=-1;int unreadable=0;
     for(int i=0;i<SAVE_CAND_COUNT;i++){
         SavePathCand(i,p,sizeof(p));
+        int primaryStatus=0;
         for(int backup=0;backup<2;backup++){
-            char path[MAX_PATH];if(backup){if(strlen(p)+4>=sizeof(path))continue;snprintf(path,sizeof(path),"%s.bak",p);}else snprintf(path,sizeof(path),"%s",p);
+            char path[MAX_PATH];if(backup){size_t k=strlen(p);if(k+4>=sizeof(path))continue;memcpy(path,p,k);memcpy(path+k,".bak",5);}else snprintf(path,sizeof(path),"%s",p);
             int status=SavePathStatus(path);
-            if(SaveStatusProtected(status)){
+            if(!backup)primaryStatus=status;
+            if(!status && PlatPathExists(path)!=0)unreadable=1;
+            if(SaveStatusProtected(status) &&
+               (!backup || primaryStatus!=1 || SaveBackupProtectedWithValidPrimary(status))){
                 g_saveState=2;g_saveError=s_saveReadOnly=status;
-                SaveCarryClear();
+                SaveCarryDirectoryClear(&s_carry);
                 return 0;
             }
             if(status!=1)continue;
+            /* This .bak is a previous copy, not another primary. An external
+               copy or restore can make its filesystem timestamp newer. */
+            if(backup && primaryStatus==1)continue;
             double time=PathWriteTime(path);
             SaveDiag("LOAD cand[%d]%s exists time=%.0f", i, backup ? ".bak" : "", time, path);
             if(!best[0] || time>newest){newest=time;snprintf(best,sizeof(best),"%s",path);}
         }
     }
     if(!best[0]){
+        if(unreadable){g_saveState=2;g_saveError=s_saveReadOnly=SAVE_ERR_PAYLOAD;}
         if(PlatSystemLanguageZh())g_lang=LANG_ZH;
         return 0;
     }
     long size=ReadSaveFile(best,&g_save);
     SaveDiag("LOAD picked=%s size=%ld version=%d pitchLook=%d", best, size, g_save.version, g_save.pitchLook);
     if(size<=0)return 0;
+    /* A restored file may have come from another slot. Its payload must
+       never redirect later writes into that other slot. Retarget only a
+       matching current-format story checkpoint, not unrelated opaque data. */
+    if(g_save.saveSlot!=g_saveSlot){
+        int i=StoryCheckpointIndex(),from=g_save.saveSlot;
+        if(i>=0 && s_carry.chunks[i].schema==1 &&
+           (s_carry.chunks[i].size==sizeof g_save ||
+            s_carry.chunks[i].size==offsetof(SaveBlob,migratedFromV47))){
+            unsigned char *at=s_carry.chunks[i].data;
+            int version,slot;memcpy(&version,at+offsetof(SaveBlob,version),sizeof version);
+            memcpy(&slot,at+offsetof(SaveBlob,saveSlot),sizeof slot);
+            if((version==SAVE_VERSION || version==46) && slot==from) memcpy(at+offsetof(SaveBlob,saveSlot),&g_saveSlot,sizeof g_saveSlot);
+        }
+        g_save.saveSlot=g_saveSlot;
+    }
     info->fileSize=(size_t)size;snprintf(info->usedPath,sizeof(info->usedPath),"%s",best);
     return 1;
 }
 
+/* Fail closed even for later settings autosaves. No in-memory refund leaks. */
+static int CandidateRefuse(int error) {
+    memset(&g_save,0,sizeof g_save);
+    hasSave=0;g_saveState=2;g_saveError=error;s_saveReadOnly=error<0?error:SAVE_ERR_CANDIDATE;
+    return 0;
+}
+static int CandidateRunValid(const SaveBlob *b) {
+    if(!b->hasRun)return 1;
+    const float *g=b->candidateRun.ghost;
+    /* A migrated run may lack the runtime data first written by v47. */
+    const int migrated=!SaveUsesPreviewProfile() && b->migratedFromV47>=25 &&
+                       b->migratedFromV47<SAVE_VERSION;
+    const RoleRuntimeWire emptyRole={0};
+    return RunPerformanceValid(b->protocolRunSave.used) &&
+      (RoleRuntimeValid(&b->candidateRun.role,b->protocolRunSave.role,b->level,b->roomSeed) ||
+       (migrated && !memcmp(&b->candidateRun.role,&emptyRole,sizeof emptyRole))) &&
+      DailyCandidateValidate(&b->candidateRun.daily) &&
+      ((b->dailyMode==1)==(b->candidateRun.daily.rules!=0) ||
+       (migrated && !b->candidateRun.daily.rules)) &&
+      (!b->candidateRun.daily.rules || (b->candidateRun.daily.day==(uint32_t)b->dailySeed && b->candidateRun.daily.floor==(uint32_t)b->level)) && PrototypeValidate(&b->candidateRun.trial) &&
+      EconomyStateValid(&b->candidateRun.ledger) &&
+      (!b->candidateRun.ledger.sealedFloor || (b->candidateRun.trial.mode==P20_SEALED && b->candidateRun.ledger.sealedFloor<=b->level)) &&
+      isfinite(g[0]) && g[0]>=0 && g[0]<=3 && isfinite(g[1]) && g[1]>=0 && g[1]<=2 &&
+      isfinite(g[2]) && g[2]>=0 && g[2]<=12 && (g[3]==0||g[3]==1) &&
+      !(g[2]>0&&(g[3]!=0||g[0]>0||g[1]>0)) && !(g[3]!=0&&(g[0]<3||g[1]>0)) && !(g[1]>0&&g[0]>0);
+}
+
+/* Rank, money and receipt live in the SAME atomically replaced envelope.
+   No separate success flag, temporary runtime credit, or original-file rename. */
+static int CommitCandidateProfile(LoadedSaveInfo *info,int source) {
+    int raw=g_save.skillRank[14],refund=SkillLegacyFuseRefund(raw);
+    if(refund<0||g_save.bankGoldSave<0||g_save.bankGoldSave>INT_MAX-refund)return CandidateRefuse(SAVE_ERR_CANDIDATE);
+    g_save.skillRank[14]=raw>0?1:0;
+    g_save.bankGoldSave+=refund;
+    if(g_save.bankGoldSave>g_save.bankHistMaxSave)g_save.bankHistMaxSave=g_save.bankGoldSave;
+    g_save.migratedFromV47=(uint64_t)source;g_save.fuseRefundV47=refund;
+    memset(&g_save.candidateRun,0,sizeof g_save.candidateRun);
+    if(!CandidateRunValid(&g_save))return CandidateRefuse(SAVE_ERR_CANDIDATE);
+    char primary[MAX_PATH];snprintf(primary,sizeof primary,"%s",info->usedPath);
+    size_t len=strlen(primary);if(len>4&&!strcmp(primary+len-4,".bak"))primary[len-4]=0;
+    unsigned char *bytes=NULL;
+    int n=SaveFileBytes(&g_save,&bytes);
+    int err=n<=0?(n<0?n:SAVE_ERR_CANDIDATE):!SaveValidateBytes(bytes,(size_t)n)?SAVE_ERR_CANDIDATE:SaveBackendWrite(primary,bytes,(size_t)n);
+    free(bytes);
+    if(err)return CandidateRefuse(err);
+    SaveBackendUpload(primary);
+    return 1;
+}
 static int MigrateSettingsCandidate(LoadedSaveInfo* info) {
     int originalVersion=g_save.version;
+    if(originalVersion==SAVE_VERSION)return CandidateRunValid(&g_save)?1:CandidateRefuse(SAVE_ERR_CANDIDATE);
+    /* The isolated preview importer only accepts a settled profile. */
+    if(SaveUsesPreviewProfile() && g_save.hasRun)return CandidateRefuse(SAVE_ERR_CANDIDATE);
     if((originalVersion>=25 && originalVersion<=30) || (originalVersion>=31 && originalVersion<SAVE_VERSION)){
         int error=SaveBackendPreserveVersion(info->usedPath,originalVersion);
         if(error){g_saveState=2;g_saveError=error;s_saveReadOnly=1;return 0;}
     }
-    /* v24（2.3.3 及更早）的布局和现在不同：成就 40→32、技能树 20→26、
-       还删了 pendingShards。只在版本号和文件长度都精确匹配时迁移，
-       对不上就继续走“归档不解释”的安全路径。 */
-    /* 2026-11-06（P0-1）：**v24 的迁移本身是坏的，先停用**。
-       LegacySaveV24 定义时用的是**新版** Container（40 字节），
-       所以 `info->fileSize == sizeof(LegacySaveV24)` 对真实的 v24 文件
-       永远不成立；即使凑巧成立，那段 memcpy 也会把 cont[] 之后
-       整段读错。与其用错误的迁移静默毁档，不如归档不解释 ——
-       数据还在盘上（.v24.bak），可以人工回滚。 */
-    if (g_save.version == 24) {
-    }
-    /* v25 / v26 / v27：新字段都追加在结构末尾，前缀可以直接读。
-       v25 缺 runPrincipalSave，用本局本金兜底（和原来的迁移一致）；
-       v28 新增的 Dynamic Res / 通关记录由下面的 has*Field 判断补默认值。 */
-    /* ==================================================================
-     * 2026-11-06：v25 ~ v30 都需要**重排**，不只是改版本号
-     * ------------------------------------------------------------------
-     *   v25~v28 : Container 32 字节 + 地图 24x24
-     *   v29~v30 : Container 40 字节 + 地图 24x24
-     *   v31     : Container 40 字节 + 地图 36x36   ← 当前
-     *
-     * 旧代码只把 version 改成 SAVE_VERSION 就放行 —— 那就是 P0-1。
-     * ================================================================ */
+    /* v25–31 need the old container and map layouts decoded before applying settings. */
     if ((g_save.version >= 25 && g_save.version <= 30) || g_save.version == 31) {
         int legacyCont = (g_save.version <= 28) ? 32 : (int)sizeof(Container);
         int oldWidth=g_save.version==31?MAP_WIDTH:LEGACY_MAP_W;
         int oldHeight=g_save.version==31?MAP_HEIGHT:LEGACY_MAP_H;
-        /* ================================================================
-         * P0-1：**这里是真正的修复点**
-         * ----------------------------------------------------------------
-         * 旧代码只是把 version 改成 SAVE_VERSION 就放行 —— 但老文件里的
-         * Container 是 32 字节，`cont[8]` 之后的每一字节都错位 64。
-         * 现在重新读原始字节，按老布局重排。
-         * ================================================================ */
         unsigned char* raw = (unsigned char*)malloc(sizeof(SaveBlob) + 4096);
         int migrated = 0;
         /* Original bytes were preserved before entering this migration. */
@@ -1671,64 +1704,20 @@ static int MigrateSettingsCandidate(LoadedSaveInfo* info) {
             if (g_save.runPrincipalSave == 0) g_save.runPrincipalSave = g_save.carryGoldSave;
         }
     }
-    /* ==================================================================
-     * 2026-11-06（v2.4.1 / v34）：**v33 -> v34 只需要放行**
-     * ------------------------------------------------------------------
-     * v34 只在结构体**末尾**追加了 4 个 int，布局没有任何重排：
-     *   echoBolts / decoys / phaseBeacons / jumperSpawnedRun
-     * 所以 v33 的老档（比现在短 16 字节）按前缀读进来之后，
-     * 这 4 项本来就已经是 0（LoadSettings 开头 memset 过整份 g_save）。
-     *
-     * 但**必须在这里把版本号改掉** —— 下面那句
-     *   if (g_save.version != SAVE_VERSION) { 归档并 return 0; }
-     * 会直接拒档。不做这一步，玩家一更新版本就丢整局进度。
-     * 这正是"新增字段追加在末尾"还需要配套放行的原因。
-     * ================================================================ */
-    if (g_save.version == 31 || g_save.version == 32 || g_save.version == 33) {
-        g_save.version = SAVE_VERSION;
-    }
-    /* ==================================================================
-     * 2026-11-08（v35）：**v34 -> v35 只需要放行**
-     * ------------------------------------------------------------------
-     * v35 只在结构体末尾追加了一个 int（rngVersion），布局一点没动：
-     *   读进来的 v34 档比现在短 4 字节，memset 过之后 rngVersion 自然是 0，
-     *   而 0 的语义正好是"旧 rand 序列" —— 房间重放与玩家当年看到的一致。
-     *
-     * 所以这里不改任何字段，只把版本号改掉放行。
-     * 不做这一步，下面那句 != SAVE_VERSION 会把整个 v34 档归档拒掉。
-     * ================================================================ */
-    if (g_save.version == 34) {
-        g_save.version = SAVE_VERSION;
-    }
-    /* 2026-11-08（v36）：v35 -> v36 只需要放行 —— 末尾多一个 int
-       （difficultyPlus1），布局没重排，读到 0 就是"没设过难度"。 */
-    if (g_save.version == 35) {
-        g_save.version = SAVE_VERSION;
-    }
-    /* 2026-11-08（v37）：末尾多 ghostSkillRanks[4]，布局没重排 —— 放行即可。
-       v36 档比现在短 16 字节，memset 过之后该字段是 0（= 没买过）。 */
-    if (g_save.version == 36) {
-        g_save.version = SAVE_VERSION;
-    }
-    /* v38 appends only mimic knowledge; the zero-filled tail preserves v37 reads. */
-    /* Valid user display choices survive migration; normal validation clamps invalid values. */
-    if (g_save.version == 37 || g_save.version == 38 || g_save.version == 39 || g_save.version == 40 || g_save.version == 41 || g_save.version == 42 || g_save.version == 43 || g_save.version == 44 || g_save.version == 45) g_save.version = SAVE_VERSION;
+    /* Later versions only appended fields; ReadSaveFile zero-fills the missing tail. */
+    if (g_save.version >= 31 && g_save.version <= 36) g_save.version = SAVE_VERSION;
+    if (g_save.version == 37 || g_save.version == 38 || g_save.version == 39 ||
+        g_save.version == 40 || g_save.version == 41 || g_save.version == 42 ||
+        g_save.version == 43 || g_save.version == 44 || g_save.version == 45 ||
+        g_save.version == 46) g_save.version = SAVE_VERSION;
     if(originalVersion>=25 && originalVersion<40){
         g_save.archivedJumperKnowledge[0]=(g_save.seenMonsters>>2)&1;
         for(int i=0;i<3;i++){g_save.archivedJumperKnowledge[i+1]=g_save.bestiaryKnowledge[i*6+2];g_save.bestiaryKnowledge[i*6+2]=0;}
         g_save.seenMonsters&=~(1<<2);
         /* A historical face-jumper encounter cannot unlock the new spider. */
     }
-    if (g_save.version != SAVE_VERSION) {
-        char oldp[MAX_PATH], arc[MAX_PATH + 24];   /* v3.0：留 ".v%d.bak" 的位置 */
-        SavePathCand(0, oldp, sizeof(oldp));
-        if (oldp[0]) {
-            snprintf(arc, sizeof(arc), "%s.v%d.bak", oldp, g_save.version);
-            PlatRenamePath(oldp, arc);
-        }
-        return 0;
-    }
-    return 1;
+    if(g_save.version!=SAVE_VERSION)return CandidateRefuse(SAVE_ERR_CANDIDATE);
+    return CommitCandidateProfile(info,originalVersion);
 }
 
 static void ApplyLoadedSettings(const LoadedSaveInfo* info) {
@@ -1866,8 +1855,8 @@ static void RestoreLoadedProgress(const LoadedSaveInfo* info) {
         g_save.hasRun=0;
     }
     InventoryOrderRestore(NULL,0);
-    for (int i=0;i<s_carryCount;i++) if(s_carry[i].id==SC_INVENTORY_ORDER && s_carry[i].schema==1){
-        InventoryOrderRestore(s_carry[i].data,(int)s_carry[i].size);
+    for (int i=0;i<s_carry.count;i++) if(s_carry.chunks[i].id==SC_INVENTORY_ORDER && s_carry.chunks[i].schema==1){
+        InventoryOrderRestore(s_carry.chunks[i].data,(int)s_carry.chunks[i].size);
         break;
     }
     protocolProfile=g_save.protocolProfileSave;
@@ -1936,10 +1925,6 @@ static void RestoreLoadedProgress(const LoadedSaveInfo* info) {
         gameCleared = (g_achievements[1].unlocked != 0);
     }
 
-    /* 文件里也记了它属于哪个槽；以文件为准，防止扫描选错 */
-    if (g_save.saveSlot >= 0 && g_save.saveSlot < SAVE_SLOTS)
-        g_saveSlot = g_save.saveSlot;
-
     /* v37：幽灵流派 30..33 */
     SkillInitOnce();
     RestoreSkillRanks();
@@ -1987,15 +1972,17 @@ int SaveSelectSlot(int slot){
     LoadedSaveInfo info;memset(&info,0,sizeof(info));
     int found=ReadSettingsCandidate(&info);
     if(found && !MigrateSettingsCandidate(&info))found=-1;
+    if(!found && g_saveState==2)found=-1;
     if(!found){
         for(int i=0;i<SAVE_CAND_COUNT;i++){char path[MAX_PATH];SavePathCand(i,path,sizeof(path));if(PlatFileTime(path)>0)found=-1;}
     }
     if(found<0){g_saveSlot=previous;forcedSaveSlot=previous;LoadSettings();forcedSaveSlot=-1;return 0;}
+    if(!SaveBackendWriteSlotChoice(slot))SaveDiag("PROFILE SLOT selection saved in session only: slot=%d",slot);
     if(!found){
         memset(&g_save,0,sizeof(g_save));g_save.magic=SAVE_MAGIC;g_save.version=SAVE_VERSION;g_save.gameVersion=CANITY_VERSION_NUM;
         CopyDisplaySettings(&g_save);g_save.difficultyPlus1=difficulty+1;
         g_save.bankRiskPlanPlus1=2;g_save.bankCarryPctSave=10;
-        info.fileSize=sizeof(g_save);s_saveReadOnly=0;SaveCarryClear();
+        info.fileSize=sizeof(g_save);s_saveReadOnly=0;SaveCarryDirectoryClear(&s_carry);
     }
     if(!found) g_save.protocolProfileSave.briefSeen=0;
     g_save.saveSlot=slot;
@@ -2256,6 +2243,9 @@ static void RestoreUsableHideSpots(void){
 }
 
 static void ResumeRestoredRun(void) {
+    /* Pickup notices are transient and only belong to the previous session. */
+    pickupMsg=NULL;
+    pickupMsgTimer=0.0f;
     DecoyResetFloor();
     memset(thrown, 0, sizeof thrown);
     for (int i = 0; i < MAX_THROWN; i++) {
@@ -2298,7 +2288,7 @@ static void ResumeRestoredRun(void) {
     crankTimeTotal = 0;
     fusesCollectedRun = 0;
     mapsFullyExplored = 0;
-    tookDamage = 0;
+    RestoreRunPerformance(g_save.protocolRunSave.used);
     flashlightOffLevel = 0;
     sprintedThisLevel = 0;
     #undef CLAMP_ITEM
@@ -2306,6 +2296,7 @@ static void ResumeRestoredRun(void) {
 }
 
 static void ContinueSavedRun(int fromCheckpoint) {
+    if(!CandidateRunValid(&g_save)){CandidateRefuse(SAVE_ERR_CANDIDATE);return;}
     if (!SaveCarriedSchemasSupported()) {
         g_saveState = 2;
         g_saveError = SAVE_ERR_SCHEMA;
@@ -2441,12 +2432,17 @@ static void ContinueSavedRun(int fromCheckpoint) {
     else if (CampaignFlashlightLocked()) flashlightOn=1;
     CalibResetRun();
     ShopRestoreServices(g_save.serviceUsesV42);RunEconomyRestore(g_save.rewardFloorV42,g_save.escapeRewardMaskV42,g_save.rhythmGoldV42);
+    RoleRuntimeApply(&g_save.candidateRun.role);
     int adjustedKeys=RestoreEvolutionChunks(0);
     if (g_save.protocolRunSave.threatRaw > 0) ThreatSet(protocolRun.threatRaw);
     sanity=isfinite(sanity)?fminf(SanityMax(),fmaxf(0,sanity)):SanityMax();
     battery=isfinite(battery)?fminf((float)BatteryMax(),fmaxf(0,battery)):(float)BatteryMax();
     stamina=isfinite(stamina)?fminf(StaminaMax(),fmaxf(0,stamina)):StaminaMax();
     ResumeRestoredRun();
+    PrototypeRestore(&g_save.candidateRun.trial);
+    EconomyStateImport(&g_save.candidateRun.ledger);
+    (void)BalanceGhostRestore(g_save.candidateRun.ghost);
+    DailyCandidateRestore(&g_save.candidateRun.daily);
     if (adjustedKeys) {
         UiShowActionError(Tr("Conflicting item shortcuts cleared. Rebind in inventory.",
                              "已清除冲突的道具快捷键，可在背包重新绑定。"));
@@ -2467,23 +2463,41 @@ void DeleteSave(void) {
 }
 
 /* Gold and its claim marker share one atomic profile save. */
+int SaveAwardSettlementBankAchievement(int idx) {
+    if ((unsigned)idx>=ACH_COUNT || kAchDefs[idx].kind!=AK_BANK || trainingMode ||
+        runInProgress || g_saveState!=1 || SaveWriteRestriction() ||
+        g_achievements[idx].unlocked || WalletBank()<kAchDefs[idx].target) return -1;
+    int bank=bankGold,peak=bankHistMax,progress=g_achievements[idx].progress;
+    SaveBlob previous=g_save;
+    g_achievements[idx].unlocked=1;
+    g_achievements[idx].progress=kAchDefs[idx].target;
+    WalletAddBank(kAchDefs[idx].reward);
+    SaveGame();
+    if (g_saveState==1) return WalletBank()-bank;
+    /* No HUD/Steam award is published before the durable save succeeds. */
+    g_achievements[idx].unlocked=0;
+    g_achievements[idx].progress=progress;
+    bankGold=bank;bankHistMax=peak;g_save=previous;
+    return -1;
+}
+
 int SaveAwardDailyClear(void) {
     if (!DailyCanProgress() || currentState != STATE_GAMEOVER || !gameWon ||
         runInProgress || currentLevel < WIN_LEVEL || s_saveReadOnly)
         return 0;
     unsigned date = (unsigned)dailySeed;
     int index = -1, hasLegacy = 0;
-    for (int i = 0; i < s_carryCount; i++) {
-        if (s_carry[i].id == SC_DAILY_CLEAR) index = i;
-        if (s_carry[i].id == SC_LEGACY29) hasLegacy = 1;
+    for (int i = 0; i < s_carry.count; i++) {
+        if (s_carry.chunks[i].id == SC_DAILY_CLEAR) index = i;
+        if (s_carry.chunks[i].id == SC_LEGACY29) hasLegacy = 1;
     }
     SaveCarryChunk previous = {0};
     int appended = index < 0;
     if (appended) {
-        if (s_carryCount + 1 + !hasLegacy > SAVE_CARRY_MAX) return 0;
-        index = s_carryCount;
+        if (s_carry.count + 1 + !hasLegacy > SAVE_MAX_CHUNKS) return 0;
+        index = s_carry.count;
     } else {
-        previous = s_carry[index];
+        previous = s_carry.chunks[index];
         if (previous.schema != 1 || previous.size != 4 || !previous.data) return 0;
         unsigned claimed = 0;
         for (int b = 0; b < 4; b++) claimed |= (unsigned)previous.data[b] << (8*b);
@@ -2492,8 +2506,8 @@ int SaveAwardDailyClear(void) {
     unsigned char *bytes = malloc(4);
     if (!bytes) return 0;
     for (int b = 0; b < 4; b++) bytes[b] = (unsigned char)(date >> (8*b));
-    s_carry[index] = (SaveCarryChunk){SC_DAILY_CLEAR, 1, 4, bytes};
-    if (appended) s_carryCount++;
+    s_carry.chunks[index] = (SaveCarryChunk){SC_DAILY_CLEAR, 1, 4, bytes};
+    if (appended) s_carry.count++;
 
     int before = bankGold, history = bankHistMax, kept = lastRunKept;
     WalletAddBank(GOLD_PER_CORE);
@@ -2507,8 +2521,8 @@ int SaveAwardDailyClear(void) {
     }
     bankGold = before; bankHistMax = history; lastRunKept = kept;
     g_save.bankGoldSave = before; g_save.bankHistMaxSave = history; g_save.lastRunKeptSave = kept;
-    s_carry[index] = previous;
-    if (appended) s_carryCount--;
+    s_carry.chunks[index] = previous;
+    if (appended) s_carry.count--;
     free(bytes);
     return 0;
 }
@@ -2522,7 +2536,7 @@ int SaveUnlockRole(int role) {
     if(freeReward)protocolProfile.endings|=PROTOCOL_STORY_ROLE_CLAIMED;
     protocolProfile.unlocked|=1u<<role;
     ProtocolSelectRole(role);
-    SaveProfileAndSettings(1);
+    SaveProfileAndSettings(1,0);
     if(g_saveState==1)return 1;
     protocolProfile=before;
     bankGold=bankBefore;

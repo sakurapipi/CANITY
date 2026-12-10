@@ -10,6 +10,29 @@
 #include "throwing.h"
 #include <stddef.h>
 
+/* Produce a synthetic *hub* variant without touching the checked-in source.
+   Retain every other byte and recompute the envelope checksum when present. */
+static int fixture_hub_copy(const char *src,const char *dst) {
+    unsigned char data[65536];
+    int n=(int)SaveBackendRead(src,data,sizeof data);
+    if(n<80)return 0;
+    void *blob=data;int bytes=n;SaveEnvelope h;memcpy(&h,data,sizeof h);
+    if(h.magic==SAVE_ENVELOPE_MAGIC) {
+        const void *body=NULL;
+        if(!SaveContainerFind(data+sizeof h,n-(int)sizeof h,SC_LEGACY29,&body,&bytes))return 0;
+        blob=(void *)body;
+    }
+    if(bytes<(int)offsetof(SaveBlob,hasRun)+4)return 0;
+    memset((char*)blob+offsetof(SaveBlob,hasRun),0,4);
+    if(h.magic==SAVE_ENVELOPE_MAGIC){
+        SaveEnvelopeSeal(&h,data+sizeof h,n-(int)sizeof h,h.stamp);memcpy(data,&h,sizeof h);
+    }
+    return SaveBackendWrite(dst,data,(size_t)n)==0;
+}
+static int same_files(const char *a,const char *b){
+    unsigned char x[65536],y[65536];int n=(int)SaveBackendRead(a,x,sizeof x);
+    return n>0 && SaveBackendRead(b,y,sizeof y)==n && !memcmp(x,y,(size_t)n);
+}
 static void test_legacy_fixture_one(const char* file, int oldVer, int wantPayload,
                                     int* ok, int* total) {
     extern const char* SavePathForSlot(int, int, char*, size_t);
@@ -27,8 +50,13 @@ static void test_legacy_fixture_one(const char* file, int oldVer, int wantPayloa
         return;
     }
 
-    loaded = LoadSettings();
-    if (!loaded) {
+    loaded=LoadSettings();
+    CHECK(!loaded && g_saveError==SAVE_ERR_CANDIDATE,"legacy in-flight is refused before gameplay");
+    SaveGame();
+    CHECK(same_files(src,dst),"attempted autosave never touches legacy in-flight bytes");
+    CHECK(fixture_hub_copy(src,dst),"create a settled-profile fixture in the isolated directory");
+    loaded=LoadSettings();
+    if (loaded || g_saveError || SaveTestBlob()->migratedFromV47!=(unsigned)oldVer) {
         fprintf(stderr, "  [fixture] %-20s 读档被拒\n", file);
         return;
     }
@@ -45,11 +73,9 @@ static void test_legacy_fixture_one(const char* file, int oldVer, int wantPayloa
         }
     }
 
-    ContinueRun();
-
-    if (currentLevel != 3) same = 0;
-    if (fabsf(sanity - 61.5f) >= 0.5f) same = 0;
-    if (fabsf(posX - 12.5f) >= 0.05f || fabsf(posY - 9.5f) >= 0.05f) same = 0;
+    const SaveBlob *m=SaveTestBlob();
+    if (m->level!=3 || fabsf(m->sanity-61.5f)>=.5f ||
+        fabsf(m->posX-12.5f)>=.05f || fabsf(m->posY-9.5f)>=.05f) same=0;
 
     /* 迁移前必须留下原件：<存档>.v<旧版本>.bak。
        这条比"读出来对"更基础 —— 读错还能回滚，没备份就只能认栽。 */
@@ -63,7 +89,7 @@ static void test_legacy_fixture_one(const char* file, int oldVer, int wantPayloa
     }
 
     fprintf(stderr, "  [fixture] %-20s %s  level=%d sanity=%.1f pos=(%.1f,%.1f)\n",
-            file, same ? "OK  " : "错位", currentLevel, sanity, posX, posY);
+            file, same ? "OK  " : "错位", m->level, m->sanity, m->posX, m->posY);
     if (same) ++(*ok);
 }
 
@@ -289,7 +315,7 @@ static void test_v33_save_is_accepted(void) {
         /* 必须标成"有进行中的对局"，否则 LoadSettings 读成功之后
            会按"没有可继续的存档"返回 0 —— 那是另一条退出路径，
            会让这条用例看起来像"v33 被版本校验拒了"。 */
-        b.hasRun = 1;
+        b.hasRun = 0;
         b.flares  = 7;                /* 用来证明"前缀字段没丢" */
         b.bankGoldSave = 4242;
         b.echoBolts = 9;              /* 老档里这几个字段**不存在**，填垃圾值 */
@@ -328,13 +354,13 @@ static void test_v33_save_is_accepted(void) {
     }
 
     echoBolts = decoys = phaseBeacons = jumperSpawnedRun = -1;
-    CHECK(LoadSettings(), "a v33 save must NOT be rejected by the version gate");
+    CHECK(!LoadSettings() && !g_saveError && SaveTestBlob()->migratedFromV47==33, "a v33 save must NOT be rejected by the version gate");
     /* LoadSettings 只把数据填进 g_save；全局变量是在 ContinueRun 里灌回来的。
        不调这一步，断言检查的还是测试自己设的 -1。 */
     ContinueRun();
 
     /* 尾部四项在老档里不存在 → 必须是 0，而不是垃圾值 */
-    CHECK(echoBolts == 0 && decoys == 0 && phaseBeacons == 0 && jumperSpawnedRun == 0,
+    CHECK(SaveTestBlob()->echoBolts == 0 && SaveTestBlob()->decoys == 0 && SaveTestBlob()->phaseBeacons == 0 && SaveTestBlob()->jumperSpawnedRun == 0,
           "fields appended in v34 must read as 0 from a v33 save");
     /* 前缀字段必须原样保留 */
     {
@@ -391,7 +417,7 @@ static void test_wallet_save(void) {
         cur.bankGoldSave = 4567;
         cur.bankHistMaxSave = 8000;
         cur.skillRank[1] = 1;
-        cur.hasRun = 1;
+        cur.hasRun = 0;
         /* 地图里放点可辨认的内容，用来验证"逐格重排"真的对 */
         cur.worldMap[1][1] = 0;
         cur.worldMap[5][7] = 0;
@@ -459,12 +485,12 @@ static void test_wallet_save(void) {
         char path[MAX_PATH];
         for (int slot = 0; slot < 3; slot++) {
             char p3[MAX_PATH];
-            snprintf(p3, sizeof(p3), "%s\\canity%d.sav", dir, slot);
+            snprintf(p3, sizeof(p3), "%s\\canity-p20-%d.sav", dir, slot);
             remove(p3);
-            snprintf(p3, sizeof(p3), "%s\\canity%d.sav.bak", dir, slot);
+            snprintf(p3, sizeof(p3), "%s\\canity-p20-%d.sav.bak", dir, slot);
             remove(p3);
         }
-        snprintf(path, sizeof(path), "%s\\canity0.sav", dir);
+        snprintf(path, sizeof(path), "%s\\canity-p20-0.sav", dir);
         FILE* f = fopen(path, "wb");
         CHECK(f != NULL, "create isolated v25 fixture");
         CHECK(fwrite(legacy, 1, w, f) == w, "write the whole v25 fixture");
@@ -473,7 +499,7 @@ static void test_wallet_save(void) {
         CHECK(sizeof(SaveBlob) > w,
               "the legacy fixture must be shorter than the current struct");
     }
-    CHECK(LoadSettings(), "legacy v25 save must still load");
+    CHECK(!LoadSettings() && !g_saveError && SaveTestBlob()->migratedFromV47==25, "v25 hub stays readable");
     CHECK(bankGold == 4567 && skillRank[1] == 1,
           "v25 migration keeps bank and skill progress");
     /* 地图逐格重排必须对：这三格是空地，其余边缘必须是墙 */
@@ -755,7 +781,7 @@ static void test_v37_prefix_is_migrated_to_current(void) {
     runInProgress = 1;
     SaveGame();
     SaveBlob legacy = *SaveTestBlob();
-    legacy.version = 37;
+    legacy.version = 37; legacy.hasRun=0;
     legacy.archetypeRanks[0] = 1;
     legacy.musicVolume = 0.65f;
     int written = 0;
@@ -770,7 +796,7 @@ static void test_v37_prefix_is_migrated_to_current(void) {
         written += ok;
     }
     CHECK(written > 0, "v37 migration fixture must be written");
-    CHECK(LoadSettings(), "the true v37 prefix must remain loadable");
+    CHECK(!LoadSettings() && !g_saveError && SaveTestBlob()->migratedFromV47==37, "v37 hub prefix migrates");
     CHECK(SaveTestBlob()->version == SAVE_VERSION, "v37 must be promoted without archiving a supported save");
     CHECK(skillRank[SK_GHOST_BREATH] == 1, "v37 archetype ranks keep their original slots");
     CHECK(fabsf(SaveTestBlob()->musicVolume - 0.65f) < 0.0001f, "migration keeps independent music volume");
@@ -787,9 +813,10 @@ static void test_append_only_migration_contract_files(void){
         char source[128],target[MAX_PATH],backup[MAX_PATH+32];
         snprintf(source,sizeof(source),"tests/fixtures/saves/synthetic_v%d.sav",version);
         SavePathForSlot(0,0,target,sizeof(target));
-        CHECK(fixture_copy(source,target),"synthetic migration contract exists");
+        CHECK(fixture_hub_copy(source,target),"synthetic hub migration contract exists");
+        unsigned char before[65536];long z=SaveBackendRead(target,before,sizeof before);
         SaveTestClearReadOnly();g_saveSlot=0;trainingMode=0;runInProgress=0;currentState=STATE_MAIN_MENU;
-        CHECK(LoadSettings(),"each v35-v43 prefix migrates with progress intact");
+        CHECK(!LoadSettings() && !g_saveError && SaveTestBlob()->migratedFromV47==(unsigned)version,"v35-v43 hub migration commits");
         const SaveBlob* blob=SaveTestBlob();
         CHECK(blob->version==SAVE_VERSION && blob->level==3,"migration promotes version without losing level");
         CHECK(blob->resIndex==1 && blob->scale==1,"migration preserves explicit display choices");
@@ -797,11 +824,11 @@ static void test_append_only_migration_contract_files(void){
         snprintf(backup,sizeof(backup),"%s.v%d.bak",target,version);
         unsigned char old[65536],copy[65536];
         long n=SaveBackendRead(source,old,sizeof(old)),m=SaveBackendRead(backup,copy,sizeof(copy));
-        CHECK(n>0 && n==m && !memcmp(old,copy,(size_t)n),"migration retains byte-identical original backup");
+        CHECK(n>0 && z==m && !memcmp(before,copy,(size_t)m),"migration retains byte-identical imported hub backup");
         if(version<40)CHECK(blob->commonSkillRanks[0]==0,"missing newer ranks default to zero");
         SaveGame();
         CHECK(g_saveState==1,"migrated progress can be saved in the new format");
-        CHECK(LoadSettings(),"migrated save can be loaded again");
+        CHECK(!LoadSettings() && !g_saveError && SaveTestBlob()->migratedFromV47==(unsigned)version,"migrated hub reopens");
         CHECK(SaveTestBlob()->resIndex==1 && SaveTestBlob()->scale==1,"display choices survive a second round trip");
     }
     CHECK(SaveBackendPreserveVersion("tests/fixtures/saves/does-not-exist.sav",37)!=0,
@@ -869,13 +896,13 @@ static void test_historical_v31_v32_layouts(void){
         snprintf(source,sizeof(source),"tests/fixtures/saves/layout_contract_v%d.sav",version);
         g_saveSlot=0;trainingMode=0;runInProgress=0;currentState=STATE_MAIN_MENU;
         SavePathForSlot(0,0,target,sizeof(target));snprintf(backup,sizeof(backup),"%s.bak",target);remove(backup);
-        CHECK(fixture_copy(source,target),"historical-header layout contract copied");
-        SaveTestClearReadOnly();CHECK(LoadSettings(),"v31 and v32 layouts migrate with a resumable run");
+        CHECK(fixture_hub_copy(source,target),"historical-header hub layout contract copied");
+        SaveTestClearReadOnly();CHECK(!LoadSettings() && !g_saveError && SaveTestBlob()->migratedFromV47==(unsigned)version,"v31 and v32 settled profiles migrate");
         CHECK(SaveTestBlob()->version==SAVE_VERSION,"historical-header layout promotes to current save format");
         CHECK(fabsf(musicVolumeF-.65f)<.001f && SaveTestBlob()->dynamicRes==0 && gameCleared==1,"post-repack presence flags preserve music display and completion settings");
         ContinueRun();
-        CHECK(currentLevel==3 && containerCount==2 && fabsf(containers[0].x-8.5f)<.01f,"v31 container expansion preserves map and container positions");
-        CHECK(fabsf(posX-3.5f)<.01f && fabsf(posY-3.5f)<.01f,"historical map coordinates survive migration");
+        CHECK(SaveTestBlob()->level==3 && SaveTestBlob()->nContainers==2 && fabsf(SaveTestBlob()->cont[0].x-8.5f)<.01f,"v31 container expansion preserves map and container positions");
+        CHECK(fabsf(SaveTestBlob()->posX-3.5f)<.01f && fabsf(SaveTestBlob()->posY-3.5f)<.01f,"historical map coordinates survive migration");
     }
 }
 /* 2.4.6-RC deletion and bounded-diagnostics regressions. */
@@ -972,6 +999,84 @@ static void test_full_chunk_capacity_and_schemas(void) {
     free(bytes);
 }
 
+/* Fixture at the real format limit, not just the maximum directory count. */
+static void test_exact_file_capacity_roundtrip(void) {
+    static SaveBlob blob, loaded;
+    memset(&blob,0,sizeof blob);
+    blob.magic=SAVE_MAGIC;
+    blob.version=SAVE_VERSION;
+    const size_t overhead=sizeof(SaveEnvelope)+SAVE_PAYLOAD_HEAD_SIZE+2*sizeof(SaveChunkDesc);
+    const unsigned extent=(unsigned)(SAVE_MAX_FILE_BYTES-overhead-sizeof blob);
+    const size_t v46=offsetof(SaveBlob,migratedFromV47);
+    unsigned char *extension=calloc(1,extent+sizeof blob-v46);
+    unsigned char *input=malloc(SAVE_MAX_FILE_BYTES), *output=NULL;
+    if (!extension || !input) {
+        CHECK(0,"allocate synthetic max-size envelope");
+        goto done;
+    }
+    extension[0]=0x71;
+    extension[extent/2]=0x3e;
+    extension[extent-1]=0xa2;
+    SaveChunkDesc desc[]={{SC_LEGACY29,1,sizeof blob},{0x7080,9,extent}};
+    const void *parts[]={&blob,extension};
+    int n=SaveContainerPack(desc,parts,2,input+sizeof(SaveEnvelope),
+                            SAVE_MAX_FILE_BYTES-(int)sizeof(SaveEnvelope),NULL);
+    if (n!=(int)(SAVE_MAX_FILE_BYTES-sizeof(SaveEnvelope))) {
+        CHECK(0,"pack synthetic envelope exactly at the save size limit");
+        goto done;
+    }
+    SaveEnvelope h;
+    SaveEnvelopeSeal(&h,input+sizeof h,n,1000);
+    memcpy(input,&h,sizeof h);
+    if (SaveTestDeserialize(input,SAVE_MAX_FILE_BYTES,&loaded)!=2) {
+        CHECK(0,"load v47 fixture exactly at the save size limit");
+        goto done;
+    }
+    loaded.lang=1;
+    n=SaveTestSerialize(&loaded,&output);
+    CHECK(n==(int)SAVE_MAX_FILE_BYTES && output,
+          "rewrite a valid max-size v47 file without charging non-wire padding");
+    if (n==(int)SAVE_MAX_FILE_BYTES && output) {
+        SaveChunkDesc got;
+        const void *body=NULL;
+        CHECK(SaveValidateBytes(output,(size_t)n),"max-size output validates");
+        CHECK(SaveContainerAt(output+sizeof h,n-(int)sizeof h,1,&got,&body) &&
+              got.id==desc[1].id && got.schema==desc[1].schema && got.size==extent &&
+              body && !memcmp(body,extension,extent),"max-size extension survives byte-for-byte");
+        CHECK(SaveTestDeserialize(output,n,&loaded)==2 && loaded.lang==1,
+              "known setting and max-size extension round trip together");
+    }
+
+    /* A shorter previous blob can physically fit, yet legitimately exceed
+       the bound when expanded to v47. Do not truncate its opaque extension. */
+    blob.version=46;
+    desc[0].size=(unsigned)v46;
+    desc[1].size=extent+(unsigned)(sizeof blob-v46);
+    n=SaveContainerPack(desc,parts,2,input+sizeof h,SAVE_MAX_FILE_BYTES-(int)sizeof h,NULL);
+    if (n!=(int)(SAVE_MAX_FILE_BYTES-sizeof h)) {
+        CHECK(0,"pack synthetic previous-version envelope at the save size limit");
+        goto done;
+    }
+    SaveEnvelopeSeal(&h,input+sizeof h,n,1000);
+    memcpy(input,&h,sizeof h);
+    if (SaveTestDeserialize(input,SAVE_MAX_FILE_BYTES,&loaded)!=2) {
+        CHECK(0,"older envelope is valid before v47 expansion");
+        goto done;
+    }
+    loaded.version=SAVE_VERSION;
+    free(output);
+    output=NULL;
+    CHECK(SaveTestSerialize(&loaded,&output)==SAVE_ERR_CAPACITY && !output,
+          "reject true byte growth beyond the size limit");
+
+done:
+    blob.version=SAVE_VERSION;
+    free(output);
+    free(input);
+    free(extension);
+    CHECK(SaveTestDeserialize(&blob,sizeof blob,&loaded)==1,"reset synthetic carry state");
+}
+
 static void test_daily_clear_reward_persists(void) {
     ResetRunModeFlags();
     dailyMode=1; dailySeed=(int)DailySeedToday();
@@ -1059,7 +1164,7 @@ static void test_protected_event_schema_and_retired_story(void) {
     snprintf(archive,sizeof archive,"%s.retired-story.bak",path);
     SaveBlob blob=*SaveTestBlob();
     blob.magic=SAVE_MAGIC;blob.version=SAVE_VERSION;blob.saveSlot=0;blob.hasRun=1;
-    blob.level=7;blob.protocolRunSave.story=7;blob.protocolRunSave.flags=0;
+    blob.level=7;RoleRuntimeCapture(&blob.candidateRun.role);blob.candidateRun.role.floor=7;blob.candidateRun.role.roomSeed=blob.roomSeed;blob.candidateRun.role.role=blob.protocolRunSave.role;blob.protocolRunSave.story=7;blob.protocolRunSave.flags=0;
     blob.bankGoldSave=3210;
     unsigned char *original=NULL;
     int n=SaveTestSerialize(&blob,&original);
@@ -1077,9 +1182,9 @@ static void test_protected_event_schema_and_retired_story(void) {
     char backup[MAX_PATH+16];
     snprintf(backup,sizeof backup,"%s.bak",path);
     CHECK(SaveBackendWrite(backup,original,(size_t)n)==0 &&
-          PlatSetFileTime(backup,PlatFileTime(path)+60)==0,"old story can be the newer backup");
+          PlatDeletePath(path)==0,"a retired story can be recovered when only its backup remains");
     CHECK(!LoadSettings() && SaveRetiredStoryPending() &&
-          !strcmp(SaveRetiredStoryArchiveName(),"canity0.sav.retired-story.bak"),
+          !strcmp(SaveRetiredStoryArchiveName(),"canity-p20-0.sav.retired-story.bak"),
           "backup migration shows the real archive under the primary slot name");
     CHECK(SaveConfirmRetiredStory(),"migrating a backup preserves the current profile");
     free(copy);free(original);
@@ -1128,8 +1233,321 @@ static void test_protected_event_schema_and_retired_story(void) {
     SaveTestClearReadOnly();
 }
 
+static void test_duplicate_chunk_primary_protection(void) {
+    g_saveSlot=0;
+    ResetRunModeFlags();
+    currentState=STATE_MAIN_MENU;
+    SaveTestClearReadOnly();
+    static SaveBlob blob;
+    memset(&blob,0,sizeof blob);
+    blob.magic=SAVE_MAGIC;
+    blob.version=SAVE_VERSION;
+    blob.bankGoldSave=456;
+    blob.bankHistMaxSave=456;
+    unsigned char opaque[]={0x2a,0x4c};
+    SaveChunkDesc chunks[]={{SC_LEGACY29,1,sizeof blob},{0x7081,1,1},{0x7081,1,1}};
+    const void *parts[]={&blob,&opaque[0],&opaque[1]};
+    static unsigned char invalid[sizeof blob+128],valid[sizeof blob+128],onDisk[sizeof invalid];
+    SaveEnvelope h;
+    int n=SaveContainerPack(chunks,parts,3,invalid+sizeof h,sizeof invalid-sizeof h,NULL);
+    int good=SaveContainerPack(chunks,parts,2,valid+sizeof h,sizeof valid-sizeof h,NULL);
+    if (n<=0 || good<=0) { CHECK(0,"pack synthetic duplicate and healthy envelopes"); return; }
+    SaveEnvelopeSeal(&h,invalid+sizeof h,n,1000);
+    memcpy(invalid,&h,sizeof h);
+    SaveEnvelopeSeal(&h,valid+sizeof h,good,900);
+    memcpy(valid,&h,sizeof h);
+    n+=(int)sizeof h;
+    good+=(int)sizeof h;
+
+    char primary[MAX_PATH],backup[MAX_PATH+16];
+    SavePathForSlot(0,0,primary,sizeof primary);
+    snprintf(backup,sizeof backup,"%s.bak",primary);
+    if (SaveBackendWrite(primary,invalid,(size_t)n) || SaveBackendWrite(backup,valid,(size_t)good)) {
+        CHECK(0,"write duplicate primary beside a sound older synthetic backup");
+        return;
+    }
+    const double newest=PlatFileTime(primary)+120.0;
+    CHECK(PlatSetFileTime(primary,newest)==0,"select synthetic duplicate-primary slot");
+    int resumable=LoadSettings();
+    int blocked=!resumable && g_saveSlot==0 && g_saveState==2 && g_saveError==SAVE_ERR_DUP_CHUNK;
+    SaveGame();
+    CHECK(SaveBackendRead(primary,onDisk,sizeof onDisk)==n && !memcmp(onDisk,invalid,(size_t)n),
+          "autosave must not overwrite an ambiguous duplicate primary");
+    CHECK(blocked && g_saveState==2 && g_saveError==SAVE_ERR_DUP_CHUNK,
+          "a good backup must not hide ambiguous chunks in the primary");
+    CHECK(SaveValidateStatus(invalid,(size_t)n)==SAVE_ERR_DUP_CHUNK,
+          "sealed duplicate directory reports a specific error");
+    CHECK(SaveBackendRead(backup,onDisk,sizeof onDisk)==good && !memcmp(onDisk,valid,(size_t)good),
+          "the healthy backup remains intact for recovery");
+
+    /* Ordinary truncation still permits fallback; an ambiguous old sidecar
+       must not block a valid authoritative primary. */
+    CHECK(SaveBackendWrite(primary,"bad",3)==0 && PlatSetFileTime(primary,newest)==0 &&
+          !LoadSettings() && g_saveSlot==0 && !g_saveError && WalletBank()==456,
+          "ordinary damaged primary still falls back to the healthy backup");
+    CHECK(SaveBackendWrite(primary,valid,(size_t)good)==0 &&
+          SaveBackendWrite(backup,invalid,(size_t)n)==0 &&
+          PlatSetFileTime(primary,newest)==0 && PlatSetFileTime(backup,newest+60)==0 &&
+          !LoadSettings() && g_saveSlot==0 && !g_saveError && WalletBank()==456,
+          "explicit recovery restores write access even with an ambiguous stale sidecar");
+    SaveGame();
+    CHECK(g_saveState==1 && !g_saveError &&
+          SaveBackendRead(primary,onDisk,sizeof onDisk)>0,
+          "a recovered profile can be saved normally");
+
+    /* Disk can change after the verified load, e.g. a copy restored by a
+       backup utility. Exercise both progress and settings-only writes. */
+    for (int settingsOnly=0; settingsOnly<2; ++settingsOnly) {
+        CHECK(SaveBackendWrite(primary,invalid,(size_t)n)==0 &&
+              SaveBackendWrite(backup,valid,(size_t)good)==0 &&
+              PlatSetFileTime(primary,newest)==0,"replace the primary while a healthy slot is open");
+        trainingMode=settingsOnly;
+        SaveGame();
+        trainingMode=0;
+        CHECK(SaveBackendRead(primary,onDisk,sizeof onDisk)==n && !memcmp(onDisk,invalid,(size_t)n),
+              "an on-disk duplicate primary discovered during save stays intact");
+        CHECK(g_saveState==2 && g_saveError==SAVE_ERR_DUP_CHUNK &&
+              SaveBackendRead(backup,onDisk,sizeof onDisk)==good && !memcmp(onDisk,valid,(size_t)good),
+              "both write paths retain the duplicate diagnosis and recovery backup");
+        CHECK(!LoadSettings() && g_saveSlot==0 && g_saveError==SAVE_ERR_DUP_CHUNK,
+              "reopening still protects the ambiguous source");
+        CHECK(SaveBackendWrite(primary,valid,(size_t)good)==0 &&
+              PlatSetFileTime(primary,newest)==0 && !LoadSettings() &&
+              g_saveSlot==0 && !g_saveError && WalletBank()==456,
+              "explicit replacement with the known-good backup clears protection");
+    }
+
+    char other[MAX_PATH];
+    SavePathForSlot(0,2,other,sizeof other);
+    snprintf(backup,sizeof backup,"%s.bak",other);
+    const int empty=PlatPathExists(other)==0 && PlatPathExists(backup)==0;
+    CHECK(empty,"isolated slot for orphaned backup starts empty");
+    if (empty) {
+        CHECK(SaveBackendWrite(backup,invalid,(size_t)n)==0,"write only an ambiguous synthetic sidecar");
+        const int switched=SaveSelectSlot(2);
+        CHECK(!switched && g_saveSlot==0 && PlatPathExists(other)==0 &&
+              SaveBackendRead(backup,onDisk,sizeof onDisk)==n && !memcmp(onDisk,invalid,(size_t)n),
+              "switching slots cannot treat an orphaned duplicate backup as a new profile");
+        CHECK(PlatDeletePath(backup)==0,"remove the synthetic orphaned backup");
+        if (switched) SaveSelectSlot(0);
+    }
+}
+
+static void test_p30_profile_preservation(void) {
+    /* The synthetic profiles never leave the isolated runtime suite directory. */
+    char a[MAX_PATH],b[MAX_PATH],bak[MAX_PATH+16];static SaveBlob profile;
+    static unsigned char before[sizeof profile+1024],after[sizeof before];
+    g_saveSlot=0;ResetRunModeFlags();currentState=STATE_MAIN_MENU;
+    SaveTestClearReadOnly();SavePathForSlot(0,0,a,sizeof a);SavePathForSlot(0,2,b,sizeof b);
+    memset(&profile,0,sizeof profile);profile.magic=SAVE_MAGIC;profile.version=SAVE_VERSION;
+    profile.saveSlot=0;profile.bankGoldSave=profile.bankHistMaxSave=701;
+    unsigned char *wire=NULL;int na=SaveTestSerialize(&profile,&wire);
+    if(na<=0 || (size_t)na>sizeof before || SaveBackendWrite(a,wire,(size_t)na)){CHECK(0,"P30 create slot 0");free(wire);return;}
+    memcpy(before,wire,(size_t)na);free(wire);wire=NULL;
+    profile.bankGoldSave=profile.bankHistMaxSave=930;
+    int nb=SaveTestSerialize(&profile,&wire);
+    if(nb<=0 || (size_t)nb>sizeof before || SaveBackendWrite(b,wire,(size_t)nb)){CHECK(0,"P30 restore separately archived profile into slot 2");free(wire);return;}
+    free(wire);
+    const double newest=PlatFileTime(b)+7200;CHECK(PlatSetFileTime(b,newest)==0,"P30 select restored profile by file timestamp");
+    int pending=LoadSettings();
+    CHECK(!pending && !g_saveError && WalletBank()==930 && g_saveSlot==2 && SaveTestBlob()->saveSlot==2,
+          "P30 restored profile in slot 2 cannot switch the active destination to slot 0");
+    SaveGame();
+    CHECK(g_saveState==1 && SaveBackendRead(a,after,sizeof after)==na && !memcmp(before,after,(size_t)na),
+          "P30 autosave after a restore cannot replace a different slot's primary");
+
+#ifndef CANITY_WEB
+    /* A backup reader may hold .bak open; losing the only prior primary while
+       reporting success is not equivalent to a completed rotation. */
+    g_saveSlot=0;SaveTestClearReadOnly();CHECK(SaveBackendWrite(a,before,(size_t)na)==0,"P30 set up locked-backup primary");
+    snprintf(bak,sizeof bak,"%s.bak",a);CHECK(SaveBackendWrite(bak,before,(size_t)na)==0,"P30 set up backup");
+    CHECK(PlatDeletePath(b)==0,"P30 finish alternate synthetic slot");
+    CHECK(PlatSetFileTime(a,newest+60)==0,"P30 select backup-lock source");
+    LoadSettings();
+    HANDLE held=CreateFileA(bak,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+    CHECK(held!=INVALID_HANDLE_VALUE,"P30 take a real shared Windows read handle on .bak");
+    if(held!=INVALID_HANDLE_VALUE){
+        WalletAddBank(12);SaveGame();
+        CHECK(g_saveState==2 && SaveBackendRead(a,after,sizeof after)==na && !memcmp(before,after,(size_t)na),
+              "P30 failed backup rotation reports failure and preserves the existing primary");
+        CloseHandle(held);SaveGame();
+        CHECK(g_saveState==1 && SaveBackendRead(bak,after,sizeof after)==na && !memcmp(before,after,(size_t)na),
+              "P30 retry after the backup is released preserves the previous primary bytes");
+    }
+#else
+    (void)bak;
+#endif
+}
+
+
+static void test_selected_profile_updates_display(void){
+#ifndef CANITY_WEB
+    char alternate[MAX_PATH],backup[MAX_PATH+16];
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;SaveTestClearReadOnly();g_saveSlot=0;
+    resIndex=0;isFullscreen=0;renderScaleIndex=0;fovIndex=2;
+    SaveGame();CHECK(g_saveState==1,"save primary with full render scale");
+    SavePathForSlot(0,2,alternate,sizeof alternate);snprintf(backup,sizeof backup,"%s.bak",alternate);
+    CHECK(PlatPathExists(alternate)==0 && PlatDeletePath(backup)>=0,"discard prior fixture's shadow in isolated slot");
+    CHECK(SaveSelectSlot(2),"prepare second profile through slot API");
+    resIndex=0;isFullscreen=0;renderScaleIndex=1;fovIndex=3;SaveGame();
+    CHECK(g_saveState==1 && SaveSelectSlot(0),"save alternate and return to primary");
+    winW=800;winH=600;dirX=1;dirY=0;
+    InitPixels();ApplyFov();const float oldPlane=planeY;
+    CHECK(renderW==800 && renderH==600 && renderScaleIndex==0,"primary profile has active 100 percent");
+    int row=-1;
+    for(int i=0;i<SETTING_COUNT;i++)if(settings[i].value==&g_saveSlot){row=i;break;}
+    CHECK(row>=0,"find actual Profile Slot row");
+    currentState=STATE_SETTINGS;ApplySetting(row,2);
+    CHECK(g_saveSlot==2 && renderScaleIndex==1 && fovIndex==3,"Settings applies target values");
+    CHECK(renderW==600 && renderH==450,"changing profiles immediately rebuilds the active framebuffer");
+    CHECK(fabsf(planeY-oldPlane)>0.01f,"changing profiles immediately rebuilds camera projection");
+    ApplySetting(row,0);
+    CHECK(g_saveSlot==0 && renderW==800 && renderH==600 && fabsf(planeY-oldPlane)<0.001f,
+          "switching back restores active framebuffer and projection");
+    currentState=STATE_MAIN_MENU;
+    CHECK(PlatDeletePath(alternate)==0 && PlatDeletePath(backup)>=0,"clear temporary test profile");
+#endif
+}
+
+
+static void test_selected_profile_survives_plain_close(void){
+#ifndef CANITY_WEB
+    char chosen[MAX_PATH],other[MAX_PATH],backup[MAX_PATH+16],choice[MAX_PATH+24];
+    static unsigned char before[65536],after[65536];
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;SaveTestClearReadOnly();g_saveSlot=0;
+    SavePathForSlot(0,0,chosen,sizeof chosen);SavePathForSlot(0,2,other,sizeof other);
+    snprintf(backup,sizeof backup,"%s.bak",other);snprintf(choice,sizeof choice,"%s.selected-slot",chosen);
+    CHECK(PlatPathExists(other)==0 && PlatDeletePath(backup)>=0,"older profile fixture has a spare isolated slot");
+    WalletAddBank(30);SaveGame();const int expected=WalletBank();
+    CHECK(g_saveState==1 && SaveSelectSlot(2),"set up second profile through normal save/select");
+    WalletAddBank(expected+73);SaveGame();
+    CHECK(g_saveState==1 && PlatSetFileTime(chosen,PlatFileTime(other)-20)==0,
+          "target existing profile starts older than the outgoing profile");
+    long bytes=SaveBackendRead(chosen,before,sizeof before);
+    CHECK(bytes>0,"read the ordinary target profile before selecting it");
+    int row=-1;
+    for(int i=0;i<SETTING_COUNT;i++)if(settings[i].value==&g_saveSlot){row=i;break;}
+    CHECK(row>=0,"locate Profile Slot in Settings");currentState=STATE_SETTINGS;ApplySetting(row,0);
+    CHECK(g_saveSlot==0 && WalletBank()==expected,"the requested selection takes effect in session");
+    CHECK(SaveBackendRead(chosen,after,sizeof after)==bytes && !memcmp(before,after,(size_t)bytes),
+          "persisting the preference does not rewrite the selected profile's bytes");
+    /* Native shutdown from settings does not run another SaveGame. Cold
+       loading must honor the selection, not the previous slot just flushed. */
+    currentState=STATE_MAIN_MENU;g_saveSlot=0;LoadSettings();
+    CHECK(g_saveSlot==0 && !g_saveError && WalletBank()==expected,
+          "explicit selection survives closing the window before any other save");
+    CHECK(PlatSetFileTime(other,PlatFileTime(chosen)+3600)==0,"simulate intentionally restoring a newer archive");
+    g_saveSlot=0;LoadSettings();CHECK(g_saveSlot==2,"newer externally restored profiles remain discoverable");
+    CHECK(SaveBackendWrite(choice,"bad",3)==0 && PlatSetFileTime(choice,PlatFileTime(other)+60)==0,
+          "make the preference unreadable while leaving genuine profiles valid");
+    g_saveSlot=0;LoadSettings();CHECK(g_saveSlot==2,"invalid preference cannot affect fallback or hide a healthy save");
+    HANDLE locked=CreateFileA(choice,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+    CHECK(locked!=INVALID_HANDLE_VALUE,"ordinary backup has preference record open");
+    const int selected=SaveSelectSlot(0);CloseHandle(locked);
+    CHECK(selected && g_saveSlot==0,"unwritable optional preference never blocks an otherwise valid in-session switch");
+    CHECK(SaveSelectSlot(2) && SaveSelectSlot(0),"restore primary fixture after releasing preference lock");
+    CHECK(PlatDeletePath(other)==0 && PlatDeletePath(backup)>=0 && PlatDeletePath(choice)>=0,
+          "remove isolated alternate and preference fixture");
+#endif
+}
+
+
+static void test_recovery_error_stays_in_its_slot(void) {
+#ifndef CANITY_WEB
+    char active[MAX_PATH],blocked[MAX_PATH],journal[MAX_PATH+32];
+    static unsigned char before[65536],after[65536];
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;SaveTestClearReadOnly();g_saveSlot=0;
+    SavePathForSlot(0,0,active,sizeof active);SavePathForSlot(0,2,blocked,sizeof blocked);
+    char prior[MAX_PATH+16];snprintf(prior,sizeof prior,"%s.bak",blocked);
+    CHECK(PlatPathExists(blocked)==0 && PlatDeletePath(prior)>=0,"journal isolation fixture clears the prior test shadow");
+    CHECK(SaveSelectSlot(2),"journal fixture selects secondary slot");
+    WalletAddBank(245);SaveGame();CHECK(g_saveState==1,"create genuine secondary profile");
+    CHECK(SaveSelectSlot(0),"return to normal primary slot");
+    StartFreshTestRun();SaveGame();ResetRunModeFlags();currentState=STATE_MAIN_MENU;
+    CHECK(g_saveState==1 && SaveHasPendingRun(),"healthy slot zero has saved run");
+    const double activeTime=PlatFileTime(active),otherTime=PlatFileTime(blocked);
+    CHECK(PlatSetFileTime(active,otherTime+20)==0,"healthy slot would win automatic selection");
+    const long n=SaveBackendRead(active,before,sizeof before);
+    CHECK(n>0 && SaveValidateBytes(before,(size_t)n),"healthy source is a valid authored save");
+    HANDLE held=CreateFileA(blocked,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+    CHECK(held!=INVALID_HANDLE_VALUE,"hold secondary profile with ordinary backup-reader sharing");
+    CHECK(SaveBackendDeleteSlot(2)==ERROR_SHARING_VIOLATION,"real delete leaves prepared recovery journal");
+    CloseHandle(held);
+    snprintf(journal,sizeof journal,"%s.delete-journal",blocked);
+    held=CreateFileA(journal,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+    CHECK(held!=INVALID_HANDLE_VALUE,"hold the genuine sidecar while backup software reads");
+    SaveBackendSyncAll();
+    const int startupError=g_saveState==2 ? g_saveError : 0;
+    const int loaded=LoadSettings();
+    CloseHandle(held);
+    CHECK(loaded && g_saveSlot==0 && !g_saveError && !startupError && SaveHasPendingRun(),
+          "secondary journal failure never prevents loading an independent healthy run");
+    CHECK(SaveBackendRead(active,after,sizeof after)==n && !memcmp(before,after,(size_t)n),
+          "isolated recovery cannot change healthy player bytes");
+    held=CreateFileA(journal,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+    CHECK(held!=INVALID_HANDLE_VALUE,"pin the secondary journal again");
+    CHECK(!SaveSelectSlot(2) && g_saveSlot==0,"the affected slot itself remains unavailable and cannot replace the current slot");
+    CloseHandle(held);
+    const int retry=SaveBackendRecoverDelete(2);
+    const int switched=retry==0 ? SaveSelectSlot(2) : 0;
+    if(retry || !switched || WalletBank()!=245)fprintf(stderr,"P35 recovery diagnostics ret=%d selected=%d bank=%d state=%d error=%d pending=%d\n",retry,switched,WalletBank(),g_saveState,g_saveError,SaveHasPendingRun());
+    CHECK(!retry && switched && WalletBank()==245,
+          "closed handle lets the genuine secondary profile recover and switch normally");
+    CHECK(SaveSelectSlot(0),"restore test slot");
+    CHECK(PlatSetFileTime(active,activeTime)==0 && PlatDeletePath(blocked)==0,"reset test-only primary and time");
+    CHECK(PlatDeletePath(prior)>=0,"reset test-only secondary backup");
+#endif
+}
+
+
+#include "plan20_ledger.h"
+static void test_hub_purchase_requires_durable_save(void){
+#ifndef CANITY_WEB
+    char path[MAX_PATH];
+    static unsigned char before[65536],after[65536];
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;SaveTestClearReadOnly();g_saveSlot=0;
+    clear_meta();StartFreshTestRun();SaveGame();ResetRunModeFlags();currentState=STATE_HUB;
+    WalletAddBank(20000);SaveGame();
+    CHECK(g_saveState==1 && SaveHasPendingRun(),"prepare affordable native hub profile with a valid pending run");
+    static SaveBlob saved;memcpy(&saved,SaveTestBlob(),sizeof saved);
+    SkillInitOnce();hubSelection=-1;
+    for(int i=0;i<SKILL_COUNT;i++)if(SkillCanBuy(i)){hubSelection=i;break;}
+    CHECK(hubSelection>=0,"choose an available normal skill");
+    const int bank=WalletBank(),rank=skillRank[hubSelection],keystone=activeKeystone;
+    P20LedgerState oldLedger,afterLedger;EconomyLedgerBegin(bank);EconomyStateExport(&oldLedger);
+    EconomyReceiptSet(1,bank,12,3,25);
+    SavePathForSlot(0,0,path,sizeof path);
+    const long n=SaveBackendRead(path,before,sizeof before);
+    CHECK(n>0,"capture exact committed profile bytes");
+    HANDLE held=CreateFileA(path,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+    CHECK(held!=INVALID_HANDLE_VALUE,"ordinary backup reads the active save");
+    ActivateHubRow();CloseHandle(held);
+    CHECK(g_saveState==2 && g_saveError && WalletBank()==bank && skillRank[hubSelection]==rank && activeKeystone==keystone,
+          "failed disk write cannot grant a hub purchase or charge gold");
+    CHECK(currentState==STATE_HUB && g_saveSlot==0 && SaveHasPendingRun() &&
+          !memcmp(&saved,SaveTestBlob(),sizeof saved),
+          "failure preserves the pending run, exact in-memory save blob, slot, and hub state");
+    EconomyStateExport(&afterLedger);int start=0,base=0,seal=0,rate=0;
+    CHECK(afterLedger.bankSpent==oldLedger.bankSpent && afterLedger.countersSaturated==oldLedger.countersSaturated &&
+          EconomyReceiptGet(&start,&base,&seal,&rate) && start==bank && base==12 && seal==3 && rate==25,
+          "failed skill purchase also restores all affected accounting and receipt data");
+    CHECK(SaveBackendRead(path,after,sizeof after)==n && !memcmp(before,after,(size_t)n),
+          "already saved profile remains byte-identical after failure");
+    ActivateHubRow();CHECK(g_saveState==1 && WalletBank()<bank && skillRank[hubSelection]==rank+1,
+          "the same purchase works once after the lock clears");
+    currentState=STATE_MAIN_MENU;LoadSettings();
+    CHECK(skillRank[hubSelection]==rank+1 && WalletBank()<bank && SaveHasPendingRun() &&
+          SaveTestBlob()->level==saved.level && SaveTestBlob()->posX==saved.posX && SaveTestBlob()->posY==saved.posY,
+          "the successful retry is durable across cold load without rewriting pending run progress");
+#endif
+}
+
+
+void TestSuite_candidate_save(void);
 void TestSuite_save(void) {
+    TestSuite_candidate_save();
     test_full_chunk_capacity_and_schemas();
+    test_exact_file_capacity_roundtrip();
     test_rc246_delete_results();
     test_rc246_log_bound();
     test_historical_v31_v32_layouts();
@@ -1152,6 +1570,12 @@ void TestSuite_save(void) {
     test_daily_clear_reward_persists();
     test_role_reward_persists_once();
     test_protected_event_schema_and_retired_story();
+    test_duplicate_chunk_primary_protection();
+    test_p30_profile_preservation();
+    test_selected_profile_updates_display();
+    test_selected_profile_survives_plain_close();
+    test_recovery_error_stays_in_its_slot();
+    test_hub_purchase_requires_durable_save();
     test_save_unknown_chunk_roundtrip();
     test_save_backend_errors();
 }

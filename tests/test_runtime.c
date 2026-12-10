@@ -1030,37 +1030,160 @@ static void test_cloud_decide_length(void) {
 
 
 
-int main(int argc,char** argv) {
-    CHECK(getenv("CANITY_DATA_DIR")!=NULL,"tests require isolated save directory");
-    srand(1234);InitAchievements();InitPixels();
-    if(argc==3 && !strcmp(argv[1],"--suite")){
-        const char* name=argv[2];
-        if(!strcmp(name,"base")){test_cloud_decide_length();test_sound_event_center();test_audio_pan_math();}
-        else if(!strcmp(name,"evolution"))TestSuite_evolution();
-        else if(!strcmp(name,"events"))TestSuite_events();
-        else if(!strcmp(name,"phase"))TestSuite_phase();
-        else if(!strcmp(name,"hatch"))TestSuite_hatch();
-        else if(!strcmp(name,"collapse"))TestSuite_collapse();
-        else if(!strcmp(name,"throwing"))TestSuite_throwing();
-        else if(!strcmp(name,"core"))TestSuite_core();
-        else if(!strcmp(name,"ui"))TestSuite_ui();
-        else if(!strcmp(name,"localization"))TestSuite_localization();
-        else if(!strcmp(name,"update"))TestSuite_update();
-        else if(!strcmp(name,"progress"))TestSuite_progress();
-        else if(!strcmp(name,"actors"))TestSuite_actors();
-        else if(!strcmp(name,"world"))TestSuite_world();
-        else if(!strcmp(name,"warden"))TestSuite_warden();
-        else if(!strcmp(name,"map_rooms"))TestSuite_map_rooms();
-        else if(!strcmp(name,"rooms"))TestSuite_rooms();
-        else if(!strcmp(name,"save"))TestSuite_save();
-        else if(!strcmp(name,"delivery"))TestSuite_delivery();
-        else if(!strcmp(name,"existing_save"))TestSuite_existing_save();
-        else if(!strcmp(name,"legacy_fixtures"))TestSuite_legacy_fixtures();
-        else {fprintf(stderr,"Unknown runtime suite: %s\n",name);return 2;}
-        printf("CANITY runtime suite %s: PASS (%d checks)\n",name,checks);return 0;
+static void TestSuite_base(void) {
+    test_cloud_decide_length();
+    test_sound_event_center();
+    test_audio_pan_math();
+}
+
+typedef struct {
+    const char *name;
+    void (*run)(void);
+    int explicitFixture;
+} RuntimeSuite;
+
+static const RuntimeSuite kSuites[] = {
+    {"base", TestSuite_base, 0},
+    {"evolution", TestSuite_evolution, 0},
+    {"events", TestSuite_events, 0},
+    {"phase", TestSuite_phase, 0},
+    {"hatch", TestSuite_hatch, 0},
+    {"collapse", TestSuite_collapse, 0},
+    {"throwing", TestSuite_throwing, 0},
+    {"core", TestSuite_core, 0},
+    {"ui", TestSuite_ui, 0},
+    {"localization", TestSuite_localization, 0},
+    {"update", TestSuite_update, 0},
+    {"progress", TestSuite_progress, 0},
+    {"actors", TestSuite_actors, 0},
+    {"world", TestSuite_world, 0},
+    {"warden", TestSuite_warden, 0},
+    {"map_rooms", TestSuite_map_rooms, 0},
+    {"rooms", TestSuite_rooms, 0},
+    {"save", TestSuite_save, 0},
+    {"delivery", TestSuite_delivery, 0},
+    {"existing_save", TestSuite_existing_save, 1},
+    {"legacy_fixtures", TestSuite_legacy_fixtures, 1}
+};
+#define RUNTIME_SUITE_COUNT (sizeof(kSuites) / sizeof(kSuites[0]))
+
+#if defined(_WIN32) && !defined(CANITY_WEB)
+static int RuntimeSuiteError(const char *suite, const char *action, DWORD code) {
+    fprintf(stderr, "CANITY runtime %s: FAIL (%s, Windows code %lu)\n",
+            suite, action, (unsigned long)code);
+    return 0;
+}
+
+static int RunIsolatedSuite(const char *exe, const char *runDir, const char *name) {
+    char dir[MAX_PATH], childExe[MAX_PATH], command[MAX_PATH + 64];
+    STARTUPINFOA startup = {0};
+    PROCESS_INFORMATION child = {0};
+    DWORD code = 0, waitStatus;
+    int ok = 0, safeToRemove = 1;
+    int n = snprintf(dir, sizeof dir, "%s\\%s", runDir, name);
+    /* Leave room for the longest save/backup artifact formed by a suite. */
+    if (n < 0 || n >= MAX_PATH - 64)
+        return RuntimeSuiteError(name, "profile path too long", ERROR_INSUFFICIENT_BUFFER);
+    if (!CreateDirectoryA(dir, NULL))
+        return RuntimeSuiteError(name, "cannot create fresh suite profile", GetLastError());
+    memcpy(childExe, dir, (size_t)n);
+    memcpy(childExe + n, "\\runtime.exe", sizeof "\\runtime.exe");
+    /* update exercises save fallback to the executable's directory. Copy the
+       executable into the new profile so even that fallback cannot touch the
+       original executable's directory or another suite's saves. */
+    if (!CopyFileA(exe, childExe, TRUE))
+        return RuntimeSuiteError(name, "cannot copy suite executable", GetLastError());
+    if (!SetEnvironmentVariableA("CANITY_DATA_DIR", dir) ||
+        !SetEnvironmentVariableA("CANITY_DATA_DIR_AUTO", "0") ||
+        !SetEnvironmentVariableA("APPDATA", dir) ||
+        !SetEnvironmentVariableA("LOCALAPPDATA", dir) ||
+        !SetEnvironmentVariableA("TEMP", dir) || !SetEnvironmentVariableA("TMP", dir)) {
+        RuntimeSuiteError(name, "cannot set isolated environment", GetLastError());
+    } else {
+        startup.cb = sizeof startup;
+        snprintf(command, sizeof command, "\"%s\" --suite %s", childExe, name);
+        if (!CreateProcessA(childExe, command, NULL, NULL, TRUE, 0, NULL, NULL, &startup, &child)) {
+            RuntimeSuiteError(name, "cannot start suite", GetLastError());
+        } else {
+            CloseHandle(child.hThread);
+            waitStatus = WaitForSingleObject(child.hProcess, 180000);
+            if (waitStatus == WAIT_OBJECT_0) {
+                if (!GetExitCodeProcess(child.hProcess, &code))
+                    RuntimeSuiteError(name, "cannot read suite exit status", GetLastError());
+                else if (code != 0)
+                    fprintf(stderr, "CANITY runtime %s: FAIL (child exit %lu)\n",
+                            name, (unsigned long)code);
+                else
+                    ok = 1;
+            } else {
+                RuntimeSuiteError(name, waitStatus == WAIT_TIMEOUT ? "suite timed out" : "wait failed",
+                                  waitStatus == WAIT_TIMEOUT ? ERROR_TIMEOUT : GetLastError());
+                if (!TerminateProcess(child.hProcess, 1) ||
+                    WaitForSingleObject(child.hProcess, 5000) != WAIT_OBJECT_0)
+                    safeToRemove = 0;
+            }
+            CloseHandle(child.hProcess);
+        }
     }
-    test_cloud_decide_length();test_sound_event_center();test_audio_pan_math();
-    TestSuite_evolution();TestSuite_events();TestSuite_phase();TestSuite_hatch();TestSuite_collapse();TestSuite_throwing();
-    TestSuite_core();TestSuite_ui();TestSuite_localization();TestSuite_update();TestSuite_progress();TestSuite_actors();TestSuite_world();TestSuite_warden();TestSuite_map_rooms();TestSuite_rooms();TestSuite_save();TestSuite_delivery();
-    printf("CANITY runtime integration: PASS (%d checks)\n",checks);return 0;
+    /* Only the executable we just created is removed. Keep test outputs. */
+    if (safeToRemove && !DeleteFileA(childExe))
+        fprintf(stderr, "CANITY runtime %s: could not remove its test executable copy\n", name);
+    return ok;
+}
+
+static int RunIsolatedSuites(const char *root) {
+    char exe[MAX_PATH], parent[MAX_PATH], runDir[MAX_PATH];
+    DWORD n = GetModuleFileNameA(NULL, exe, MAX_PATH);
+    int passed = 0, failed = 0;
+
+    if (n == 0 || n >= MAX_PATH)
+        return !RuntimeSuiteError("integration", "cannot resolve test executable", GetLastError());
+    n = GetFullPathNameA(root, MAX_PATH, parent, NULL);
+    if (n == 0 || n >= MAX_PATH - 96)
+        return !RuntimeSuiteError("integration", "invalid or overlong profile root",
+                                  n == 0 ? GetLastError() : ERROR_INSUFFICIENT_BUFFER);
+    n = (DWORD)snprintf(runDir, sizeof runDir, "%s\\runtime-%08lx-%08lx",
+                        parent, (unsigned long)GetCurrentProcessId(),
+                        (unsigned long)GetTickCount());
+    if (n >= MAX_PATH || !CreateDirectoryA(runDir, NULL))
+        return !RuntimeSuiteError("integration", "cannot create fresh run directory", GetLastError());
+    printf("CANITY runtime isolated profiles: %s\n", runDir);
+    fflush(stdout);
+    for (size_t i = 0; i < RUNTIME_SUITE_COUNT; i++) {
+        if (kSuites[i].explicitFixture) continue;
+        if (RunIsolatedSuite(exe, runDir, kSuites[i].name)) ++passed;
+        else ++failed;
+    }
+    printf("CANITY runtime integration: %s (%d passed, %d failed; separate processes)\n",
+           failed ? "FAIL" : "PASS", passed, failed);
+    return failed ? 1 : 0;
+}
+#endif
+
+int main(int argc,char** argv) {
+    const char *dataDir = getenv("CANITY_DATA_DIR");
+    CHECK(dataDir && *dataDir, "tests require isolated save directory");
+    if (argc == 1) {
+#if defined(_WIN32) && !defined(CANITY_WEB)
+        return RunIsolatedSuites(dataDir);
+#else
+        fprintf(stderr, "Run each runtime domain separately with --suite <name>.\n");
+        return 2;
+#endif
+    }
+    if (argc != 3 || strcmp(argv[1], "--suite")) {
+        fprintf(stderr, "Usage: test_runtime [--suite <name>]\n");
+        return 2;
+    }
+    for (size_t i = 0; i < RUNTIME_SUITE_COUNT; i++) {
+        if (strcmp(argv[2], kSuites[i].name)) continue;
+        srand(1234);
+        InitAchievements();
+        InitPixels();
+        kSuites[i].run();
+        printf("CANITY runtime suite %s: PASS (%d checks)\n", kSuites[i].name, checks);
+        return 0;
+    }
+    fprintf(stderr, "Unknown runtime suite: %s\n", argv[2]);
+    return 2;
 }

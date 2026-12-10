@@ -12,6 +12,10 @@
 #include "map_rooms.h"
 #include "hatch.h"
 #include "relics.h"
+#include "role_runtime_save.h"
+#include "daily_candidate.h"
+#include "balance_prototype_save.h"
+#include "plan20_ledger.h"
 
 #define SAVE_MAGIC 0x43414E32u   /* "CAN2" */
 /* 存档**格式**版本。v5 在末尾追加了 HUD 详细度 / QTE 提示两个字段。
@@ -22,7 +26,7 @@
 /* v28: 末尾追加 Dynamic Res + 通关记录；v25/v26/v27 都按前缀迁移。
    v27 及更早的存档没有这两个字段，读档时按文件长度取默认值。 */
 /* v38 appends isolated mimic knowledge; all v37 field offsets stay unchanged. */
-#define SAVE_VERSION 46   /* v37: 末尾追加 ghostSkillRanks[4]（幽灵流派 4 个节点） */   /* v36（2026-11-08）：末尾追加 difficultyPlus1
+#define SAVE_VERSION 47   /* v37: 末尾追加 ghostSkillRanks[4]（幽灵流派 4 个节点） */   /* v36（2026-11-08）：末尾追加 difficultyPlus1
                            *   （0 = 老档 → 按标准难度；1/2/3 = 轻松/标准/硬核）
                            * v35：末尾追加 rngVersion（v34 及更早按旧 rand 序列重放）
                            * v34：末尾追加投掷物/信标/爆脸怪计数（v33 短档仍然可读） */
@@ -34,10 +38,13 @@
 int SaveAwardTrainingGraduation(void);
 
 int SaveAwardDailyClear(void);
+/* Commit only a completed-run bank achievement; negative means no committed award. */
+int SaveAwardSettlementBankAchievement(int idx);
 #endif
 
 /* 存档结果（UI 要显示）：0 = 还没试过，1 = 写成功，2 = 一个位置都写不进去。
    失败时 g_saveError 是 exe 目录那次的 Win32 错误码。 */
+int SaveUsesPreviewProfile(void);
 extern int  g_saveState;
 extern int  g_saveError;
 extern int  g_saveSlot;      /* v2.0：当前存档槽 0..2 */
@@ -47,20 +54,7 @@ extern char g_savePath[MAX_PATH];
  * 2026-11-06（v2.4-alpha R9）：**存档序列化错误码**
  * 负数，和 SaveBackendWrite 返回的 Win32 正数错误码区分开。
  * ================================================================ */
-#define SAVE_ERR_CAPACITY   (-1)   /* 容量不足（含块数超限） */
-#define SAVE_ERR_DUP_CHUNK  (-2)   /* 块表出现重复 ID → 拒绝改写 */
-#define SAVE_ERR_PAYLOAD    (-3)   /* 信封/块表/校验和损坏 */
-#define SAVE_ERR_CLOUD_CONFLICT (-4) /* Both snapshots preserved; user choice required. */
-#define SAVE_ERR_CLOUD_SYNC (-5)     /* Cloud transport/validation failure. */
-#define SAVE_ERR_CLOUD_BACKUP (-6)   /* Local snapshot could not be preserved. */
-#define SAVE_ERR_FUTURE_BLOB (-12) /* SaveBlob requires a newer game. */
-#define SAVE_ERR_SCHEMA     (-9)   /* An extension needs a newer version. */
-#define SAVE_ERR_RETIRED_STORY (-11) /* Legacy playthrough is awaiting a safe migration. */
-#define SAVE_ERR_EVENT      (-10)  /* An event extension payload is invalid. */
-#define SAVE_ERR_DELETE_CONFLICT (-8) /* Existing target differs from journal; keep both. */
-#define SAVE_ERR_DELETE_TXN (-7) /* Incomplete/corrupt delete journal; original snapshots retained. */
-#define SAVE_MAX_FILE_BYTES (16u * 1024u * 1024u)
-#define SAVE_MAX_CHUNKS 64
+#include "save_status.h"
 
 
 
@@ -80,6 +74,8 @@ int SaveChunkSchemaSupported(unsigned short id,unsigned short schema);
 /* Immutable, verified snapshots. Existing different bytes are never replaced. */
 int SaveBackendKeepSnapshot(const char* base, const char* kind, const void* data,
                              size_t length, char* savedPath, size_t pathCapacity);
+int SaveBackendReadSlotChoice(double *stamp);
+int SaveBackendWriteSlotChoice(int slot);
 int SaveBackendRecoverDelete(int slot);
 int SaveBackendDeleteSlot(int slot);
 int SaveBackendCloudBlocked(int slot);
@@ -356,6 +352,16 @@ typedef struct {
     int pitchLook;
     ProtocolRun protocolRunSave;
     ProtocolProfile protocolProfileSave;
+    /* The aligned v47 trailer begins after the EXACT v46 struct, including padding. */
+    uint64_t migratedFromV47;
+    int fuseRefundV47;
+    struct {
+        RoleRuntimeWire role;
+        DailyCandidateWire daily;
+        PrototypeWire trial;
+        P20LedgerState ledger;
+        float ghost[4];
+    } candidateRun;
 } SaveBlob;
 
 /* ==================================================================
@@ -397,6 +403,7 @@ void DeleteSave(void);
 
 int SaveAwardTrainingGraduation(void);
 int SaveUnlockRole(int role);
+int SaveHubSkills(void);
 /* 2026-11-16：存档诊断（只读记录，写入 canity_save.log）。 */
 void SaveDiag(const char* fmt, ...);
 /* Actual diagnostics destination, or empty when no writable sink was found. */

@@ -56,8 +56,9 @@ float GoldSpeedMul(void);          /* 恒为 1.0，保留给旧调用点 */
 
 /* 钱袋（v7） */
 
-extern int   moneyDropOpen;        /* 滑条是否展开 */
-extern int   moneyDropPct;         /* 10~100，每档 10 */
+/* Read-only HUD view of the pending drop; zero percent means closed. */
+typedef struct { int percent, amount; } MoneyDropPreview;
+MoneyDropPreview MoneyGetDropPreview(void);
 float MoneyBagX(int i);
 float MoneyBagY(int i);
 float MoneyBagLife(int i);

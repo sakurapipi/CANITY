@@ -1,4 +1,6 @@
 #include "event_runtime.h"
+#include "plan20_ledger.h"
+#include "plan20_prototypes.h"
 #include "events.h"
 #include "protocol.h"
 #include "monster_evolution.h"
@@ -6,6 +8,7 @@
 #include "threat_tier.h"
 #include "tactical_tools.h"
 /* Orchestration ownership split; stage ordering remains in the entry point. */
+#include "daily_candidate.h"
 #include "common.h"
 #include "echo_marks.h"
 #include "run_economy.h"
@@ -148,17 +151,17 @@ static void UpdateSmokeBlindness(void) {
 
 /* Private update stages: return 0 to stop the current tick. */
 static int UpdatePreflight(float dt) {
+    const int fullMapPaused = currentState == STATE_PLAYING && isMapOpen && mapFullScreen;
 
     if(calibActive && (currentState==STATE_PLAYING || currentState==STATE_SAFEHOUSE)){
         CalibTick(dt);CalibHandleInput(0);return 0;
     }
     if(currentState==STATE_SAFEHOUSE){ShopTickCooldown(dt);CalibTick(dt);if(pickupMsgTimer>0)pickupMsgTimer=fmaxf(0,pickupMsgTimer-dt);}
     if(calibActive && currentState==STATE_SAFEHOUSE)return 0;
-    TickFrameBegin();   /* 第 4 轮：每帧复位 tick 顺序守卫 */
     {  playerMoveSpeedNow = 0.0f; }   /* v8: 守门人判断「在动/冲刺」用 */
     /* v7：可疑点表每帧衰减 / 过期 */
     {  gameTime += dt; }   /* v2.4.3 全局秒表 */
-    SuspicionTick(dt);
+    if (!fullMapPaused) SuspicionTick(dt);
     /* v2.4-beta B01：清掉"本帧已见的 eventId"去重表。
        放在 Update 的帧首，和 DailyTick 同一处 —— 两者都是"每帧一次"的簿记。 */
     {  SoundEventTick(); }
@@ -168,7 +171,7 @@ static int UpdatePreflight(float dt) {
       AudioUpdateListener(posX, posY, dirX, dirY); }
     DailyTick();   /* Calendar rollover also applies while in menus. */
     if(currentState==STATE_PLAYING && exitChoiceOpen){RunExitChoiceTick(dt);return 0;}
-    if(currentState==STATE_PLAYING && !trainingMode) {
+    if(currentState==STATE_PLAYING && !trainingMode && !fullMapPaused) {
         unsigned int chasing=0u; int soundHunters=0;
         for(int i=0;i<MON_HUNTER_MAX;i++) {
             Monster* actor=&monHunters[i];
@@ -186,18 +189,23 @@ static int UpdatePreflight(float dt) {
         else if(chasing && !s_previousHuntMask) s_hidingEntireHunt=1;
         if(s_hidingEntireHunt && !chasing) { fullHideDone=1; s_hidingEntireHunt=0; }
         s_previousHuntMask=chasing;
-    } else { s_previousHuntMask=0; s_hidingEntireHunt=0; }
+    } else if(!fullMapPaused) { s_previousHuntMask=0; s_hidingEntireHunt=0; }
     {   /* v7 B4：第一次携带超过 8000 时提一句 */
         if (carryGold >= 8000) HintOnce(4);
     }
-    if(currentState==STATE_PLAYING && !exitChoiceOpen && !ProtocolPeacefulStory()) { UpdateCollector(dt); }
-    {   /* v7：清道夫 */
-
-        if (currentState == STATE_PLAYING) { floorTime += dt; if(!exitChoiceOpen)EventTick(dt); }
-        if(currentState==STATE_PLAYING && !exitChoiceOpen && !ProtocolPeacefulStory()) { ScavengerTickTrigger(dt); UpdateScavenger(dt); }
+    /* The full-screen route map pauses floor simulation just like the main
+       playable stage below. Keep daily, UI and mini-map behavior unchanged. */
+    if (!fullMapPaused) {
+        if(currentState==STATE_PLAYING && !exitChoiceOpen && !ProtocolPeacefulStory()) UpdateCollector(dt);
+        if(currentState==STATE_PLAYING) { floorTime += dt; if(!exitChoiceOpen)EventTick(dt); }
+        if(currentState==STATE_PLAYING && !exitChoiceOpen && !ProtocolPeacefulStory()) {
+            ScavengerTickTrigger(dt); UpdateScavenger(dt);
+        }
+        if(wrenchCd > 0.0f) {
+            wrenchCd -= dt*SkillCounterCooldownRate();
+            if(wrenchCd < 0.0f) wrenchCd = 0.0f;
+        }
     }
-    /* v7：扳手冷却递减 */
-    {  if (wrenchCd > 0.0f) { wrenchCd -= dt*SkillCounterCooldownRate(); if (wrenchCd < 0.0f) wrenchCd = 0.0f; } }
 
     /* Playable timers are advanced only after the pause/map gate. */
     /* v2.1 屏幕特效推进：抖动 / 红闪 / 枪口闪 */
@@ -290,7 +298,7 @@ static int UpdatePlayableTimers(float dt, int* safe) {
          · 撤离选择面板打开期间 → **无条件安全** */
     {
 
-        if (breakerOpen && Dist2(posX, posY, exitX, exitY) < 1.4f * 1.4f) inSafe = 1;
+        if (PlayerInsidePoweredExitSafety()) inSafe = 1;
         if (exitChoiceOpen) inSafe = 1;
     }
 
@@ -614,8 +622,8 @@ static int UpdateEarlyActions(float dt) {
             /* 把所有追捕者引到远处一个点 */
             float fx = posX, fy = posY;
             for (int k = 0; k < 12; k++) {
-                fx = 2.0f + (float)(rand() % (MAP_WIDTH - 4));
-                fy = 2.0f + (float)(rand() % (MAP_HEIGHT - 4));
+                fx = 2.0f + (float)(DailyCandidateSimRandom() % (MAP_WIDTH - 4));
+                fy = 2.0f + (float)(DailyCandidateSimRandom() % (MAP_HEIGHT - 4));
                 float ddx = fx - posX, ddy = fy - posY;
                 if (ddx * ddx + ddy * ddy > 144.0f) break;   /* 至少 12 格远 */
             }
@@ -984,7 +992,7 @@ static void CompleteHeldFurniture(void) {
                     rp->searched++;
                     if (rp->searchLeft > 0) rp->searchLeft--;
 
-                    int empty = (rand() % 100) < 35;
+                    int empty = (DailyCandidateLootRandom() % 100) < 35;
                     if (empty) {
                         pickupMsg = (g_lang == LANG_ZH) ? "空的" : "NOTHING HERE";
                     } else if (n == 1) {
@@ -993,7 +1001,7 @@ static void CompleteHeldFurniture(void) {
                             if (battery > (float)BatteryMax()) battery = (float)BatteryMax();
                             pickupMsg = (g_lang == LANG_ZH) ? "翻到电池 +18" : "FOUND A BATTERY +18";
                         } else {
-                            int g2 = 18 + (int)(rand() % 25);
+                            int g2 = 18 + (int)(DailyCandidateLootRandom() % 25);
                             WalletAddRun(g2);
                             static char gb2[64];
                             snprintf(gb2, sizeof(gb2), (g_lang == LANG_ZH) ? "翻到 %d 金币" : "FOUND %d GOLD", g2);
@@ -1003,7 +1011,7 @@ static void CompleteHeldFurniture(void) {
                         fusesHeld++;
                         pickupMsg = (g_lang == LANG_ZH) ? "翻到一根保险丝！" : "FOUND A FUSE!";
                     } else {
-                        int g2 = 18 + (int)(rand() % 25);
+                        int g2 = 18 + (int)(DailyCandidateLootRandom() % 25);
                         WalletAddRun(g2);
                         static char gb3[64];
                         snprintf(gb3, sizeof(gb3), (g_lang == LANG_ZH) ? "翻到 %d 金币" : "FOUND %d GOLD", g2);
@@ -1063,7 +1071,7 @@ static void CompleteHeldContainer(void) {
                 {
 
                     if (!protocolRun.story && SkillRaiderGambleOwned()) {
-                        if (RunRngNext() & 1u) shardGain *= 2;
+                        if ((dailyMode ? (unsigned)DailyCandidateLootRandom() : RunRngNext()) & 1u) shardGain *= 2;
                         else                   shardGain = 0;
                     }
                 }
@@ -1072,7 +1080,15 @@ static void CompleteHeldContainer(void) {
                   int storyDepth=currentLevel-1;
                   shardGain = protocolRun.story?(int)((int)(6.f+1.1f*storyDepth+.5f)*modShardMul):
                       (int)(shardGain * CampaignGoldMulNow()); }
-                shardGain+=EventGoldCredit(EVENT_SEARCH,shardGain,hoverIndex);
+                /* Pre-event ordinary floating slice only. Fixed room money, supplies,
+                 * events, mimics, fuse boxes and vault payouts never enter this bill. */
+                int signedAmount=0, eventDelta=EventGoldCredit(EVENT_SEARCH,shardGain,hoverIndex);
+                if(!trainingMode && !protocolRun.story && !dailyMode && !campaignMode && !c->mimicShell &&
+                   c->content!=1 && keys[VK_SHIFT] && SkillOwned(SK_SILENTDEAL) &&
+                   Plan20PrototypeEnabled(P20_SEALED) && EconomySealOffer(currentLevel,hoverIndex,shardGain)){
+                    signedAmount=shardGain; shardGain=0;
+                }
+                shardGain+=eventDelta;
                 WalletAddRun(shardGain);    /* v1.8：先记在待上缴里 */
                 /* 2026-11-08（第 4 轮）：HINT_GOLD 文案写好了却从没触发过 ——
                    第一次拿到金币时教一句"钱在结算时进银行"。 */
@@ -1089,7 +1105,7 @@ static void CompleteHeldContainer(void) {
                    砖头与酸液早就没有槽位了，但箱子还在掉，
                    玩家会看到 “+ACID” 却什么都没有（用户报告）。
                    权重重新分配给现有 6 种。 */
-                int roll = rand() % 100;
+                int roll = DailyCandidateLootRandom() % 100;
                 if (roll < 22) { if (flares < BottleCap()) { flares++; pickupMsg = "+FLARE"; } }
                 else if (roll < 44) {
                     /* v2.7：走 BottleCap()，否则 RUST KNIFE 的 cap=1 代价能被箱子刷开 */
@@ -1135,7 +1151,7 @@ static void CompleteHeldContainer(void) {
                 /* SCAVENGER: every search also drops a random throwable */
         if (SkillScavenger()) {
             /* v3.3：6 选 1，对应新的六个槽位 */
-            int r2 = rand() % 6;
+            int r2 = DailyCandidateLootRandom() % 6;
             if (r2 == 0) { if (flares < BottleCap()) { flares++; pickupMsg = "+FLARE"; } }
             else if (r2 == 1) { if (bottles < BottleCap()) bottles++; pickupMsg = "+SLING"; }
             else if (r2 == 2) { if (smokeBombs < BottleCap()) { smokeBombs++; pickupMsg = "+SMOKE"; } }
@@ -1163,7 +1179,7 @@ static void CompleteHeldContainer(void) {
             fusesCollectedRun++;
 
             {   /* 再给一件道具（沿用箱子那套权重） */
-                int r = rand() % 100;
+                int r = DailyCandidateLootRandom() % 100;
                 if      (r < 20) { if (bottles   < BottleCap()) bottles++;   }
                 else if (r < 38) { if (flares    < BottleCap()) flares++;    }
                 else if (r < 54) { if (smokeBombs< BottleCap()) smokeBombs++; }
@@ -1183,6 +1199,13 @@ static void CompleteHeldContainer(void) {
             }
             pickupMsgTimer = 2.2f;
             uiDirty = 1;
+        }
+        if(signedAmount>0){
+            static char receipt[160];
+            int bonus=signedAmount/5; if(bonus>35)bonus=35;
+            snprintf(receipt,sizeof(receipt),Tr("SEALED %d + %d: paid only on escape",
+                    "已封签 %d + %d：仅撤离时兑现"),signedAmount,bonus);
+            pickupMsg=receipt;
         }
         if (pickupMsg) pickupMsgTimer = 2.0f;
 }
@@ -1307,7 +1330,11 @@ static int UpdateThrowInput(float dt) {
     int mouseLeftNow = (!lockActive) && ActionIsDown(ACT_THROW);
     int mouseRightNow = (!lockActive) && ActionIsDown(ACT_CANCEL_CHARGE);   /* 左键：现在只用于取消 */
 
-    if (mouseLeftNow && !mouseLeftPrev && throwCd <= 0.0f && !holdingNow && !cranking) {
+    if (mouseLeftNow && !mouseLeftPrev && TacticalEmergencySolvent()) {
+        /* One physical throw press can use one solvent, never also charge a throw. */
+        isCharging = 0;
+        mouseCharge = 0.0f;
+    } else if (mouseLeftNow && !mouseLeftPrev && throwCd <= 0.0f && !holdingNow && !cranking) {
         /* 未按下 -> 按下：开始蓄力 */
         isCharging = 1;
         mouseCharge = 0.0f;
@@ -1383,7 +1410,7 @@ static int UpdateThrowInput(float dt) {
 }
 
 static void UpdatePlayerAudio(float dt, const PlayerFrameInput* movement) {
-    (void)movement;
+    BalanceGhostTick(dt,movement->moving);
     /* v1.8 偷电怪提示音：电量低于 50% 时，若身边有偷电怪就给"滋滋"声。
        关灯的幽灵流也能听见 —— 否则被偷电完全无感（模拟里 438 秒被偷）。 */
     if (battery < LEECH_HINT_BATTERY) {
@@ -1539,9 +1566,8 @@ static void UpdateWorldThreats(float dt, const PlayerFrameInput* movement) {
      * ================================================================ */
     {
 
+        static float heldEscape=0;
         if (ControlActive()) {
-            if(IsActionPressed(ACT_THROW) && TacticalEmergencySolvent())keyPressed[g_bindings[ACT_THROW]]=0;
-            static float heldEscape=0;
             if(tactical.assistEscape && ActionIsDown(ACT_DODGE)){heldEscape+=dt;if(heldEscape>=.5f){ControlPress();heldEscape-=.5f;}}else heldEscape=0;
             if (IsActionPressed(ACT_DODGE)) {
                 ControlPress();
@@ -1557,7 +1583,7 @@ static void UpdateWorldThreats(float dt, const PlayerFrameInput* movement) {
                 keyPressed[g_bindings[ACT_DODGE]] = 0;
             }
             if (ControlActive() && ControlTimeLeft() <= 0.0f) ControlTimeout();
-        }
+        } else heldEscape=0.0f; /* Progress never transfers to a later control effect. */
     }
     {  SpiderTick(dt); }   /* 2026-11-06 第 5 轮 */
     {  FlareHealTick(dt); }   /* 2026-11-06 第 10 轮 */
@@ -1897,7 +1923,10 @@ static void UpdateExitProgression(float dt) {
 
             DailyObserve(DQ_ESCAPE,dailyEscapeCount);
             LoopCheckAchievements(); BankSettle(1); hasSave=0;
-            if (dailyMode) (void)SaveAwardDailyClear();
+            if (dailyMode) {
+                (void)SaveAwardDailyClear();
+                AchCheckBankAfterSettlement();
+            }
             uiDirty = 1;
             return;
         }
@@ -1962,7 +1991,7 @@ static void UpdateExitProgression(float dt) {
         for (int i = 0; i < MAX_SHOTS; i++) shot[i].active = 0;
         flashTime = 0.15f;
         UpdateExplored();
-        if(levelEvent>=0 || eventBonus>0) SaveGame();
+        if(currentState==STATE_SKILL_PICK || levelEvent>=0 || eventBonus>0) SaveGame();
     }
 
     /* 新手教程：放在最后，保证所有交互/移动状态都已经更新完 */
@@ -1972,6 +2001,7 @@ static void UpdateExitProgression(float dt) {
 
 void Update(float dt) {
     int inSafe;
+    TickFrameBegin();
     PlayerTickBatteryWarning(dt);
     if (ProtocolCinematicActive()) {
         if (PlatFocused()) ProtocolCinematicTick(dt);
@@ -1998,7 +2028,9 @@ void Update(float dt) {
     UpdateThreatsAndAudio(dt, &movement);
     UpdateWorldParticles(dt);
     ProtocolCinematicTick(dt);
+    TickMark(TICK_ECONOMY);
     RunEconomyTick(dt);
+    TickMark(TICK_EXIT);
     UpdateExitProgression(dt);
 }
 

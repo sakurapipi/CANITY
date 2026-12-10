@@ -90,6 +90,7 @@ float GoldExitAt(int level);
 float EndlessDepthBonus(int level);
 
 int PlayerAtExit(void);
+int PlayerInsidePoweredExitSafety(void);
 
 float ExtractDepthMul(int level);
 

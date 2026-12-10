@@ -1,92 +1,68 @@
-/*
- * Canity — 单局遥测（v6）
- *
- * 每局结束写一行 CSV，用来**实测**经济，而不是靠推算。
- *
- * v6 第 46 轮修正
- * ──────────────
- * 原来 `fopen("canity_runs.csv")` 用的是**当前工作目录**。
- * 玩家如果从别的目录启动游戏（比如快捷方式、聊天软件转发），
- * CSV 会写到那个目录去 —— 玩完找不到文件。
- *
- * 现在改成**exe 所在目录**，跟游戏本体放一起，永远找得到。
- */
+/* Local-only economy observations. Each schema has its own candidate-only
+ * basename inside the selected data directory. No cwd/EXE/stock fallback. */
 #include "common.h"
-#include "plat.h"
 #include "telemetry.h"
+#include "plan20_ledger.h"
 
-#define TELEM_FILE  "canity_runs.csv"
-#define TELEM_CAP   500
+#define TELEM_FILE "canity-plan20-runs.csv"
+#define TELEM_CAP 500
 
-static int s_counted = -1;
-
-/* 拼出 "exe 所在目录\canity_runs.csv" */
-static void buildPath(char* out, int cap) {
-    char exe[MAX_PATH];
-    int n = PlatExeDir(exe, (int)sizeof(exe));
-    (void)n;
-    if (n == 0 || (size_t)n >= sizeof(exe)) {
-        strncpy(out, TELEM_FILE, (size_t)cap - 1);
-        out[cap - 1] = '\0';
-        return;
-    }
-    /* 砍掉 exe 文件名 */
-    char* slash = strrchr(exe, '\\');
-    if (slash) slash[1] = '\0';
-    else exe[0] = '\0';
-    snprintf(out, (size_t)cap, "%s%s", exe, TELEM_FILE);
-}
-
-static int countLines(const char* path) {
-    FILE* f = fopen(path, "r");
-    if (!f) return 0;
-    int n = 0;
-    int ch;
-    while ((ch = fgetc(f)) != EOF) if (ch == '\n') n++;
-    fclose(f);
-    return n;
+static int telemetryPath(char *out, size_t cap, const char *base) {
+    const char *dir=getenv("CANITY_DATA_DIR");
+    if(!dir || !*dir) return 0;
+    int n=snprintf(out,cap,"%s/%s",dir,base);
+    return n>=0 && (size_t)n<cap;
 }
 
 void TelemetryRunEnd(int level, int banked, int carried,
                      int survived, float seconds, int caught) {
-    char path[MAX_PATH + 32];
-    buildPath(path, sizeof(path));
-
-    if (s_counted < 0) s_counted = countLines(path);
-
-    int fresh = (s_counted == 0);
-    FILE* f = fopen(path, fresh ? "w" : "a");
-    if (!f) return;
-
-    if (fresh) {
-        fprintf(f, "level,banked,carried,survived,seconds,caught\n");
-    }
-
-    fprintf(f, "%d,%d,%d,%d,%.1f,%d\n",
-            level, banked, carried, survived, (double)seconds, caught);
+    char path[MAX_PATH+64];
+    if(!telemetryPath(path,sizeof path,TELEM_FILE)) return;
+    FILE *f=fopen(path,"ab+");
+    if(!f)return;
+    if(fseek(f,0,SEEK_END)){fclose(f);return;}
+    long len=ftell(f);
+    if(len<0 || len>(long)TELEM_CAP*256L){fclose(f);return;}
+    /* Separate bounded legacy-format experiment log; never rotate, rename or
+     * remove any file. Stop rather than risk damaging old installations. */
+    int lines=0,ch;
+    rewind(f);
+    while(lines<=TELEM_CAP && (ch=fgetc(f))!=EOF)if(ch=='\n')++lines;
+    if(ferror(f) || lines>TELEM_CAP || fseek(f,0,SEEK_END)){fclose(f);return;}
+    if(!len)fputs("level,banked,carried,survived,seconds,caught\n",f);
+    fprintf(f,"%d,%d,%d,%d,%.1f,%d\n",
+            level,banked,carried,survived,(double)seconds,caught);
     fclose(f);
+}
 
-    s_counted++;
-
-    /* 超过上限整体轮换，保留最近一半 */
-    if (s_counted > TELEM_CAP) {
-        char tmp[MAX_PATH + 40];
-        snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-        FILE* in = fopen(path, "r");
-        FILE* out = fopen(tmp, "w");
-        if (in && out) {
-            char line[256];
-            int keep = s_counted - TELEM_CAP / 2;
-            int i = 0;
-            while (fgets(line, sizeof(line), in)) {
-                if (i == 0 || i >= keep) fputs(line, out);
-                i++;
-            }
-            s_counted = TELEM_CAP / 2;
-        }
-        if (in) fclose(in);
-        if (out) fclose(out);
-        remove(path);
-        rename(tmp, path);
-    }
+/* A separate schema: never put new fields under an existing runs.csv header.
+ * Human reports distinguish gross returned money from true net bank growth.
+ * Keep at most 2 MiB and fail silently if the player's selected data directory
+ * is unavailable; never redirect candidate analytics into a different profile. */
+void TelemetryPlan20Settle(const P20LedgerState *s, P20ShadowInput i, P20ShadowResult o,
+                           int bankBefore,int bankAfter,int endingBonus,int sealAward,
+                           int floor,int mode,int role,int tier,int seed,float seconds){
+    if(!s)return;
+    char path[MAX_PATH+64], net[32]="";
+    if(!telemetryPath(path,sizeof path,"canity_plan20_settlements.csv"))return;
+    if(s->known)snprintf(net,sizeof(net),"%lld",(long long)bankAfter-s->bankStart);
+    FILE *f=fopen(path,"ab+"); if(!f)return;
+    if(fseek(f,0,SEEK_END)!=0){fclose(f);return;}
+    long pos=ftell(f); if(pos<0 || pos>=2*1024*1024){fclose(f);return;}
+    if(!pos)fputs("ledger_schema,mode,role,room_seed,last_floor,tier,survived,game_seconds,"
+        "start_observed,bank_start,bank_before_settlement,bank_after,bank_net_since_start,"
+        "opening_principal,closing_cash,bank_history_peak,positive_cash_profit,principal_returned,"
+        "cash_credits_including_recoveries,cash_purchases,stolen,bank_purchases,counters_saturated,"
+        "performance,depth,contract,skill,carry_ratio,ending_bonus,sealed_base_at_end,sealed_bonus_at_end,"
+        "separate_seal_award,A_wallet_credit_before_bank_cap,A_actual_bank_credit_all,"
+        "B_shadow_wallet_credit_before_bank_cap,C_stress_only_wallet_credit_before_bank_cap\n",f);
+    fprintf(f,"1,%d,%d,%d,%d,%d,%d,%.3f,%d,%d,%d,%d,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,"
+        "%.6f,%.6f,%.6f,%.6f,%.6f,%d,%d,%d,%d,%d,%lld,%d,%d\n",
+        mode,role,seed,floor,tier,!!i.survived,(double)seconds,s->known,s->bankStart,
+        bankBefore,bankAfter,net,i.principal,i.wallet,i.histPeak,o.rawProfit,o.principalReturned,
+        s->cashFromPlay,s->cashSpent,s->cashStolen,s->bankSpent,s->countersSaturated,
+        (double)i.performance,(double)i.depth,(double)i.contract,(double)i.skill,(double)o.carriedRatio,
+        endingBonus,s->sealedBase,s->sealedBonus,sealAward,i.actualBaseGain,
+        (long long)bankAfter-bankBefore,o.b,o.c);
+    fclose(f);
 }

@@ -9,6 +9,7 @@ static ControlType s_type      = CTRL_NONE;
 static int         s_mashLeft  = 0;
 static int         s_mashNeed  = 0;
 static float       s_timeLeft  = 0.0f;
+static float       s_timeStart = 0.0f;
 static float       s_immune    = 0.0f;
 static int         s_result    = 0;   /* 0 无 / 1 挣脱 / 2 超时 */
 static float       s_pressReduce = 0.0f;  /* >0 = 限时模式：每次按键削减多少秒 */
@@ -20,6 +21,19 @@ ControlType ControlCurrent(void) { return s_type; }
 int   ControlMashLeft(void) { return s_mashLeft; }
 float ControlTimeLeft(void) { return s_timeLeft; }
 float ControlImmune(void)   { return s_immune; }
+
+static int AtStruggleFloor(void) { return s_timeLeft <= s_minTime + 0.001f; }
+
+ControlTimerView ControlReadTimer(void) {
+    ControlTimerView view = {0};
+    if (!ControlActive()) return view;
+    const float span = s_timeStart - s_minTime;
+    view.secondsLeft = s_timeLeft;
+    if (span > 0.0f)
+        view.fractionAboveFloor = fminf(1.0f, fmaxf(0.0f, (s_timeLeft - s_minTime) / span));
+    view.canShorten = s_pressReduce > 0.0f && !AtStruggleFloor();
+    return view;
+}
 
 int ControlBegin(ControlType t, int mashNeeded, float window) {
     if (t == CTRL_NONE) return 0;
@@ -35,6 +49,7 @@ int ControlBegin(ControlType t, int mashNeeded, float window) {
     s_mashNeed = mashNeeded;
     s_mashLeft = mashNeeded;
     s_timeLeft = window;
+    s_timeStart = window;
     /* 2026-11-06 审计补：**清掉上一次的结算结果**。
        蜘蛛的蛛网从来不读 ControlTakeResult（它不需要），
        于是"挣脱/超时"的结果会一直挂着；
@@ -59,6 +74,7 @@ int ControlBeginTimed(ControlType t, float window, float pressReduce, float minT
     s_mashNeed    = 0;
     s_mashLeft    = 0;
     s_timeLeft    = window;
+    s_timeStart   = window;
     s_result      = 0;
     s_pressReduce = pressReduce;
     s_minTime     = minTime;
@@ -95,7 +111,7 @@ int ControlPress(void) {
          * 现在：已经在下限（或更低）时，按键**完全无效**，
          * 让自然倒计时自己走到 0 再解除。
          * ================================================================ */
-        if (s_timeLeft <= s_minTime + 0.001f) return 0;   /* 下限处：无视按键 */
+        if (AtStruggleFloor()) return 0;   /* 下限处：无视按键 */
 
         s_timeLeft -= s_pressReduce;
         if (s_timeLeft < s_minTime) s_timeLeft = s_minTime;
@@ -125,6 +141,7 @@ void ControlRelease(int escaped) {
     s_mashLeft = 0;
     s_mashNeed = 0;
     s_timeLeft = 0.0f;
+    s_timeStart = 0.0f;
     /* ④ 释放后免疫：成功与超时都给，避免"刚挣脱又被同一只抓住" */
     s_immune   = CONTROL_IMMUNE_TIME;
 }
@@ -137,6 +154,7 @@ void ControlReset(void) {
     s_mashLeft = 0;
     s_mashNeed = 0;
     s_timeLeft = 0.0f;
+    s_timeStart = 0.0f;
     s_immune   = 0.0f;
 }
 

@@ -12,12 +12,16 @@
 
 static int s_cost[PROP_CELLS];
 static int s_topology[MAP_HEIGHT][MAP_WIDTH];
-static int s_built = 0;          /* 场是否有效 */
-static int s_srcCell = -1;       /* 上次建场的源格 */
+static int s_srcCell = -1;       /* The cached source cell; -1 means no field. */
 static int s_buildCount = 0;     /* 真正跑过几次 BFS */
 
 static int CellIndex(int cx, int cy) {
     return cy * MAP_WIDTH + cx;
+}
+static int CellAt(float x, float y) {
+    /* The positive bounds check also rejects NaN and infinities before conversion. */
+    if (!(x >= 0.0f && x < MAP_WIDTH && y >= 0.0f && y < MAP_HEIGHT)) return -1;
+    return CellIndex((int)x, (int)y);
 }
 static int IsOpen(int cx, int cy) {
     if (cx < 0 || cy < 0 || cx >= MAP_WIDTH || cy >= MAP_HEIGHT) return 0;
@@ -25,7 +29,6 @@ static int IsOpen(int cx, int cy) {
 }
 
 void SoundPropReset(void) {
-    s_built = 0;
     s_srcCell = -1;
     s_buildCount = 0;
     for (int i = 0; i < PROP_CELLS; i++) s_cost[i] = PROP_UNREACHABLE;
@@ -39,7 +42,6 @@ static void BuildFrom(int scx, int scy) {
         /* 声源落在墙里：仍然允许"贴墙发声" —— 退而求其次，
            把源格当作可达，并放宽成 8 邻域的第一步。
            现实中这只会发生在投掷物卡进墙角的极端情况。 */
-        s_built = 1;
         s_srcCell = CellIndex(scx, scy);
         return;
     }
@@ -69,31 +71,26 @@ static void BuildFrom(int scx, int scy) {
         }
     }
 
-    s_built = 1;
     s_srcCell = si;
     s_buildCount++;
 }
 
 void SoundPropBuild(float sx, float sy) {
-    int scx = (int)floorf(sx);
-    int scy = (int)floorf(sy);
-    if (scx < 0 || scy < 0 || scx >= MAP_WIDTH || scy >= MAP_HEIGHT) {
-        s_built = 0;
+    int source = CellAt(sx, sy);
+    if (source < 0) {
+        s_srcCell = -1;
         return;
     }
-    int si = CellIndex(scx, scy);
-    if (s_built && s_srcCell == si && !memcmp(s_topology, worldMap, sizeof s_topology)) return;
+    if (s_srcCell == source && !memcmp(s_topology, worldMap, sizeof s_topology)) return;
     /* The grid is shared by map generation, collapse rollback and save loading. */
     memcpy(s_topology, worldMap, sizeof s_topology);
-    BuildFrom(scx, scy);
+    BuildFrom(source % MAP_WIDTH, source / MAP_WIDTH);
 }
 
 int SoundPropCostAt(float x, float y) {
-    if (!s_built) return PROP_UNREACHABLE;
-    int cx = (int)floorf(x);
-    int cy = (int)floorf(y);
-    if (cx < 0 || cy < 0 || cx >= MAP_WIDTH || cy >= MAP_HEIGHT) return PROP_UNREACHABLE;
-    return s_cost[CellIndex(cx, cy)];
+    if (s_srcCell < 0) return PROP_UNREACHABLE;
+    int target = CellAt(x, y);
+    return target < 0 ? PROP_UNREACHABLE : s_cost[target];
 }
 
 int SoundPropSourceCell(void) { return s_srcCell; }
@@ -116,7 +113,10 @@ float SoundReach(float sx, float sy, float tx, float ty, float maxRadius) {
 }
 
 float SoundReachBuilt(float sx, float sy, float tx, float ty, float maxRadius) {
-    if (maxRadius <= 0.01f) return 0.0f;
+    if (!(maxRadius > 0.01f) || !isfinite(maxRadius) ||
+        !isfinite(sx) || !isfinite(sy) || !isfinite(tx) || !isfinite(ty)) return 0.0f;
+    /* Never score a different listener with the previous source's path lengths. */
+    if (CellAt(sx, sy) != s_srcCell) SoundPropBuild(sx, sy);
     float dx = tx - sx, dy = ty - sy;
     float straight = sqrtf(dx * dx + dy * dy);
 

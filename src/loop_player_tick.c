@@ -67,13 +67,7 @@ int PlayerTickVitals(float dt,int inSafe){
         }
         CalibAccumulateDrain(loss);sanity-=loss;
     }
-    if(SkillRaiderPawnOwned() && pawnCd<=0 && sanity<30){
-        int cost=200*(currentLevel>0?currentLevel:1);
-        if(WalletSpendBank(cost)){
-            sanity=fminf(SanityMax(),sanity+20);pawnCd=30;PlaySfx(SFX_PICKUP,.5f);
-            pickupMsg=Tr("PAWNED GOLD FOR SANITY","典当：金币换理智");pickupMsgTimer=1.6f;
-        }
-    }
+    /* PAWN is now an explicit local-wallet purchase; the vitals tick never debits the bank. */
     if(hiddenIn>=0){
         /* 藏身回电与 HUD 的速率一致：手电开着时半速，关灯时全速。
            原来只在关灯时回电，HUD 却按半速显示 +2/秒，玩家看到电池
@@ -131,7 +125,7 @@ void PlayerTickSprintGrace(float dt, int wantSprint) {
 
 PlayerFrameInput PlayerPrepareMovement(float dt) {
 
-    int wantSprint = ActionIsDown(ACT_SPRINT);
+    int wantSprint = ActionIsDown(ACT_SPRINT) && !DailyForbidSprint();
     PlayerTickSprintGrace(dt, wantSprint);
     int inF = ActionIsDown(ACT_MOVE_FWD) - ActionIsDown(ACT_MOVE_BACK);
     int inS = ActionIsDown(ACT_MOVE_RIGHT) - ActionIsDown(ACT_MOVE_LEFT);

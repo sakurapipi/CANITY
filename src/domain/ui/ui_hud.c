@@ -26,7 +26,6 @@
 #include "build_tags.h"
 #include "cell_meta.h"
 #include "plat.h"
-#include "spider.h"
 #include "control_effect.h"
 #include "hatch.h"
 #include "map_rooms.h"
@@ -84,9 +83,13 @@ static HudBarLayout HudBuildBarLayout(void) {
     /* v1.9：两行标签原来固定差 UIS(22)，而一行文字就有 30 逻辑像素高，
        于是 LIGHT 和 RUN 叠在一起（截图里能看到两个词压成一团）。
        现在行距 = 实际文字高度 + 一点间隙，任何窗口尺寸都不会重叠。 */
-    int rowGap = TextHeightWin() + UIS(8);
-    int y1 = winH - UIS(60) - rowGap;
-    int y2 = y1 + rowGap;
+    /* Glyphs are painted in render pixels, while these rows use window coordinates. */
+    const int fbH=renderH>0?renderH:winH>0?winH:1;
+    const int lineH=(TextHeightWin()*winH+fbH-1)/fbH;
+    const int rowGap=lineH+UIS(8);
+    const int bottomBand=rowGap+lineH;
+    const int y2=winH-(bottomBand>UIS(60)?bottomBand:UIS(60));
+    const int y1=y2-rowGap;
 
 
     HudBarLayout layout = { barW, barH, labelX, barX, rowGap, y1, y2 };
@@ -320,12 +323,12 @@ static void DrawHudVitalsAndStatus(int effDetail) {
         /* v7：丢钱滑条（按住 K 时展开） */
         {
 
-            if (moneyDropOpen) {
-                int damt = (int)((long long)carryGold * moneyDropPct / 100);
+            MoneyDropPreview drop = MoneyGetDropPreview();
+            if (drop.percent) {
                 char sb2[128];
                 sprintf(sb2, Tr("DROP %d%%  =  %d GOLD   LEFT/RIGHT   RELEASE K",
                                 "丢钱 %d%%  =  %d 金币   ←/→ 调整   松开 K 丢出"),
-                        moneyDropPct, damt);
+                        drop.percent, drop.amount);
                 DrawTextWin(UIS(20), hudY3 + hudTH * 2 + UIS(10), sb2, UI_ACCENT);
             }
         }
@@ -1097,9 +1100,10 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
         /* 原型在 control_effect.h，这里不要再写（会撞类型） */
         if (currentState == STATE_PLAYING && ControlActive() &&
             ControlCurrent() == CTRL_SPIDER_WEB) {
-            float t = ControlTimeLeft();
+            const ControlTimerView timer = ControlReadTimer();
+            float t = timer.secondsLeft;
             static char wbuf[64];
-            int atFloor = (t <= SPIDER_WEB_MIN + 0.02f);
+            int atFloor = !timer.canShorten;
             if (atFloor)
                 snprintf(wbuf, sizeof(wbuf), "%s  %.1fs",
                          (g_lang == LANG_ZH) ? "只能等" : "WAIT", (double)t);

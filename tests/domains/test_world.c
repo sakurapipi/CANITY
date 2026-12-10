@@ -4,10 +4,12 @@
  * 入口：TestSuite_world()
  */
 #include "../test_common.h"
+#include "decoy_runtime.h"
 #include "monster_rules.h"
 #include "room_theme.h"
 #include "room_template.h"
 #include "cell_meta.h"
+#include "lockbox.h"
 
 static void test_global_balance_invariants(void) {
     extern int BatteryMax(void);
@@ -1087,6 +1089,18 @@ static void test_sound_propagation(void) {
     SoundPropBuild(2.5f, 5.5f);
     CHECK(SoundPropCostAt(7.5f,5.5f)==5,"the same source follows a restored floor grid");
 
+    int builds = SoundPropBuildCount();
+    CHECK(SoundReachBuilt(7.5f,5.5f,7.5f,5.5f,10.0f)==1.0f,
+          "a reused query from a different source must not use stale path lengths");
+    CHECK(SoundPropBuildCount()==builds+1, "changing the listener rebuilds the field once");
+    CHECK(SoundReachBuilt(7.5f,5.5f,2.5f,5.5f,10.0f)==0.25f && SoundPropBuildCount()==builds+1,
+          "matching prebuilt queries reuse the new field");
+    SoundPropBuild(-1.0f,5.5f);
+    CHECK(SoundPropSourceCell()==-1 && SoundPropCostAt(7.5f,5.5f)==PROP_UNREACHABLE,
+          "invalid coordinates retire the cached source and field together");
+    CHECK(SoundReachBuilt(7.5f,5.5f,7.5f,5.5f,NAN)==0.0f,
+          "invalid radius cannot emit a non-finite sound score");
+
     /* ---- ⑥ 封死的格子：不可达 ---- */
     {
         /* (20,20) 四周全是墙，从来没被打通 */
@@ -1277,7 +1291,108 @@ static void test_pressure_reaches_monster_rules(void) {
     CHECK(ThreatHearMul()>1,"hunter sensing uses an actual pressure hearing modifier");
     ThreatSet(previous);
 }
+/* Go through the real input binding and wallet, not a fabricated HUD value. */
+static void test_drop_preview_matches_wallet(void) {
+    const int oldKey = g_bindings[ACT_DROP_GOLD];
+    StartFreshTestRun();
+    currentState = STATE_PLAYING;
+    MoneyBagsResetForNewFloor();
+    g_bindings[ACT_DROP_GOLD] = 'K';
+    keys['K'] = keyPressed['E'] = keyPressed[VK_LEFT] = keyPressed[VK_RIGHT] = 0;
+    MoneyTick(0.01f);
+    MoneyDropPreview closed = MoneyGetDropPreview();
+    CHECK(!closed.percent && !closed.amount, "closed selector exposes no pending drop");
+
+    carryGold = 1003;
+    keys['K'] = 1;
+    MoneyTick(0.01f);
+    MoneyDropPreview shown = MoneyGetDropPreview();
+    CHECK(shown.percent >= 10 && shown.percent <= 100, "holding the bound key exposes the selector");
+    CHECK(shown.amount == 1003 * shown.percent / 100 && carryGold == 1003,
+          "preview rounds down without spending the wallet");
+
+    keys['K'] = 0;
+    MoneyTick(0.01f);
+    CHECK(carryGold == 1003 - shown.amount && MoneyBagAmount(0) == shown.amount,
+          "amount debited and amount in the new bag equal the last displayed amount");
+    CHECK(!MoneyGetDropPreview().percent, "releasing the key closes the selector");
+    g_bindings[ACT_DROP_GOLD] = oldKey;
+    StartFreshTestRun();
+}
+
+/* Real lockbox API, with another owner changing the canonical container rows. */
+static void test_lock_overlay_preserves_container_updates(void) {
+    StartFreshTestRun();
+    const int gold = carryGold, opened = locksOpened;
+    containerCount = 2;
+    containers[0] = (Container){.active=1, .locked=1, .lockType=LOCK_TYPE_DIAL, .lockCode=0x111};
+    containers[1] = (Container){.active=1, .locked=1, .lockType=LOCK_TYPE_TUNE, .lockCode=0x49};
+    LockOpenFor(0, LOCK_TYPE_DIAL);
+    CHECK(lockActive, "valid box opens the lock overlay");
+    containers[1].locked = containers[1].lockCode = 0;
+    containers[1].lockType = LOCK_TYPE_DIAL;
+    CloseLockOverlay();
+    CHECK(!containers[1].locked && !containers[1].lockCode && containers[1].lockType == LOCK_TYPE_DIAL,
+          "closing an overlay never re-locks a different container");
+    CHECK(containers[0].locked && containers[0].lockCode == 0x111, "cancel leaves the target locked");
+
+    LockOpenFor(0, LOCK_TYPE_DIAL);
+    containers[0].lockType = LOCK_TYPE_EQ;
+    containers[0].lockCode = 0x49;
+    LockTick(0.01f);
+    CHECK(!lockActive && containers[0].locked && containers[0].lockType == LOCK_TYPE_EQ &&
+          containers[0].lockCode == 0x49, "a stale overlay closes without altering the replacement lock");
+    CHECK(carryGold == gold && locksOpened == opened, "discarding a stale overlay awards nothing");
+    StartFreshTestRun();
+}
+
+static void test_lure_walls_and_daily_modifier(void) {
+    static int mapBefore[MAP_HEIGHT][MAP_WIDTH];
+    memcpy(mapBefore,worldMap,sizeof mapBefore);
+    const float oldX=posX,oldY=posY;
+    const int oldMode=dailyMode,oldSeed=dailySeed;
+    dailyMode=0;
+    for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++)
+        worldMap[y][x]=(x==0 || y==0 || x==MAP_WIDTH-1 || y==MAP_HEIGHT-1 || x==6);
+    DecoyResetFloor();SuspicionReset();SoundPropReset();SoundEventResetStats();
+
+    posX=5.5f;posY=5.5f;PlaceDecoy(posX,posY);ArmDecoy();DecoyTick(.01f);
+    int first=SuspicionBestReach(4.5f,5.5f,.9f,22.f,NULL);
+    CHECK(first>=0 && SoundEventLastStrength()>0,"an armed left decoy attracts the hunter before the other shouts");
+    const float ordinary=SoundEventLastStrength();
+    posX=7.5f;PlaceDecoy(posX,posY);ArmDecoy();DecoyTick(.01f);
+    int left=SuspicionBestReach(4.5f,5.5f,.9f,22.f,NULL);
+    int right=SuspicionBestReach(8.5f,5.5f,.9f,22.f,NULL);
+    CHECK(SuspicionActiveCount()==2 && left==first && right>=0 && right!=left &&
+          susp[left].x==5.5f && susp[right].x==7.5f,
+          "decoys on opposite sides of a solid wall remain two audible floor clues");
+
+    for(int y=1;y<MAP_HEIGHT-1;y++)worldMap[y][6]=0;
+    SuspicionReset();
+    SuspicionAdd(5.5f,5.5f,60,4,4,SUSP_DECOY);
+    SuspicionAdd(7.5f,5.5f,60,4,4,SUSP_DECOY);
+    CHECK(SuspicionActiveCount()==1 && fabsf(susp[0].x-6.5f)<.001f,
+          "nearby clues still coalesce on a clear corridor");
+
+    DecoyResetFloor();SuspicionReset();SoundEventResetStats();
+    dailyMode=1;dailySeed=20261209;
+    CHECK(fabsf(DailyNoiseMul()-.6f)<.001f,"Silent Departure fixture carries the advertised noise multiplier");
+    PlaceDecoy(posX,posY);ArmDecoy();DecoyTick(.01f);
+    CHECK(fabsf(SoundEventLastStrength()-ordinary*.6f)<.01f,
+          "Silent Departure dampens the actual armed decoy clue by forty percent");
+    SoundEvent roleVoice={.kind=SK_VOICE,.x=posX,.y=posY,.strength=55.f,.ttl=2.f,.sourceEntityId=-1};
+    CHECK(SoundEmit(&roleVoice) && fabsf(SoundEventLastStrength()-33.f)<.01f,
+          "the direct voice used by the role double follows the same Daily rule");
+
+    dailyMode=oldMode;dailySeed=oldSeed;posX=oldX;posY=oldY;
+    memcpy(worldMap,mapBefore,sizeof mapBefore);
+    DecoyResetFloor();SuspicionReset();SoundPropReset();SoundEventResetStats();
+}
+
+extern void TestCandidateDaily(void);
 void TestSuite_world(void) {
+    test_lock_overlay_preserves_container_updates();
+    test_drop_preview_matches_wallet();
     test_pressure_reaches_monster_rules();
     test_global_balance_invariants();
     test_theme_depth_bands();
@@ -1299,6 +1414,8 @@ void TestSuite_world(void) {
     test_rng_engines_are_deterministic_and_distinct();
     test_suspicion_best_uses_propagation();
     test_sound_propagation();
+    test_lure_walls_and_daily_modifier();
     test_room_cost_and_single_commit();
     test_vault_pool_is_bounded_and_persistent();
+    TestCandidateDaily();
 }

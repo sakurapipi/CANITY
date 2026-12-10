@@ -12,6 +12,7 @@ extern int winW, winH;
 
 extern HWND g_hwnd;
 int CanityKeyDown(int vk, int repeat);
+void CanityGamepadMenuAction(ActionId action);
 void CanityMouseMove(int mx, int my);
 void CanityMouseClick(int mx, int my);
 void CanityKeyUp(int vk);

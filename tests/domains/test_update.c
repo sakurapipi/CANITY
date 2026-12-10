@@ -191,8 +191,28 @@ static void test_shared_map_release_and_tree_drag(void){
     CHECK(isMapOpen && !mapFullScreen,"TAB down opens the hold map");
     CanityKeyUp(VK_TAB);
     CHECK(!isMapOpen && !mapFullScreen,"shared TAB release closes the hold map");
-    isMapOpen=1;mapFullScreen=1;CanityKeyUp(VK_TAB);
-    CHECK(isMapOpen && mapFullScreen,"unrelated TAB release preserves a toggle map");
+    int oldMapKey=g_bindings[ACT_MAP];g_bindings[ACT_MAP]='M';
+    CanityKeyDown(VK_TAB,0);CanityKeyDown('M',0);
+    CHECK(isMapOpen && mapFullScreen,"full toggle takes ownership from held mini map");
+    CanityKeyUp(VK_TAB);
+    CHECK(isMapOpen && mapFullScreen,"releasing former mini key preserves full toggle");
+    CanityKeyDown(VK_TAB,0);
+    CHECK(isMapOpen && mapFullScreen,"Tab cannot replace an open full map");
+    CanityKeyUp(VK_TAB);CanityKeyDown('M',1);
+    CHECK(isMapOpen && mapFullScreen,"full map ignores key auto-repeat");
+    CanityKeyUp('M');CanityKeyDown('M',0);
+    CHECK(!isMapOpen && !mapFullScreen,"fresh full toggle closes full map");
+    CanityKeyDown(VK_TAB,0);CanityKeyDown('M',0);CanityKeyDown(VK_TAB,1);
+    CHECK(isMapOpen && mapFullScreen,"old mini key auto-repeat cannot steal ownership");
+    LoopCancelTransientInput();CanityKeyUp(VK_TAB);
+    CHECK(isMapOpen && mapFullScreen,"transient cleanup does not close full map");
+    CanityKeyDown('M',0);CanityKeyUp('M');
+    g_bindings[ACT_MAP]=VK_TAB;
+    CanityKeyDown(VK_TAB,0);CanityKeyUp(VK_TAB);
+    CHECK(isMapOpen && mapFullScreen,"rebinding full toggle to Tab does not run both handlers");
+    CanityKeyDown(VK_TAB,0);CanityKeyUp(VK_TAB);
+    CHECK(!isMapOpen && !mapFullScreen,"rebound full toggle still closes on next press");
+    g_bindings[ACT_MAP]=oldMapKey;
     currentState=STATE_SAFEHOUSE;shopPage=SHP_TREE;
     float vx=treeVX,vy=treeVY,vk=treeVK;int wallet=carryGold;
     treeVK=.5f;
@@ -228,6 +248,37 @@ static void probe_pause_menu_returns_to_main_menu(void) {
     CanityKeyDown(VK_RETURN, 0);
     CHECK(currentState == STATE_MAIN_MENU,
           "confirming the pause menu Main Menu row must return to the main menu");
+}
+
+static void test_continue_drops_practice_receipt(void) {
+    int oldBrief=protocolProfile.briefSeen;
+    protocolProfile.briefSeen=1;
+    enter_playing();
+    const int originalFloor=currentLevel,originalFuses=fusesHeld,originalWallet=carryGold;
+    CanityKeyDown('B',0);CanityKeyUp('B');
+    CHECK(currentState==STATE_PLAYING && trainingMode && SaveHasPendingRun(),
+          "practice shortcut preserves the active Classic run");
+    posX=containers[0].x-.8f;posY=containers[0].y;dirX=1;dirY=0;flashTime=0;
+    int interaction=g_bindings[ACT_INTERACT];
+    CanityKeyDown(interaction,0);
+    for(int i=0;i<300 && !containers[0].searched;i++)Update(.008f);
+    CanityKeyUp(interaction);
+    CHECK(containers[0].searched && fusesHeld==1 && pickupMsg &&
+          !strcmp(pickupMsg,"+FUSE") && pickupMsgTimer>0,
+          "collecting the real practice fuse produces an active pickup notice");
+    const int pause=g_bindings[ACT_PAUSE];
+    CanityKeyDown(pause,0);CanityKeyUp(pause);
+    CanityKeyDown(VK_DOWN,0);CanityKeyDown(VK_DOWN,0);
+    CanityKeyDown(VK_RETURN,0);
+    CHECK(currentState==STATE_MAIN_MENU && hasSave && !trainingMode,
+          "leaving practice keeps Continue available");
+    MainMenuBack();
+    menuSelection=0;CanityKeyDown(VK_RETURN,0);CanityKeyUp(VK_RETURN);
+    CHECK(currentState==STATE_PLAYING && !trainingMode && currentLevel==originalFloor &&
+          fusesHeld==originalFuses && carryGold==originalWallet,
+          "actual menu Continue restores original floor, fuses and wallet");
+    CHECK(!pickupMsg && pickupMsgTimer==0,"successful Continue clears the unrelated practice pickup notice");
+    protocolProfile.briefSeen=oldBrief;
 }
 
 static void probe_hide_spot_is_recognised(void) {
@@ -327,7 +378,9 @@ static void probe_pause_menu_mouse_and_hide_priority(void) {
    同时：CANITY_DATA_DIR 只是首选目录，不可写时必须继续尝试 exe 目录等
    兜底位置，而不是把整张候选表都指向同一个坏路径。 */
 static void probe_save_failure_must_not_trap_pause_menu(void) {
-    char saved[512];
+    char saved[MAX_PATH], blocked[MAX_PATH];
+    HANDLE anchor;
+    int length;
     char fallback[MAX_PATH];
     const char* cur;
     enter_playing();
@@ -339,19 +392,26 @@ static void probe_save_failure_must_not_trap_pause_menu(void) {
     CHECK(menuSelection == 2, "pause menu must reach its Main Menu row");
 
     cur = getenv("CANITY_DATA_DIR");
-    snprintf(saved, sizeof(saved), "%s", cur ? cur : "");
-    _putenv_s("CANITY_DATA_DIR", "Q:\\canity-unwritable-probe");
-    _putenv_s("CANITY_DATA_DIR_AUTO", "1");
+    CHECK(cur && *cur && strlen(cur) < sizeof(saved), "fallback probe needs an isolated profile");
+    snprintf(saved, sizeof(saved), "%s", cur);
+    length = snprintf(blocked, sizeof(blocked), "%s\\fallback-blocker", saved);
+    CHECK(length > 0 && length < (int)sizeof blocked, "fallback fixture path fits");
+    anchor = CreateFileA(blocked, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    CHECK(anchor != INVALID_HANDLE_VALUE, "create a non-directory inside the synthetic profile");
+    CloseHandle(anchor);
+    CHECK(_putenv_s("CANITY_DATA_DIR", blocked) == 0 && _putenv_s("CANITY_DATA_DIR_AUTO", "1") == 0,
+          "fallback probe selects the blocked automatic data path");
     CanityKeyDown(VK_RETURN, 0);
     CHECK(currentState == STATE_MAIN_MENU,
           "a failed save must not trap the player in the pause menu");
     CHECK(g_saveState == 1,
           "an unwritable auto-selected data dir must fall back to a writable location");
-    CHECK(strncmp(g_savePath, "Q:", 2) != 0,
+    CHECK(strncmp(g_savePath, blocked, strlen(blocked)) != 0,
           "the fallback save must name the location that actually accepted it");
     snprintf(fallback, sizeof(fallback), "%s", g_savePath);
     _putenv_s("CANITY_DATA_DIR", saved);
     _putenv_s("CANITY_DATA_DIR_AUTO", "0");
+    DeleteFileA(blocked);
     if (fallback[0]) {
         char bak[MAX_PATH + 8];
         remove(fallback);
@@ -539,6 +599,7 @@ void TestSuite_update(void) {
     test_comfortable_vertical_projection();
     test_pitch_gate_and_near_wall_input();
     probe_pause_menu_returns_to_main_menu();
+    test_continue_drops_practice_receipt();
     probe_hide_spot_is_recognised();
     probe_save_failure_must_not_trap_pause_menu();
     probe_pause_menu_mouse_and_hide_priority();

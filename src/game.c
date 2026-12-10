@@ -53,6 +53,8 @@
 #include "events.h"
 #include "achievements.h"
 #include "telemetry.h"
+#include "plan20_ledger.h"
+#include "plan20_prototypes.h"
 #include "daily.h"
 #include "steam_zone.h"
 #include "music.h"
@@ -428,8 +430,9 @@ int MonsterCollect(Monster** out, int maxOut, int includeLightBeast) {
     int n = 0;
     for (int i = 0; i < MON_HUNTER_MAX && n < maxOut; i++)
         if (monHunters[i].active) out[n++] = &monHunters[i];
-    if (includeLightBeast && lightBeast.active && n < maxOut)
-        out[n++] = &lightBeast;
+    if (includeLightBeast)
+        for (int i = 0; i < LIGHTBEAST_MAX && n < maxOut; i++)
+            if (lightBeasts[i].active) out[n++] = &lightBeasts[i];
     return n;
 }
 
@@ -437,8 +440,8 @@ int MonsterCollect(Monster** out, int maxOut, int includeLightBeast) {
 
 /* ==================== 实体 · 怪物 ==================== */
 void MonsterStunAll(float seconds) {
-    Monster* list[MON_HUNTER_MAX + 1];
-    int n = MonsterCollect(list, MON_HUNTER_MAX + 1, 1);
+    Monster* list[MON_HUNTER_MAX + LIGHTBEAST_MAX];
+    int n = MonsterCollect(list, MON_HUNTER_MAX + LIGHTBEAST_MAX, 1);
     for (int i = 0; i < n; i++) {
         list[i]->stun = seconds;
         list[i]->state = 0;
@@ -632,8 +635,25 @@ void BankSettleWithBonus(int survived,int endingBonus) {
     /* v6：结算统一走 WalletSettle */
     {
         int beforeBank = WalletBank();
+        P20LedgerState runAccount;
+        EconomyStateExport(&runAccount);
+        P20ShadowInput price={carryAtRunStart,WalletRun(),bankHistMax,WalletPreviewSettle(survived,profit),
+                              lastPerfMul,ExtractDepthMul(currentLevel),ContractExitMul(),SkillExtractMul(),survived};
+        P20ShadowResult shadow=EconomyPriceShadows(price);
+        /* Only A is the existing real settlement. B and C cannot call the wallet. */
         WalletSettle(survived,profit);
         WalletAddBank(endingBonus);
+        /* Sealed funds, if explicitly entrusted in an isolated P1 run, never
+         * counted as wallet/principal/profit. Consume them exactly once. */
+        int sealed=EconomySealClose(survived && Plan20PrototypeEnabled(P20_SEALED));
+        if(sealed>0)WalletAddBank(sealed);
+        if(!trainingMode)
+            TelemetryPlan20Settle(&runAccount,price,shadow,beforeBank,WalletBank(),endingBonus,sealed,
+                currentLevel,protocolRun.story?4:dailyMode?2:campaignMode?3:isEndlessRun?1:0,
+                protocolRun.role,CurrentRunThreatTier(),roomSeedUsed,runTime);
+        EconomyStateImport(NULL);
+        EconomyReceiptSet(runAccount.known && !trainingMode,runAccount.bankStart,price.actualBaseGain,sealed,
+                          ThreatTierRefundPercent(CurrentRunThreatTier()));
         lastRunKept=WalletBank()-beforeBank;
         /* v6 第 ⑲ 轮：**实测遥测** —— 每局结束写一行，
            玩几局之后就能算真实金币/局、真实时长，
@@ -653,6 +673,7 @@ float ExtractDepthMul(int level);
     SteamZoneSetStatInt("BANK_GOLD",bankGold);
     SteamZoneStoreStats();
     SaveGame();
+    AchCheckBankAfterSettlement();
 }
 
 /* ===== v3.4 金币产出公式（方案 v5 §4）=====
@@ -1227,12 +1248,15 @@ void ActivateMenuItem(void) {
                 return;
             }
             SaveGame();
+            /* The paused run remains live if the save did not commit. The
+               existing pause overlay displays the write failure for retry. */
+            if (g_saveState != 1) { uiDirty=1; return; }
+            /* Only the persisted snapshot is pending in the hub. SaveGame
+               preserves it through settings, so live mode flags must not
+               keep save-slot selection locked after returning to the menu. */
+            ResetRunModeFlags();
             hasSave = SaveHasPendingRun();
             ForceCursor(1);resetInputState=1;
-            /* 注意：这里**不能**清 dailyMode/campaignMode/runInProgress ——
-               菜单里改设置还会调用 SaveGame，而 SaveGame 会按运行时状态
-               重新序列化整份存档。清了模式标志，Continue 出来的每日/战役
-               就会退化成普通局。 */
             currentState = STATE_MAIN_MENU;
             menuSelection = 0;
             uiDirty = 1;
@@ -1267,12 +1291,22 @@ void ActivateHubRow(void) {
     /* v2.8：HUB 只剩技能树一页（基础属性升级已折进节点），节点式操作，
        Esc 回主菜单。原来那套"6 行升级 + Back 行"的分支整段删掉了。 */
     if (hubSelection < 0 || hubSelection >= SKILL_COUNT) return;
+    const int oldRank=skillRank[hubSelection],oldKeystone=activeKeystone;
+    const WalletBankCredit wallet=WalletGrantBankCredit(0);
+    P20LedgerState ledger;EconomyStateExport(&ledger);
+    int start=0,base=0,seal=0,rate=0;
+    const int receipt=EconomyReceiptGet(&start,&base,&seal,&rate);
     int ok = 0;
     if (SkillCanBuy(hubSelection))            ok = SkillBuy(hubSelection);
     else if (SkillSwitchable(hubSelection))   ok = SkillSwitchKeystone(hubSelection);
     if (ok) {
-        PlaySfx(SFX_POWER, 0.8f);
-        SaveGame();
+        if(SaveHubSkills()) PlaySfx(SFX_POWER, 0.8f);
+        else{
+            skillRank[hubSelection]=oldRank;activeKeystone=oldKeystone;
+            WalletRollbackBankCredit(wallet);
+            EconomyStateImport(&ledger);EconomyReceiptSet(receipt,start,base,seal,rate);
+            pickupMsg=Tr("PURCHASE NOT SAVED. TRY AGAIN.","购买未保存，请重试。");pickupMsgTimer=3;
+        }
     } else {
         /* ============================================================
          * 修：**买不了的时候完全没反馈**
@@ -1284,7 +1318,9 @@ void ActivateHubRow(void) {
          * ============================================================ */
 
         const SkillDef* d = &skillDefs[hubSelection];
-        if (skillRank[hubSelection] >= d->maxRank) {
+        if (!SkillCanEquipInProfile(hubSelection)) {
+            pickupMsg=Tr("RETIRED / NO PURCHASE", "已停用，无需购买");
+        } else if (skillRank[hubSelection] >= d->maxRank) {
             pickupMsg = Tr("ALREADY MAXED", "已满级");
         } else if (!(d->prereq < 0 || skillRank[d->prereq] > 0)) {
             pickupMsg = Tr("NEEDS THE NODE ABOVE", "需要先点亮上面的节点");

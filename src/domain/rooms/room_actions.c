@@ -1,3 +1,5 @@
+#include "daily_candidate.h"
+#include "world_api.h"
 #include "tactical_tools.h"
 #include "skills.h"
 #include "save.h"
@@ -140,7 +142,7 @@ int RoomThemeActivate(int idx) {
     case HATCH_STORAGE: {
         int stake=RoomThemeGoldCost(hatch->kind,carryGold);
         if(!WalletCanPayRun(stake))return 0;
-        if(!RoomThemeVaultPrepare(stake,RunRngNext()))return 0;
+        if(!RoomThemeVaultPrepare(stake,dailyMode ? (unsigned)DailyCandidateLootRandom() : RunRngNext()))return 0;
         if(!WalletSpendRun(stake))return 0;
         RoomThemeStartEvent(1,75);MakeNoise(hatch->x,hatch->y,18);break;
     }

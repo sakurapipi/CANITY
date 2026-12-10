@@ -6,6 +6,7 @@
  */
 #include "common.h"
 #include "sound_event.h"
+#include "daily.h"
 #include "suspicion.h"
 
 /* ==================================================================
@@ -127,6 +128,9 @@ int SoundEmit(const SoundEvent* ev) {
     float ttl = (ev->ttl       > 0.0f) ? ev->ttl       : def->ttl;
     if (st > 100.0f) st = 100.0f;
     if (st < 0.0f)   st = 0.0f;
+    /* Direct lure shouts do not pass through MakeActionNoise, which already
+       applies the current floor's daily noise multiplier to ordinary noise. */
+    if (ev->kind == SK_VOICE) st *= DailyNoiseMul();
     if (dec < 0.01f) dec = 0.01f;
     if (ttl < 0.01f) ttl = 0.01f;
     if (ttl > 60.0f) ttl = 60.0f;

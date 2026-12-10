@@ -76,6 +76,15 @@ int         ControlMashLeft(void);
 float       ControlTimeLeft(void);
 float       ControlImmune(void);
 
+/* A read-only view; fraction is relative to this capture's initial timer
+ * and reaches zero at the floor for input-driven shortening. */
+typedef struct {
+    float secondsLeft;
+    float fractionAboveFloor;
+    int canShorten;
+} ControlTimerView;
+ControlTimerView ControlReadTimer(void);
+
 
 /* Timeout the active control interaction. */
 void ControlTimeout(void);

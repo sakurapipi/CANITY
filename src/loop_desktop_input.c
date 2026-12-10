@@ -1,3 +1,4 @@
+#include "plan20_prototypes.h"
 #include "protocol.h"
 #include "tactical_tools.h"
 #include "threat_tier.h"
@@ -76,6 +77,16 @@ static int mapHeld = 0;
 
 void LoopResetMapHold(void) { mapHeld = 0; }
 
+/* Tab release and transient input cleanup may only close the map Tab owns. */
+static void ReleaseHeldMap(void) {
+    if (!mapHeld) return;
+    mapHeld = 0;
+    if (!mapFullScreen) {
+        isMapOpen = 0;
+        uiDirty = 1;
+    }
+}
+
 static void CancelPointerDrag(void) {
     if (SkillIsDragging()) SkillDragEnd();
     if (treeDragging) BenchDragEnd();
@@ -83,12 +94,9 @@ static void CancelPointerDrag(void) {
 }
 
 void LoopCancelTransientInput(void) {
+    Plan20CancelRescueQuote();
     CancelPointerDrag();
-    if (mapHeld) {
-        mapHeld = 0;
-        isMapOpen = 0;
-        mapFullScreen = 0;
-    }
+    ReleaseHeldMap();
     isCharging = 0;
     mouseCharge = 0.0f;
     holdingNow = 0;
@@ -291,6 +299,7 @@ void CanityMenuAction(void) {
 }
 
 void CanityPauseToggle(void) {
+    Plan20CancelRescueQuote();
     if (currentState == STATE_PLAYING) {
 
         PauseGame();
@@ -308,6 +317,7 @@ void CanityToggleFlashlight(void) {
 }
 
 void CanityMouseWheel(int delta, int mx, int my) {
+    Plan20CancelRescueQuote();
     if (delta == 0) return;
     if (currentState == STATE_HELP) { HelpBookKey(delta>0?VK_UP:VK_DOWN); return; }
 
@@ -362,7 +372,7 @@ void CanityMouseWheel(int delta, int mx, int my) {
  * ================================================================== */
 /* Shared release path: browser keyup must not depend on Win32 messages. */
 void CanityKeyUp(int vk) {
-    if(vk==VK_TAB && mapHeld){mapHeld=0;isMapOpen=0;mapFullScreen=0;uiDirty=1;}
+    if(vk==VK_TAB)ReleaseHeldMap();
     if(vk==lockIgnoreVK)lockIgnoreVK=0;
     if(vk>=0 && vk<256)keys[vk]=0;
 }
@@ -375,6 +385,7 @@ void CanityPointerCancel(void) {
     if(treeDragging)BenchDragEnd();
 }
 void CanityPointerDown(int x,int y) {
+    Plan20CancelRescueQuote();
     CanityPointerCancel();pointerActive=1;pointerX=x;pointerY=y;
     pointerState=currentState;pointerPage=shopPage;
 }
@@ -1037,6 +1048,8 @@ static void KeyHandlePlaying(const MenuKeyInput* key) {
 
             if (vk == (int)g_bindings[ACT_PAUSE]) { autoPaused = 0; PauseGame(); }
             if (vk == (int)g_bindings[ACT_MAP]) {
+                if (key->repeat) return;
+                mapHeld = 0; /* The full-map toggle takes ownership from Tab. */
                 /* v2.4：M = 放大地图（全屏）。再按一次 M 关掉。
                    原来是 M 三态循环（小->全->关），一个键要按三次才回到游戏，不直观。 */
                 if (isMapOpen && mapFullScreen) {
@@ -1050,8 +1063,7 @@ static void KeyHandlePlaying(const MenuKeyInput* key) {
 #ifndef CANITY_WEB
                 MapCursorRefresh();
 #endif
-            }
-            if (vk == VK_TAB) {
+            } else if (vk == VK_TAB && !key->repeat && !mapFullScreen) {
                 /* v2.5：TAB 改成按住看、松开关。
                    原来按一下开再按一下关，玩家很容易一直开着跑图，
                    而地图每秒 -10 电，一趟下来电就空了。
@@ -1283,7 +1295,24 @@ static int KeyPrepareInput(int* code, int repeat) {
     return 0;
 }
 
-int CanityKeyDown(int vk, int repeat) {
+static int RescueShortcutNeedsShift(void) {
+    for(int i=0;i<ACT_COUNT;++i)if(g_bindings[i]==P20_RESCUE_KEY)return 1;
+    return 0;
+}
+
+static int DispatchKey(int vk, int repeat, int menuAction) {
+    /* These Win32 values carry composition/text events, not usable bindings.
+       Filter before entering a modal or cancelling its pending confirmation. */
+#ifdef _WIN32
+    if (vk==VK_PROCESSKEY || vk==VK_PACKET) return 0;
+#endif
+    /* A held key is not a new binding or a second conflict confirmation. */
+    if (repeat && currentState==STATE_SETTINGS && rebindingAct>=0) return 0;
+
+    /* If F8 was rebound, pressing Shift again is part of the advertised
+     * second chord, not an unrelated key that dismisses the quote. */
+    if((vk!=P20_RESCUE_KEY && (vk!=VK_SHIFT || !RescueShortcutNeedsShift())) ||
+       currentState!=STATE_PLAYING || ProtocolCinematicActive())Plan20CancelRescueQuote();
     if (ProtocolCinematicActive()) {
         if (!repeat && (vk==VK_ESCAPE || vk==VK_RETURN || vk==VK_SPACE)) {
             ProtocolCinematicSkip();
@@ -1316,6 +1345,7 @@ int CanityKeyDown(int vk, int repeat) {
     if(TacticalInputKey(vk,repeat) || UiArchiveTierKey(vk))return 0;
     if(currentState==STATE_HELP) {
         if(!repeat) {
+            if(menuAction>=0) { HelpBookKey(vk); return 0; }
             if(vk==(int)g_bindings[ACT_MENU_UP] || vk=='W')vk=VK_UP;
             else if(vk==(int)g_bindings[ACT_MENU_DOWN] || vk=='S')vk=VK_DOWN;
             else if(vk==(int)g_bindings[ACT_MENU_LEFT] || vk=='A')vk=VK_LEFT;
@@ -1333,10 +1363,16 @@ int CanityKeyDown(int vk, int repeat) {
         LoopQueueStart(START_TRAINING,0);StartGame();return 0;
     }
     if(currentState==STATE_SAFEHOUSE && vk==VK_F5) {if(!repeat)ShopRefresh();return 0;}
-    if (KeyHandleGlobalShortcut(vk, repeat)) return 0;
+    if (menuAction<0 && KeyHandleGlobalShortcut(vk, repeat)) return 0;
     if (KeyHandleLock(vk)) return 0;
+    if (vk==P20_RESCUE_KEY && currentState==STATE_PLAYING) {
+        if((!RescueShortcutNeedsShift() || keys[VK_SHIFT]) && Plan20RescuePress(PlatTicksMs(),repeat))return 0;
+    }
     if (KeyPrepareInput(&vk, repeat)) return 0;
-    MenuKeyInput key = MenuKeyRead(vk, repeat);
+    MenuKeyInput key = menuAction<0 ? MenuKeyRead(vk, repeat) :
+        (MenuKeyInput){vk,0,menuAction==ACT_MENU_UP,menuAction==ACT_MENU_DOWN,
+            menuAction==ACT_MENU_LEFT,menuAction==ACT_MENU_RIGHT,
+            menuAction==ACT_MENU_CONFIRM,menuAction==ACT_MENU_CANCEL};
     /* Select exactly one handler; state changes do not redispatch this key. */
     switch (currentState) {
     case STATE_MAIN_MENU: KeyHandleMainMenu(&key); break;
@@ -1354,6 +1390,15 @@ int CanityKeyDown(int vk, int repeat) {
     default: break;
     }
     return 0;
+}
+
+int CanityKeyDown(int vk, int repeat) { return DispatchKey(vk,repeat,-1); }
+
+void CanityGamepadMenuAction(ActionId action) {
+    /* Use canonical modal keys; never run a rebound number/letter's shortcut. */
+    static const int canonical[]={VK_UP,VK_DOWN,VK_LEFT,VK_RIGHT,VK_RETURN,VK_ESCAPE};
+    if(currentState==STATE_PLAYING || action<ACT_MENU_UP || action>ACT_MENU_CANCEL)return;
+    DispatchKey(canonical[action-ACT_MENU_UP],0,action);
 }
 
 #ifndef CANITY_WEB
@@ -1702,6 +1747,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
         case WM_ACTIVATE:
             uiDirty = 1;
             if (LOWORD(wParam) == WA_INACTIVE) {
+    Plan20CancelRescueQuote();
                 LoopClearInputEdges();
                 LoopCancelTransientInput();
                 if (currentState == STATE_PLAYING) { autoPaused = 1; PauseGame(); }
@@ -1718,6 +1764,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
             return 0;
 
         case WM_KILLFOCUS:
+    Plan20CancelRescueQuote();
             /* 按住 TAB 看图时切走窗口会收不到 KEYUP，这里兜底关掉 */
             LoopClearInputEdges();
             LoopCancelTransientInput();

@@ -2,39 +2,59 @@
 #include "ui_overlay.h"
 #include "common.h"
 #include "ui.h"
+#include "render.h"
 #include "ui_theme.h"
 #include "lang.h"
 #include "calibration.h"
 #include "present_api.h"
 
-static void CenterSmall(int x,int y,const char* text,unsigned color) {
-    DrawTextSmallWin(x-DrawTextSmallWidth(text)/2,y,text,color);
+static int GlyphWindowW(int pixels) { return (pixels*winW+renderW-1)/renderW; }
+static int GlyphWindowH(int pixels) { return (pixels*winH+renderH-1)/renderH; }
+
+/* Lay out in window coordinates, but measure what the framebuffer paints. */
+static void CalibLine(int x,int y,int w,int centered,const char* text,const char* compact,unsigned color) {
+    const int budget=w*renderW/winW;
+    char line[128];
+    snprintf(line,sizeof line,"%s",compact && TextSmallLiteralWidth(text)>budget?compact:text);
+    UiTrimSmallText(line,budget);
+    if(centered)x+=(w-GlyphWindowW(TextSmallLiteralWidth(line)-2))/2;
+    DrawTextSmallLiteralWin(x,y,line,color);
 }
 void UiDrawCalibration(void) {
-    int w=UIS(560),margin=UIS(12),th=TextHeightWin();
+    if(!pixels || winW<=0 || winH<=0 || renderW<=0 || renderH<=0)return;
+    const int low=renderH*4<winH*3;
+    int margin=UIS(12),th=TextHeightWin(),w=UIS(560);
+    const int textHeight=GlyphWindowH(FONT_H+1),minMargin=GlyphWindowW(3);
+    if(th<textHeight)th=textHeight;
+    if(margin<minMargin)margin=minMargin;
+    const int minWidth=GlyphWindowW(176)+margin*2;
+    if(w<minWidth)w=minWidth;
     if(w>winW-margin*2)w=winW-margin*2;
-    int x=(winW-w)/2,y=winH*9/100,h=winH*78/100;
-    int laneTop=y+th*3+UIS(18),target=y+h-th*3-UIS(16);
+    int x=(winW-w)/2,y=winH*(low?5:9)/100,h=winH*(low?90:78)/100;
+    int laneTop=y+th*3+UIS(low?12:18),target=y+h-th*3-UIS(low?12:16);
     if(target<laneTop+UIS(24))return;
     BlendRectWin(x,y,x+w,y+h,0x06101C,.98f);
     FrameRectWin(x,y,x+w,y+h,UI_ACCENT,.9f,2);
     BlendRectWin(x,y,x+w,y+UIS(4),0x223A50,1);
     BlendRectWin(x,y,x+(int)(w*CalibProgress()),y+UIS(4),UI_OK,1);
-    DrawTextSmallWin(x+margin,y+UIS(10),Tr("RESONANCE / CALIBRATION","共振校准台"),UI_ACCENT);
-    char text[128];
+    const int body=w-margin*2;
+    CalibLine(x+margin,y+UIS(10),body,0,Tr("RESONANCE / CALIBRATION","共振校准台"),Tr("CALIBRATION","共振校准台"),UI_ACCENT);
+    char text[128],shortText[96];
     snprintf(text,sizeof(text),Tr("COMBO %d   MISSES %d/6   SPEED %.2fx","连击 %d   失误 %d/6   流速 %.2f倍"),
              CalibCombo(),CalibErrors(),(double)CalibSpeedScale());
-    UiTrimSmallText(text,w-margin*2);
-    DrawTextSmallWin(x+margin,y+th+UIS(10),text,UI_INK);
+    snprintf(shortText,sizeof shortText,Tr("C%d M%d/6 %.2fx","连%d 失%d/6 %.2fx"),
+             CalibCombo(),CalibErrors(),(double)CalibSpeedScale());
+    CalibLine(x+margin,y+th+UIS(10),body,0,text,shortText,UI_INK);
     snprintf(text,sizeof(text),Tr("RECOVERED +%d SAN / +%.1f CELL","已恢复 理智+%d / 电量+%.1f"),
              CalibPendingReward(),(double)CalibBatteryRestored());
-    UiTrimSmallText(text,w-margin*2);
-    DrawTextSmallLiteralWin(x+margin,y+th*2+UIS(10),text,UI_OK);
+    snprintf(shortText,sizeof shortText,Tr("+%d SAN +%.1f CELL","理智+%d 电量+%.1f"),
+             CalibPendingReward(),(double)CalibBatteryRestored());
+    CalibLine(x+margin,y+th*2+UIS(10),body,0,text,shortText,UI_OK);
     int inner=x+margin,laneW=(w-margin*2)/4;
     static const unsigned colors[4]={0x6AD9E8,0x9BAFF4,0xE6B17A,0x86DCAD};
     float horizon=2.2f/CalibSpeedScale();
     for(int lane=0;lane<4;lane++) {
-        int lx=inner+lane*laneW,rx=lx+laneW-3,cx=(lx+rx)/2;
+        int lx=inner+lane*laneW,rx=lx+laneW-3;
         float flash=CalibLaneFlash(lane)/.45f;
         int hit=CalibLaneJudgement(lane);
         unsigned accent=hit<0?0xE56760:colors[lane];
@@ -46,23 +66,24 @@ void UiDrawCalibration(void) {
             FrameRectWin(lx-spread/4,target-UIS(7)-spread/3,
                          rx+spread/4,target+UIS(7)+spread/3,accent,flash,2);
             const char* mark=hit<0?Tr("MISS","失误"):hit==2?Tr("PERFECT","精准"):Tr("GOOD","命中");
-            CenterSmall(cx,target-th-UIS(12),mark,accent);
+            const char* compact=hit==2?Tr("PERF","精准"):mark;
+            CalibLine(lx,target-th-UIS(12),rx-lx,1,mark,compact,accent);
             if(hit>0) {
                 char gain[64];
                 snprintf(gain,sizeof(gain),"+%.1f / +%.1f",(double)CalibLastGain(lane,0),(double)CalibLastGain(lane,1));
-                UiTrimSmallText(gain,laneW-UIS(8));
-                CenterSmall(cx,target-th*2-UIS(12),gain,UI_OK);
+                if(TextSmallLiteralWidth(gain)<=(rx-lx)*renderW/winW && target-th*2-UIS(12)>=laneTop)
+                    CalibLine(lx,target-th*2-UIS(12),rx-lx,1,gain,NULL,UI_OK);
             }
         }
         char key[2]={"QWER"[lane],0};
-        CenterSmall(cx,target+UIS(12),key,colors[lane]);
+        CalibLine(lx,target+UIS(9),rx-lx,1,key,NULL,colors[lane]);
     }
     if(CalibReadyState()) {
         char ready[128];
         if(CalibReadyState()==1)snprintf(ready,sizeof(ready),"%s",Tr("PRESS Q / W / E / R TO START","按Q / W / E / R任意键开始"));
         else snprintf(ready,sizeof(ready),Tr("READY  %.1f","准备  %.1f"),(double)CalibLeadIn());
-        UiTrimSmallText(ready,w-margin*2);
-        CenterSmall(x+w/2,laneTop+(target-laneTop)/2,ready,UI_ACCENT);
+        const char* shortReady=CalibReadyState()==1?Tr("Q/W/E/R TO START","Q/W/E/R 开始"):NULL;
+        CalibLine(x+margin,laneTop+(target-laneTop)/2,body,1,ready,shortReady,UI_ACCENT);
     }
     for(int i=0;i<CalibNoteCount();i++) {
         float offset=CalibNoteOffset(i);
@@ -76,7 +97,8 @@ void UiDrawCalibration(void) {
         if(ny>laneTop+UIS(2)) BlendRectWin(nx+UIS(3),ny-UIS(2),rx-UIS(3),ny,0xF4F6E9,.9f);
     }
     snprintf(text,sizeof(text),Tr("%.0f%% / 40s  |  PERFECT HITS RECOVER MORE","%.0f%% / 40秒  |  精准与连击提高恢复"),(double)(CalibProgress()*100));
-    UiTrimSmallText(text,w-margin*2);
-    DrawTextSmallWin(x+margin,y+h-th*2-UIS(8),text,UI_INK_DIM);
-    DrawTextSmallWin(x+margin,y+h-th-UIS(5),Tr("Q W E R  |  ESC / DOUBLE SPACE: EXIT","Q W E R  |  ESC或双击空格退出"),UI_ACCENT);
+    snprintf(shortText,sizeof shortText,Tr("%.0f%% / 40s","%.0f%% / 40秒"),(double)(CalibProgress()*100));
+    CalibLine(x+margin,y+h-th*2-UIS(5),body,0,text,shortText,UI_INK_DIM);
+    CalibLine(x+margin,y+h-th-UIS(5),body,0,Tr("Q W E R  |  ESC / DOUBLE SPACE: EXIT","Q W E R  |  ESC或双击空格退出"),
+              Tr("ESC/2xSPACE: EXIT","ESC/双空格:退出"),UI_ACCENT);
 }

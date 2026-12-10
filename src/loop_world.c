@@ -56,6 +56,11 @@ int PlayerAtExit(void) {
     return (breakerOpen && Dist2(posX, posY, exitX, exitY) < EXIT_ENTER_R2 * EXIT_ENTER_R2);
 }
 
+int PlayerInsidePoweredExitSafety(void) {
+    const float radius = 1.4f;
+    return breakerOpen && Dist2(posX, posY, exitX, exitY) < radius * radius;
+}
+
 float EndlessDepthBonus(int level){
     if(!isEndlessRun || level<=10)return 1;
     float d=(float)(level-10);return fminf(3.0f,1+d*.06f+d*d*.0015f);

@@ -247,7 +247,10 @@ int DrawTextSmallWidth(const char* t) {
 }
 
 void DrawTextCenterWin(int cxWin, int yWin, const char* t, unsigned int color) {
-    DrawTextWin(cxWin - TextWidthWin(t) / 2, yWin, t, color);
+    if (winW <= 0 || renderW <= 0 || winH <= 0) return;
+    /* TextWidthWin measures the painted glyphs in framebuffer pixels. */
+    const int halfWindow = (int)((int64_t)TextWidthWin(t) * winW / (2 * renderW));
+    DrawTextWin(cxWin - halfWindow, yWin, t, color);
 }
 
 /* 在**渲染坐标**上画 1:1 的点阵字（小地图标题用）。

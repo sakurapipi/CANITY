@@ -27,6 +27,11 @@ int WalletSpendBank(int n);
 void WalletAddRun(int n);
 void WalletAddBank(int n);
 
+/* Synchronous credit transaction; rollback only before other wallet changes. */
+typedef struct { int previousBalance, previousPeak, added; } WalletBankCredit;
+WalletBankCredit WalletGrantBankCredit(int n);
+void WalletRollbackBankCredit(WalletBankCredit credit);
+
 /* 被偷：返回实际被偷走的数量 */
 int WalletStealRun(int n);
 

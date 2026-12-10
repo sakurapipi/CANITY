@@ -31,9 +31,17 @@ static MoneyBag moneyBags[MAX_MONEYBAG];
 /* v7：清道夫的触发条件用的两个计数器 */
 float floorTime  = 0.0f;   /* 本层已停留秒数 */
 int   hideStreak = 0;      /* 连续躲了几次藏身点（搜箱会清零） */
-int  moneyDropOpen = 0;     /* 滑条是否展开 */
-int  moneyDropPct  = 25;    /* 10 ~ 100，每档 10 */
+static int moneyDropOpen = 0;     /* 滑条是否展开 */
+static int moneyDropPct  = 25;    /* 10 ~ 100，每档 10 */
 static int moneyDropPrev = 0;
+
+static int MoneySelectedDropAmount(void) {
+    return (int)((long long)carryGold * moneyDropPct / 100);
+}
+MoneyDropPreview MoneyGetDropPreview(void) {
+    if (!moneyDropOpen) return (MoneyDropPreview){0, 0};
+    return (MoneyDropPreview){moneyDropPct, MoneySelectedDropAmount()};
+}
 
 /* 给渲染层用的只读接口 */
 float MoneyBagX(int i)      { return (i >= 0 && i < MAX_MONEYBAG) ? moneyBags[i].x : 0.0f; }
@@ -103,7 +111,7 @@ void MoneyTick(float dt) {
                 }
                 if (!kNow) {
                     /* 松手 → 真的丢 */
-                    int amt = (int)((long long)carryGold * moneyDropPct / 100);
+                    int amt = MoneySelectedDropAmount();
                     if (amt < 1) amt = 0;
                     if (amt > 0) {
                         int slot = -1;

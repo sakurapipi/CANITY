@@ -5,9 +5,20 @@
  */
 #include "../test_common.h"
 #include "threat_tier.h"
+#include "difficulty.h"
 #include "monster_rules.h"
+#include "monster_evolution.h"
 #include "tutorial.h"
 #include "lang.h"
+#include "lockbox.h"
+#include "mimic.h"
+#include "run_stats.h"
+#include "protocol.h"
+#include "player_api.h"
+#include "player_tick.h"
+#include "tactical_tools.h"
+#include "present_api.h"
+#include "world_api.h"
 
 static void test_jumper_removed_spider_takes_over(void) {
     extern float jumperTrigger;
@@ -157,90 +168,93 @@ static void test_web_floor_ignores_press(void) {
     ControlReset();
 }
 
-static void test_spider_bind_no_damage(void) {
-    extern void  SpiderReset(void);
-    extern void  SpiderDebugPlace(float, float);
-    extern void  SpiderTick(float);
-    extern int   SpiderActive(void);
-    extern void  ControlReset(void);
-    extern int   ControlActive(void);
-    extern ControlType ControlCurrent(void);
-    extern int   ControlPress(void);
-    extern float ControlImmune(void);
-    extern float posX, posY;
+/* Real aim/fire, clock and movement paths, but no random map, other enemy,
+ * hardware input or wall-clock delay. 1/32 s is exactly representable. */
+static int spider_hold_frames(float window, int trained, int tapEvery) {
+    extern void SpiderDebugPlace(float, float);
+    const float x = 12.5f, y = 12.5f, dt = 1.0f / 32.0f;
+    int frames = 0, stationary = 1;
 
-    clear_meta(); bankGold = 0; dailyMode = 0; trainingMode = 0;
-    StartFreshTestRun();
-    currentLevel = 5;
-    GenerateLevel();
-
+    skillRank[SK_COUNTER_FREE] = trained;
     ControlReset();
     SpiderReset();
+    EvolutionResetFloor();
+    posX = x; posY = y; dirX = 1.0f; dirY = 0.0f;
+    sanity = 90.0f; tookDamage = floorTookDamage = 0;
+    SpiderDebugPlace(x + 2.0f, y);
 
-    /* 放到玩家身上：视线必然通，距离必然在射程内 → 一定会走完前摇并吐丝 */
-    SpiderDebugPlace(posX + 0.4f, posY);
-    CHECK(SpiderActive(), "the debug placement must activate the spider");
-
-    float san0 = sanity;
-    int bound = 0;
-    for (int i = 0; i < 200 && !bound; i++) {
-        SpiderTick(0.02f);      /* 4 秒，够走完 0.8s 前摇 */
-        if (ControlActive() && ControlCurrent() == CTRL_SPIDER_WEB) bound = 1;
-    }
-    CHECK(bound == 1, "a spider in range with line of sight must web the player");
-
-    /* ---- 零伤害：束缚期间 sanity 一分不动 ---- */
-    for (int i = 0; i < 20; i++) SpiderTick(0.02f);
-    CHECK(sanity == san0,
-          "the spider must deal ZERO damage: sanity must not change at all");
+    for (int i = 0; i < 64 && !ControlActive(); i++) SpiderTick(dt);
     CHECK(ControlCurrent() == CTRL_SPIDER_WEB,
-          "the web control must still be the active one");
+          "the spider must actually fire and web the player on clear ground");
+    CHECK(fabsf(ControlTimeLeft() - window) < .001f,
+          "difficulty determines initial web time; Break Free does not extend it");
 
-    /* ==================================================================
-     * 2026-11-06（用户要求）：**限时挣脱**
-     * ------------------------------------------------------------------
-     * 用户原话：「控制住你 5 秒钟，连续戳每点一次减 0.5 秒，
-     *           解除上限是 2 秒钟 —— 你再怎么解除最快也要等 2 秒」。
-     * 所以不是"戳够几下就放"，而是"把 5 秒削到 2 秒，然后只能等"。
-     * ================================================================== */
-    {
-        extern float ControlTimeLeft(void);
-        extern void  ControlTick(float);
+    keys[g_bindings[ACT_MOVE_FWD]] = 1;
+    while (ControlActive() && frames < 32 * 9) {
+        PlayerFrameInput movement = PlayerPrepareMovement(dt);
+        PlayerApplyMovement(dt, &movement);
+        if (movement.moving || posX != x || posY != y) stationary = 0;
 
-        float t0 = ControlTimeLeft();
-        CHECK(t0 > 4.9f && t0 < 5.1f, "a web must start at 5 seconds");
-
-        /* 戳一下减 0.5 */
-        ControlPress();
-        CHECK(ControlTimeLeft() < 4.6f && ControlTimeLeft() > 4.4f,
-              "each escape press must shave 0.5 seconds");
-
-        /* 一直戳到底：不能低于**下限**（用常量，改参数时这条自动跟随） */
-        for (int i = 0; i < 20; i++) ControlPress();
-        CHECK(ControlTimeLeft() >= SPIDER_WEB_MIN - 0.001f,
-              "no amount of mashing may push the control below the floor");
-        CHECK(ControlTimeLeft() <= SPIDER_WEB_MIN + 0.001f,
-              "mashing to the floor must LAND ON the floor, not above it "
-              "(countdown and per-press reduction must share one clock)");
-        CHECK(ControlActive(),
-              "the player must still be controlled even after mashing to the floor");
-
-        /* 再等满下限时间才真的解除 */
-        for (int i = 0; i < 120; i++) ControlTick(0.02f);   /* 2.4 秒，够 1 秒下限 */
-        CHECK(ControlTimeLeft() <= 0.001f, "the floor must eventually run out");
-        {
-            extern void ControlTimeout(void);
-            ControlTimeout();
+        /* Same order as the playable frame: advance, consume a tap, release. */
+        ControlTick(dt);
+        frames++;
+        if (tapEvery && frames % tapEvery == 0) {
+            float before = ControlTimeLeft();
+            float expected = before;
+            if (before > SPIDER_WEB_MIN + .001f)
+                expected = fmaxf(SPIDER_WEB_MIN, before - (trained ? .75f : .50f));
+            ControlPress();
+            CHECK(fabsf(ControlTimeLeft() - expected) < .001f && ControlActive(),
+                  "each tap shaves the right amount without resetting or bypassing the hold floor");
         }
-        CHECK(!ControlActive(), "the control must end once the floor time passes");
+        if (ControlTimeLeft() <= 0.0f) ControlTimeout();
     }
-    CHECK(ControlImmune() > 0.0f,
-          "ending a web must grant an immunity window");
-    CHECK(sanity == san0,
-          "escaping must not change sanity either (still zero damage)");
+    CHECK(stationary, "forward input must not move the player throughout a spider hold");
+    CHECK(!ControlActive() && ControlImmune() == CONTROL_IMMUNE_TIME,
+          "expiry must release the web and grant the standard immunity window");
+    CHECK(frames * dt >= SPIDER_WEB_MIN, "taps cannot bypass the minimum hold");
+    CHECK(sanity == 90.0f && !tookDamage && !floorTookDamage,
+          "spider aim, catch and release must not inflict direct damage");
+    PlayerFrameInput released = PlayerPrepareMovement(dt);
+    PlayerApplyMovement(dt, &released);
+    CHECK(released.moving && posX > x && posY == y,
+          "the same forward input must move immediately once the web is released");
+    keys[g_bindings[ACT_MOVE_FWD]] = 0;
+    return frames;
+}
 
-    SpiderReset();
-    ControlReset();
+static void test_spider_difficulty_and_break_free(void) {
+    static const float natural[DIFF_COUNT] = {
+        [DIFF_EASY] = 8.0f, [DIFF_NORMAL] = 5.0f, [DIFF_HARD] = 3.75f
+    };
+    int oldDifficulty = difficulty;
+    clear_meta(); bankGold = 0; dailyMode = trainingMode = campaignMode = 0;
+    StartFreshTestRun();
+    currentLevel = 5; hiddenIn = -1;
+    lockActive = holdingNow = cranking = 0; jumperControlT = 0.0f;
+    memset(keys, 0, sizeof(keys));
+    memset(worldMap, 0, sizeof(worldMap));
+    roomPropCount = 0; ClearFx();
+    ThreatTierRestore(currentLevel, 0, 0);
+    CHECK(g_bindings[ACT_MOVE_FWD] > 0 && g_bindings[ACT_MOVE_FWD] < 256,
+          "fixture has a usable movement binding");
+
+    for (int d = 0; d < DIFF_COUNT; d++) {
+        difficulty = d;
+        int idle = spider_hold_frames(natural[d], 0, 0);
+        int idleTrained = spider_hold_frames(natural[d], 1, 0);
+        int tapping = spider_hold_frames(natural[d], 0, 8); /* four taps/s */
+        int trained = spider_hold_frames(natural[d], 1, 8);
+        CHECK(idle == (int)(natural[d] * 32) && idleTrained == idle,
+              "with no taps, both builds spend the full difficulty-scaled duration immobile");
+        CHECK(trained < tapping && tapping < idle,
+              "at the same tap cadence, Break Free shortens the hold on every difficulty");
+        printf("spider %-8s: no taps %.2fs (either build); 4 taps/s %.2fs, Break Free %.2fs\n",
+               DiffNameEn(d), idle / 32.0, tapping / 32.0, trained / 32.0);
+    }
+    difficulty = oldDifficulty;
+    skillRank[SK_COUNTER_FREE] = 0;
+    SpiderReset(); ControlReset();
 }
 
 static void test_floor_change_clears_field_state(void) {
@@ -414,15 +428,31 @@ static void test_two_light_beasts(void) {
 
     /* Floor one is intentionally quiet. Verify both slots only after eligibility,
        with a deterministic clear placement fixture and repeated probabilistic rolls. */
-    ThreatReset();carryGold=0;currentLevel=8;roomPropCount=containerCount=hideSpotCount=0;
+    ThreatReset();carryGold=0;currentLevel=8;roomPropCount=containerCount=hideSpotCount=hatchCount=0;
     safeRoom.active=breaker.active=0;memset(monHunters,0,sizeof(monHunters));
     for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++)
         worldMap[y][x]=(x==0 || y==0 || x==MAP_WIDTH-1 || y==MAP_HEIGHT-1);
     posX=3.5f;posY=3.5f;
     for(int attempt=0;attempt<64;attempt++){SpawnLightBeast();if(lightBeasts[0].active)break;}
+    CHECK(lightBeasts[0].active, "base probabilistic spawning succeeds on an eligible floor");
+    /* Pin the first legal RNG draw under the existing beast. Without the
+       occupied-cell guard the second beast takes that exact same tile. */
+    const unsigned placementSeed = 17;
+    int pickX = 0, pickY = 0;
+    srand(placementSeed);
+    for (int i=0;i<512;i++) {
+        int x=1+rand()%(MAP_WIDTH-2);
+        int y=1+rand()%(MAP_HEIGHT-2);
+        if (Dist2(x+.5f,y+.5f,posX,posY)>=144.0f) { pickX=x; pickY=y; break; }
+    }
+    CHECK(pickX>0 && pickY>0, "fixed spawn seed supplies a legal occupied tile");
+    lightBeasts[0].x=pickX+.7f; lightBeasts[0].y=pickY+.7f;
+    srand(placementSeed);
     SpawnLightBeast2();
     CHECK(lightBeasts[0].active == 1, "eligible light beast can occupy its first slot");
     CHECK(lightBeasts[1].active == 1, "eligible second light beast can occupy its separate slot");
+    CHECK((int)lightBeasts[1].x!=pickX || (int)lightBeasts[1].y!=pickY,
+          "second light beast must reroll an occupied cell, even if position is off-center");
 
     /* 两只必须站在不同位置，否则等于只有一只 */
     {
@@ -928,12 +958,487 @@ static void test_scavenger_quiet_timer_gates_the_trigger(void) {
     ScavengerForceLeaveTest();
 }
 
+static void test_contact_damage_markers(void) {
+    clear_meta(); StartFreshTestRun(); ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof(protocolRun));
+    currentState=STATE_PLAYING; currentLevel=4; levelEvent=-1;
+    ThreatTierRestore(currentLevel,0,0);
+    memset(worldMap,0,sizeof(worldMap)); memset(thrown,0,sizeof(thrown));
+    posX=posY=12.5f; dirX=1; dirY=0; flashlightOn=0;
+    hiddenIn=0; sanity=90; healFlash=0; tookDamage=floorTookDamage=0;
+    lightBeasts[0]=(Monster){.active=1,.x=posX,.y=posY,.wanderTimer=10};
+    UpdateLightBeast(.016f);
+    CHECK(sanity==90 && !tookDamage && !floorTookDamage && healFlash==0,
+          "a light beast passing a hide spot cannot invalidate a clean run or flash a hit");
+    hiddenIn=-1; UpdateLightBeast(.016f);
+    CHECK(sanity==76 && tookDamage && floorTookDamage,
+          "exposed light contact still deals its normal damage");
+    MimicReset(); mimicCount=1; containers[0].active=containers[0].mimicHost=1;
+    mimics[0]=(Mimic){.state=MIM_DISGUISED,.x=posX,.y=posY,.containerIdx=0};
+    sanity=90; tookDamage=floorTookDamage=0;
+    CHECK(MimicOnSearchStep(0,1.0f) && sanity==90-MIM_SCARE_SANITY && tookDamage && floorTookDamage,
+          "an actual mimic reveal bite clears both clean-hit flags");
+    hiddenIn=0; sanity=90; tookDamage=floorTookDamage=0;
+    MimicTick(.016f);
+    CHECK(sanity==90 && !tookDamage && !floorTookDamage,
+          "a hidden player does not receive phantom mimic damage");
+    hiddenIn=-1; MimicTick(.016f);
+    CHECK(sanity==90-MIM_CATCH_SANITY && tookDamage && floorTookDamage,
+          "a chase catch clears both clean-hit flags without changing its damage");
+}
+
+static void test_scavenger_damage_markers(void) {
+    extern void ScavengerForcePlace(float,float), ScavengerGrabTest(int);
+    extern int ScavengerWarnExpireTest(void), counterKillUsed;
+    clear_meta(); StartFreshTestRun(); ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof(protocolRun));
+    currentState=STATE_PLAYING; currentLevel=4; levelEvent=-1; trainingMode=0;
+    ThreatTierRestore(currentLevel,0,0); exitChoiceOpen=0; breakerOpen=0;
+    memset(worldMap,0,sizeof(worldMap)); posX=posY=12.5f;
+    for (int hidden=0; hidden<=1; hidden++) {
+        for (int kind=0; kind<3; kind++) {
+            int counter=kind==2;
+            skillRank[SK_COUNTER_KILL]=counter;
+            activeKeystone=counter?SK_COUNTER_KILL:-1; counterKillUsed=0;
+            hiddenIn=hidden?0:-1; hideSpots[0].active=1; hideSpots[0].broken=0;
+            sanity=(kind==1)?0:90; float before=sanity;
+            tookDamage=floorTookDamage=0;
+            ScavengerReset(); ScavengerForcePlace(posX,posY);
+            if (hidden) { ScavengerGrabTest(0); ScavengerWarnExpireTest(); }
+            else UpdateScavenger(.016f);
+            if (kind==0) {
+                CHECK(sanity<before && tookDamage && floorTookDamage,
+                      "both scavenger catch paths invalidate clean-run rewards on actual damage");
+            } else {
+                CHECK(sanity==before && !tookDamage && !floorTookDamage,
+                      "countered or zero-loss scavenger contacts leave the no-damage flag intact");
+                if (counter) CHECK(counterKillUsed && hiddenIn==(hidden?0:-1) && !hideSpots[0].broken,
+                                   "counter still prevents forced exit and destruction on a defended catch");
+            }
+        }
+    }
+    clear_meta(); activeKeystone=-1; hiddenIn=-1; counterKillUsed=0;
+}
+
+/* Observe actual sanity deltas through each production encounter hook, not
+ * merely the standalone skill multiplier. Geometry and progression are fixed. */
+enum ArmorContact {
+    ARMOR_HUNTER, ARMOR_SCAV_FIELD, ARMOR_SCAV_LOCKER, ARMOR_LIGHT,
+    ARMOR_MIMIC_BITE, ARMOR_MIMIC_CHASE, ARMOR_CONTACT_COUNT
+};
+
+static float armor_contact_loss(enum ArmorContact contact, int armor, int stacked) {
+    extern void ScavengerForcePlace(float,float), ScavengerGrabTest(int);
+    extern int ScavengerWarnExpireTest(void), counterKillUsed;
+    extern int CatchCountThisFloor(void);
+    const float before = 90.0f;
+
+    RunSkillsReset();
+    if (armor) RunSkillTake(IR_ARMOR);
+    RunUpgSetLevel(1, stacked ? 2 : 0); /* RESISTANCE: two levels = x0.80 */
+    benchOwned = stacked ? (UINT64_C(1) << BENCH_THICK_SKIN) : 0;
+    CatchCountResetFloor();
+    hiddenIn = -1; counterKillUsed = 0;
+    posX = posY = 12.5f; dirX = 1; dirY = 0;
+    sanity = before; tookDamage = floorTookDamage = 0;
+    ClearFx();
+
+    switch (contact) {
+    case ARMOR_HUNTER:
+        memset(monHunters, 0, sizeof(monHunters));
+        monHunters[0] = (Monster){.active=1,.x=posX+.2f,.y=posY,.wanderTimer=10};
+        UpdateMonster(.016f);
+        CHECK(CatchCountThisFloor() == 1, "fixture produced exactly one hunter catch");
+        break;
+    case ARMOR_SCAV_FIELD:
+    case ARMOR_SCAV_LOCKER:
+        ScavengerReset();
+        ScavengerForcePlace(posX+.2f,posY);
+        if (contact == ARMOR_SCAV_LOCKER) {
+            hiddenIn = 0; hideSpots[0].active = 1; hideSpots[0].broken = 0;
+            ScavengerGrabTest(0);
+            ScavengerWarnExpireTest();
+            CHECK(hiddenIn < 0 && hideSpots[0].broken,
+                  "contact mitigation does not prevent forced exit or locker damage");
+        } else {
+            UpdateScavenger(.016f);
+            CHECK(fabsf(FxStrength(FX_SLOW) * .45f - .30f) < .001f,
+                  "contact mitigation preserves the scavenger's 30% slow");
+        }
+        break;
+    case ARMOR_LIGHT:
+        lightBeasts[0] = (Monster){.active=1,.x=posX+.2f,.y=posY,.wanderTimer=10};
+        UpdateLightBeast(.016f);
+        break;
+    case ARMOR_MIMIC_BITE:
+    case ARMOR_MIMIC_CHASE:
+        MimicReset(); mimicCount = 1; bottles = flares = 1;
+        containers[0].active = containers[0].mimicHost = 1;
+        mimics[0] = (Mimic){.state=contact == ARMOR_MIMIC_BITE ? MIM_DISGUISED : MIM_ANGRY,
+                            .x=posX+.2f,.y=posY,.containerIdx=0};
+        if (contact == ARMOR_MIMIC_BITE)
+            CHECK(MimicOnSearchStep(0,1.0f), "fixture produced an actual mimic bite");
+        else {
+            MimicTick(.016f);
+            CHECK(mimics[0].state == MIM_GONE && !bottles && !flares,
+                  "the actual mimic chase catch still removes both items");
+        }
+        break;
+    default:
+        CHECK(0, "unknown fixture contact");
+    }
+
+    CHECK(sanity < before && sanity > 0 && tookDamage && floorTookDamage,
+          "a real positive, unclamped loss must mark both damage flags");
+    return before - sanity;
+}
+
+static void test_thick_hide_contacts(void) {
+    /* The card's scope is narrower than its current generic label. These are
+     * observed exclusions, not a judgment that light/mimic should stay exempt. */
+    static const struct { const char *name; int applies; } cases[ARMOR_CONTACT_COUNT] = {
+        [ARMOR_HUNTER] = {"hunter",1}, [ARMOR_SCAV_FIELD] = {"scavenger field",1},
+        [ARMOR_SCAV_LOCKER] = {"scavenger locker",1}, [ARMOR_LIGHT] = {"light chaser",0},
+        [ARMOR_MIMIC_BITE] = {"mimic bite",0}, [ARMOR_MIMIC_CHASE] = {"mimic chase",0}
+    };
+    clear_meta(); bankGold = 0; dailyMode = trainingMode = campaignMode = 0;
+    StartFreshTestRun();
+    ProtocolFloorReset(); memset(&protocolRun,0,sizeof(protocolRun));
+    currentState = STATE_PLAYING; currentLevel = 5; levelEvent = -1;
+    playerInSafe = exitChoiceOpen = breakerOpen = flashlightOn = roomPropCount = 0;
+    carryGold = 0;
+    memset(worldMap,0,sizeof(worldMap)); memset(thrown,0,sizeof(thrown));
+    ThreatTierRestore(currentLevel,0,0);
+
+    for (int i = 0; i < ARMOR_CONTACT_COUNT; i++) {
+        float raw = armor_contact_loss(i,0,0);
+        float reduced = armor_contact_loss(i,1,0);
+        float expected = raw * (cases[i].applies ? .65f : 1.0f);
+        printf("Thick Hide %-16s: %.3f -> %.3f sanity lost\n",cases[i].name,raw,reduced);
+        CHECK(fabsf(reduced-expected) < .001f,
+              "affected contact gets one 35% card reduction; unaffected contact keeps its loss");
+        if (i == ARMOR_HUNTER) {
+            float other = armor_contact_loss(i,0,1);
+            float all = armor_contact_loss(i,1,1);
+            CHECK(fabsf(other - raw * .80f * .80f) < .001f &&
+                  fabsf(all - other * .65f) < .001f,
+                  "hunter applies bench resistance, run upgrades and Thick Hide once each");
+        }
+    }
+
+    benchOwned = 0;
+    RunUpgReset(); RunSkillsReset(); ClearFx();
+    ScavengerReset(); MimicReset();
+}
+
+static void test_mimic_walls_block_contact_and_chase(void) {
+    clear_meta(); StartFreshTestRun(); ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof(protocolRun));
+    currentState=STATE_PLAYING; currentLevel=4; levelEvent=-1;
+    hiddenIn=-1; playerMoveSpeedNow=1.6f; roomPropCount=0;
+    for (int tier=0;tier<4;tier++) {
+        ThreatTierRestore(currentLevel,tier,0);
+        memset(worldMap,0,sizeof(worldMap));
+        worldMap[12][12]=1;
+        MimicReset(); mimicCount=1; bottles=flares=1;
+        containers[0].active=containers[0].mimicHost=1;
+        mimics[0]=(Mimic){.state=MIM_ANGRY,.x=12.34f,.y=11.74f,.containerIdx=0};
+        posX=11.74f; posY=12.34f; sanity=90; tookDamage=floorTookDamage=0;
+        CHECK(!Blocked(posX,posY) && !Blocked(mimics[0].x,mimics[0].y) &&
+              !HasLOS(mimics[0].x,mimics[0].y,posX,posY) &&
+              Dist2(posX,posY,mimics[0].x,mimics[0].y)<MIM_CATCH_R*MIM_CATCH_R,
+              "a solid corner can obstruct two legal positions within the catch radius");
+        MimicTick(.016f);
+        CHECK(sanity==90 && bottles==1 && !tookDamage && !floorTookDamage,
+              "mimic cannot take sanity or items through a corner at any tier");
+        worldMap[12][12]=0;
+        MimicTick(.016f);
+        CHECK(sanity==90-MIM_CATCH_SANITY && bottles==0 && tookDamage && floorTookDamage,
+              "unobstructed contact retains the normal penalty at every tier");
+
+        worldMap[12][12]=1;
+        MimicReset(); mimicCount=1; bottles=flares=1;
+        containers[0].active=containers[0].mimicHost=1;
+        mimics[0]=(Mimic){.state=MIM_ANGRY,.x=13.5f,.y=12.5f,.containerIdx=0};
+        posX=11.5f; posY=12.5f; sanity=90; tookDamage=floorTookDamage=0;
+        int openSide=1;
+        for(int frame=0;frame<160;frame++) {
+            MimicTick(.016f);
+            openSide &= !Blocked(mimics[0].x,mimics[0].y) && mimics[0].x>=13;
+        }
+        CHECK(openSide && sanity==90 && bottles==1 && !tookDamage && !floorTookDamage,
+              "a direct chase cannot step into or through a solid wall");
+    }
+}
+
+static void test_powered_exit_protects_captures_before_panel(void) {
+    extern void ScavengerForcePlace(float,float), ScavengerGrabTest(int);
+    extern int ScavengerWarnExpireTest(void);
+    clear_meta(); StartFreshTestRun(); ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof(protocolRun));
+    currentState=STATE_PLAYING; currentLevel=4; levelEvent=-1;
+    dailyMode=trainingMode=campaignMode=0; flashlightOn=0;
+    ThreatTierRestore(currentLevel,0,0);
+    memset(worldMap,0,sizeof(worldMap)); memset(thrown,0,sizeof(thrown));
+    posX=posY=12.5f; exitY=posY; roomPropCount=0;
+    for(int scenario=0;scenario<4;scenario++) {
+        /* No HUD or cached safety flag yet, including just inside the radius. */
+        exitX=posX+(scenario==2?1.41f:scenario==3?1.39f:.50f);
+        breakerOpen=scenario!=0; exitChoiceOpen=0;
+        int protected=scenario==1 || scenario==3;
+        CHECK(PlayerInsidePoweredExitSafety()==protected,
+              "powered-exit safety requires power and remains exactly 1.4 cells");
+        for(int actor=0;actor<5;actor++) {
+            playerInSafe=0; hiddenIn=actor==4?0:-1;
+            sanity=90; bottles=flares=1; tookDamage=floorTookDamage=0;
+            if(actor==0) {
+                memset(monHunters,0,sizeof(monHunters));
+                monHunters[0]=(Monster){.active=1,.x=posX+.2f,.y=posY,.wanderTimer=10};
+                UpdateMonster(.016f);
+            } else if(actor==1) {
+                memset(lightBeasts,0,sizeof(lightBeasts));
+                lightBeasts[0]=(Monster){.active=1,.x=posX+.2f,.y=posY,.wanderTimer=10};
+                UpdateLightBeast(.016f);
+            } else if(actor==2) {
+                MimicReset(); mimicCount=1; containers[0].active=containers[0].mimicHost=1;
+                mimics[0]=(Mimic){.state=MIM_ANGRY,.x=posX+.2f,.y=posY,.containerIdx=0};
+                MimicTick(.016f);
+                CHECK(bottles==protected && (protected?mimics[0].state==MIM_ANGRY:mimics[0].state==MIM_GONE),
+                      "exit safety defers mimic capture and equipment loss without despawning the mimic");
+            } else {
+                ScavengerReset(); ScavengerForcePlace(posX+.2f,posY);
+                if(actor==4) {
+                    hideSpots[0].active=1; hideSpots[0].broken=0;
+                    ScavengerGrabTest(0); ScavengerWarnExpireTest();
+                    CHECK(protected?(hiddenIn==0 && !hideSpots[0].broken):(hiddenIn<0 && hideSpots[0].broken),
+                          "protected hide capture does not force the player out or destroy the occupied locker");
+                } else UpdateScavenger(.016f);
+            }
+            if(protected) CHECK(sanity==90 && !tookDamage && !floorTookDamage,
+                "ordinary monster capture cannot inflict damage inside a powered exit");
+            else CHECK(sanity<90 && tookDamage && floorTookDamage,
+                "ordinary monster capture still deals damage beyond safety or before power");
+        }
+    }
+    hiddenIn=-1; breakerOpen=0;
+}
+
+static void test_solid_corner_occludes_direct_monster_contacts(void) {
+    extern void ScavengerForcePlace(float,float);
+    clear_meta(); StartFreshTestRun(); ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof(protocolRun));
+    currentState=STATE_PLAYING; currentLevel=4; levelEvent=-1;
+    dailyMode=trainingMode=campaignMode=0; flashlightOn=0;
+    breakerOpen=exitChoiceOpen=playerInSafe=0;
+    roomPropCount=0;
+    memset(worldMap,0,sizeof(worldMap)); memset(thrown,0,sizeof(thrown));
+    posX=11.74f; posY=12.34f; hiddenIn=-1;
+    const float x=12.34f,y=11.74f;
+    for(int tier=0;tier<4;tier++) {
+        ThreatTierRestore(currentLevel,tier,0);
+        for(int wall=0;wall<2;wall++) {
+            worldMap[12][12]=wall;
+            CHECK(!Blocked(x,y) && !Blocked(posX,posY) && HasLOS(x,y,posX,posY)==!wall,
+                  "contact positions are legal and the wall only obstructs the contact ray");
+            sanity=90; tookDamage=floorTookDamage=0;
+            lightBeasts[0]=(Monster){.active=1,.x=x,.y=y,.wanderTimer=10};
+            UpdateLightBeast(.016f);
+            CHECK(wall?(sanity==90 && !tookDamage && !floorTookDamage):
+                       (sanity==76 && tookDamage && floorTookDamage),
+                  "light beast deals normal direct damage only when the catch ray is clear");
+            sanity=90; tookDamage=floorTookDamage=0;
+            ScavengerReset(); ScavengerForcePlace(x,y);
+            UpdateScavenger(.016f);
+            CHECK(wall?(sanity==90 && !tookDamage && !floorTookDamage):
+                       (sanity<90 && tookDamage && floorTookDamage),
+                  "scavenger deals ordinary direct damage only when the catch ray is clear");
+        }
+    }
+}
+
+static void test_scavenger_locker_needs_clear_approach(void) {
+    extern void ScavengerForcePlace(float,float);
+    clear_meta(); StartFreshTestRun(); ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof protocolRun);
+    memset(worldMap,0,sizeof worldMap);
+    currentState=STATE_PLAYING; currentLevel=4; levelEvent=-1;
+    dailyMode=trainingMode=campaignMode=0; breakerOpen=exitChoiceOpen=playerInSafe=0;
+    roomPropCount=0; hiddenIn=0; hideSpotCount=1; posX=11.5f; posY=12.5f;
+    hideSpots[0].active=1; hideSpots[0].x=posX; hideSpots[0].y=posY;
+    ThreatTierRestore(currentLevel,0,0);
+    const float x=12.38f,y=11.74f;
+    for(int wall=1;wall>=0;wall--) {
+        worldMap[12][12]=wall;
+        ScavengerReset(); ScavengerForcePlace(x,y);
+        CHECK(!Blocked(x,y) && !Blocked(posX,posY) && HasLOS(x,y,posX,posY)==!wall,
+              "a legal locker and scavenger can sit on opposite sides of a solid corner");
+        UpdateScavenger(.016f);
+        CHECK(wall?ScavengerWarnT()==0.0f:ScavengerWarnT()>0.0f,
+              "occupied locker grab starts only after the scavenger can reach it");
+    }
+    hiddenIn=-1;ScavengerReset();
+}
+
+static void test_warden_floor_reset_clears_detection(void) {
+    clear_meta(); StartFreshTestRun(); ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+    memset(thrown,0,sizeof thrown);roomPropCount=0;
+    currentState=STATE_PLAYING;currentLevel=4;levelEvent=-1;
+    dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;playerInSafe=0;
+    protocolRun.story=8;breakerOpen=breaker.active=1;exitX=exitY=15.5f;
+    ThreatTierRestore(currentLevel,0,0);
+    WardenReset();WardenSpawnIfPowered();
+    posX=WardenX()+2;posY=WardenY();playerMoveSpeedNow=2;
+    UpdateWarden(.25f);
+    CHECK(WardenActive() && WardenSpotFrac()>0.f && WardenSpotFrac()<1.f,
+          "first warden has begun but not completed detection");
+    WardenReset();WardenSpawnIfPowered();
+    CHECK(WardenActive() && !WardenSpotting() && WardenSpotFrac()==0.f,
+          "a freshly spawned warden cannot inherit the previous floor's detection");
+    WardenReset(); protocolRun.story=0; breakerOpen=0;
+}
+
+static void test_warden_corner_blocks_capture(void) {
+    clear_meta();StartFreshTestRun();ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+    memset(thrown,0,sizeof thrown);roomPropCount=0;
+    currentState=STATE_PLAYING;currentLevel=4;levelEvent=-1;
+    dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;playerInSafe=0;
+    protocolRun.story=8;breakerOpen=breaker.active=1;exitX=11.14f;exitY=11.74f;
+    ThreatTierRestore(currentLevel,0,0);
+    for(int wall=1;wall>=0;wall--) {
+        worldMap[12][12]=0;
+        WardenReset();WardenSpawnIfPowered();
+        posX=WardenX()+2;posY=WardenY();playerMoveSpeedNow=2;
+        UpdateWarden(2.0f); /* Deterministic setup: finish detection before movement. */
+        CHECK(WardenActive() && WardenChasing(),"warden enters its real chase state");
+        posX=11.74f;posY=12.34f;
+        worldMap[12][12]=wall;
+        CHECK(!Blocked(WardenX(),WardenY()) && !Blocked(posX,posY) &&
+              HasLOS(WardenX(),WardenY(),posX,posY)==!wall,
+              "touch-range legal positions differ only by corner line of sight");
+        UpdateWarden(.016f);
+        const int moved=posX!=11.74f || posY!=12.34f;
+        CHECK(moved==!wall,"warden can catch through a clear path but not a solid corner");
+    }
+    WardenReset();protocolRun.story=0;breakerOpen=0;
+}
+
+static void test_spider_cannot_web_powered_exit(void) {
+    extern void SpiderDebugPlace(float,float);
+    clear_meta();StartFreshTestRun();ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+    currentState=STATE_PLAYING;currentLevel=4;levelEvent=-1;
+    dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;playerInSafe=0;
+    roomPropCount=0;ThreatTierRestore(currentLevel,0,0);
+    for(int i=0;i<3;i++) {
+        SpiderReset();ControlReset();EvolutionResetFloor();
+        posX=posY=12.5f;exitX=posX+(i==2?1.41f:1.39f);exitY=posY;breakerOpen=i!=0;
+        SpiderDebugPlace(posX+2, posY);
+        CHECK(PlayerInsidePoweredExitSafety()==(i==1),
+              "spider fixture uses the exact powered-exit safety boundary");
+        for(int n=0;n<64 && SpiderState()!=SPIDER_COOLDOWN;n++)SpiderTick(1.f/32.f);
+        CHECK(SpiderState()==SPIDER_COOLDOWN,"the real spider has aimed and fired in each fixture");
+        CHECK(i==1?!ControlActive():ControlCurrent()==CTRL_SPIDER_WEB,
+              "the powered exit protects against a fresh web without changing nearby open-floor catches");
+    }
+    ControlReset();SpiderReset();breakerOpen=0;
+}
+
+static void test_full_map_freezes_floor_threats(void) {
+    extern void ScavengerForcePlace(float,float);
+    for(int map=0;map<3;map++) {
+        clear_meta();StartFreshTestRun();ProtocolFloorReset();
+        memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+        currentState=STATE_PLAYING;currentLevel=4;levelEvent=-1;
+        dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;playerInSafe=0;
+        roomPropCount=0;breakerOpen=exitChoiceOpen=0;posX=posY=12.5f;
+        exitX=exitY=20;dirX=1;dirY=0;sanity=90;flashlightOn=0;battery=100;
+        isMapOpen=mapFullScreen=0;floorTime=17.0f;ThreatTierRestore(currentLevel,0,0);
+        ScavengerReset();ScavengerForcePlace(posX+.5f,posY);
+        if(map)CanityKeyDown(map==1?'M':VK_TAB,0);
+        CHECK(isMapOpen==(map!=0) && mapFullScreen==(map==1),
+              "the native map keys select either the paused route map or live mini-map");
+        Update(1.0f/120.0f);
+        CHECK(map==1?(sanity==90 && ScavengerActive() && floorTime==17.0f):
+                     (sanity<90 && !ScavengerActive() && floorTime>17.0f),
+              "only the full-screen map pauses the floor clock and scavenger contact");
+        if(map==1) {
+            CanityKeyDown('M',0);Update(1.0f/120.0f);
+            CHECK(!isMapOpen && sanity<90 && !ScavengerActive() && floorTime>17.0f,
+                  "closing the full-screen map resumes ordinary threats and floor time");
+        }
+    }
+    isMapOpen=mapFullScreen=0;ScavengerReset();
+}
+
+static void test_struggle_assist_clears_on_release(void) {
+    clear_meta();StartFreshTestRun();ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+    currentState=STATE_PLAYING;currentLevel=4;levelEvent=-1;
+    dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;playerInSafe=0;
+    roomPropCount=0;breakerOpen=exitChoiceOpen=0;posX=posY=12.5f;
+    dirX=1;dirY=0;sanity=90;flashlightOn=0;battery=100;
+    isMapOpen=mapFullScreen=0;ThreatTierRestore(currentLevel,0,0);
+    tactical.assistEscape=1;ControlReset();SpiderReset();ScavengerReset();CollectorResetRun();
+    const float dt=1.0f/128.0f;
+    Update(dt); /* No control present: even a previous fixture cannot leave hold progress. */
+    keys[g_bindings[ACT_DODGE]]=1;
+    CHECK(ControlBeginTimed(CTRL_SPIDER_WEB,.35f,.50f,.20f),"first controlled hold begins");
+    for(int i=0;i<55;i++)Update(dt);
+    CHECK(!ControlActive(),"first web expires with incomplete assist progress");
+    keys[g_bindings[ACT_DODGE]]=0;
+    for(int i=0;i<512;i++)Update(dt);
+    CHECK(ControlBeginTimed(CTRL_SPIDER_WEB,5.f,.50f,1.f),"second controlled hold begins after immunity");
+    keys[g_bindings[ACT_DODGE]]=1;
+    for(int i=0;i<63;i++)Update(dt);
+    CHECK(fabsf(ControlTimeLeft()-(5.f-63*dt))<.001f,
+          "next web cannot inherit a fractional hold from an expired web");
+    Update(dt);
+    CHECK(fabsf(ControlTimeLeft()-(4.5f-64*dt))<.001f,
+          "next web still grants exactly one half-second assist on the 0.5-second threshold");
+    keys[g_bindings[ACT_DODGE]]=0;tactical.assistEscape=0;ControlReset();
+}
+
+static void test_collector_uses_current_player_safety(void) {
+    clear_meta();StartFreshTestRun();ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+    currentState=STATE_PLAYING;currentLevel=16;levelEvent=-1;
+    dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;roomPropCount=0;
+    exitChoiceOpen=safeRoom.active=0;
+    for(int i=0;i<3;i++) {
+        breakerOpen=0;posX=posY=17.5f;
+        for(int n=0;n<64;n++){
+            CollectorResetRun();CollectorSpawnIfEligible();
+            if(CollectorActive() && CollectorX()>4 && CollectorX()<MAP_WIDTH-4)break;
+        }
+        CHECK(CollectorActive() && CollectorX()>4 && CollectorX()<MAP_WIDTH-4,
+              "an actual floor spawns a legal collector away from the fixture player");
+        posX=CollectorX()-.30f;posY=CollectorY();
+        exitX=posX+(i==1?1.41f:1.39f);exitY=posY; breakerOpen=i!=0;
+        playerInSafe=i!=2; /* Deliberately opposite the actual position's safety. */
+        carryGold=1000;
+        CHECK(PlayerInsidePoweredExitSafety()==(i==2),"precise powered-exit boundary is established");
+        UpdateCollector(.016f);
+        CHECK(i==2?carryGold==1000:carryGold<1000,
+              "collector respects current exit protection without granting stale protection outside");
+    }
+    CollectorResetRun();breakerOpen=playerInSafe=0;
+}
+
 void TestSuite_actors(void) {
+    test_struggle_assist_clears_on_release();
+    test_collector_uses_current_player_safety();
+    test_full_map_freezes_floor_threats();
+    test_warden_corner_blocks_capture();
+    test_spider_cannot_web_powered_exit();
+    test_scavenger_locker_needs_clear_approach();
+    test_warden_floor_reset_clears_detection();
     test_jumper_removed_spider_takes_over();
     test_spider_spawn_curve();
     test_spider_dispel_cooldown();
     test_web_floor_ignores_press();
-    test_spider_bind_no_damage();
+    test_spider_difficulty_and_break_free();
     test_floor_change_clears_field_state();
     test_control_result_contract();
     test_control_layer();
@@ -952,4 +1457,10 @@ void TestSuite_actors(void) {
     test_detect_alert_fires_on_state_change();
     test_tutorial_teaches_hiding();
     test_scavenger_quiet_timer_gates_the_trigger();
+    test_contact_damage_markers();
+    test_scavenger_damage_markers();
+    test_thick_hide_contacts();
+    test_mimic_walls_block_contact_and_chase();
+    test_powered_exit_protects_captures_before_panel();
+    test_solid_corner_occludes_direct_monster_contacts();
 }

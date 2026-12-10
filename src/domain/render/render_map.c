@@ -1,4 +1,3 @@
-#include "protocol.h"
 #include "room_theme.h"
 /* 2026-11-16：从 render.c 拆出的**地图渲染**（域内解耦，行为不变）。
    为什么单独成文件：render.c 已到 4200 行，超出模块预算（2500）；
@@ -11,7 +10,6 @@
 #include "ui_text.h"
 #include "map_rooms.h"
 #include "hatch.h"
-#include "upgrade_run.h"
 #include "player_api.h"
 #include "world_api.h"
 #include "lang.h"
@@ -24,30 +22,43 @@
 /* 原来定义在 render.c 里的小地图格子尺寸；随本簇一起搬过来。 */
 #define MAP_CORNER_CELL 8
 
+static const struct {int kind;const char* en;const char* zh;} items[]={
+    {-1,"YOU","你"}, {MAP_ICON_EXIT,"EXIT","出口"},
+    {MAP_ICON_COIL,"DISPATCH COIL","调度线圈"}, {MAP_ICON_RECEIVER,"WITNESS RECEIVER","证词接收器"},
+    {MAP_ICON_SHUTTER,"PRESSURE SHUTTER","泄压闸"}, {MAP_ICON_TERMINAL,"TERMINAL","剧情终端"}, {MAP_ICON_RECORD,"EVIDENCE","关键证据"},
+    {MAP_ICON_CRATE,"CHEST","宝箱"}, {MAP_ICON_FUSE,"FUSE CHEST","保险丝箱"},
+    {MAP_ICON_BREAKER,"BREAKER","配电箱"}, {MAP_ICON_SAFE,"SAFE ROOM","安全屋"},
+    {MAP_ICON_HIDE,"HIDE SPOT","隐藏点"}, {MAP_ICON_BROKEN,"BROKEN HIDE","损坏隐藏点"},
+    {MAP_ICON_DEVICE,"ROOM DEVICE","主题装置"}, {MAP_ICON_SPENT,"DEVICE USED","装置已使用"},
+    {MAP_ICON_THREAT,"ECHO THREAT","回声威胁"}, {MAP_ICON_MIMIC,"MIMIC","宝箱怪"},{MAP_ICON_CACHE,"SUPPLY CACHE","异常补给"}
+};
+
 static int LegendWidth(void) {
     int width=winW*30/100;
     if(width>UIS(170))width=UIS(170);
     if(width<96)width=96;
+    if(renderScaleIndex>0 && renderW>0 && renderW<winW) {
+        int glyphWidth=0;
+        for (unsigned i=0;i<sizeof(items)/sizeof(items[0]);i++) {
+            const int text=TextSmallLiteralWidth(g_lang==LANG_ZH?items[i].zh:items[i].en);
+            if(text>glyphWidth)glyphWidth=text;
+        }
+        const int fittingWidth=(glyphWidth*winW+renderW-1)/renderW+25;
+        const int cap=winW*30/100;
+        if(width<fittingWidth && width<cap)width=fittingWidth<cap?fittingWidth:cap;
+    }
     return width;
 }
+static int LegendGlyphBudget(int width) {
+    /* Small literal text paints in framebuffer pixels, not window pixels. */
+    return renderScaleIndex>0 && renderW<winW ? width*renderW/winW : width;
+}
 static void DrawMapLegend(void) {
-    static const struct {int kind;const char* en;const char* zh;} items[]={
-        {-1,"YOU","你"}, {MAP_ICON_EXIT,"EXIT","出口"},
-        {MAP_ICON_COIL,"DISPATCH COIL","调度线圈"}, {MAP_ICON_RECEIVER,"WITNESS RECEIVER","证词接收器"},
-        {MAP_ICON_SHUTTER,"PRESSURE SHUTTER","泄压闸"}, {MAP_ICON_TERMINAL,"TERMINAL","剧情终端"}, {MAP_ICON_RECORD,"EVIDENCE","关键证据"},
-        {MAP_ICON_CRATE,"CHEST","宝箱"}, {MAP_ICON_FUSE,"FUSE CHEST","保险丝箱"},
-        {MAP_ICON_BREAKER,"BREAKER","配电箱"}, {MAP_ICON_SAFE,"SAFE ROOM","安全屋"},
-        {MAP_ICON_HIDE,"HIDE SPOT","隐藏点"}, {MAP_ICON_BROKEN,"BROKEN HIDE","损坏隐藏点"},
-        {MAP_ICON_DEVICE,"ROOM DEVICE","主题装置"}, {MAP_ICON_SPENT,"DEVICE USED","装置已使用"},
-        {MAP_ICON_THREAT,"ECHO THREAT","回声威胁"}, {MAP_ICON_MIMIC,"MIMIC","宝箱怪"},{MAP_ICON_CACHE,"SUPPLY CACHE","异常补给"}
-    };
     int indices[sizeof(items)/sizeof(items[0])],count=0;
+    const unsigned visibleIcons=MapLegendIconMask();
     for (unsigned i=0;i<sizeof(items)/sizeof(items[0]);i++) {
         int kind=items[i].kind;
-        if (kind>=MAP_ICON_COIL && kind<MAP_ICON_TERMINAL &&
-            (!(protocolRun.flags&PROTOCOL_MISSIONS) || kind!=MAP_ICON_COIL+protocolRun.story-1)) continue;
-        if (kind==MAP_ICON_TERMINAL && !protocolRun.story) continue;
-        if (kind==MAP_ICON_RECORD && !ProtocolPeacefulStory()) continue;
+        if (kind>=0 && !(visibleIcons&(1u<<kind))) continue;
         indices[count++]=(int)i;
     }
     int row=UIS(18);if(row<FONT_H+5)row=FONT_H+5;
@@ -67,11 +78,11 @@ static void DrawMapLegend(void) {
             if(items[i].kind<0?(gx==2 || gy==2):MapIconPixel(items[i].kind,gx,gy))
                 BlendRectWin(ix+gx*2,iy+gy*2,ix+gx*2+2,iy+gy*2+2,color,1);
         char label[80];snprintf(label,sizeof(label),"%s",g_lang==LANG_ZH?items[i].zh:items[i].en);
-        UiTrimSmallText(label,width-25);
+        UiTrimSmallText(label,LegendGlyphBudget(width-25));
         DrawTextSmallLiteralWin(x+22,iy,label,0xC5D7E8);
     }
     char note[96];snprintf(note,sizeof(note),"%s",Tr("WHITE DOT: SHARED CELL","白点：同格多项"));
-    UiTrimSmallText(note,width-12);
+    UiTrimSmallText(note,LegendGlyphBudget(width-12));
     DrawTextSmallLiteralWin(x+6,y+6+visible*row,note,0xA9B6C5);
 }
 
@@ -116,9 +127,10 @@ void RenderMap(void) {
              ② 只抬不管上界   → 顶到右上角的道具栏（1 FLARE / 2 BOTTLE）
            这次算清楚可用区间；塞不下就**缩小格子**，绝不叠 HUD。 */
         {
-            int itemsBot = UIS(115);             /* 顶部留白：给 LEVEL/SANITY 那一列让位 */
+            int itemsBot = UIS(115)*renderH/winH;             /* 顶部留白：给 LEVEL/SANITY 那一列让位 */
             /* 可用高度 = 顶部留白 到 底部 UI 带的上沿 */
-            int room = (renderH - UIS(152)) - itemsBot;
+            const int uiBandTop = renderH - UIS(152)*renderH/winH;
+            int room = uiBandTop - itemsBot;
             if (room < UIS(60)) room = UIS(60);
 
             /* 塞不下就缩格子（3px 是下限，再小就看不清了） */
@@ -138,10 +150,11 @@ void RenderMap(void) {
                  · 道具栏三行（右侧）  y 409..501
                  · LIGHT/RUN 条（左侧） y 443 起
                地图底边必须停在 401 以上，否则压住道具栏（用户截图）。 */
-            int uiBandTop = renderH - UIS(152);        /* 401 */
+            /* uiBandTop and itemsBot are framebuffer coordinates. */        /* 401 */
             mapStartX = renderW - mapW - UIS(14);
             mapStartY = uiBandTop - mapH;
             if (mapStartY < itemsBot) mapStartY = itemsBot;   /* 上界：别顶到画面顶部 */
+            if (mapStartY + mapH + 2 > renderH) mapStartY = renderH - mapH - 2;
             if (mapStartX < 0) mapStartX = 0;
             if (mapStartY < 0) mapStartY = 0;
         }
@@ -202,15 +215,10 @@ void RenderMap(void) {
            原来写死 "-10/S"，玩家升了「小地图省电」还是显示 -10，等于骗人。
            另外全屏地图现在**不耗电**（游戏也暂停），所以标 FREE 而不是数字。 */
 
-        static char labelBuf[80];
-        if (mapFullScreen)
-            snprintf(labelBuf, sizeof(labelBuf), "MAP FREE  M: CLOSE");
-        else if (RoomThemeFreeMapRemaining()>0)
-            snprintf(labelBuf,sizeof(labelBuf),"MAP FREE %.1fs / GRID LINK",(double)RoomThemeFreeMapRemaining());
-        else
-            snprintf(labelBuf, sizeof(labelBuf), "MAP  -%d/S   HOLD TAB   M: FULL",
-                     (int)(RunUpgMapDrainPct() + 0.5f));
-        const char* label = labelBuf;
+        char label[80];
+        MapStatusText(label,sizeof(label),mapFullScreen);
+        if(TextWidthRaw(label)>renderW-4)
+            MapStatusTextMode(label,sizeof(label),mapFullScreen,1);
         int tw = TextWidthRaw(label);
         int tx = mapFullScreen ? mapStartX+(mapW-tw)/2 : mapStartX;
         /* 小地图在右下角，标题从左往右排会顶出窗口 —— 夹回来 */

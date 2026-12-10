@@ -65,6 +65,7 @@ void SkillRegister(void);
 void SkillResetAll(void);
 
 /* 查询 */
+int SkillCanEquipInProfile(int id);
 int SkillCost(int id);                       /* 下一级花费，-1 = 已满 */
 int SkillArchetype(int id); /* 0 ghost, 1 raider, 2 counter, -1 shared */
 const char* SkillArchetypeName(int branch, int chinese);
@@ -173,6 +174,12 @@ int   SkillGhostSilent(void);      /* 鬼步满级：关灯时脚步完全无声
 int   PlayDeadAvailable(void);   /* 假死可用（技能树或改造树） */
 int   SilentRunOwned(void);      /* 静音冲刺 keystone */
 float QuietSoleMul(void);        /* 静底：走路噪音 */
+int SkillLegacyFuseRefund(int rawRank);
+void BalanceGhostCapture(float out[4]);
+int BalanceGhostRestore(const float in[4]);
+void BalanceGhostReset(void);
+void BalanceGhostTick(float dt,int moving);
+int BalanceGhostSuppressFootstep(void);
 float ThickHideMul(void);        /* 厚皮：被抓扣理智 */
 
 /* Additional progression queries implemented by skills.c. */

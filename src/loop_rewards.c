@@ -3,6 +3,10 @@
 #include "event_runtime.h"
 #include "wallet.h"
 #include "daily.h"
+#include "achievements.h"
+#include "daily_candidate.h"
+#include "upgrade_run.h"
+#include "save.h"
 #include "run_stats.h"
 #include "run_rewards.h"
 #include "loop_api.h"
@@ -26,9 +30,15 @@ static int pendingSkillDraft=0;      /* v2.0：0 = 局内技能，1 = 遗物 */
 int skillPickRound = 1;
 int skillPickTotal = 1;
 
+static int RewardHasSkillChoice(int level) {
+    for (int id=0;id<INRUN_COUNT;id++)
+        if (RunSkillPickable(id,level) && RewardCandidateUsable(id)) return 1;
+    return 0;
+}
+
 void RewardScheduleForLevel(int level) {
     int relic = (level % 3 == 0);
-    int skill = (level % 2 == 0);
+    int skill = (level % 2 == 0) && RewardHasSkillChoice(level);
     pendingSkillDraft = (relic && skill) ? 1 : 0;
     skillPickTotal = (relic && skill) ? 2 : 1;
     skillPickRound = 1;
@@ -37,6 +47,7 @@ void RewardScheduleForLevel(int level) {
             /* 遗物池空了：不能把这一层的技能奖励一起吞掉 */
             skillPickTotal = 1;
             skillPickRound = 1;
+            pendingSkillDraft=0;
             OpenSkillPick();
         }
     } else if (skill) {
@@ -58,9 +69,40 @@ void RewardScheduleForLevel(int level) {
 
 /* 这张卡现在拿了有没有用。目前只排除"效果尚未实现"的新卡，
    避免出了拿不到东西的卡（v2.4.1 只做了 3 张新卡的效果）。 */
-static int CardUsableNow(int irId) {
-
-    return BuildCardImplemented(irId);
+/* A read-only preview and the actual effect enumerate identical targets.
+ * Do not shorten an existing stun when a second, unstunned enemy is hit. */
+static int RewardStunTargets(float seconds,int apply) {
+    int useful=0;
+    for(int k=0;k<MON_HUNTER_MAX+LIGHTBEAST_MAX;k++){
+        Monster *m=k<MON_HUNTER_MAX?&monHunters[k]:&lightBeasts[k-MON_HUNTER_MAX];
+        if(!m->active || m->stun>=seconds)continue;
+        useful=1;
+        if(apply){m->stun=seconds;m->state=0;m->pathLen=m->pathIdx=0;}
+    }
+    return useful;
+}
+/* Check actual useful effects only. Persistent advantages are future value,
+ * even when the corresponding gear, hazard or target is absent this floor. */
+int RewardCandidateUsable(int id) {
+    if(id<0 || id>=INRUN_COUNT || !BuildCardImplemented(id))return 0;
+    switch(id) {
+    case IR_BATTERYPACK: case IR_FIELDREPAIR: return battery<(float)BatteryMax();
+    case IR_MEDKIT: case IR_NERVESHOT: return sanity<SanityMax();
+    case IR_BOTTLE: return bottles<BottleCap();
+    case IR_FLARE: return flares<INT_MAX;
+    case IR_LUCKYFUSE: return !breakerOpen && fusesHeld<fusesNeeded;
+    case IR_SHARDBAG: return WalletRun()<INT_MAX;
+    case IR_PACKRAT: return bottles<BottleCap() || WalletRun()<INT_MAX;
+    case IR_OILCAN: return battery<(float)BatteryMax() || stamina<StaminaMax();
+    case IR_TOOLCOOLING: return RunUpgWrenchCooldown()>5.00001f;
+    case IR_TIMESTOP: return RewardStunTargets(8.0f,0);
+    case IR_STATICFIELD:
+        if(RewardStunTargets(6.0f,0))return 1;
+        for(int i=0;i<LEECH_MAX;i++) if(leeches[i].active && leeches[i].repelTimer<6.0f)return 1;
+        return 0;
+    case IR_MISDIRECT: return Hunter0()->active;
+    default: return 1;
+    }
 }
 
 /* ---- v1.8 局内技能三选一 ---- */
@@ -68,7 +110,7 @@ void OpenSkillPick(void) {
     int pool[INRUN_COUNT];
     int n = 0;
     for (int i = 0; i < INRUN_COUNT; i++)
-        if (RunSkillPickable(i, currentLevel) && CardUsableNow(i)) pool[n++] = i;
+        if (RunSkillPickable(i, currentLevel) && RewardCandidateUsable(i)) pool[n++] = i;
     if (n <= 0) return;
 
     /* ==================================================================
@@ -104,7 +146,7 @@ void OpenSkillPick(void) {
         /* 从桶里取一张（取走就删掉，避免重复） */
         #define TAKE_FROM(arr, cnt) \
             do { if ((cnt) > 0) { \
-                     int _k = (int)(RunRngNext() % (unsigned)(cnt)); \
+                     int _k = (int)(DailyCandidateDraftNext() % (unsigned)(cnt)); \
                      out[on++] = (arr)[_k]; \
                      (arr)[_k] = (arr)[--(cnt)]; \
                  } } while (0)
@@ -173,7 +215,7 @@ int OpenRelicPick(void) {
     if (n <= 0) return 0;
     for (int k = 0; k < RELIC_CHOICES; k++) {
         if (n <= 0) { skillPickOptions[k] = -1; continue; }
-        int pick = (int)(RunRngNext() % (unsigned)n);   /* 审计·中 9：不碰全局 rand */
+        int pick = (int)(DailyCandidateDraftNext() % (unsigned)n);   /* 审计·中 9：不碰全局 rand */
         skillPickOptions[k] = pool[pick];
         pool[pick] = pool[--n];
     }
@@ -195,7 +237,7 @@ static void ApplyInstantSkill(int id) {
     case IR_BOTTLE:
         if (bottles < BottleCap()) bottles++;
         break;
-    case IR_FLARE: flares++; break;
+    case IR_FLARE: if(flares<INT_MAX)flares++; break;
     case IR_MEDKIT:
         sanity += 25.0f;
         if (sanity > SanityMax()) sanity = SanityMax();
@@ -223,17 +265,17 @@ static void ApplyInstantSkill(int id) {
         if (stamina > StaminaMax()) stamina = StaminaMax();
         break;
     case IR_LUCKYFUSE:
-        fusesHeld++;
+        if(fusesHeld<INT_MAX)fusesHeld++;
         break;
     case IR_TIMESTOP: {
         /* v2.0：TIME STOP 原来是空卡（24 张里唯一一张没 case 的） */
-        MonsterStunAll(8.0f);
+        RewardStunTargets(8.0f,1);
         break;
     }
     case IR_STATICFIELD: {
         /* 大招：瘫痪本层所有怪 6 秒 */
-        MonsterStunAll(6.0f);
-        for (int i = 0; i < LEECH_MAX; i++) if (leeches[i].active) leeches[i].repelTimer = 6.0f;
+        RewardStunTargets(6.0f,1);
+        for (int i = 0; i < LEECH_MAX; i++) if (leeches[i].active && leeches[i].repelTimer<6.0f) leeches[i].repelTimer = 6.0f;
         sanity -= 8.0f;
         if (sanity < 0.0f) sanity = 0.0f;
         break;
@@ -242,7 +284,7 @@ static void ApplyInstantSkill(int id) {
         /* 大招：把最近的怪瞬移走 */
         if (Hunter0()->active) {
             for(int attempt=0;attempt<MAP_WIDTH*MAP_HEIGHT;attempt++) {
-                int x=1+rand()%(MAP_WIDTH-2),y=1+rand()%(MAP_HEIGHT-2);
+                int x=1+DailyCandidateSimRandom()%(MAP_WIDTH-2),y=1+DailyCandidateSimRandom()%(MAP_HEIGHT-2);
                 if(Blocked(x+.5f,y+.5f) || Dist2(posX,posY,x+.5f,y+.5f)<64)continue;
                 int occupied=0;
                 for(int actor=1;actor<MON_HUNTER_MAX;actor++)
@@ -263,6 +305,21 @@ static void ApplyInstantSkill(int id) {
 void CloseSkillPick(void) {
     if(currentState!=STATE_SKILL_PICK || skillPickSel<0 || skillPickSel>=INRUN_CHOICES || skillPickOptions[skillPickSel]<0)return;
     int id = skillPickOptions[skillPickSel];
+    if((pickMode==0 && (!RunSkillPickable(id,currentLevel) || !RewardCandidateUsable(id)))
+       || (pickMode==1 && (id>=RELIC_COUNT || relicOwned[id]>=3))) {
+        /* No reroll. Retain other valid offered choices, otherwise skip. */
+        skillPickOptions[skillPickSel]=-1;
+        for(int k=0;k<INRUN_CHOICES;k++) {
+            int alt=skillPickOptions[k];
+            if(alt<0)continue;
+            if(pickMode ? (alt<RELIC_COUNT && relicOwned[alt]<3) :
+               (RunSkillPickable(alt,currentLevel) && RewardCandidateUsable(alt))) {
+                skillPickSel=k; uiDirty=1; return;
+            }
+            skillPickOptions[k]=-1;
+        }
+        id=-1;
+    }
     if (id >= 0) {
         if (pickMode == 1) {
             RelicTake(id);
@@ -284,7 +341,11 @@ void CloseSkillPick(void) {
         skillPickRound = 2;
         if (skillPickTotal < 2) skillPickTotal = 2;
         OpenSkillPick();
-        return;
+        if (currentState==STATE_SKILL_PICK) {
+            if(runInProgress && !trainingMode)SaveGame();
+            return;
+        }
+        RewardResetPending();
     }
     ForceCursor(currentState!=STATE_PLAYING);
     firstMouseMove=1;
@@ -292,9 +353,50 @@ void CloseSkillPick(void) {
        松手朝面前的墙扔一个道具（还带 14 半径噪声把怪引来）。 */
     resetInputState = 1;
     uiDirty = 1;
+    if(runInProgress && !trainingMode)SaveGame();
 }
 
-void RewardResetPending(void) { pendingSkillDraft = 0; }
+void RewardResetPending(void) { pendingSkillDraft = 0; skillPickRound=skillPickTotal=1; }
+
+void RewardWireCapture(DailyCandidateWire *o) {
+    o->open=(currentState==STATE_SKILL_PICK);
+    o->kind=o->round=o->total=o->chained=o->selection=0;
+    for(int i=0;i<INRUN_CHOICES;i++)o->options[i]=-1;
+    if(!o->open)return;
+    o->kind=pickMode; o->round=skillPickRound; o->total=skillPickTotal;
+    o->chained=pendingSkillDraft; o->selection=skillPickSel;
+    for(int i=0;i<INRUN_CHOICES;i++)o->options[i]=skillPickOptions[i];
+    if(o->selection<0 || o->selection>=INRUN_CHOICES || o->options[o->selection]<0){
+        for(int k=0;k<INRUN_CHOICES;k++)if(o->options[k]>=0){o->selection=k;break;}
+    }
+}
+int RewardWireValidate(const DailyCandidateWire *o) {
+    if(!o || (o->open!=0 && o->open!=1))return 0;
+    if(!o->open)return 1;
+    if((o->kind!=0 && o->kind!=1) || o->total<1 || o->total>2 ||
+       o->round<1 || o->round>o->total || o->selection<0 ||
+       o->selection>=INRUN_CHOICES || (o->chained!=0 && o->chained!=1))return 0;
+    if(o->chained!=(o->kind==1 && o->round==1 && o->total==2) ||
+       (o->total==2 && ((!o->kind && o->round!=2) || (o->kind && o->round!=1))))return 0;
+    int count=0;
+    for(int i=0;i<INRUN_CHOICES;i++){
+        int id=o->options[i];
+        if(id==-1)continue;
+        if(id<0 || id>=(o->kind?RELIC_COUNT:INRUN_COUNT))return 0;
+        for(int j=0;j<i;j++)if(o->options[j]==id)return 0;
+        count++;
+    }
+    return count>0 && o->options[o->selection]>=0;
+}
+void RewardWireRestore(const DailyCandidateWire *o) {
+    RewardResetPending(); pickMode=skillPickSel=0;
+    for(int i=0;i<INRUN_CHOICES;i++)skillPickOptions[i]=-1;
+    if(!o->open)return;
+    pendingSkillDraft=o->chained; pickMode=o->kind; skillPickRound=o->round;
+    skillPickTotal=o->total; skillPickSel=o->selection;
+    for(int i=0;i<INRUN_CHOICES;i++)skillPickOptions[i]=o->options[i];
+    prevState=STATE_PLAYING;currentState=STATE_SKILL_PICK;ForceCursor(1);resetInputState=1;uiDirty=1;
+}
 
 /* One modal input path for desktop keys, mouse and mobile taps. */
 int exitChoiceConfirm=0, exitChoiceSelection=0, exitPointerVisible=0;
@@ -318,6 +420,19 @@ static void ExtractCurrentRun(void) {
     ComputeScore(&score,&lastScore);
     lastScore.score+=eventBonus;
     LoopCheckAchievements();BankSettle(1);hasSave=0;
+    /* A confirmed early extraction completes this floor as surely as
+       advancing. Credit the daily after settlement, so a newly earned
+       bank reward cannot change this extraction's historical-peak factor. */
+    if(DailyCanProgress() && DailyGoalId()==DQ_NOHIT) {
+        if(floorTookDamage)floorsNoSanityLoss=0;
+        else floorsNoSanityLoss++;
+        int previousProgress=DailyCurrent();
+        DailyObserve(DQ_NOHIT,floorsNoSanityLoss);
+        AchCheckBankAfterSettlement();
+        /* Objective completion saves its reward; newly credited partial
+           progress otherwise needs a profile write after bank settlement. */
+        if(!DailyDone() && DailyCurrent()>previousProgress)SaveGame();
+    }
     currentState=STATE_GAMEOVER;menuSelection=0;ForceCursor(1);uiDirty=1;
     memset(keyPressed,0,sizeof(keyPressed));resetInputState=1;
 }

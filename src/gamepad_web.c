@@ -12,5 +12,6 @@
 
 void GamepadInit(void) { /* STUB: Browser Gamepad API has not been connected; keyboard and mouse are separate. */ }
 void GamepadPoll(void) { /* STUB: Browser Gamepad API has not been connected; keyboard and mouse are separate. */ }
+int GamepadActionDown(int act) { /* STUB: Browser Gamepad input is not connected. */ (void)act; return 0; }
 int  GamepadConnected(void) { /* STUB: Browser Gamepad API has not been connected; keyboard and mouse are separate. */ return 0; }
 

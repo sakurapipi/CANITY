@@ -24,6 +24,8 @@
 #include "upgrade_run.h"
 #include "save.h"
 #include "wallet.h"
+#include "plan20_prototypes.h"
+#include "daily_candidate.h"
 
 /* ------------------------------------------------------------------ */
 /* 局外表                                                            */
@@ -53,10 +55,10 @@ const SkillDef skillDefs[] = {
     /* ---- 列 3：途（整局形状） ---- */
     {"CARTO", "Reveal the breaker and nearest hiding spot; rank 2 senses hunter direction while hidden", 3, 2, {2000,3900,0}, 0, 0, 0},
     {"POLARIZED GUIDE", "After prism blindness, a light beast investigates the hit point for 0.6s per rank",                        3, 3, {1300,2600,3900},       0, 12, 0},
-    {"FUSE SMITH",   "Fuse need -1 (min 2)",               3, 3, {1300,2600,3900}, 0, 13, 0},
+    {"FUSE SMITH",   "Classic / authored campaign: fuse need -1 (min 2); no Endless discount", 3, 1, {1300,0,0}, 0, 13, 0},
     {"SHORTCUT",     "Skip one non-boss level per run",    3, 1, {4500,0,0}, 0, 14, 0},
     /* ---- 第 5 行：跨支 keystone（全局只持有一个） ---- */
-    {"SILENT RUN",   "Sprinting makes no noise; maximum stamina is 30% lower", 0, 1, {3900,0,0},  2, 33, 1},
+    {"SILENT RUN",   "Sprinting makes no noise; maximum stamina is 30% lower", 0, 1, {3900,0,0},  2, 32, 1},
     {"GREED",   "Gold x1.5, gold threat tier +2", 1, 1, {3900,0,0},       0, 36, 1},
     {"SECOND WIND",  "Sprint 3s after empty stamina, healing -50%", 2, 1, {3900,0,0},       0, 39, 1},
     {"LIGHTLESS",      "Start with light off; movement noise -25%", 3, 1, {3900,0,0},       0, 31, 1},
@@ -89,17 +91,17 @@ const SkillDef skillDefs[] = {
      {3200,0,0}, 0, 30, 0},
     {"SILENT LAND", "After standing 3s, your next 3s of steps are silent", 0, 1,
      {3900,0,0}, 0, 31, 0},
-    {"FORMLESS", "Stand still in darkness for 3s to evade hunter sight beyond 1.5 cells; noise still carries", 0, 1,
+    {"FORMLESS", "Retired outside the isolated Silent Shift trial. No purchase needed for Silent Run. Respec refunds legacy owners.", 0, 1,
      {4500,0,0}, 0, 32, 1},
     /* ---- 2026-11-08（第 8 轮）：掠夺者流派 RAIDER ---- */
-    {"PAWN", "Below 30% sanity: auto-spend 200 x floor bank gold for +20 sanity", 1, 1,
+    {"PAWN", "Below 30 sanity: F8 twice, 200 carried gold per floor number for up to 20 sanity. 30s cooldown; never spends bank gold.", 1, 1,
      {2600,0,0}, 0, 29, 0},
     {"GAMBLER II", "Crate gold is 50% doubled, 50% nothing", 1, 1,
      {3200,0,0}, 0, 34, 0},
     {"GOLD POWER", "Each gold tier gives +1.5% move speed (cap +20%)", 1, 1,
      {4500,0,0}, 0, 35, 1},
     /* ---- 2026-11-08（第 9 轮）：反击者流派 COUNTER ---- */
-    {"BREAK FREE", "Struggle window is 1.5x wider when grabbed", 2, 1,
+    {"BREAK FREE", "Each valid web struggle removes 0.75s instead of 0.5s; natural release unchanged", 2, 1,
      {2600,0,0}, 0, SK_SLIP, 0},
     {"RETALIATE", "After taking a hit: +30% move speed for 3s", 2, 1,
      {3200,0,0}, 0, 37, 0},
@@ -196,8 +198,17 @@ int SkillClampRank(int id, int rank) {
     return rank > skillDefs[id].maxRank ? skillDefs[id].maxRank : rank;
 }
 
+/* v46 rank must be read before SkillClampRank: this function never mutates a wallet. */
+int SkillLegacyFuseRefund(int rawRank) {
+    static const int refund[] = {0, 0, 2600, 6500};
+    return rawRank >= 0 && rawRank <= 3 ? refund[rawRank] : -1;
+}
+
+int SkillCanEquipInProfile(int id) {
+    return id!=SK_GHOST_FORM || Plan20TrialProfile(P20_GHOST_STEP);
+}
 int SkillCost(int id) {
-    if (!SkillIsPlayerFacing(id)) return -1;
+    if (!SkillIsPlayerFacing(id) || !SkillCanEquipInProfile(id)) return -1;
     const SkillDef* d = &skillDefs[id];
     int r = SkillClampRank(id, skillRank[id]);
     if (r >= d->maxRank) return -1;
@@ -289,7 +300,7 @@ int SkillBuy(int id) {
 extern int bankGold;   /* v7：货币统一后技能树花银行金币 */
 
 int SkillSwitchable(int id) {
-    return id>=0 && id<SKILL_COUNT && skillDefs[id].isKeystone && SkillOwned(id) && activeKeystone!=id;
+    return id>=0 && id<SKILL_COUNT && skillDefs[id].isKeystone && SkillOwned(id) && SkillCanEquipInProfile(id) && activeKeystone!=id;
 }
 /* ==================================================================
  * 2026-11-08（第 7 轮）：幽灵流派的四个效果查询
@@ -364,7 +375,7 @@ float SkillNoiseMul(void) {
 float SkillSearchNoiseMul(void) {
     int r = skillRank[SK_SEARCHNOISE];
     if (r >= 3) return 0.0f;          /* 满级：翻箱零噪音 */
-    return SkillOwned(SK_SILENTDEAL) ? 0.0f : 1.0f - 0.30f*(float)r;
+    return SkillOwned(SK_SILENTDEAL) && !Plan20PrototypeEnabled(P20_SEALED) ? 0.0f : 1.0f - 0.30f*(float)r;
 }
 
 
@@ -490,14 +501,14 @@ const InRunDef inRunDefs[INRUN_COUNT] = {
     {"GLASS SUPPLY", "+1 bottle", IRK_INSTANT, 0, "玻璃补给", "立即 +1 瓶子"},
     {"FLARE SUPPLY", "+1 flare", IRK_INSTANT, 0, "照明补给", "立即 +1 照明弹"},
     {"MED KIT", "+25 sanity now", IRK_INSTANT, 0, "急救包", "立即 +25 理智"},
-    {"GOLD BAG", "+40 bankGold", IRK_INSTANT, 0, "金币袋", "立即 +40 金币"},
+    {"GOLD BAG", "+40 carried gold", IRK_INSTANT, 0, "金币袋", "+40 携带金币"},
     /* 被动（7，均带轻代价） */
     {"LIGHT FOOT", "Noise -20%, speed -3%", IRK_PASSIVE, 0, "轻步", "噪声 -20%，移速 -3%"},
     {"FAST CRANK", "Crank -25% time, noise +15%", IRK_PASSIVE, 0, "快摇", "摇电时间 -25%，噪声 +15%"},
     {"FAST SEARCH", "Search -25% time, noise +10%", IRK_PASSIVE, 0, "快手", "翻找时间 -25%，噪声 +10%"},
     {"SAVER", "Drain -15%, cap -5", IRK_PASSIVE, 0, "节能", "耗电 -15%，电量上限 -5"},
     {"LONG WIND", "Stamina +25, heal -10%", IRK_PASSIVE, 0, "长气", "体力 +25，治疗 -10%"},
-    {"THICK HIDE", "Grab sanity loss -35%", IRK_PASSIVE, 1, "厚皮", "被抓扣理智 -35%"},
+    {"THICK HIDE", "-35% sanity loss on Sound Hunter/Scavenger grabs", IRK_PASSIVE, 1, "厚皮", "被听声鬼或清道夫抓到时，理智损失 -35%"},
     /* 规则（3，稀有） */
     {"WIDE PULSE", "Jammer radius +0.5 cells", IRK_RULE, 1, "广域脉冲", "断路脉冲半径 +0.5格"},
     {"DARK WALK", "Off-light +12%, drain +10%", IRK_RULE, 1, "暗行", "关灯移速 +12%，流失 +10%"},
@@ -509,7 +520,7 @@ const InRunDef inRunDefs[INRUN_COUNT] = {
     /* ---- v2.0 新增 8 张（16 -> 24） ---- */
     {"FIELD REPAIR", "+35 battery, -5 sanity", IRK_INSTANT, 0, "现场维修", "+35 电量，-5 理智"},
     {"NERVE SHOT", "+15 sanity, -10 battery", IRK_INSTANT, 0, "镇定剂", "+15 理智，-10 电量"},
-    {"PACK RAT", "+2 bottles +30 bankGold", IRK_INSTANT, 0, "囤积者", "+2 瓶子，+30 金币"},
+    {"PACK RAT", "+2 bottles, +30 carried gold", IRK_INSTANT, 0, "囤积者", "+2 瓶子，+30 携带金币"},
     {"OIL CAN", "+25 battery, +20 stamina", IRK_INSTANT, 0, "油壶", "+25 电量，+20 体力"},
     {"LUCKY FUSE", "+1 fuse held", IRK_INSTANT, 0, "幸运保险丝", "+1 持有保险丝"},
     {"DUST COATING", "Reveal dust lasts 4 seconds longer", IRK_PASSIVE, 0, "长效显尘", "显形附尘持续时间 +4秒"},
@@ -579,7 +590,6 @@ float RunBatteryDrainMul(void) {
 float RunSpeedMul(void) {
     float m = 1.0f;
     if (RunSkillOwned(IR_LIGHTFOOT)) m *= 0.97f;   /* "speed -3%" */
-    if (RunSkillOwned(IR_ARMOR))     m *= 0.96f;   /* "speed -4%" */
     return m;
 }
 float RunCrankNoiseMul(void) {
@@ -603,7 +613,7 @@ int RunStaminaAdd(void) {
 }
 float RunDamageTakenMul(void) {
     /* v3.0：再乘上局内「角色抗性」强化（每级 -10%） */
-    return (RunSkillOwned(IR_ARMOR) ? 0.70f : 1.0f) * RunUpgResistMul();
+    return ThickHideMul() * RunUpgResistMul();
 }
 float RunSanityGainMul(void) {
     return RunSkillOwned(IR_LONGWIND) ? 0.90f : 1.0f;
@@ -716,7 +726,7 @@ int SilentRunOwned(void) {
 
 /* 静底（局内 QUIET SOLE）：走路噪音 -25% */
 float QuietSoleMul(void) {
-    return RunSkillOwned(IR_DUSTCOAT) ? 0.75f : 1.0f;
+    return 1.0f; /* FIXED_RESULT: retired hidden dust-footstep bonus; callers remain neutral. */
 }
 
 /* 冷血（局内 COLD BLOOD）：理智流失 -20% */
@@ -986,8 +996,8 @@ float SkillGoldMul(void) {
 }
 float SkillCrateGoldMul(void) {
     float m=SkillGoldMul();
-    if (SkillOwned(SK_SILENTDEAL)) m*=1.5f;
-    if((rand()%100)<10*skillRank[SK_GAMBLER]) m*=2.0f;
+    if (SkillOwned(SK_SILENTDEAL) && !Plan20PrototypeEnabled(P20_SEALED)) m*=1.5f;
+    if((DailyCandidateLootRandom()%100)<10*skillRank[SK_GAMBLER]) m*=2.0f;
     return m;
 }
 float SkillExtractMul(void) { return SkillOwned(SK_GOLDENESC) ? 1.5f : 1.0f; }
@@ -1055,7 +1065,7 @@ static const char* kSkillDescZh[SKILL_COUNT]={
     "每局一次，从抓捕中脱身。",
     "开层标出配电箱和最近的藏身点。二级时藏身可感知首位听声鬼的方向。",
     "棱镜致盲结束后，追光怪先调查命中点，每级0.6秒；不直接追踪你的新位置。",
-    "减少通关所需保险丝，保留最低需求。",
+    "经典和有固定需求的战役层少需1枚保险丝，最低2枚；不影响无尽。",
     "每局一次，跳过非首领层。",
     "冲刺无声，但降低体力上限。",
     "金币收入提高50%，金币压力增加两档。",
@@ -1074,11 +1084,11 @@ static const char* kSkillDescZh[SKILL_COUNT]={
     "静止2秒后，被动理智消耗减半，持续12/20秒。",
     "在烟雾中冲刺不发出脚步声。",
     "静止蓄势后，接下来的短暂移动无声。",
-    "关灯静止3秒后，可避开1.5格之外听声鬼的视线。声音仍可暴露位置。",
-    "理智低于30时，自动从银行支付200乘以当前层数的金币，恢复20理智。",
+    "仅无声换位隔离实验可购买。平常可直接从静默落地解锁无声冲刺；旧持有人可洗点退款。",
+    "理智低于30时，按两次F8，花200×当前层数的携带金币，最多恢复20理智。冷却30秒，不扣银行。",
     "箱子金币有一半概率翻倍，一半概率落空。",
     "金币档位提供移动加成，最高20%。",
-    "扩大被抓后的挣脱窗口。",
+    "每次有效蛛网挣脱额外减少0.25秒，未操作的束缚时长不变。",
     "受击后获得三秒移动加成。",
     "每局一次，在清道夫抓住你时反制。",
     "内部节点，不向玩家开放。",
@@ -1090,10 +1100,15 @@ static const char* kSkillDescZh[SKILL_COUNT]={
 };
 const char* SkillDisplayName(int id) {
     if(id<0 || id>=SKILL_COUNT)return "?";
+    if (id==SK_GHOST_FORM && Plan20TrialProfile(P20_GHOST_STEP)) return Tr("SILENT SHIFT","无声换位");
+    if (id==SK_SILENTDEAL && Plan20TrialProfile(P20_SEALED)) return Tr("SEALED CONSIGNMENT","封签委托");
     return g_lang==LANG_ZH?kSkillNameZh[id]:skillDefs[id].name;
 }
 const char* SkillDisplayDescription(int id) {
     if(id<0 || id>=SKILL_COUNT)return "";
+    if (id==SK_GHOST_FORM && Plan20TrialProfile(P20_GHOST_STEP)) return Tr("Stand still in darkness for 3s. When moving after Silent Land ends, suppress one audible step in 2s, even with light. Cooldown: 12s.","关灯静止3秒。起步后，静默落地结束时开启2秒窗口：消除一次有声脚步，开灯也有效。冷却12秒。");
+    if (id==SK_RAIDER_PAWN && Plan20TrialProfile(P20_RESCUE)) return Tr("Below 30 sanity: F8 twice to spend 100 carried gold for up to 15 sanity, once per floor. Never debits bank.","理智低于30时连按两次F8，花100携带金币，最多恢复15理智；每层一次，不扣银行。");
+    if (id==SK_SILENTDEAL && Plan20TrialProfile(P20_SEALED)) return Tr("Finish a normal search with Shift held to consign the variable coins, once/floor. Escape: +20% (max +35); death forfeits. No multipliers.","普通箱搜查完成时按住Shift可封签浮动金币，每层一次。撤离加20%（最高35）；死亡作废，不叠倍率。");
     return g_lang==LANG_ZH?kSkillDescZh[id]:skillDefs[id].desc;
 }
 float SkillCounterCooldownRate(void) {
@@ -1110,7 +1125,7 @@ float SkillDecoyHoldSeconds(void) { return SkillOwned(SK_COUNTER_FEINT)?14.0f:10
 int SkillFindByName(const char* query) {
     if(!query || !query[0])return -1;
     for(int id=0;id<SKILL_COUNT;id++)if(SkillIsPlayerFacing(id)){
-        if(strstr(skillDefs[id].name,query) || strstr(kSkillNameZh[id],query))return id;
+        if(strstr(skillDefs[id].name,query) || strstr(kSkillNameZh[id],query) || strstr(SkillDisplayName(id),query))return id;
     }
     return -1;
 }

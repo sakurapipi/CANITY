@@ -12,6 +12,55 @@
 #include "world_api.h"
 #include "player_api.h"
 #include "protocol.h"
+#include "present_api.h"
+#include "upgrade_run.h"
+/* Translate story identity to a presentation icon in one place. Unknown
+   chapters use the generic device glyph instead of indexing past the table. */
+static int StoryObjectiveIcon(int story) {
+    switch(story) {
+        case 1: return MAP_ICON_COIL;
+        case 2: return MAP_ICON_RECEIVER;
+        case 3: return MAP_ICON_SHUTTER;
+        default: return MAP_ICON_DEVICE;
+    }
+}
+unsigned MapLegendIconMask(void) {
+    unsigned mask=((1u<<MAP_ICON_COUNT)-1u) &
+        ~((1u<<MAP_ICON_COIL)|(1u<<MAP_ICON_RECEIVER)|(1u<<MAP_ICON_SHUTTER)|
+          (1u<<MAP_ICON_TERMINAL)|(1u<<MAP_ICON_RECORD));
+    if(protocolRun.story) mask|=1u<<MAP_ICON_TERMINAL;
+    if(protocolRun.flags&PROTOCOL_MISSIONS) mask|=1u<<StoryObjectiveIcon(protocolRun.story);
+    if(ProtocolPeacefulStory()) mask|=1u<<MAP_ICON_RECORD;
+    return mask;
+}
+void MapStatusTextMode(char* out,unsigned capacity,int fullScreen,int compact) {
+    if(!out || !capacity)return;
+    const char* key=VkName(g_bindings[ACT_MAP]);
+    if(fullScreen) {
+        snprintf(out,capacity,"MAP FREE  %s: CLOSE",key);
+        if(compact)
+            snprintf(out,capacity,"FREE %s: CLOSE",key);
+    } else if(ProtocolPeacefulStory()) {
+        snprintf(out,capacity,"MAP FREE   HOLD TAB   %s: FULL",key);
+        if(compact)
+            snprintf(out,capacity,"FREE %s: FULL",key);
+    } else {
+        const float freeSeconds=RoomThemeFreeMapRemaining();
+        if(freeSeconds>0) {
+            snprintf(out,capacity,"MAP FREE %.1fs / GRID LINK",(double)freeSeconds);
+            if(compact)
+                snprintf(out,capacity,"MAP FREE %.1fs",(double)freeSeconds);
+        } else {
+            const int drain=(int)(RunUpgMapDrainPct()+0.5f);
+            snprintf(out,capacity,"MAP  -%d/S   HOLD TAB   %s: FULL",drain,key);
+            if(compact)
+                snprintf(out,capacity,"-%d/S  %s: FULL",drain,key);
+        }
+    }
+}
+void MapStatusText(char* out,unsigned capacity,int fullScreen) {
+    MapStatusTextMode(out,capacity,fullScreen,0);
+}
 unsigned MapIconColor(int kind) {
     static const unsigned colors[MAP_ICON_COUNT]={
         0xFFE3A1,0xFFB65F,0xE1F0FF,0x8CBDFF,0xADFFF0,0xFF7864,
@@ -83,7 +132,7 @@ void DrawMapMarkers(int ox,int oy,int cellSize) {
         if (id==PROTOCOL_TRACE || !ProtocolProp(id,&x,&y)) continue;
         int icon=id==PROTOCOL_TERMINAL?MAP_ICON_TERMINAL:MAP_ICON_DEVICE;
         if (mission && id==PROTOCOL_EVIDENCE)
-            icon=MAP_ICON_COIL+protocolRun.story-1;
+            icon=StoryObjectiveIcon(protocolRun.story);
         float tx,ty;
         int show=mission && ProtocolTarget(&tx,&ty) && Dist2(tx,ty,x,y)<.01f;
         if (mission && id==PROTOCOL_RELAY) icon=MAP_ICON_RECORD;
