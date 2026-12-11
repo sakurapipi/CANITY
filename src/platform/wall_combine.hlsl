@@ -1,8 +1,11 @@
 // Optional CANITY wall-raster probe. D3D11 hardware, no runtime shader compiler.
 Buffer<uint> Columns : register(t0);
 Buffer<uint> Atlas : register(t1);
-RWTexture2D<uint> Color : register(u0);
-cbuffer Frame : register(b0) { uint left, top, count, rows; }
+RWBuffer<uint> Color : register(u0);
+cbuffer Frame : register(b0) {
+    uint left, count, shift, serial;
+    uint4 sections[16]; // x origin, y origin, width, packed buffer start word
+}
 
 int s16(uint x) { return (int(x << 16)) >> 16; }
 uint pack(uint3 c) { return (c.r << 16) | (c.g << 8) | c.b; }
@@ -17,7 +20,10 @@ uint mipOffset(uint i) {
 [numthreads(64,1,1)]
 void cs(uint3 id:SV_DispatchThreadID) {
     if(id.x>=count)return;
-    uint off=(id.x+left)*12u;
+    if(id.x==0u)Color[0]=serial;
+    uint x=id.x+left;
+    uint4 region=sections[x>>shift];
+    uint off=x*12u;
     uint flags=Columns[off+9]&65535u;
     if(!(flags&1u))return;
     uint span=Columns[off], begin=span&65535u, end=span>>16;
@@ -33,6 +39,7 @@ void cs(uint3 id:SV_DispatchThreadID) {
     uint extent=128u>>mip, base=mipOffset(mip);
     if(arch)base=21824u+(mat-1u)*16384u;
     int n=int(end-begin)+1;
+    uint output=region.w+(begin-region.y)*region.z+(x-region.x);
     [loop] for(uint y=begin;y<end;++y) {
         uint ty=uint(int(pos))&127u;
         pos=pos+step; // Exact iterative native float additions, not start + n*step.
@@ -49,6 +56,7 @@ void cs(uint3 id:SV_DispatchThreadID) {
         if(aFog)color=fog(color,0x27363fu,aFog);
         if(int(y)>=aob)color=shade(color,max(116,256-(int(y)-aob)*13));
         if(int(y)<aot)color=shade(color,max(140,256-(aot-int(y))*11));
-        Color[uint2(id.x,y-top)]=color;
+        Color[output]=color;
+        output+=region.z;
     }
 }

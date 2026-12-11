@@ -1,6 +1,7 @@
-/* Experimental wall compute, independent of the presenter and of player data.
- * CPU walls are complete before submission. Every eligible GPU word must
- * agree before any GPU pixel can enter the completed CPU frame. */
+/* Experimental wall compute, independent of presentation and player data.
+ * A new device/size/atlas verifies original CPU spans before permitting
+ * deferred spans. Finish is all-or-nothing and never copies a failed frame:
+ * the renderer replays any deferred columns before later game layers. */
 #include <stdarg.h>
 #include "wall_combine_shader.inc"
 #define WALL_RELEASE(p) do { if(p){(p)->lpVtbl->Release(p);(p)=NULL;} }while(0)
@@ -9,7 +10,16 @@
 #endif
 
 enum { WALL_ATLAS_ARCH=21824, WALL_ATLAS_BUMP=136512, WALL_ATLAS_VERTICAL=152896,
-       WALL_ATLAS_WORDS=152960, WALL_FINISH_US=2500 };
+       WALL_ATLAS_WORDS=152960, WALL_FINISH_US=2200,
+       WALL_STRIP_SHIFT=8, WALL_STRIPS=16, WALL_TYPES=8 };
+typedef char WallStripLimit[(MAX_SCREEN<=WALL_STRIPS*(1<<WALL_STRIP_SHIFT))?1:-1];
+typedef struct {
+    UINT left,top,width,word;
+} WallSection;
+typedef struct {
+    UINT left,count,shift,serial;
+    WallSection sections[WALL_STRIPS];
+} WallDispatch;
 typedef struct WallWarm {
     LONG refs,ready;
     HRESULT result;
@@ -25,30 +35,33 @@ static WallWarm *s_wallWarm;
 static LONG s_wallWarmLive;
 static struct {
     WallWarm *gpu;
-    ID3D11Buffer *cols,*tex,*params;
+    ID3D11Buffer *cols,*tex,*params,*color,*staging;
     ID3D11ShaderResourceView *colsView,*texView;
-    ID3D11Texture2D *color,*staging;
     ID3D11UnorderedAccessView *colorView;
     int width,height,coldFailure,retries,busy,pending;
     ULONGLONG retryAt;
-    uint32_t atlasGeneration;
-    int route,loggedFallback,logBusy;
-    unsigned logFrames;
+    uint32_t atlasGeneration,proofGeneration,serial;
+    int proofW,proofH,needProof;
+    uint16_t proven[WALL_TYPES],deferredTypes[WALL_TYPES],nativeTypes[WALL_TYPES];
+    int route,disposition,logBusy,logProof;
+    unsigned logFrames,replayFrames;
+    WallDispatch layout;
+    unsigned packedWords,rectBytes;
     const WallCombineColumn *columns;
     int left,right,ymin,ymax,logSkipped;
     int16_t starts[MAX_SCREEN+1],ends[MAX_SCREEN+1],nextStart[MAX_SCREEN],nextEnd[MAX_SCREEN];
-    unsigned valid,words,arch,fog,blood,mips;
+    unsigned valid,words,arch,fog,blood,mips,deferred,deferredWords;
     LARGE_INTEGER started;
     double submitMs;
     uint32_t expected,actual;
     int badX,badY;
 } s_wall;
-static int s_wallEnabled=-1,s_wallLog=-1,s_wallTest=-1;
+static int s_wallEnabled=-1,s_wallLog=-1,s_wallTest=-1,s_wallVerify=-1,s_wallRect=-1;
 
 static int WallEnv(const wchar_t *name) {
     wchar_t s[4];
     DWORD n=GetEnvironmentVariableW(name,s,4);
-    return n==1&&s[0]>=L'1'&&s[0]<=L'3'?(int)(s[0]-L'0'):0;
+    return n==1&&s[0]>=L'1'&&s[0]<=L'6'?(int)(s[0]-L'0'):0;
 }
 int PlatGpuWallPreviewEnabled(void) {
     if(s_wallEnabled<0)s_wallEnabled=WallEnv(L"CANITY_GPU_WALL_PREVIEW")==1;
@@ -57,6 +70,9 @@ int PlatGpuWallPreviewEnabled(void) {
 int PlatGpuWallRoute(void) {
     if(!PlatGpuWallPreviewEnabled()||PlatPresentMode()!=PRESENT_GPU_COMBINE)return PLAT_GPU_WALL_OFF;
     return s_wall.route?s_wall.route:PLAT_GPU_WALL_PENDING;
+}
+int PlatGpuWallDisposition(void) {
+    return PlatGpuWallRoute()==PLAT_GPU_WALL_OFF?PLAT_GPU_WALL_DISP_NONE:s_wall.disposition;
 }
 static void WallLog(const char *fmt,...) {
     if(s_wallLog<0)s_wallLog=WallEnv(L"CANITY_GPU_WALL_TEST_LOG")==1;
@@ -104,7 +120,12 @@ done:
     w->result=hr;InterlockedExchange(&w->ready,1);
     WallWarmRelease(w);InterlockedExchange(&s_wallWarmLive,0);return 0;
 }
+static void WallInvalidateProof(void) {
+    s_wall.proofGeneration=0;s_wall.proofW=s_wall.proofH=0;s_wall.needProof=1;
+    memset(s_wall.proven,0,sizeof s_wall.proven);
+}
 static void WallDropSurfaces(void) {
+    WallInvalidateProof();
     s_wall.busy=s_wall.pending=0;
     WALL_RELEASE(s_wall.colorView);WALL_RELEASE(s_wall.color);WALL_RELEASE(s_wall.staging);
     s_wall.width=s_wall.height=0;
@@ -122,7 +143,7 @@ static void WallDropGpu(void) {
 void PlatGpuWallShutdown(void) { WallDropGpu();memset(&s_wall,0,sizeof s_wall); }
 static int WallFault(const char *reason,HRESULT hr,int permanent) {
     WallLog("fallback reason=%s hr=%08lx\n",reason,(unsigned long)(uint32_t)hr);
-    WallDropGpu();s_wall.route=PLAT_GPU_WALL_FALLBACK;
+    WallDropGpu();s_wall.route=PLAT_GPU_WALL_FALLBACK;s_wall.disposition=PLAT_GPU_WALL_DISP_NONE;
     s_wall.retryAt=0;s_wall.coldFailure=permanent;
     if(!permanent) {
         if(s_wall.retries>=2)s_wall.coldFailure=1;
@@ -138,6 +159,21 @@ static int WallHResult(const char *reason,HRESULT hr) {
 int PlatGpuWallWanted(void) {
     return PlatGpuWallPreviewEnabled()&&PlatPresentMode()==PRESENT_GPU_COMBINE&&
         !s_wall.coldFailure&&(!s_wall.retryAt||GetTickCount64()>=s_wall.retryAt);
+}
+static int WallProven(uint32_t gen,int w,int h) {
+    return s_wall.gpu&&s_wall.proofGeneration==gen&&gen&&s_wall.proofW==w&&s_wall.proofH==h&&
+        s_wall.atlasGeneration==gen&&!s_wall.needProof;
+}
+int PlatGpuWallCanSkip(uint32_t gen,int w,int h) {
+    if(s_wallVerify<0)s_wallVerify=WallEnv(L"CANITY_GPU_WALL_VERIFY")==1;
+    return PlatGpuWallWanted()&&!s_wallVerify&&!s_wall.busy&&!s_wall.pending&&WallProven(gen,w,h);
+}
+void PlatGpuWallReportReplay(unsigned cols,double millis) {
+    if(!cols||!PlatGpuWallPreviewEnabled()||PlatPresentMode()!=PRESENT_GPU_COMBINE)return;
+    s_wall.route=PLAT_GPU_WALL_FALLBACK;s_wall.disposition=PLAT_GPU_WALL_DISP_REPLAY;
+    if(s_wall.replayFrames<16u||s_wall.replayFrames%120u==0u)
+        WallLog("replay columns=%u cpu_ms=%.3f\n",cols,millis);
+    ++s_wall.replayFrames;
 }
 static HRESULT WallOpen(void) {
     if(s_wall.gpu)return S_OK;
@@ -194,6 +230,7 @@ static HRESULT WallAtlas(const WallCombineAtlas *a) {
     for(unsigned j=0;j<16384u;++j)data[i++]=(uint32_t)(int32_t)a->bump[j];
     if(i!=WALL_ATLAS_VERTICAL){free(data);return E_FAIL;}
     memcpy(data+i,a->vertical,64u*sizeof *data);
+    WallInvalidateProof();
     WALL_RELEASE(s_wall.texView);WALL_RELEASE(s_wall.tex);
     HRESULT hr=WallBuffer(WALL_ATLAS_WORDS,&s_wall.tex,&s_wall.texView,D3D11_USAGE_IMMUTABLE,
          D3D11_BIND_SHADER_RESOURCE,data);
@@ -206,20 +243,22 @@ static HRESULT WallResources(int w,int h) {
     if(!s_wall.cols){
         hr=WallBuffer(MAX_SCREEN*12u,&s_wall.cols,&s_wall.colsView,D3D11_USAGE_DYNAMIC,D3D11_BIND_SHADER_RESOURCE,NULL);
         if(FAILED(hr))return hr;
-        hr=WallBuffer(4,&s_wall.params,NULL,D3D11_USAGE_DEFAULT,D3D11_BIND_CONSTANT_BUFFER,NULL);
+        hr=WallBuffer((UINT)(sizeof(WallDispatch)/4),&s_wall.params,NULL,D3D11_USAGE_DEFAULT,D3D11_BIND_CONSTANT_BUFFER,NULL);
         if(FAILED(hr))return hr;
     }
     if(s_wall.width==w&&s_wall.height==h)return S_OK;
     WallDropSurfaces();
-    D3D11_TEXTURE2D_DESC d={0};
-    d.Width=(UINT)w;d.Height=(UINT)h;d.Format=DXGI_FORMAT_R32_UINT;
-    d.MipLevels=d.ArraySize=d.SampleDesc.Count=1;d.BindFlags=D3D11_BIND_UNORDERED_ACCESS;
-    hr=ID3D11Device_CreateTexture2D(s_wall.gpu->dev,&d,NULL,&s_wall.color);
+    /* The compact output is a typed GPU buffer. Only its written prefix
+       is copied back, with one readback and no GPU->CPU conversion. */
+    UINT words=(UINT)w*(UINT)h+1u;
+    hr=WallBuffer(words,&s_wall.color,NULL,D3D11_USAGE_DEFAULT,D3D11_BIND_UNORDERED_ACCESS,NULL);
     if(FAILED(hr))return hr;
-    hr=ID3D11Device_CreateUnorderedAccessView(s_wall.gpu->dev,(ID3D11Resource*)s_wall.color,NULL,&s_wall.colorView);
+    D3D11_UNORDERED_ACCESS_VIEW_DESC d={0};
+    d.Format=DXGI_FORMAT_R32_UINT;d.ViewDimension=D3D11_UAV_DIMENSION_BUFFER;d.Buffer.NumElements=words;
+    hr=ID3D11Device_CreateUnorderedAccessView(s_wall.gpu->dev,(ID3D11Resource*)s_wall.color,&d,&s_wall.colorView);
     if(FAILED(hr))return hr;
-    d.BindFlags=0;d.Usage=D3D11_USAGE_STAGING;d.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
-    hr=ID3D11Device_CreateTexture2D(s_wall.gpu->dev,&d,NULL,&s_wall.staging);
+    D3D11_BUFFER_DESC b={0};b.ByteWidth=words*4u;b.Usage=D3D11_USAGE_STAGING;b.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+    hr=ID3D11Device_CreateBuffer(s_wall.gpu->dev,&b,NULL,&s_wall.staging);
     if(SUCCEEDED(hr)){s_wall.width=w;s_wall.height=h;}
     return hr;
 }
@@ -228,11 +267,16 @@ static int WallCheck(const WallCombineColumn *columns,int w,int h) {
     s_wall.left=w;s_wall.right=0;s_wall.ymin=h;s_wall.ymax=0;
     memset(s_wall.starts,0xff,(size_t)(h+1)*sizeof *s_wall.starts);
     memset(s_wall.ends,0xff,(size_t)(h+1)*sizeof *s_wall.ends);
-    s_wall.valid=s_wall.words=s_wall.arch=s_wall.fog=s_wall.blood=s_wall.mips=0;
+    int stripBottom[WALL_STRIPS]={0};
+    memset(&s_wall.layout,0,sizeof s_wall.layout);
+    memset(s_wall.deferredTypes,0,sizeof s_wall.deferredTypes);
+    memset(s_wall.nativeTypes,0,sizeof s_wall.nativeTypes);
+    s_wall.valid=s_wall.words=s_wall.arch=s_wall.fog=s_wall.blood=s_wall.mips=s_wall.deferred=s_wall.deferredWords=0;
+    for(int i=0;i<WALL_STRIPS;++i)s_wall.layout.sections[i].top=(UINT)h;
     for(int x=0;x<w;++x) {
         const WallCombineColumn *c=columns+x;
         if(!c->flags)continue;
-        if(!(c->flags&WALL_COMBINE_VALID)||(c->flags&~7u)||c->top>=c->end||c->end>h||
+        if(!(c->flags&WALL_COMBINE_VALID)||(c->flags&~15u)||c->top>=c->end||c->end>h||
            c->texX>=128u||c->mip>=WALL_COMBINE_MIPS||c->k8>1023u||c->eventFog>255u||
            ((c->flags&WALL_COMBINE_ARCHITECTURE)?(!c->mat||c->mat>WALL_COMBINE_ARCH):c->mat!=0u))
             return 0;
@@ -246,27 +290,68 @@ static int WallCheck(const WallCombineColumn *columns,int w,int h) {
         if(c->end>s_wall.ymax)s_wall.ymax=c->end;
         s_wall.nextStart[x]=s_wall.starts[c->top];s_wall.starts[c->top]=(int16_t)x;
         s_wall.nextEnd[x]=s_wall.ends[c->end];s_wall.ends[c->end]=(int16_t)x;
+        int strip=x>>WALL_STRIP_SHIFT;
+        WallSection *b=s_wall.layout.sections+strip;
+        if(c->top<b->top)b->top=c->top;
+        if(c->end>stripBottom[strip])stripBottom[strip]=c->end;
         ++s_wall.valid;s_wall.words+=c->end-c->top;
+        unsigned type=(c->eventFog?1u:0u)|((c->flags&WALL_COMBINE_BLOOD)?2u:0u)
+            |((c->addR<0||c->addG<0||c->addB<0)?4u:0u);
+        uint16_t material=(uint16_t)(1u<<(c->mat?4u+c->mat:c->mip));
+        if(c->flags&WALL_COMBINE_DEFERRED){
+            ++s_wall.deferred;s_wall.deferredWords+=c->end-c->top;
+            s_wall.deferredTypes[type]|=material;
+        }else s_wall.nativeTypes[type]|=material;
         s_wall.arch+=(c->flags&WALL_COMBINE_ARCHITECTURE)!=0;
         s_wall.fog+=c->eventFog!=0;s_wall.blood+=(c->flags&WALL_COMBINE_BLOOD)!=0;
         s_wall.mips|=1u<<c->mip;
     }
-    return s_wall.valid!=0;
+    if(!s_wall.valid)return 0;
+    UINT words=1u;
+    for(int i=0;i<WALL_STRIPS;++i){
+        WallSection *b=s_wall.layout.sections+i;
+        if((UINT)stripBottom[i]<=b->top)continue;
+        b->left=(UINT)(i<<WALL_STRIP_SHIFT);
+        b->width=(UINT)w-b->left;
+        if(b->width>(1u<<WALL_STRIP_SHIFT))b->width=1u<<WALL_STRIP_SHIFT;
+        b->word=words;
+        words+=((UINT)stripBottom[i]-b->top)*b->width;
+    }
+    s_wall.layout.left=(UINT)s_wall.left;s_wall.layout.count=(UINT)(s_wall.right-s_wall.left);
+    s_wall.layout.shift=WALL_STRIP_SHIFT;
+    UINT rect=s_wall.layout.count*(UINT)(s_wall.ymax-s_wall.ymin)+1u;
+    s_wall.rectBytes=4u*(rect-1u);
+    if(s_wallRect<0)s_wallRect=WallEnv(L"CANITY_GPU_WALL_RECT")==1;
+    /* Dense wall coverage gets old contiguous rows; split only when the
+       transfer saves >8% to amortize the additional short CPU copy runs. */
+    if(s_wallRect||words*100u>=rect*92u) {
+        s_wall.layout.shift=15;
+        s_wall.layout.sections[0]=(WallSection){s_wall.layout.left,(UINT)s_wall.ymin,s_wall.layout.count,1};
+        words=rect;
+    }
+    s_wall.packedWords=words;
+    return 1;
 }
 static double WallMs(LARGE_INTEGER begin) {
     LARGE_INTEGER now,f;QueryPerformanceCounter(&now);QueryPerformanceFrequency(&f);
     return f.QuadPart>0?1000.0*(now.QuadPart-begin.QuadPart)/f.QuadPart:0.0;
 }
 static void WallBusy(void) {
-    s_wall.route=PLAT_GPU_WALL_FALLBACK;s_wall.pending=0;
+    s_wall.route=PLAT_GPU_WALL_FALLBACK;s_wall.disposition=PLAT_GPU_WALL_DISP_NONE;s_wall.pending=0;
     if(s_wall.logBusy<4){++s_wall.logBusy;WallLog("fallback reason=busy gpu_copy_pending=1\n");}
 }
 static HRESULT WallTryMap(D3D11_MAPPED_SUBRESOURCE *p) {
     return ID3D11DeviceContext_Map(s_wall.gpu->ctx,(ID3D11Resource*)s_wall.staging,0,
         D3D11_MAP_READ,D3D11_MAP_FLAG_DO_NOT_WAIT,p);
 }
+static int WallDeferProof(const char *reason) {
+    s_wall.needProof=1;s_wall.route=PLAT_GPU_WALL_FALLBACK;
+    if(s_wall.logProof<16){++s_wall.logProof;WallLog("fallback reason=%s\n",reason);}
+    return 0;
+}
 int PlatGpuWallSubmit(const WallCombineColumn *cols,const WallCombineAtlas *atlas,int w,int h) {
     if(!PlatGpuWallWanted())return 0;
+    s_wall.disposition=PLAT_GPU_WALL_DISP_NONE;
     if(s_wallTest<0)s_wallTest=WallEnv(L"CANITY_GPU_WALL_TEST_FAIL");
     if(s_wallTest==1)return WallFault("injected",E_FAIL,1);
     if(s_wallTest==3&&s_wall.logFrames){s_wallTest=0;return WallFault("injected-reset",DXGI_ERROR_DEVICE_RESET,0);}
@@ -276,6 +361,13 @@ int PlatGpuWallSubmit(const WallCombineColumn *cols,const WallCombineAtlas *atla
         s_wall.route=PLAT_GPU_WALL_FALLBACK;
         if(!s_wall.logSkipped){s_wall.logSkipped=1;WallLog("fallback reason=unsupported-or-empty-columns\n");}
         return 0;
+    }
+    if(s_wall.deferred){
+        if(!atlas||!PlatGpuWallCanSkip(atlas->generation,w,h))
+            return WallDeferProof("unverified-device-extent-or-atlas");
+        for(int i=0;i<WALL_TYPES;++i)if(s_wall.deferredTypes[i]&~s_wall.proven[i])
+            return WallDeferProof("unverified-material-lighting-mode");
+        if(s_wallTest==4)return WallFault("injected-early-deferred",E_FAIL,1);
     }
     HRESULT hr=WallOpen();
     if(hr==S_FALSE)return 0;
@@ -294,35 +386,46 @@ int PlatGpuWallSubmit(const WallCombineColumn *cols,const WallCombineAtlas *atla
     if(FAILED(hr))return WallHResult("column-upload",hr);
     memcpy(mapped.pData,cols,(size_t)w*sizeof *cols);
     ID3D11DeviceContext_Unmap(c,(ID3D11Resource*)s_wall.cols,0);
-    UINT params[4]={(UINT)s_wall.left,(UINT)s_wall.ymin,
-       (UINT)(s_wall.right-s_wall.left),(UINT)(s_wall.ymax-s_wall.ymin)};
-    ID3D11DeviceContext_UpdateSubresource(c,(ID3D11Resource*)s_wall.params,0,NULL,params,0,0);
+    if(++s_wall.serial==0u)++s_wall.serial;
+    s_wall.layout.serial=s_wall.serial;
+    ID3D11DeviceContext_UpdateSubresource(c,(ID3D11Resource*)s_wall.params,0,NULL,&s_wall.layout,0,0);
     ID3D11ShaderResourceView *v[2]={s_wall.colsView,s_wall.texView},*none[2]={NULL,NULL};
     ID3D11UnorderedAccessView *unbound=NULL;
     ID3D11DeviceContext_CSSetConstantBuffers(c,0,1,&s_wall.params);
     ID3D11DeviceContext_CSSetShaderResources(c,0,2,v);
     ID3D11DeviceContext_CSSetUnorderedAccessViews(c,0,1,&s_wall.colorView,NULL);
     ID3D11DeviceContext_CSSetShader(c,s_wall.gpu->shader,NULL,0);
-    ID3D11DeviceContext_Dispatch(c,(params[2]+63u)/64u,1,1);
+    ID3D11DeviceContext_Dispatch(c,(s_wall.layout.count+63u)/64u,1,1);
     ID3D11DeviceContext_CSSetUnorderedAccessViews(c,0,1,&unbound,NULL);
     ID3D11DeviceContext_CSSetShaderResources(c,0,2,none);
-    D3D11_BOX bounds={0,0,0,params[2],params[3],1};
+    D3D11_BOX bounds={0,0,0,4u*s_wall.packedWords,1,1};
     ID3D11DeviceContext_CopySubresourceRegion(c,(ID3D11Resource*)s_wall.staging,0,0,0,0,
         (ID3D11Resource*)s_wall.color,0,&bounds);
     ID3D11DeviceContext_Flush(c); /* Start work while native CPU planes render. */
     s_wall.busy=s_wall.pending=1;s_wall.columns=cols;s_wall.submitMs=WallMs(s_wall.started);
     return 1;
 }
-static int WallSpan(const unsigned *src,unsigned *dest,int y,int a,int b,int mode) {
-    if(a>=b)return 1;
-    size_t bytes=(size_t)(b-a)*sizeof *src;
-    if(mode){memcpy(dest+a,src+(a-s_wall.left),bytes);return 1;}
-    if(!memcmp(dest+a,src+(a-s_wall.left),bytes))return 1;
-    int q=a;while(q<b&&dest[q]==src[q-s_wall.left])++q;
-    s_wall.badX=q;s_wall.badY=y;s_wall.expected=dest[q];s_wall.actual=src[q-s_wall.left];
-    return 0;
+static const unsigned *WallWord(const unsigned *packed,int x,int y) {
+    const WallSection *b=s_wall.layout.sections+((unsigned)x>>s_wall.layout.shift);
+    return packed+b->word+((unsigned)y-b->top)*b->width+((unsigned)x-b->left);
 }
-static int WallBlitSpans(const D3D11_MAPPED_SUBRESOURCE *m,unsigned *pix,int w,int copy) {
+static int WallSpan(const unsigned *packed,unsigned *dest,int y,int a,int b,int mode) {
+    for(int i=a;i<b;){
+        unsigned sectionEnd=((unsigned)(i>>s_wall.layout.shift)+1u)<<s_wall.layout.shift;
+        int end=sectionEnd<(unsigned)b?(int)sectionEnd:b;
+        size_t words=(size_t)(end-i);
+        const unsigned *src=WallWord(packed,i,y);
+        if(mode)memcpy(dest+i,src,words*sizeof *src);
+        else if(memcmp(dest+i,src,words*sizeof *src)){
+            int q=i;while(q<end&&dest[q]==src[q-i])++q;
+            s_wall.badX=q;s_wall.badY=y;s_wall.expected=dest[q];s_wall.actual=src[q-i];
+            return 0;
+        }
+        i=end;
+    }
+    return 1;
+}
+static int WallBlitSpans(const unsigned *packed,const WallCombineColumn *columns,unsigned *pix,int w,int copy) {
     uint64_t active[(MAX_SCREEN+63)/64]={0};
     int minBlock=s_wall.left>>6,maxBlock=(s_wall.right+63)>>6;
     /* Sweep the only O(width) top/bottom events. Densely connected wall
@@ -330,16 +433,16 @@ static int WallBlitSpans(const D3D11_MAPPED_SUBRESOURCE *m,unsigned *pix,int w,i
        pixel with a 48-byte strided descriptor. Uncovered pixels never read. */
     for(int y=s_wall.ymin;y<s_wall.ymax;++y){
         for(int x=s_wall.ends[y];x>=0;x=s_wall.nextEnd[x])active[x>>6]&=~(UINT64_C(1)<<(x&63));
-        for(int x=s_wall.starts[y];x>=0;x=s_wall.nextStart[x])active[x>>6]|=UINT64_C(1)<<(x&63);
+        for(int x=s_wall.starts[y];x>=0;x=s_wall.nextStart[x])
+            if(copy||!(columns[x].flags&WALL_COMBINE_DEFERRED))active[x>>6]|=UINT64_C(1)<<(x&63);
         unsigned *dest=pix+(size_t)y*w;
-        const unsigned *src=(const unsigned*)((const char*)m->pData+(size_t)(y-s_wall.ymin)*m->RowPitch);
         int run=-1;
         for(int block=minBlock;block<maxBlock;++block){
             int base=block*64;uint64_t bits=active[block];
             if(bits==UINT64_MAX){if(run<0)run=base;continue;}
             if(run>=0){
                 int end=__builtin_ctzll(~bits);
-                if(!WallSpan(src,dest,y,run,base+end,copy))return 0;
+                if(!WallSpan(packed,dest,y,run,base+end,copy))return 0;
                 bits&=~((UINT64_C(1)<<end)-1);run=-1;
             }
             while(bits){
@@ -347,11 +450,11 @@ static int WallBlitSpans(const D3D11_MAPPED_SUBRESOURCE *m,unsigned *pix,int w,i
                 uint64_t gap=~(bits|((UINT64_C(1)<<start)-1));
                 if(!gap){run=base+start;break;}
                 int end=__builtin_ctzll(gap);
-                if(!WallSpan(src,dest,y,base+start,base+end,copy))return 0;
+                if(!WallSpan(packed,dest,y,base+start,base+end,copy))return 0;
                 bits&=~((UINT64_C(1)<<end)-1);
             }
         }
-        if(run>=0&&!WallSpan(src,dest,y,run,64*maxBlock,copy))return 0;
+        if(run>=0&&!WallSpan(packed,dest,y,run,64*maxBlock,copy))return 0;
     }
     return 1;
 }
@@ -363,6 +466,9 @@ int PlatGpuWallFinish(const WallCombineColumn *cols,unsigned *cpu,int w,int h) {
     }
     ID3D11DeviceContext *c=s_wall.gpu->ctx;
     D3D11_MAPPED_SUBRESOURCE map;HRESULT hr;
+    if(s_wallTest==6&&s_wall.deferred){
+        s_wallTest=0;WallLog("fallback reason=injected-deferred-budget\n");WallBusy();return 0;
+    }
     LARGE_INTEGER start;QueryPerformanceCounter(&start);
     do {
         hr=WallTryMap(&map);
@@ -373,28 +479,45 @@ int PlatGpuWallFinish(const WallCombineColumn *cols,unsigned *cpu,int w,int h) {
     if(FAILED(hr))return WallHResult("readback",hr);
     double readMs=WallMs(start);
     s_wall.busy=0;
-    unsigned first;
-    memcpy(&first,(const char*)map.pData+(size_t)(cols[s_wall.left].top-s_wall.ymin)*map.RowPitch,sizeof first);
-    /* Do not adopt a single pixel until the full native wall comparison passes. */
-    int ok=WallBlitSpans(&map,cpu,w,0);
+    const unsigned *data=(const unsigned*)map.pData;
+    if(data[0]!=s_wall.serial){
+        ID3D11DeviceContext_Unmap(c,(ID3D11Resource*)s_wall.staging,0);
+        return WallFault("stale-dispatch",E_FAIL,1);
+    }
+    unsigned first=*WallWord(data,s_wall.left,cols[s_wall.left].top);
+    /* Verification only reads columns the CPU actually wrote, but any
+       disagreement invalidates the entire submission before a GPU write. */
+    int compared=s_wall.deferred!=s_wall.valid;
+    int ok=!compared||WallBlitSpans(data,cols,cpu,w,0);
+    const double checkMs=WallMs(start)-readMs;
     if(s_wallTest==2&&ok){
         int i=s_wall.left;
         s_wall.badX=i;s_wall.badY=cols[i].top;
         s_wall.expected=cpu[(size_t)cols[i].top*w+i];s_wall.actual=s_wall.expected^1u;ok=0;
     }
-    if(ok)WallBlitSpans(&map,cpu,w,1);
+    if(s_wallTest==5&&s_wall.deferred){
+        ID3D11DeviceContext_Unmap(c,(ID3D11Resource*)s_wall.staging,0);
+        return WallFault("injected-late-deferred",E_FAIL,1);
+    }
+    if(ok)WallBlitSpans(data,cols,cpu,w,1);
     ID3D11DeviceContext_Unmap(c,(ID3D11Resource*)s_wall.staging,0);
     const double endMs=WallMs(start);
     if(!ok){
         WallLog("compare x=%d y=%d native=%08x gpu=%08x\n",s_wall.badX,s_wall.badY,s_wall.expected,s_wall.actual);
         return WallFault("mismatch",E_FAIL,1);
     }
+    if(!s_wall.deferred){
+        s_wall.proofW=w;s_wall.proofH=h;s_wall.proofGeneration=s_wall.atlasGeneration;s_wall.needProof=0;
+    }
+    for(int i=0;i<WALL_TYPES;++i)s_wall.proven[i]|=s_wall.nativeTypes[i];
     s_wall.route=PLAT_GPU_WALL_ACTIVE;
-    if(s_wall.logFrames<16u||s_wall.logFrames%120==0u)
-        WallLog("active %dx%d cols=%u committed_pixels=%u exact=1 arch=%u fog=%u blood=%u mips=%x upload_bytes=%u readback_bytes=%u sample=%08x submit_ms=%.3f wait_ms=%.3f compare_copy_ms=%.3f\n",
-          w,h,s_wall.valid,s_wall.words,s_wall.arch,s_wall.fog,s_wall.blood,s_wall.mips,
-          (unsigned)(w*sizeof *cols),(unsigned)((s_wall.right-s_wall.left)*(s_wall.ymax-s_wall.ymin)*4),
-          first,s_wall.submitMs,readMs,endMs-readMs);
+    s_wall.disposition=s_wall.deferred?PLAT_GPU_WALL_DISP_FAST:PLAT_GPU_WALL_DISP_VERIFY;
+    if(s_wall.logFrames<16u||s_wall.logFrames%120u==0u)
+        WallLog("active %dx%d cols=%u committed_pixels=%u exact=%d mode=%s deferred_cols=%u deferred_pixels=%u arch=%u fog=%u blood=%u mips=%x upload_bytes=%u layout=%s readback_bytes=%u rectangular_bytes=%u sample=%08x submit_ms=%.3f wait_ms=%.3f check_ms=%.3f copy_ms=%.3f\n",
+          w,h,s_wall.valid,s_wall.words,!s_wall.deferred,s_wall.deferred?"fast":"verify",s_wall.deferred,s_wall.deferredWords,
+          s_wall.arch,s_wall.fog,s_wall.blood,s_wall.mips,
+          (unsigned)(w*sizeof *cols),s_wall.layout.shift==WALL_STRIP_SHIFT?"strip":"rect",
+          4u*s_wall.packedWords,s_wall.rectBytes+4u,first,s_wall.submitMs,readMs,checkMs,endMs-readMs-checkMs);
     ++s_wall.logFrames;return 1;
 }
 #undef WALL_RELEASE
