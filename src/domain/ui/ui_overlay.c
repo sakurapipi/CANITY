@@ -171,7 +171,9 @@ void DrawTutorialPanel(void) {
 }
 
 void DrawSaveStatusBanner(void) {
-    if (g_saveState != 2) return;
+    const int recovery = g_saveState != 2 && SaveRecoveredFromBackup() &&
+        (currentState == STATE_MAIN_MENU || currentState == STATE_PAUSED);
+    if (g_saveState != 2 && !recovery) return;
     /* v3.0：**不在菜单/安全屋里显示** ——
        用户截图：这条红色横幅横穿 SHOP/BENCH/TREE/REST 四页底部，
        还写着 "TRIED: <本机绝对路径>"，
@@ -188,7 +190,9 @@ void DrawSaveStatusBanner(void) {
        只要文字超宽需要截断就会命中，窗口一窄必崩。
        现在用可写缓冲区。 */
     static char msg[160];
-    const char *notice=currentState==STATE_GAMEOVER && BankSettlementPending()?
+    const char *notice=recovery?
+        Tr("LOADED AN EARLIER BACKUP SAVE", "已恢复较早的备份存档"):
+        currentState==STATE_GAMEOVER && BankSettlementPending()?
         Tr("SETTLEMENT NOT SAVED / PRESS ENTER TO RETRY","结算尚未保存，按 Enter 重试"):
         g_saveError==SAVE_ERR_SLOT_CHOICE?
         Tr("SLOT SELECTION SAVED FOR THIS SESSION ONLY","存档槽切换仅在本次运行有效"):
@@ -207,9 +211,9 @@ void DrawSaveStatusBanner(void) {
     /* v2.9：挪到屏幕**底部** —— 原来钉在最顶上，把安全屋的页签整行盖住了
        （用户截图：SAVE FAILED 压在 SHOP/BENCH/TREE/REST 上）。 */
     int by0 = winH - h - th - UIS(4);
-    BlendRectWin(0, by0, winW, by0 + h, 0x00240000u, 1.0f);
-    BlendRectWin(0, by0, winW, by0 + UIS(2), 0x00C03030u, 0.95f);
-    DrawTextCenterWin(winW / 2, by0 + (h - th) / 2, msg, 0x00FF9090u);
+    BlendRectWin(0, by0, winW, by0 + h, recovery ? 0x00221900u : 0x00240000u, 1.0f);
+    BlendRectWin(0, by0, winW, by0 + UIS(2), recovery ? 0x00AA8020u : 0x00C03030u, 0.95f);
+    DrawTextCenterWin(winW / 2, by0 + (h - th) / 2, msg, recovery ? 0x00FFE2A0u : 0x00FF9090u);
 
     /* v3.0：**删掉路径行** —— 玩家不需要看到本机路径这种调试信息。
        要定位问题看 g_saveErrAll 就够了。 */

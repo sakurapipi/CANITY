@@ -1281,6 +1281,7 @@ typedef struct {
     unsigned bestiaryFloorMask;
     StatusFx hunterSlow;
     StoryTrial storyTrial;
+    float scavengerQuiet;
 } SaveRunProgress;
 
 static int RunProgressIndex(void) {
@@ -1311,6 +1312,7 @@ static int CaptureRunProgress(void) {
     RunEconomyCapturePursuit(progress.pursuit);
     progress.bestiaryFloorMask=BestiaryFloorMask(currentLevel);
     progress.storyTrial=ProtocolCaptureTrial();
+    progress.scavengerQuiet=ScavengerQuietTime();
     WardenCapture(&progress.wardenSnapshot);
     progress.wardenCaught=WardenCaughtOnFloor();
     progress.wardenClean=wardenCleanFloors;
@@ -1352,6 +1354,7 @@ static void RestoreRunProgress(int fromCheckpoint) {
                               || chunk->size==offsetof(SaveRunProgress,bestiaryFloorMask)
                               || chunk->size==offsetof(SaveRunProgress,hunterSlow)
                               || chunk->size==offsetof(SaveRunProgress,storyTrial)
+                              || chunk->size==offsetof(SaveRunProgress,scavengerQuiet)
                               || chunk->size==sizeof progress))
             memcpy(&progress,chunk->data,chunk->size);
     }
@@ -1385,6 +1388,7 @@ static void RestoreRunProgress(int fromCheckpoint) {
         mimics[mimicCount++]=(Mimic){.state=MIM_DISGUISED,.x=containers[i].x,
             .y=containers[i].y,.containerIdx=i};
     }
+    ScavengerRestoreQuietTime(progress.floor==currentLevel ? progress.scavengerQuiet : 0.0f);
     hideStreak=0;floorTime=0;wrenchCd=0;ghostStillT=0;
     echoScanT=0;
     EchoMarksReset();
@@ -1747,16 +1751,20 @@ typedef char map_must_be_at_least_24[((MAP_WIDTH >= 24) && (MAP_HEIGHT >= 24)) ?
 typedef struct {
     size_t fileSize;
     int hasMusicField, hasDynamicResField, hasGameClearedField;
+    int fromBackup;
     int hasPitchLookField;   /* v2.4.5-rc1：结构末尾追加字段是否存在 */
     char usedPath[MAX_PATH];
 } LoadedSaveInfo;
 
 static int forcedSaveSlot=-1;
+static int s_recoveredFromBackup;
+int SaveRecoveredFromBackup(void) { return s_recoveredFromBackup; }
 static int ReadSettingsCandidate(LoadedSaveInfo* info) {
     retiredStoryPending=0;
     retiredStoryArchive[0]=0;
     s_saveReadOnly=0;
     g_saveState=g_saveError=0;
+    s_recoveredFromBackup=0;
     int recovery[SAVE_SLOTS];
     for(int slot=0;slot<SAVE_SLOTS;slot++) recovery[slot]=SaveBackendRecoverDelete(slot);
     memset(&g_save,0,sizeof(g_save));SaveCarryDirectoryClear(&s_carry);
@@ -1783,7 +1791,7 @@ static int ReadSettingsCandidate(LoadedSaveInfo* info) {
             if(backup && primaryStatus==1)continue;
             double time=PathWriteTime(path);
             SaveDiag("LOAD cand[%d]%s exists time=%.0f", i, backup ? ".bak" : "", time, path);
-            if(!best[0] || time>newest){newest=time;snprintf(best,sizeof(best),"%s",path);}
+            if(!best[0] || time>newest){newest=time;info->fromBackup=backup;snprintf(best,sizeof(best),"%s",path);}
         }
     }
     if(!best[0]){
@@ -2153,6 +2161,7 @@ int LoadSettings(void) {
         return 0;
     }
     if (!MigrateSettingsCandidate(&info)) return 0;
+    s_recoveredFromBackup=info.fromBackup;
     info.hasMusicField=info.fileSize>=offsetof(SaveBlob,musicVolume)+sizeof(float);
     info.hasDynamicResField=info.fileSize>=offsetof(SaveBlob,dynamicRes)+sizeof(int);
     info.hasPitchLookField=info.fileSize>=(long)(offsetof(SaveBlob,pitchLook)+sizeof(int));
@@ -2654,6 +2663,7 @@ void ContinueRun(void) { ContinueSavedRun(0); }
 void DeleteSave(void) {
     int error = SaveBackendDeleteSlot(g_saveSlot);
     if (error) { g_saveState = 2; g_saveError = error; return; }
+    s_recoveredFromBackup=0;
     g_save.hasRun = 0;
     hasSave = 0;
     runInProgress = 0;

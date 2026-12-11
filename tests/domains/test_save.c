@@ -8,6 +8,11 @@
 #include "plat.h"
 #include "threat_tier.h"
 #include "throwing.h"
+#include "calibration.h"
+#include "echo_marks.h"
+#include "mimic.h"
+#include "run_stats.h"
+#include "state.h"
 #include <stddef.h>
 
 /* Produce a synthetic *hub* variant without touching the checked-in source.
@@ -1392,6 +1397,9 @@ static void test_selected_profile_updates_display(void){
     resIndex=0;isFullscreen=0;renderScaleIndex=1;fovIndex=3;SaveGame();
     CHECK(g_saveState==1 && SaveSelectSlot(0),"save alternate and return to primary");
     winW=800;winH=600;dirX=1;dirY=0;
+    /* Test explicit profile quality, not the performance cap. */
+    const int oldBudget=pixelBudget;
+    pixelBudget=800*600;
     InitPixels();ApplyFov();const float oldPlane=planeY;
     CHECK(renderW==800 && renderH==600 && renderScaleIndex==0,"primary profile has active 100 percent");
     int row=-1;
@@ -1406,6 +1414,7 @@ static void test_selected_profile_updates_display(void){
           "switching back restores active framebuffer and projection");
     currentState=STATE_MAIN_MENU;
     CHECK(PlatDeletePath(alternate)==0 && PlatDeletePath(backup)>=0,"clear temporary test profile");
+    pixelBudget=oldBudget;
 #endif
 }
 
@@ -1543,6 +1552,116 @@ static void test_hub_purchase_requires_durable_save(void){
 }
 
 
+/* Use only a generated test profile and ordinary production save/load paths. */
+static void test_existing_run_progress_roundtrip(void) {
+    ResetRunModeFlags();
+    clear_meta();
+    StartFreshTestRun();
+    carryGold=1000001;
+    runSearched=9;
+    CatchCountRestore(2,2);
+    bountyRecovered=2;
+    mimicsEscapedThisRun=1;
+    calibCooldown=25.0f;
+    wrenchCd=7.5f;
+    ghostStillT=5.05f;
+    throwSelected=ITEM_SLOT_COUNT-1;
+    ApplyFx(FX_SLOW,0.30f,112.0f);
+    smokes[0]=(SmokeCloud){.active=1,.x=posX,.y=posY,.life=3.0f};
+    glues[0]=(GlueZone){.active=1,.x=posX,.y=posY,.life=4.0f};
+    echoMarkActive[0]=1;
+    echoMarkKind[0]=0;
+    echoMarkT[0]=3.5f;
+    echoMarkX[0]=posX;
+    echoMarkY[0]=posY;
+
+    SaveGame();
+    CHECK(g_saveState==1,"run counters and active effects save successfully");
+    carryGold=runSearched=bountyRecovered=mimicsEscapedThisRun=throwSelected=0;
+    CatchCountRestore(0,0);
+    calibCooldown=wrenchCd=ghostStillT=0.0f;
+    ClearFx();
+    memset(smokes,0,sizeof smokes);
+    memset(glues,0,sizeof glues);
+    EchoMarksReset();
+
+    CHECK(LoadSettings(),"run progress fixture loads from disk");
+    ContinueRun();
+    CHECK(carryGold==1000001,"SAVE01: carry above one million remains valid");
+    CHECK(runSearched==9,"SAVE03: run-wide search count persists");
+    CHECK(CatchCountThisRun()==2 && CatchCountThisFloor()==2,"SAVE04: catch counts persist");
+    CHECK(bountyRecovered==2,"SAVE06: recovered bounty count persists");
+    CHECK(fabsf(calibCooldown-25.0f)<0.001f,"SAVE08: rhythm cooldown persists");
+    CHECK(mimicsEscapedThisRun==1,"SAVE09: the Mimic escape count persists");
+    CHECK(smokes[0].active && glues[0].active && smokes[0].life==3.0f && glues[0].life==4.0f,
+          "SAVE23: smoke and glue remaining lives persist");
+    CHECK(throwSelected==ITEM_SLOT_COUNT-1,"SAVE26: selected item persists");
+    const StatusFx slow=FxSnapshot(FX_SLOW,0);
+    CHECK(fabsf(slow.strength-0.30f)<0.001f && fabsf(slow.remain-112.0f)<0.001f,
+          "SAVE34: active slow keeps strength and remaining duration");
+    CHECK(fabsf(wrenchCd-7.5f)<0.001f,"SAVE35: wrench cooldown persists");
+    CHECK(echoMarkActive[0] && echoMarkT[0]==3.5f && echoMarkKind[0]==0,"SAVE37: threat marks persist");
+    CHECK(fabsf(ghostStillT-5.05f)<0.001f,"SAVE41: stationary history persists");
+}
+
+static void test_backup_recovery_notice_is_not_a_write_error(void) {
+    char path[MAX_PATH];
+    ResetRunModeFlags();
+    clear_meta();
+    SaveTestClearReadOnly();
+    StartFreshTestRun();
+    carryGold=100;
+    SaveGame();
+    CHECK(g_saveState==1,"first active checkpoint is durable");
+    carryGold=230;
+    SaveGame();
+    CHECK(g_saveState==1,"second active checkpoint rotates its predecessor");
+    CHECK(LoadSettings() && !SaveRecoveredFromBackup(),"healthy primary has no recovery notice");
+    ContinueRun();
+    CHECK(carryGold==230,"healthy primary restores the latest balance");
+
+    SavePathForSlot(0,g_saveSlot,path,sizeof path);
+    CHECK(SaveBackendWrite(path,"bad",3)==0,"simulate interruption only in the test primary");
+    CHECK(LoadSettings(),"previous valid checkpoint remains playable");
+    CHECK(SaveRecoveredFromBackup() && g_saveState!=2 && !g_saveError,
+          "backup resume has a recovery notice, not a write failure");
+    ContinueRun();
+    CHECK(carryGold==100 && SaveRecoveredFromBackup(),"older balance is explained after Continue");
+
+    carryGold=125;
+    SaveGame();
+    CHECK(g_saveState==1,"the recovered checkpoint can save normally");
+    CHECK(LoadSettings() && !SaveRecoveredFromBackup(),"new healthy primary clears recovery on a new load");
+    ContinueRun();
+    CHECK(carryGold==125,"rewritten primary retains newly saved balance");
+}
+
+static void test_scavenger_quiet_history_survives_continue(void) {
+    extern float ScavengerQuietTTest(void);
+    ResetRunModeFlags();
+    clear_meta();
+    StartFreshTestRun();
+    ScavengerReset();
+    hideStreak=2;
+    ScavengerTickTrigger(6.75f);
+    CHECK(!ScavengerActive() && fabsf(ScavengerQuietTTest()-6.75f)<0.001f,
+          "two hides and quiet time before saving are recorded");
+    SaveGame();
+    CHECK(g_saveState==1,"Scavenger history save succeeds");
+    ScavengerReset();
+    hideStreak=0;
+    CHECK(LoadSettings(),"Scavenger history profile loads from disk");
+    ContinueRun();
+    CHECK(hideStreak==2,"Continue preserves the prior two hides");
+    CHECK(fabsf(ScavengerQuietTTest()-6.75f)<0.001f,
+          "Continue preserves elapsed quiet time for the Scavenger trigger");
+    ++hideStreak;
+    ScavengerTickTrigger(1.0f/60.0f);
+    CHECK(ScavengerActive(),"the next hide still summons a Scavenger");
+    ScavengerReset();
+    hideStreak=0;
+}
+
 void TestSuite_candidate_save(void);
 void TestSuite_save(void) {
     TestSuite_candidate_save();
@@ -1559,6 +1678,9 @@ void TestSuite_save(void) {
     test_continue_rejects_invalid_exit_and_facing();
     test_save_v34_items();
     test_floor_rules_and_flare_roundtrip();
+    test_backup_recovery_notice_is_not_a_write_error();
+    test_scavenger_quiet_history_survives_continue();
+    test_existing_run_progress_roundtrip();
     test_training_items_do_not_leak();
     test_menu_save_keeps_run();
     test_corrupt_save_is_never_overwritten();

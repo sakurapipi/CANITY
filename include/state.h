@@ -99,6 +99,8 @@ float ScavengerX(void);
 float ScavengerY(void);
 float ScavengerWarnT(void);
 void  ScavengerReset(void);
+float ScavengerQuietTime(void);
+void  ScavengerRestoreQuietTime(float elapsed);
 void  ScavengerTickTrigger(float dt);
 void  UpdateScavenger(float dt);
 

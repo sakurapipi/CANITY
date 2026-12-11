@@ -392,6 +392,7 @@ int SaveEvolutionCanPersist(void);
 void ContinueRun(void);
 /* 存档里是否还有一局可继续（训练局退出后恢复菜单用） */
 int SaveHasPendingRun(void);
+int SaveRecoveredFromBackup(void);
 int SavePendingFloor(void);
 int SavePendingStory(void);
 int SaveRetiredStoryPending(void);

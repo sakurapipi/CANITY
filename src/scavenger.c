@@ -173,6 +173,11 @@ float ScavengerWarnT(void)   { return scavenger.warnT; }
  * ================================================================ */
 static float s_quietT = 0.0f;
 
+float ScavengerQuietTime(void) { return s_quietT; }
+void ScavengerRestoreQuietTime(float elapsed) {
+    s_quietT = elapsed > 0.0f && isfinite(elapsed) ? elapsed : 0.0f;
+}
+
 void ScavengerReset(void) {
     scavenger.active = 0;
     scavenger.x = scavenger.y = 0.0f;
