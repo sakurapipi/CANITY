@@ -1577,6 +1577,32 @@ static void BankFact(int x,int y,int w,int h,const char *label,const char *value
     DrawTextSmallLiteralWin(x,top,label,UI_INK_DIM);
     DrawTextSmallLiteralWin(x,top+sh,value,color);
 }
+static void BankSmallLine(int x,int y,int width,const char *line,unsigned color) {
+    char text[160];
+    snprintf(text,sizeof text,"%s",line);
+    UiTrimSmallText(text,width);
+    DrawTextSmallLiteralWin(x,y,text,color);
+}
+static void BankSliderHelp(int slider,RECT r,int endY) {
+    const int smallH=FONT_H*winH/(renderH>0?renderH:1);
+    const int y=r.bottom+UIS(12),width=r.right-r.left;
+    if(y+smallH>endY)return;
+    const char *first=slider
+        ? Tr("Contract + starting gold set the minimum tier.","契约和初始携带金币决定最低档位。")
+        : Tr("Gold is taken at departure.","出发时扣除携带金币。");
+    const char *second=slider
+        ? Tr("Spending later cannot lower that tier.","开局后花钱不会降低这个档位。")
+        : Tr("The contract minimum still applies at 0 gold.","不携带金币也受契约最低档约束。");
+    const int step=smallH+UIS(4);
+    if(y+step+smallH<=endY) {
+        BankSmallLine(r.left,y,width,first,UI_INK_DIM);
+        BankSmallLine(r.left,y+step,width,second,UI_INK_DIM);
+    } else {
+        BankSmallLine(r.left,y,width,slider
+            ? Tr("Spending cannot lower your starting tier.","开局后花钱不会降低初始档位。")
+            : Tr("The contract minimum applies at 0 gold.","不携带金币也受契约最低档约束。"),UI_INK_DIM);
+    }
+}
 static void DrawBankPage(void) {
     BlendRectWin(0,0,winW,winH,UI_BG_PANEL,1);
     RECT back;BankBackRect(&back);UiRow(back.left,back.top,back.right,back.bottom,UI_ROW_NORMAL,1);
@@ -1596,7 +1622,10 @@ static void DrawBankPage(void) {
         BlendRectWin(r.left,r.top,handle,r.bottom,UI_BG_SEL,1);
         FrameRectWin(r.left,r.top,r.right,r.bottom,slider==BankSelectedControl()?UI_EDGE_HOT:UI_EDGE,1,1);
         BlendRectWin(handle-UIS(4),r.top-UIS(4),handle+UIS(4),r.bottom+UIS(4),UI_ACCENT,1);
-        UiDossierText(slider?Tr("Contract and starting gold set a tier floor. Spending cannot lower it.","契约和出发携金决定最低档位，途中花钱不会降低这个下限。"):Tr("Gold is taken at departure. Zero gold still uses the contract minimum.","出发时才扣款。零携金仍有契约的最低档位。"),r.left,r.bottom+UIS(20),r.right-r.left,winH*82/100,UI_INK_DIM);
+        RECT next;
+        BankSliderRect(1,&next);
+        const int helpEnd=slider?winH*81/100-UIS(4):next.top-UIS(34);
+        BankSliderHelp(slider,r,helpEnd);
     }
     int x=winW*62/100,right=winW-pad,y=winH*26/100,bottom=winH*81/100;
     UiPanel(x-UIS(14),y-UIS(12),right+UIS(10),bottom,UI_PANEL_NORMAL);
@@ -1614,14 +1643,18 @@ static void DrawBankPage(void) {
     BankFact(x,y,w,rowH,Tr("ON DEATH AT THIS TIER","本档阵亡返还"),text,UI_INK);
     /* All four plans remain selectable without a minimum bank balance. */
     static const char* tierNames[4] = {"I  / BLUE", "II / VIOLET", "III / AMBER", "IV / BLOOD"};
-    int chipW=(winW-pad*2)/4;
+    int chipW=(winW-pad*2)/4,chipY=winH*81/100;
+    int chipH=UIS(23),smallH=FONT_H*winH/(renderH>0?renderH:1);
+    if(chipH<smallH+UIS(4))chipH=smallH+UIS(4);
     for(int stage=0;stage<4;stage++) {
-        int chipX=pad+stage*chipW,chipY=winH*81/100;
-        BlendRectWin(chipX,chipY,chipX+chipW-UIS(5),chipY+UIS(23),UI_BG_ROW,1);
-        FrameRectWin(chipX,chipY,chipX+chipW-UIS(5),chipY+UIS(23),ThreatTierColor(stage),stage==PreviewThreatTier()?2:1,1);
-        DrawTextSmallLiteralWin(chipX+UIS(6),chipY+UIS(4),tierNames[stage],ThreatTierColor(stage));
+        int chipX=pad+stage*chipW,right=chipX+chipW-UIS(5);
+        BlendRectWin(chipX,chipY,right,chipY+chipH,UI_BG_ROW,1);
+        FrameRectWin(chipX,chipY,right,chipY+chipH,ThreatTierColor(stage),stage==PreviewThreatTier()?2:1,1);
+        BankSmallLine(chipX+UIS(6),chipY+(chipH-smallH)/2,right-chipX-UIS(12),tierNames[stage],ThreatTierColor(stage));
     }
-    UiDossierText(Tr("Daily rules may change this estimate. Use Enter to save or Esc to go back.","每日规则可改变预测。回车保存，ESC 返回。"),pad,winH*87/100,winW-pad*2,winH-UIS(10),UI_INK_DIM);
+    BankSmallLine(pad,chipY+chipH+UIS(10),winW-pad*2,
+        Tr("Daily rules can change the estimate. Enter: save / Esc: back",
+           "每日规则可改变预测。回车保存，ESC 返回。"),UI_INK_DIM);
 }
 
 

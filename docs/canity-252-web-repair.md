@@ -60,9 +60,9 @@ The table records validation on WCG66 only. **Passed** means the stated behavior
 | W28 | Source: training buttons moved away from the upper instruction area; narrow layouts pending. Related fixed-height tutorial R04 tracked separately. |
 | W29 | Source: actual guided state now exposes a touch Practice arena shortcut. Full entry/exit route pending. |
 | W30 | Unresolved original touch hint. Stale RMB wording remains in unused hints.c branch; actual visible course prompt uses an active binding. Do not count or assume equivalence without a gameplay retest. |
-| W31 | Source: shared pointer drag handles contract bank sliders. Original touch down/move/outside-release pending. |
+| W31 | Passed held touch drag in Threat Bank: caption changes while finger is still held. Outside-release behaviour was not rechecked. |
 | W32 | Mechanism passed: picker is reset after selection. Real quota rejection and same-file retry not replayed. |
-| W33 | Pending: carry/contract explanation still uses a shared fixed end boundary; retest the English 960×540 bank on the fixed render budget. |
+| W33 | Fixed on b26afd1-based standalone. At simulated English 960×540, the last CARRY glyph moved from y301 (overlapping CONTRACT at y299) to y237. Tier captions and footer also remain separate from the control bar. Test: browser_bank_layout_regression.py. |
 | W34 | Source: import freezes further writes and immediately reloads; actual active-run save tools hidden. Valid import plus reload not rerun. |
 | W35 | Source: touch Cancel throw action is connected, uses current binding. Live SLING inventory conservation pending. |
 | W36 | Source: shop card rendering dedicates and trims a current price line. Original paid purchase pending. |
@@ -86,3 +86,7 @@ The table records validation on WCG66 only. **Passed** means the stated behavior
 | W55 | Mechanism passed: save chrome disappears entirely in an active game. Original Endless F3 HUD screenshots not replayed. |
 
 Smoke: `python -X utf8 tools/tests/browser_web_shell_status_regression.py`.
+
+### Shared tutorial confirmation
+
+R04 was separately exercised on root candidate b26afd1 standalone in Edge at 1280×720 and 1600×900. Lessons 1/2 recover the full text (including 'far remains.' and 'crosshair.') and leave the central diamond/target and HUD visible. Lesson 10 was not replayed in this browser run. A previous 2d76033 render, before the 64-bit render budget correction, covered almost the full viewport and was not accepted.
