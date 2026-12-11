@@ -1451,7 +1451,7 @@ static void DrawSupplyCard(int row,RECT r) {
     if(side>=UIS(16))DrawSupplyIcon(row,icon);
 
     if(discounted){
-        snprintf(badge,sizeof badge,Tr("SAVE %d%%","限时省 %d%%"),(int)(shopDiscountPct*100.0f+.5f));
+        snprintf(badge,sizeof badge,g_lang==LANG_ZH?"限时省 %d%%":"SAVE %d%%",(int)(shopDiscountPct*100.0f+.5f));
         snprintf(base,sizeof base,Tr("WAS %d","原价 %d"),ShopBasePriceAt(row));
         const int split=x+width*54/100;
         if(meta){
