@@ -256,7 +256,8 @@ static void DrawMonsterArchive(MenuGeo g) {
     int sx = image.right+UIS(10), sy = image.top, sw = right-sx;
     snprintf(text,sizeof(text),Tr("RESEARCH %d / 3","认知 %d / 3"),stage);
     sy = UiDossierText(text,sx,sy,sw,image.bottom,UI_ACCENT);
-    sy=UiDossierText(ThreatTierLabel(threatTier),sx,sy,sw,image.bottom,ThreatTierColor(threatTier));
+    snprintf(text,sizeof(text),Tr("PREVIEW ONLY: %s","仅预览：%s"),ThreatTierLabel(threatTier));
+    sy=UiDossierText(text,sx,sy,sw,image.bottom,ThreatTierColor(threatTier));
     if (seen) {
         snprintf(text,sizeof(text),Tr("RISK %d / 5","危险 %d / 5"),BestiaryDanger(id));
         sy = UiDossierText(text,sx,sy,sw,image.bottom,0x00DB997Du);

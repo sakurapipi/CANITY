@@ -138,20 +138,25 @@ void LoopBankSavedPreferences(int *carry,int *risk) {
     *risk=bankEditing?savedBankRisk:bankRiskPlan;
 }
 
-static void CommitBankEdit(void) {
+int LoopBankEditDirty(void) {
+    return bankEditing && (bankCarryPct!=savedBankCarry || bankRiskPlan!=savedBankRisk);
+}
+void LoopConfirmBankEdit(void) {
+    if(currentState!=STATE_BANK || !LoopBankEditDirty())return;
+    bankPointerSlider=-1;
     bankEditing=0;
     SaveGame();
-    if(g_saveState==1 || !g_saveError)LoopBeginBankEdit();
-    else {
-        bankEditing=1;
-        UiShowActionError(Tr("Save failed. Confirm again to retry.","保存失败。再次确认可重试。"));
-    }
+    if(g_saveState==1) {
+        savedBankCarry=bankCarryPct;
+        savedBankRisk=bankRiskPlan;
+    } else UiShowActionError(Tr("Save failed. Confirm again to retry.","保存失败。再次确认可重试。"));
+    bankEditing=1;
+    uiDirty=1;
 }
 int BankSelectedControl(void) { return bankSelectedSlider; }
 void CanityMouseRelease(void) {
-    if(bankPointerSlider>=0) { bankPointerSlider=-1;
-         SaveGame();
-         }
+    /* Pointer motion edits the same draft as keyboard input. */
+    bankPointerSlider=-1;
 }
 static void ClickMenu(int mx, int my) {
 #ifndef CANITY_WEB
@@ -665,8 +670,13 @@ void CanityMouseClick(int mx, int my) {
         return;
     }
     if(currentState==STATE_BANK) {
-        RECT back;BankBackRect(&back);
-        if(mx>=back.left && mx<=back.right && my>=back.top && my<=back.bottom) { CanityMouseRelease();CanityMenuAction();return; }
+        RECT back,save;BankBackRect(&back);BankSaveRect(&save);
+        if(mx>=back.left && mx<back.right && my>=back.top && my<back.bottom) { CanityMouseRelease();CanityMenuAction();return; }
+        if(mx>=save.left && mx<save.right && my>=save.top && my<save.bottom) {
+            LoopConfirmBankEdit();
+            if(!LoopBankEditDirty())CanityMenuAction();
+            return;
+        }
         int slider=BankSliderAt(mx,my);
         if(slider>=0) { bankSelectedSlider=slider;bankPointerSlider=slider;BankSetSliderFromPointer(slider,mx); }
         return;
@@ -1086,7 +1096,7 @@ static void KeyHandleBank(const MenuKeyInput* key) {
     if(key->down)bankSelectedSlider=1;
     if(key->left)BankAdjustSlider(bankSelectedSlider,-1);
     if(key->right)BankAdjustSlider(bankSelectedSlider,1);
-    if(key->confirm)CommitBankEdit();
+    if(key->confirm)LoopConfirmBankEdit();
     uiDirty=1;
 }
 

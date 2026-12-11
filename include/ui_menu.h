@@ -87,5 +87,6 @@ int BankSliderAt(int x,int y);
 void BankSetSliderFromPointer(int slider,int x);
 void BankAdjustSlider(int slider,int delta);
 void BankBackRect(RECT* rect);
+void BankSaveRect(RECT* rect);
 void ShopRefreshButtonRect(RECT* rect);
 #endif /* CANITY_UI_MENU_H */

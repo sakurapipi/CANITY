@@ -1185,13 +1185,8 @@ void ApplyDisplayMode(void) {
 
 /* ==================== 输入 ==================== */
 void ActivateMenuItem(void) {
-    /* v3.4：Hub 页 0 的「携带档位」行 —— 回车循环 25/50/75/100% */
-    /* v6：银行页回车 = 切换携带比例 */
     if (currentState == STATE_BANK) {
-
-        bankCarryPct = (bankCarryPct + 1) % BANK_CARRY_STEPS;
-        PlaySfx(SFX_POWER, 0.7f);
-        uiDirty = 1;
+        LoopConfirmBankEdit();
         return;
     }
     if (currentState == STATE_MAIN_MENU) {

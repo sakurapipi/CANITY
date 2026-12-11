@@ -11,6 +11,7 @@
 #include "entity.h"
 #include "run_stats.h"
 #include "run_economy.h"
+#include "loop_private.h"
 #include "render.h"
 #include "loop_api.h"
 #include "player_api.h"
@@ -1526,6 +1527,10 @@ static void DrawSafehousePage(void) {
 }
 void BankBackRect(RECT* rect) { *rect=(RECT){UIS(24),UIS(20),UIS(130),UIS(58)};
      }
+void BankSaveRect(RECT* rect) {
+    RECT back;BankBackRect(&back);
+    *rect=(RECT){winW-UIS(202),back.top,winW-back.left,back.bottom};
+}
 void BankSliderRect(int slider,RECT* rect) {
     int top=winH*34/100+slider*(winH*24/100);
     *rect=(RECT){UIS(35),top,winW*55/100,top+UIS(18)};
@@ -1607,6 +1612,10 @@ static void DrawBankPage(void) {
     BlendRectWin(0,0,winW,winH,UI_BG_PANEL,1);
     RECT back;BankBackRect(&back);UiRow(back.left,back.top,back.right,back.bottom,UI_ROW_NORMAL,1);
     DrawTextSmallLiteralWin(back.left+UIS(15),back.top+UIS(12),Tr("BACK","返回"),UI_ACCENT);
+    const int changed=LoopBankEditDirty();
+    RECT save;BankSaveRect(&save);
+    UiRow(save.left,save.top,save.right,save.bottom,changed?UI_ROW_SEL:UI_ROW_NORMAL,1);
+    DrawTextInRow(Tr("SAVE & BACK","保存并返回"),save,changed?UI_ACCENT:UI_INK_DIM);
     UiTitle(winW/2,winH*14/100,Tr("EXPEDITION CONTROL","行动风险中枢"));
     char text[200];int pad=UIS(35);
     snprintf(text,sizeof(text),Tr("BANK: %d GOLD","银行存款：%d 金币"),WalletBank());
@@ -1630,7 +1639,7 @@ static void DrawBankPage(void) {
     int x=winW*62/100,right=winW-pad,y=winH*26/100,bottom=winH*81/100;
     UiPanel(x-UIS(14),y-UIS(12),right+UIS(10),bottom,UI_PANEL_NORMAL);
     int rowH=(bottom-y)/6,w=right-x,tier=PreviewThreatTier();
-    DrawTextMediumLiteralWin(x,y,Tr("BASE RUN ESTIMATE","基础预测"),UI_INK_TITLE);
+    DrawTextMediumLiteralWin(x,y,Tr("NEW RUN BASELINE","新局基础预测"),UI_INK_TITLE);
     y+=rowH;
     BankFact(x,y,w,rowH,Tr("STARTING MIN.","出发档位下限"),ThreatTierLabel(tier),ThreatTierColor(tier)); y+=rowH;
     snprintf(text,sizeof text,"%d / 15",BankPreviewTier());
@@ -1652,9 +1661,13 @@ static void DrawBankPage(void) {
         FrameRectWin(chipX,chipY,right,chipY+chipH,ThreatTierColor(stage),stage==PreviewThreatTier()?2:1,1);
         BankSmallLine(chipX+UIS(6),chipY+(chipH-smallH)/2,right-chipX-UIS(12),tierNames[stage],ThreatTierColor(stage));
     }
-    BankSmallLine(pad,chipY+chipH+UIS(10),winW-pad*2,
-        Tr("Daily rules can change the estimate. Enter: save / Esc: back",
-           "每日规则可改变预测。回车保存，ESC 返回。"),UI_INK_DIM);
+    const int footer=chipY+chipH+UIS(8);
+    BankSmallLine(pad,footer,winW-pad*2,changed
+        ? Tr("Unsaved: Save or Enter. Back discards.","未保存：点保存或回车确认。返回会取消。")
+        : Tr("Applies to a new run. Continue keeps its tier.","只影响新局。继续游戏保留原档位。"),changed?UI_WARN:UI_INK_DIM);
+    if(footer+2*smallH+UIS(4)<=winH)
+        BankSmallLine(pad,footer+smallH+UIS(4),winW-pad*2,
+            Tr("Daily rules can change the estimate.","每日规则可改变预测。"),UI_INK_DIM);
 }
 
 

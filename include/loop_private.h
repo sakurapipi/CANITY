@@ -14,6 +14,8 @@ void LoopCancelTransientInput(void);
 void LoopClearPurchaseConfirmations(void);
 int LoopGameplayKeyBound(int vk);
 void LoopBeginBankEdit(void);
+void LoopConfirmBankEdit(void);
+int LoopBankEditDirty(void);
 void LoopBankSavedPreferences(int *carry,int *risk);
 void LoopCheckAchievements(void);
 void LoopResetHuntAchievements(void);
