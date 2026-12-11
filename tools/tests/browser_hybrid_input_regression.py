@@ -16,6 +16,12 @@ class Handler(SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def copyfile(self, source, outputfile):
+        try:
+            super().copyfile(source, outputfile)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
 @contextmanager
 def server(directory):
     srv = ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=str(directory)))
