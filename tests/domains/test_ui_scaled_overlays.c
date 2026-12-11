@@ -82,8 +82,43 @@ static void test_story_copy(void) {
 }
 
 
+static void test_training_copy(void) {
+    const int oldW=winW,oldH=winH,oldQuality=renderScaleIndex,oldLang=g_lang;
+    const int oldMap=isMapOpen,oldTraining=trainingMode,oldGuide=guideMode;
+    const int oldStep=tutorialStep,oldDone=tutorialDone,oldLock=lockActive,oldCalib=calibActive;
+    const GameState oldState=currentState;
+    const float oldX=posX,oldY=posY;
+    currentState=STATE_PLAYING;
+    trainingMode=guideMode=1;isMapOpen=tutorialDone=lockActive=calibActive=0;
+    const int sizes[][3]={{1280,720,0},{1600,900,0},{800,600,3}};
+    const int steps[]={TUT_MOVE,TUT_LOOK,TUT_BEACON,TUT_SHOP,TUT_RHYTHM};
+    for(size_t size=0;size<sizeof sizes/sizeof sizes[0];size++){
+        winW=sizes[size][0];winH=sizes[size][1];renderScaleIndex=sizes[size][2];
+        InitPixels();CHECK(pixels!=NULL,"training text test requires a framebuffer");
+        const size_t bytes=(size_t)renderW*renderH*sizeof *pixels;
+        for(g_lang=LANG_EN;g_lang<LANG_COUNT;g_lang++)for(size_t i=0;i<sizeof steps/sizeof steps[0];i++){
+            tutorialStep=steps[i];
+            /* The checkpoint has independent labels; isolate the lesson card. */
+            float targetX,targetY;
+            TutorialTarget(&targetX,&targetY);posX=targetX;posY=targetY;
+            const int expected=story_reference(TutorialHint(),UI_INK)+story_ink(UI_GOLD);
+            memset(pixels,0,bytes);
+            DrawTutorialPanel();
+            const int actual=story_ink(UI_INK)+story_ink(UI_GOLD);
+            if(actual!=expected)
+                fprintf(stderr,"TRAINING width=%d lang=%d step=%d expected=%d actual=%d\n",
+                        winW,g_lang,tutorialStep,expected,actual);
+            CHECK(actual==expected,"all tutorial hint glyphs remain visible");
+        }
+    }
+    winW=oldW;winH=oldH;renderScaleIndex=oldQuality;g_lang=oldLang;isMapOpen=oldMap;
+    trainingMode=oldTraining;guideMode=oldGuide;tutorialStep=oldStep;tutorialDone=oldDone;
+    posX=oldX;posY=oldY;lockActive=oldLock;calibActive=oldCalib;currentState=oldState;InitPixels();UiLayoutBegin();
+}
+
 void TestUiScaledOverlays(void) {
     test_story_copy();
+    test_training_copy();
     const int oldW=winW,oldH=winH,oldQuality=renderScaleIndex,oldLang=g_lang;
     const int oldHidden=hiddenIn,oldSafe=playerInSafe,oldLock=lockActive,oldCalib=calibActive;
     const float oldCooldown=calibCooldown;

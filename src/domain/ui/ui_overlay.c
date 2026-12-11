@@ -136,22 +136,38 @@ void DrawTutorialPanel(void) {
         DrawTextSmallLiteralWin(x,UIS(17),sign,UI_INK);
         return;
     }
-    int w=winW*48/100;if(w>UIS(500))w=UIS(500);
-    int x=winW-w-UIS(12),top=UIS(16),pad=UIS(9),line=UIS(27),y=top+pad;
-    int bottom=top+UIS(205);
-    BlendRectWin(x,top,x+w,bottom,UI_BG_PANEL,.96f);FrameRectWin(x,top,x+w,bottom,UI_EDGE_HOT,1,1);
-    char text[256];snprintf(text,sizeof(text),Tr("COURSE %d/%d","课程 %d/%d"),TutorialStepNumber(),TutorialStepTotal());
-    DrawTextSmallLiteralWin(x+pad,y,text,UI_ACCENT);y+=UIS(20);
-    snprintf(text,sizeof(text),"%s",TutorialObjective());
-    while(text[0] && TextMediumLiteralWidth(text)>w-pad*2){size_t n=strlen(text)-1;while(n && ((unsigned char)text[n]&0xC0)==0x80)n--;text[n]=0;}
-    DrawTextMediumLiteralWin(x+pad,y,text,UI_INK_TITLE);y+=line;
-    UiDossierText(TutorialHint(),x+pad,y,w-2*pad,bottom-UIS(26),UI_INK);
+    const int top=UIS(16),pad=UIS(9),gap=UIS(4);
+    const char *objective=TutorialObjective(),*hint=TutorialHint();
+    const char *assist=TutorialNeedsHelp()
+        ? Tr("STUCK? B: FREE PRACTICE", "卡住了？按 B 自由练习")
+        : Tr("B: PRACTICE ARENA","B：自由训练场");
+    char heading[64];
+    snprintf(heading,sizeof heading,Tr("COURSE %d/%d","课程 %d/%d"),TutorialStepNumber(),TutorialStepTotal());
+    int w=winW*48/100;
+    if(w>UIS(500))w=UIS(500);
+    int width=w-2*pad;
+    if(UiDossierMeasure(hint,width)>winH/5 || TextMediumLiteralWidth(objective)>width) {
+        w=winW*70/100;
+        width=w-2*pad;
+    }
+    if(UiDossierMeasure(hint,width)>winH*28/100) {
+        w=winW*85/100;
+        width=w-2*pad;
+    }
+    const int x=winW-w-UIS(12);
+    const int y=top+pad;
+    const int headingEnd=y+UiDossierMeasure(heading,width);
+    const int objectiveEnd=headingEnd+gap+UiDossierMeasure(objective,width);
+    const int hintEnd=objectiveEnd+gap+UiDossierMeasure(hint,width);
+    const int assistEnd=hintEnd+gap+UiDossierMeasure(assist,width);
+    const int bottom=assistEnd+pad;
     float tx,ty;TutorialTarget(&tx,&ty);
     DrawLessonMarker(tx,ty);
-    const char *assist = TutorialNeedsHelp()
-        ? Tr("STUCK? B: FREE PRACTICE", "卡住了？按 B 自由练习")
-        : Tr("B: PRACTICE ARENA","B：进入训练场");
-    DrawTextSmallLiteralWin(x+pad,bottom-UIS(20),assist,UI_INFO);
+    BlendRectWin(x,top,x+w,bottom,UI_BG_PANEL,.96f);FrameRectWin(x,top,x+w,bottom,UI_EDGE_HOT,1,1);
+    UiDossierText(heading,x+pad,y,width,headingEnd,UI_ACCENT);
+    UiDossierText(objective,x+pad,headingEnd+gap,width,objectiveEnd,UI_INK_TITLE);
+    UiDossierText(hint,x+pad,objectiveEnd+gap,width,hintEnd,UI_INK);
+    UiDossierText(assist,x+pad,hintEnd+gap,width,assistEnd,UI_INFO);
 }
 
 void DrawSaveStatusBanner(void) {
