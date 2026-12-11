@@ -43,6 +43,7 @@
 #include "entity.h"
 #include "ui.h"
 #include "plat.h"
+#include "wall_combine.h"
 #if defined(__SSE2__) && !defined(CANITY_WEB) && !defined(CANITY_SCALAR_POST)
 #include <emmintrin.h>
 #define CANITY_POST_SSE2 1
@@ -144,6 +145,14 @@ static signed char bump[TEX_HEIGHT][TEX_WIDTH];
    （128 贴图的细节反而变成噪点）。这里预生成 5 级，按每像素 texel 数选级。 */
 #define MIP_LEVELS 5
 static unsigned int mipChain[MIP_LEVELS][TEX_WIDTH * TEX_HEIGHT];
+#ifndef CANITY_WEB
+typedef char WallCombineRendererDims[(TEX_WIDTH==WALL_COMBINE_EDGE &&
+     TEX_HEIGHT==WALL_COMBINE_EDGE && MIP_LEVELS==WALL_COMBINE_MIPS &&
+     THEME_COUNT==WALL_COMBINE_ARCH)?1:-1];
+static unsigned int s_wallAtlasGeneration;
+static WallCombineColumn s_wallColumns[MAX_SCREEN];
+static int s_wallCollect;
+#endif
 static void SetStoryLight(int chapter);
 static void SetThemeLight(int id);   /* v2.1 主题光色（雾/手电），定义在下面 */
 static void DrawGroundShadow(int cx, int cyFloor, int halfW, float ty);   /* v2.1 落地阴影 */
@@ -210,6 +219,10 @@ void GenerateThemeTextures(int id) {
     }
 
     BuildShadeTables();
+#ifndef CANITY_WEB
+    /* A rebuilt color/material/bump atlas cannot reuse stale GPU data. */
+    if (++s_wallAtlasGeneration==0) ++s_wallAtlasGeneration;
+#endif
 }
 
 /* ------------------------------------------------------------------ */
@@ -1869,6 +1882,57 @@ static WallRay CastWallRay(int x) {
     return result;
 }
 
+#ifndef CANITY_WEB
+static void WallCombineRecord(int x,int top,int end,int aoTop,int aoBot,
+        int texX,int material,int mip,int k8,int addR,int addG,int addB,
+        unsigned eventFog,float texPos,float step,float depth) {
+    if(!s_wallCollect)return;
+    /* Negative post-shade channels are not a defined shift in the original
+       C kernel. Keep such regions on CPU rather than changing its behavior. */
+    if(top<0||end<=top||end>renderH||end>UINT16_MAX||
+       aoTop<INT16_MIN||aoTop>INT16_MAX||aoBot<INT16_MIN||aoBot>INT16_MAX||
+       texX<0||texX>=WALL_COMBINE_EDGE||material<-1||material>=WALL_COMBINE_ARCH||
+       mip<0||mip>=WALL_COMBINE_MIPS||k8<0||k8>1023||
+       addR<0||addR>INT16_MAX||addG<0||addG>INT16_MAX||addB<0||addB>INT16_MAX||
+       eventFog>232||!isfinite(texPos)||texPos<0||
+       !isfinite(step)||step<=0||!isfinite(depth)||depth<0.05f)return;
+    WallCombineColumn c={0};
+    c.top=(uint16_t)top;c.end=(uint16_t)end;
+    c.aoTop=(int16_t)aoTop;c.aoBot=(int16_t)aoBot;
+    c.texX=(uint16_t)texX;c.mat=(uint16_t)(material+1);
+    c.mip=(uint16_t)mip;c.k8=(uint16_t)k8;
+    c.addR=(int16_t)addR;c.addG=(int16_t)addG;c.addB=(int16_t)addB;
+    c.eventFog=(uint16_t)eventFog;
+    memcpy(&c.texPosBits,&texPos,sizeof texPos);memcpy(&c.stepBits,&step,sizeof step);
+    memcpy(&c.depthBits,&depth,sizeof depth);
+    c.flags=WALL_COMBINE_VALID|(material>=0?WALL_COMBINE_ARCHITECTURE:0)|
+            (levelEvent==EV_BLOOD_MOON?WALL_COMBINE_BLOOD:0);
+    s_wallColumns[x]=c;
+}
+
+static WallCombineAtlas WallCombineMaterialView(void) {
+    /* This is the identical native vertical weight formula from BOTH wall paths.
+       It is constant, not conditional on quality, room or the camera. */
+    static int32_t vertical[64];
+    static int initialized;
+    if(!initialized){
+        for(int i=0;i<64;i++){
+            float v=((float)i+0.5f)/64.0f;
+            float dv=v-0.46f;
+            float fall=1.0f-dv*dv*3.2f;
+            if(fall<0.18f)fall=0.18f;
+            vertical[i]=(int)(fall*256.0f);
+        }
+        initialized=1;
+    }
+    WallCombineAtlas view;
+    for(int i=0;i<WALL_COMBINE_MIPS;i++)view.mip[i]=mipChain[i];
+    for(int i=0;i<WALL_COMBINE_ARCH;i++)view.arch[i]=&sceneTexture[i][0][0][0];
+    view.bump=&bump[0][0];view.vertical=vertical;view.generation=s_wallAtlasGeneration;
+    return view;
+}
+#endif
+
 #include "domain/render/legacy/render_246_wall.inc"
 static void RenderWallSurface(int x, const WallRay* ray) {
     if(!pitchLookEnabled) { RenderWallSurfaceLegacy246(x,renderH/2,ray); return; }
@@ -2000,6 +2064,10 @@ static void RenderWallSurface(int x, const WallRay* ray) {
        墙角有了"厚度"，不再是均匀一片贴图 */
     int aoBot = (architectureMaterial>=0?yBottom:drawEnd) - 16;
     int aoTop = (architectureMaterial>=0?yTop:drawStart) + 16;
+#ifndef CANITY_WEB
+    WallCombineRecord(x,drawStart,drawEnd,aoTop,aoBot,texX,architectureMaterial,mipLod,
+                      k8,addR,addG,addB,eventFog,texPos,step,perpWallDist);
+#endif
 
     /* v2.1：竖直方向的光斑。
        原来亮度只按 x 算（flashTab[x]），同一列从上到下完全一样，
@@ -2082,6 +2150,10 @@ static void RenderWallSurface(int x, const WallRay* ray) {
 static void RenderWallBand(int x0, int x1) {
     for (int x = x0; x < x1; x++) {
         RecordOpaqueWall(x,0,0);
+#ifndef CANITY_WEB
+        /* Each worker is responsible for this same disjoint x-range. */
+        if(s_wallCollect)s_wallColumns[x]=(WallCombineColumn){0};
+#endif
         WallRay ray = CastWallRay(x);
         RenderWallSurface(x, &ray);
     }
@@ -2317,11 +2389,32 @@ void Render3D(void) {
     }
 
     storyFloorTrailActive=PrepareStoryFloorTrail(storyFloorTrail);
+#ifndef CANITY_WEB
+    int wallSubmitted=0;
+    s_wallCollect=renderW>0 && renderW<=MAX_SCREEN && renderH>0 &&
+                  s_wallAtlasGeneration!=0 && PlatGpuWallWanted();
+#endif
     RunPhase(2);
+#ifndef CANITY_WEB
+    if(s_wallCollect){
+        s_wallCollect=0;
+        /* Existing walls remain intact until the current GPU result is good.
+           The worker barrier above also publishes every column/depth value.
+           Floor/ceiling skips these spans. Decals, actors, models, sanity
+           and HUD keep their original CPU ordering and full visual quality. */
+        const WallCombineAtlas view=WallCombineMaterialView();
+        wallSubmitted=PlatGpuWallSubmit(s_wallColumns,&view,renderW,renderH);
+    }
+#endif
     PreparePlaneCoverage();
     wallCoverFloor=1;
     RunPhase(1);
     wallCoverFloor=0;
+#ifndef CANITY_WEB
+    /* Floor has only written outside opaque wall spans. Finish this frame
+       before anything that may blend over, occlude or sample the wall. */
+    if(wallSubmitted)(void)PlatGpuWallFinish(s_wallColumns,pixels,renderW,renderH);
+#endif
     if(levelEvent==EV_MIRROR) {
         for(int i=0;i<2;i++){
             float x,y;if(!EventResidue(i,&x,&y))continue;

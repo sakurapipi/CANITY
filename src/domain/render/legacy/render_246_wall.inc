@@ -138,6 +138,10 @@ static void RenderWallSurfaceLegacy246(int x, int halfH, const WallRay* ray) {
        墙角有了"厚度"，不再是均匀一片贴图 */
     int aoBot = (architectureMaterial>=0?yBottom:drawEnd) - 16;
     int aoTop = (architectureMaterial>=0?yTop:drawStart) + 16;
+#ifndef CANITY_WEB
+    WallCombineRecord(x,drawStart,drawEnd,aoTop,aoBot,texX,architectureMaterial,mipLod,
+                      k8,addR,addG,addB,eventFog,texPos,step,perpWallDist);
+#endif
 
     /* v2.1：竖直方向的光斑。
        原来亮度只按 x 算（flashTab[x]），同一列从上到下完全一样，
