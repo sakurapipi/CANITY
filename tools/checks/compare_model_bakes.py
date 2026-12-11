@@ -42,6 +42,18 @@ def main(before,after,repeat,sheet):
             assert diff,k
         if k.startswith('case-') or k.startswith('themed-case-'):
             assert diff,k
+    # Tone, silhouette and action readability matter more than counting changed
+    # pixels. These are the *original* tells in nominal 256-unit bake coordinates.
+    cues={'listener':(110,31,146,74),'collector':(132,72,160,97),
+          'spider':(114,177,143,189),'warden':(177,46,207,86),
+          'mimic':(86,101,172,163),'light':(116,29,140,62),
+          'scavenger':(116,33,139,67)}
+    for form,roi in cues.items():
+        for tier in range(4):
+            k=f'{form}-{tier}'
+            x,y=(q[k][1] for q in (a,b))
+            region=tuple(v*x.width//256 for v in roi)
+            assert x.crop(region).tobytes()==y.crop(region).tobytes(),(k,'threat cue')
     # Comparison crops are fixed in source coordinates, shared across each A/B.
     cells=[('listener-0','Listener',None),('collector-0','Collector',None),
            ('spider-0','Silk spider',None),('warden-0','Warden',None),
@@ -64,7 +76,7 @@ def main(before,after,repeat,sheet):
             out.paste(im,(xx,yy),im)
         d.text((i*cell_w+13,2*cell_h+47),title,font=font,fill='#e5dcc6')
     out.save(sheet)
-    print(f'{len(a)} deterministic snapshots; {changed} changed; all same-resolution bounds identical, 21 doubled case bounds within 1 reference pixel; largest alpha coverage delta {mask_max:.3%}.')
+    print(f'{len(a)} deterministic snapshots; {changed} changed; all same-resolution bounds identical, 21 doubled case bounds within 1 reference pixel; 28/28 preserved threat cue regions; largest alpha coverage delta {mask_max:.3%}.')
 if __name__=='__main__':
     p=argparse.ArgumentParser()
     for arg in ('before','after','repeat','sheet'):p.add_argument(arg,type=Path)
