@@ -255,6 +255,16 @@ if objects_ok and run([GCC,'tests/test_exit_input_native.c',*exit_objects,*flags
         directory,env=plan20_env(Path(parent),'off')
         run([exit_input],env,label='native exit input regression',cwd=directory,timeout=60,
             evidence_type='native input and settlement path; mock XInput and Win32 key state')
+music_mood=cache/'test_music_mood_native.exe'
+if objects_ok and run([GCC,'tests/test_music_mood_native.c',*objects,*flags,
+                       '-Wl,--wrap=MusicMoodPublish',*libs,'-o',music_mood],
+                      label='compile native sanity music'):
+    with tempfile.TemporaryDirectory(prefix='sanity-music-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        run([music_mood,root/'music'],env,label='native sanity music',cwd=directory,timeout=45,
+            required_output=(b'Native music thresholds/menu/mute/transport:',),
+            evidence_type='original PCM; no output device, exact thresholds, gain, timing and original melodies')
+
 story_input=cache/'test_story_input_native.exe'
 story_wrap=['-Wl,--wrap='+key for key in ('PlatFocused','PlatMinimized','PlatKeyDown','PlatShowCursor')]
 if objects_ok and run([GCC,'tests/test_story_input_native.c',*exit_objects,*flags,*story_wrap,*libs,'-o',story_input],
