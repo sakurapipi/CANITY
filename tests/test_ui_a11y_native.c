@@ -335,12 +335,14 @@ static void details_contract(void){
 }
 
 static void campaign_header_contract(void){
+    const int oldRes=resIndex;
     const int w=testWidth,h=testHeight,quality=renderScaleIndex,prev=campaignMode,stage=campaignStage,level=currentLevel;
     const GameState state=currentState;
     campaignMode=1;campaignStage=2;currentLevel=4;carryGold=1931;currentState=STATE_PLAYING;
     const int sizes[][3]={{1503,829,0},{800,600,0},{800,600,3}};
     for(unsigned n=0;n<sizeof sizes/sizeof sizes[0];n++){
         testWidth=sizes[n][0];testHeight=sizes[n][1];renderScaleIndex=sizes[n][2];
+        resIndex=n==0?RES_AUTO:0; /* Distinct actual rasters even after an explicit 2K test. */
         InitPixels();SyncWindowSize();memset(hudLine,0,sizeof hudLine);hudProbe=1;
         DrawHUD();hudProbe=0;
         for(int i=0;i<3;i++){
@@ -352,7 +354,7 @@ static void campaign_header_contract(void){
             }
         }
     }
-    testWidth=w;testHeight=h;renderScaleIndex=quality;campaignMode=prev;campaignStage=stage;currentLevel=level;currentState=state;
+    resIndex=oldRes;testWidth=w;testHeight=h;renderScaleIndex=quality;campaignMode=prev;campaignStage=stage;currentLevel=level;currentState=state;
     InitPixels();SyncWindowSize();
 }
 

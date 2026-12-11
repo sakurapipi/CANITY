@@ -2,6 +2,8 @@
 
 Base: `9dbc438` (existing local working-copy edits). IDs are the numbered rows of the frozen 350-item ledger. This scope is ordinary gameplay/UI; no production saves, shared-foreground interaction, upload, or release.
 
+**Later Windows display hotfix:** the dispositions for rows 339 and 340 below describe an earlier candidate. The current Render Resolution setting works in both window modes. An explicit preset sets the actual frame size (including 2560×1440); Auto uses a fixed safe pixel budget. Graphics Quality only changes decorative detail on Windows. The browser keeps its existing canvas scaling policy.
+
 ## Changed in this lane
 
 | Row(s) | Remaining problem at base | Repair |
