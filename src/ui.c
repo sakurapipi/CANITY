@@ -1474,9 +1474,8 @@ static void RenderFrameOcclusion(void) {
                  · 把可用操作列出来（空格 / T / E）
                但必须够小：**4 行**（3 状态 + 1 操作横排），
                位置放在**观察缝的下沿之下**，绝不压住缝。 */
-            {
-
-
+            /* The rhythm panel owns in-chart feedback; keep only the cover aperture. */
+            if (!calibActive) {
                 char sSan[48], sBat[48], sSta[48];
                 char l1[48], l2[32], l3[32];
                 unsigned int c1, cSan, cBat, cSta;
@@ -1521,10 +1520,7 @@ static void RenderFrameOcclusion(void) {
                 }
 
                 /* ---- 操作（一段话横排，省高度）---- */
-                if (calibActive) {
-                    sprintf(l1, "%s", Tr("QWER", "QWER 校准"));
-                    c1 = UI_ACCENT;
-                } else if (calibCooldown > 0.0f) {
+                if (calibCooldown > 0.0f) {
                     sprintf(l1, Tr("SPACE %ds", "空格 %d秒"),
                             (int)(calibCooldown + 0.5f));
                     c1 = 0x00808080u;

@@ -333,7 +333,8 @@ if objects_ok and run([GCC,'tests/test_story_input_native.c',*exit_objects,*flag
 ui_a11y=cache/'test_ui_a11y_native.exe'
 ui_a11y_wrap=['-Wl,--wrap='+key for key in ('PlatFocused','PlatKeyDown','PlatShowCursor',
     'PlatSetCapture','PlatCenterCursor','PlatWindowSize','PlatAcquireTarget',
-    'DrawTextWin','DrawTextSmallLiteralWin','DrawTextMediumLiteralWin','UiDrawLiteralAtScale')]
+    'DrawTextWin','DrawTextSmallLiteralWin','DrawTextMediumLiteralWin','UiDrawLiteralAtScale',
+    'MusicPrepareForCalibration')]
 if objects_ok and run([GCC,'tests/test_ui_a11y_native.c',*objects,*flags,*ui_a11y_wrap,*libs,'-o',ui_a11y],
                       label='compile native UI accessibility regression'):
     with tempfile.TemporaryDirectory(prefix='native-ui-a11y-',dir=cache) as parent:

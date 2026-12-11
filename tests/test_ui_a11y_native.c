@@ -19,6 +19,7 @@
 #include "ui_menu.h"
 #include "wrench.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int assertions, failures, cues, context, queries, noMatch, skillDescription, skillPrice, eventX, eventY;
@@ -26,6 +27,8 @@ static int testWidth=1280, testHeight=720;
 typedef struct { int x,y,w,h,seen; } HudGeometry;
 static HudGeometry hudLine[3];
 static int hudProbe,subtitleProbe;
+static int rhythmProbe, rhythmJudge, rhythmGain, rhythmAggregate;
+int __wrap_MusicPrepareForCalibration(void){return 1;} /* Audio hardware is not needed for chart timing. */
 static RECT subtitleInkBox;
 #define VERIFY(x) do { ++assertions; if (!(x)) { ++failures; fprintf(stderr,"line %d: %s\n",__LINE__,#x); } } while(0)
 
@@ -69,6 +72,11 @@ void __real_UiDrawLiteralAtScale(int,int,const char*,unsigned,int);
 void __wrap_UiDrawLiteralAtScale(int x,int y,const char *text,unsigned color,int scale){
     if(!strcmp(text,"SEARCH: SILENTQQQ") || !strcmp(text,"SEARCH: SILENT"))++queries;
     if(!strcmp(text,"NO MATCHING SKILL"))++noMatch;
+    if(rhythmProbe){
+        if(!strcmp(text,Tr("GOOD","良好")))++rhythmJudge;
+        if(strstr(text,"0.8") && strstr(text,"2.2"))++rhythmGain;
+        if(strstr(text,Tr("RECOVERED","已恢复")) || strstr(text,Tr("SAN +","理智+")))++rhythmAggregate;
+    }
     __real_UiDrawLiteralAtScale(x,y,text,color,scale);
 }
 
@@ -328,6 +336,96 @@ static void rhythm_contract(void){
     VERIFY(shopRow==3);
 }
 
+/* Sample in the panel's padding (left of text and outside the chart). */
+static int cover_status_panel_pixel(void){
+    const int yBottom=(winH+(winH*38/100>110?winH*38/100:110))/2;
+    const int h=TextHeightWin()*4+UIS(3)*3+UIS(8)*2;
+    int y=yBottom+UIS(8);
+    if(y+h>winH-UIS(10))y=winH-h-UIS(10);
+    if(y<UIS(8))y=UIS(8);
+    const int x=(UIS(20)+4)*renderW/winW;
+    y=(y+4)*renderH/winH;
+    const unsigned rgb=pixels[(size_t)y*renderW+x];
+    return (rgb>>16)==19 && ((rgb>>8)&255)==23 && (rgb&255)==27;
+}
+
+static void rhythm_frame_capture(const char *tag,const char *stage){
+    const char *dir=getenv("CANITY_TEST_RHYTHM_FRAMES");
+    if(!dir || !*dir)return;
+    char path[1024];
+    snprintf(path,sizeof path,"%s/%s-%s.ppm",dir,tag,stage);
+    FILE *out=fopen(path,"wb");
+    VERIFY(out!=NULL);
+    if(!out)return;
+    fprintf(out,"P6\n%d %d\n255\n",renderW,renderH);
+    for(size_t i=0;i<(size_t)renderW*renderH;i++){
+        const unsigned c=pixels[i];
+        const unsigned char rgb[]={(unsigned char)(c>>16),(unsigned char)(c>>8),(unsigned char)c};
+        fwrite(rgb,1,3,out);
+    }
+    VERIFY(fclose(out)==0);
+}
+
+static void rhythm_cover_status_contract(int language,int compact,const char *tag){
+    CalibResetRun();
+    LoopClearInputEdges();
+    currentState=STATE_PLAYING;g_lang=language;hiddenIn=0;
+    isFullscreen=0;renderScaleIndex=compact?3:0;
+    testWidth=compact?800:2560;testHeight=compact?600:1440;
+    InitPixels();SyncWindowSize();
+    sanity=22;battery=10;stamina=40;
+    RenderFrame();
+    VERIFY(cover_status_panel_pixel());
+    rhythm_frame_capture(tag,"cover");
+
+    CanityKeyDown(VK_SPACE,0);
+    CalibHandleInput(0);
+    CanityKeyUp(VK_SPACE);
+    VERIFY(calibActive && CalibReadyState()==1);
+    RenderFrame();
+    VERIFY(!cover_status_panel_pixel());
+    rhythm_frame_capture(tag,"ready");
+
+    CanityKeyDown('Q',0);CanityKeyUp('Q');
+    CalibTick(1.3f);
+    int first=-1;
+    float firstOffset=1e5f;
+    for(int i=0;i<CalibNoteCount();i++){
+        const float offset=CalibNoteOffset(i);
+        if(offset>0 && offset<firstOffset){first=i;firstOffset=offset;}
+    }
+    VERIFY(first>=0);
+    if(first>=0){
+        const int lane=CalibNoteLane(first), key="QWER"[lane];
+        CalibTick(firstOffset-.15f);
+        sanity=22;battery=10; /* Isolate per-note gain from passive recovery. */
+        CanityKeyDown(key,0);CanityKeyUp(key);
+        VERIFY(CalibLaneJudgement(lane)==1 && CalibCombo()==1);
+        VERIFY(fabsf(CalibLastGain(lane,0)-.8f)<.001f && fabsf(sanity-22.8f)<.001f);
+        VERIFY(fabsf(CalibLastGain(lane,1)-2.2f)<.001f && fabsf(battery-12.2f)<.001f);
+        rhythmJudge=rhythmGain=rhythmAggregate=0; rhythmProbe=1;
+        RenderFrame();
+        rhythmProbe=0;
+        VERIFY(!cover_status_panel_pixel() && rhythmJudge==1 && rhythmGain==1 && rhythmAggregate==1);
+        rhythm_frame_capture(tag,"good");
+    }
+    CanityKeyDown(VK_ESCAPE,0);CanityKeyUp(VK_ESCAPE);
+    VERIFY(!calibActive && hiddenIn==0 && calibCooldown>0.0f && pickupMsg!=NULL);
+    RenderFrame();
+    VERIFY(cover_status_panel_pixel());
+    rhythm_frame_capture(tag,"exit");
+    hiddenIn=-1;CalibResetRun();LoopClearInputEdges();
+    g_lang=LANG_EN;
+    printf("Rhythm cover HUD: %s backing %dx%d, client %dx%d\n",tag,renderW,renderH,winW,winH);
+}
+
+static void rhythm_cover_status_all(void){
+    rhythm_cover_status_contract(LANG_EN,0,"en-qhd");
+    rhythm_cover_status_contract(LANG_ZH,0,"zh-qhd");
+    rhythm_cover_status_contract(LANG_EN,1,"en-compact");
+    rhythm_cover_status_contract(LANG_ZH,1,"zh-compact");
+}
+
 static void details_contract(void){
     currentState=STATE_HUB;
     isFullscreen=0;renderScaleIndex=0;
@@ -485,9 +583,16 @@ static void eyes_contract(void){
     currentState=STATE_PAUSED;vignetteOn=1;VERIFY(sample_eye(0,1,&h1)==0);
     printf("Eye centre pixels: open=%d left blink=%d right blink=%d other eye=%d\n",opened,blinkL,blinkR,other);
 }
-int main(void){
+int main(int argc,char **argv){
     g_lang=LANG_EN;
     InitPixels();SyncWindowSize();
+    if(argc==2 && !strcmp(argv[1],"--rhythm-cover-status")){
+        LoopQueueStart(START_NORMAL,0);StartGame();
+        VERIFY(currentState==STATE_PLAYING);
+        rhythm_cover_status_all();
+        printf("Native rhythm cover HUD: %d/%d pass\n",assertions-failures,assertions);
+        return failures?1:0;
+    }
     search_contract();
     LoopQueueStart(START_NORMAL,0);StartGame();
     VERIFY(currentState==STATE_PLAYING);
@@ -504,6 +609,7 @@ int main(void){
            perception.distortion==0 && perception.contamination==0 &&
            perception.flicker==1);
     rhythm_contract();
+    rhythm_cover_status_all();
     rebind_contract();
     mouse_rebinding_contract();
     cancel_throw_edge_contract();
