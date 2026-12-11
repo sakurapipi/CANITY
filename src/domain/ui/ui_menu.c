@@ -738,7 +738,7 @@ static void DrawRoleDetails(RECT card,int role) {
     y=UiDossierText(line,x,y,width,bottom,UI_INK)+UIS(7);
     if (!locked) {
         const char *status=protocolProfile.selected==(unsigned)role?
-            Tr("Selected for the next run","已选为下一局角色"):Tr("Enter to select","回车选择此角色");
+            Tr("Selected by default. Daily uses Survivor.","已设为默认角色。每日挑战固定使用幸存者。"):Tr("Enter to select","回车选择此角色");
         y=UiDossierText(status,x,y,width,bottom,UI_INK_DIM)+UIS(12);
     }
     y=UiDossierText(ProtocolAbilityName(role),x,y,width,bottom,color)+UIS(5);

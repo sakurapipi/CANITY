@@ -11,6 +11,8 @@
 #include "run_rewards.h"
 #include "ui.h"
 #include "save.h"
+#include "skills.h"
+#include "lang.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -74,6 +76,22 @@ static void check_expired(void){
     CHECK(exitChoiceOpen && !exitChoiceConfirm && runInProgress);
 }
 
+static void check_replay_tip(void){
+    fixture(DQ_ESCAPE,1);
+    int completed[7+DQ_COUNT];
+    DailySaveTo(completed);
+    completed[2]=completed[1];completed[3]=1;completed[6]=dailySeed;
+    /* Model a legitimately completed day restored from its regular profile. */
+    DailyLoadFrom(completed);
+    CHECK(DailyDone());
+    g_lang=LANG_EN;
+    runInProgress=0;currentState=STATE_MAIN_MENU;
+    LoopQueueStart(START_DAILY,0);StartGame();
+    if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
+    CHECK(dailyMode && DailyDone());
+    CHECK(pickupMsg && pickupMsgTimer>0 && strstr(pickupMsg,"COMPLETE / REPLAY") &&
+          strstr(pickupMsg,DailyModTextEn()) && strstr(pickupMsg,DailyRestrictTextEn()));
+}
 int main(void){
     if(!getenv("CANITY_DATA_DIR"))return 2;
     srand(1234);InitPixels();InitAchievements();
@@ -81,6 +99,13 @@ int main(void){
     check_extract(1);
     check_extract(0);
     check_expired();
+    check_replay_tip();
+    g_lang=LANG_EN;
+    CHECK(strstr(SkillDisplayDescription(SK_DECOY),"Not available in Daily or B-17."));
+    CHECK(strstr(SkillDisplayDescription(SK_METAB),"passive loss is 2.5x."));
+    g_lang=LANG_ZH;
+    CHECK(strstr(SkillDisplayDescription(SK_DECOY),"每日挑战和 B-17 不可用"));
+    CHECK(strstr(SkillDisplayDescription(SK_METAB),"理智损失变为2.5倍"));
     printf("Daily extraction regression: %d/%d passed\n",checks-failures,checks);
     return failures?1:0;
 }

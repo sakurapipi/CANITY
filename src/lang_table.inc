@@ -442,7 +442,7 @@ static const TrEntry kTrTable[] = {
     { "SURVIVOR", "幸存者" },
     { "Safe heal +25%, sanity drain -10%", "安全屋回智 +25%，理智流失 -10%" },
     { "Sanity 0 saves you once (4s)", "理智归零时免死一次" },
-    { "50% of passive sanity loss burns battery (1:3); remainder still drains sanity", "一半自然理智损失转为耗电（1:3），另一半仍扣理智" },
+    { "Battery covers half of passive sanity loss (3 charge per point); at zero charge, passive loss is 2.5x.", "一半自然理智损失改为耗电（每点3电量）；电量耗尽时，自然理智损失变为2.5倍。" },
     { "Save Slot", "存档槽" },
     { "Search 120 containers in a single run", "一局内搜索 120 个箱子" },
     { "Search 60 containers in a single run", "一局内搜索 60 个箱子" },
@@ -978,4 +978,5 @@ static const TrEntry kTrTable[] = {
     { "GOLD PRESSURE", "金币压力" },
     { "AWARENESS", "感知倍率" },
     { "EXIT REWARD", "撤离收益" },
+    { "After escaping a pursuit, hide for one stone per floor. Not available in Daily or B-17.", "脱离追捕后藏身，每层可获得一颗石头。每日挑战和 B-17 不可用。" },
 };

@@ -38,12 +38,12 @@ const SkillDef skillDefs[] = {
     {"LINKED SILENCE", "Link two dampeners with a quiet corridor; maximum span 6/8/10 cells",                          0, 3, {1300,2600,3900},       0, 25, 0},
     {"QUIET LID",    "Searching makes NO noise at max rank", 0, 3, {1300,2600,3900}, 0, 0, 0},
     {"GHOST STEP",   "In darkness, rank I reduces step noise 35%, rank II 70%, and rank III silences it.", 0, 3, {1300,2600,3900}, 0, 1, 0},
-    {"EMERGENCY SUPPLY", "After a confirmed escape, enter cover for one stone per floor", 0, 1, {4500,0,0},  1, 2, 0},
+    {"EMERGENCY SUPPLY", "After escaping a pursuit, hide for one stone per floor. Not available in Daily or B-17.", 0, 1, {4500,0,0},  1, 2, 0},
     /* ---- 列 1：筹（风险与经济） ---- */
     {"SIPHON",       "Light off: refill to 25% at 2/3/4 per second, with 20% extra sanity drain and +25 maximum battery per rank",                          1, 3, {1300,2600,3900},       0, 25, 0},
     {"CRANK WALK",   "Crank while walking; movement penalty drops to 20/12/6%", 1, 3, {1300,2600,3900}, 0, 4, 0},
     {"CATCH YOUR BREATH", "After 3s in cover recover 6/9/12 sanity once per floor; passive drain falls 10% per rank",                          1, 3, {1300,2600,3900},       0, 5, 0},
-    {"METABOLISM",   "50% of passive sanity loss burns battery (1:3); remainder still drains sanity",    1, 1, {4500,0,0}, 0, 6, 0},
+    {"METABOLISM",   "Battery covers half of passive sanity loss (3 charge per point); at zero charge, passive loss is 2.5x.",    1, 1, {4500,0,0}, 0, 6, 0},
     /* ---- 列 2：隐（藏匿与脱身） ----
        v3.0：整列重做。原来 4 个节点全是伤害（HEAVY HAND / STAGGER /
        TYPE WORK / RELOAD RHYTHM），无战斗后完全无效。
@@ -1064,11 +1064,11 @@ static const char* kSkillDescZh[SKILL_COUNT]={
     "两个吸声点之间形成一格宽静音走廊；两端须通视，跨度随等级为6/8/10格。",
     "搜箱噪音随等级降低，满级时搜箱无声。",
     "关灯时，一级脚步声降低35%，二级降低70%，三级完全无声。",
-    "确认甩脱追击后，进入藏身点自动补一颗投石，每层限一次。",
+    "脱离追捕后藏身，每层可获得一颗石头。每日挑战和 B-17 不可用。",
     "每级增加25电量上限；低电时涓流回电，但增加理智消耗。",
     "允许边走边摇电，以移动和噪音代价换取续航。",
     "在藏身点停留3秒后恢复6/9/12点理智，每层限一次；同时降低被动理智流失。",
-    "将被动理智流失转换为电量消耗；断电时有额外代价。",
+    "一半自然理智损失改为耗电（每点3电量）；电量耗尽时，自然理智损失变为2.5倍。",
     "在小地图上标出4/6/8格内的藏身点，即使还没有走到那里。",
     "扳手命中听声鬼后打断其新增复查和声源分享，抑制4/6/8秒；不取消原有感知。",
     "搜查带补给的箱子时多获得一件投掷物。箱子金币为原来的75%/90%/100%。",

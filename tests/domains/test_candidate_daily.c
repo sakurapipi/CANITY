@@ -194,22 +194,30 @@ void TestCandidateDaily(void) {
     battery=(float)BatteryMax();sanity=SanityMax();stamina=StaminaMax();bottles=BottleCap();carryGold=0;
     DailyCandidateCapture(&a);
     CHECK(!RewardCandidateUsable(IR_BATTERYPACK) && !RewardCandidateUsable(IR_FIELDREPAIR) && !RewardCandidateUsable(IR_NERVESHOT) && !RewardCandidateUsable(IR_OILCAN),"capped recovery and penalty-only cards excluded");
-    CHECK(RewardCandidateUsable(IR_PACKRAT) && RewardCandidateUsable(IR_LIGHTFUSE),"mixed reward and future-only rules retained");
+    breakerOpen=0;fusesNeeded=3;
+    CHECK(RewardCandidateUsable(IR_PACKRAT) && RewardCandidateUsable(IR_LIGHTFUSE),"mixed rewards and relevant fuse discounts remain eligible");
     carryGold=INT_MAX; CHECK(!RewardCandidateUsable(IR_PACKRAT) && !RewardCandidateUsable(IR_SHARDBAG),"both mixed components saturated");
     stamina-=1; CHECK(RewardCandidateUsable(IR_OILCAN),"remaining mixed benefit eligible");
     battery-=1; sanity-=1;
     CHECK(RewardCandidateUsable(IR_FIELDREPAIR) && RewardCandidateUsable(IR_NERVESHOT),"uncapped positive tradeoff eligible");
     memset(monHunters,0,sizeof monHunters);memset(lightBeasts,0,sizeof lightBeasts);
     memset(leeches,0,sizeof leeches);
-    CHECK(!RewardCandidateUsable(IR_TIMESTOP) && !RewardCandidateUsable(IR_STATICFIELD) && !RewardCandidateUsable(IR_MISDIRECT),"targetless instant controls excluded");
-    lightBeasts[1].active=1;CHECK(RewardCandidateUsable(IR_TIMESTOP),"second light-beast alone is a valid target");
-    Hunter0()->active=1; CHECK(RewardCandidateUsable(IR_TIMESTOP) && RewardCandidateUsable(IR_MISDIRECT),"eligible control targets restored");
+    CHECK(RewardCandidateUsable(IR_TIMESTOP) && RewardCandidateUsable(IR_STATICFIELD) && RewardCandidateUsable(IR_MISDIRECT),
+          "chargeable ultimates can be acquired before targets appear");
     DailyCandidateCapture(&b);CHECK(a.draft==b.draft && a.sim==b.sim && a.loot==b.loot && a.run==b.run,"previews consume no RNG");
-    RunSkillsReset();Hunter0()->stun=10;lightBeasts[1].stun=0;
-    leeches[0].active=leeches[1].active=1;leeches[0].repelTimer=12;leeches[1].repelTimer=0;
+    RunSkillsReset();ultUsed=0;sanity=25;
     skillPickOptions[0]=IR_STATICFIELD;skillPickOptions[1]=skillPickOptions[2]=-1;
     currentLevel=6;skillPickSel=0;pickMode=0;prevState=STATE_PLAYING;currentState=STATE_SKILL_PICK;
-    CloseSkillPick();CHECK(Hunter0()->stun==10 && lightBeasts[1].stun==6 && leeches[0].repelTimer==12 && leeches[1].repelTimer==6,"mixed-length control never shortens existing stun or repel");
+    CloseSkillPick();
+    CHECK(runUltimate==IR_STATICFIELD && !ultUsed && sanity==25,"picking the card arms rather than activates the ultimate");
+    CHECK(!RewardTriggerUltimate() && !ultUsed && sanity==25,"no target cannot consume the ultimate");
+    Hunter0()->active=1;Hunter0()->stun=10;
+    lightBeasts[1].active=1;lightBeasts[1].stun=0;
+    leeches[0].active=leeches[1].active=1;leeches[0].repelTimer=12;leeches[1].repelTimer=0;
+    CHECK(RewardTriggerUltimate() && ultUsed,"one explicit activation applies the armed ultimate");
+    CHECK(Hunter0()->stun==10 && lightBeasts[1].stun==6 && leeches[0].repelTimer==12 && leeches[1].repelTimer==6,
+          "mixed-length control never shortens existing stun or repel");
+    CHECK(!RewardTriggerUltimate(),"a spent ultimate cannot activate twice");
     breakerOpen=0;fusesHeld=fusesNeeded=3;
     CHECK(!RewardCandidateUsable(IR_LUCKYFUSE),"extra floor-only fuse without demand excluded");
     fusesHeld=2;CHECK(RewardCandidateUsable(IR_LUCKYFUSE),"needed fuse eligible");

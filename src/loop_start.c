@@ -171,12 +171,13 @@ static void InitializeRunEconomy(void) {
              * 而玩家玩的根本不是每日挑战。
              * ================================================================ */
 
-            if (dailyMode && !DailyDone()) {
+            if (dailyMode) {
                 /* v6 第 ㊱ 轮：**把修正和限制也说出来**
                    玩家之前只看到"收集 5000 金"，
                    完全不知道今天怪物更快、或者不能用扳手。 */
                 const int zh = g_lang == LANG_ZH;
-                const char* goal = zh ? DailyGoalTextZh() : DailyGoalTextEn();
+                const char* goal = DailyDone() ? Tr("COMPLETE / REPLAY","已完成 / 重玩") :
+                                   (zh ? DailyGoalTextZh() : DailyGoalTextEn());
                 const char* mod = zh ? DailyModTextZh() : DailyModTextEn();
                 const char* res = zh ? DailyRestrictTextZh() : DailyRestrictTextEn();
                 snprintf(db, sizeof(db), "%s%s%s%s%s%s",
