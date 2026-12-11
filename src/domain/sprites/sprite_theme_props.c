@@ -67,6 +67,17 @@ static void SupplyCase(int theme,int state) {
     cvPoly((float[]){61,157,190,157,190,214,61,214},4,0x131D23,1);
     cvPolyGrad((float[]){53,top,184,top-20,201,top+13,67,top+32},4,c,0x314349,1);
     if(state!=1)cvPolyGrad((float[]){62,168,190,154,190,218,62,226},4,c,0x2A302F,1);
+    /* A real return on the folded lid and inset corner hardware give this
+     * low-res world prop depth even when its theme marking occupies the front. */
+    cvPolyGrad((float[]){67,top+25,196,top+6,200,top+12,67,top+31},4,0x738282,0x262F32,.84f);
+    cvLine(69,top+25,195,top+7,1.6f,a,.78f);
+    for(int end=0;end<2;end++){
+        float x=end?196:54, d=end?-1.f:1.f;
+        cvPolyGrad((float[]){x,207,x+d*5,209,x+d*15,218,x+d*15,223,x,223},
+                   5,0x8B9690,0x465350,.92f);
+        cvLine(x+d,208,x+d*13,218,1.4f,a,.82f);
+        cvEllipse(x+d*5,217,2,2,0x1B292E,1);
+    }
     switch(theme) {
     case 0:for(int x=77;x<187;x+=23)cvLine(x,174,x,219,3,0x4A4034,1);break;
     case 1:for(int x=80;x<185;x+=23)cvLine(x,175,x,215,5,0xACB8AC,.8f);Rivets(72,164,6);break;
@@ -101,9 +112,15 @@ static void BreakerCabinet(int theme,int on) {
     cvEllipse(128,90,8,5,on?0x90D8A8:0xA04A37,1);Rivets(76,55,6);
 }
 void BakeThemeProp(int id,int material,int kind,int state) {
+    /* Nearby cases fill a substantial part of a 2K viewport. Bake their
+     * physical panels at 256, without enlarging 2D UI, effects or draw area. */
+    SpriteBakeCanvasState *canvas=SpriteBakeCanvas();
+    int previousScale=canvas->scale;
+    if(kind==1) canvas->scale=2;
     cvClear();
     if(kind==0)HideShell(material);
     else if(kind==1)SupplyCase(material,state);
     else BreakerCabinet(material,state);
     cvFinish(SpriteBakeTarget(id));
+    canvas->scale=previousScale;
 }

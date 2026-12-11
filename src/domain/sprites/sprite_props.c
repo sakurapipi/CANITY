@@ -674,6 +674,17 @@ static void BakeSupplyCase(const PropBakeContext* bake,int opened,int locked){
             cvLine(x-1,ry-1,x+1,ry-1,1,0x00D1DBDFu,.8f);
         }
     }
+    /* Rolled upper lip and stamped lower end caps remain aligned when the
+     * lid opens; narrow bevels leave the lock, latch and dark cavity clear. */
+    cvLine(c-45,y-65,c+40,y-65,3.0f,0x282E31,.85f);
+    cvLine(c-46,y-67,c+40,y-67,1.5f,0xCDC2A3,.88f);
+    for(int end=0;end<2;end++){
+        float x=end?c+39:c-45, d=end?-1.0f:1.0f;
+        float cap[]={x,y-23,x+d*5,y-19,x+d*13,y-12,x+d*13,y-5,x,y-5};
+        cvPolyGrad(cap,5,0x929A94,0x4B575B,1);
+        cvLine(x+d,y-21,x+d*12,y-11,1.3f,0xCFCCB4,.88f);
+        cvEllipse(x+d*5,y-10,1.7f,1.7f,0x2E383A,1);
+    }
     cvRecess(c-16,y-44,c+13,y-28,2,2,.6f);
     cvLine(c-11,y-40,c+8,y-40,3,0x009CA6ACu,.9f);
     cvLine(c-11,y-40,c-11,y-34,2,0x00606B74u,1);

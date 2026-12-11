@@ -33,6 +33,18 @@ static void Armor(float x, float y, float w, float h, unsigned seam) {
     float outer[] = {x - w, y + 3, x - w + 3, y,     x + w - 3, y,
                      x + w, y + 3, x + w - 2, y + h, x - w + 2, y + h};
     cvPolyGrad(outer, 6, 0x777E76, 0x28343C, 1);
+    /* Press-formed breastplates have a rolled leading face, a deeper return on
+     * the right and a broad caustic. Small pins/individual fingers stay quiet. */
+    if (w >= 11 && h >= 24) {
+        float crown[] = {x-w+4,y+4, x-2,y+2, x+3,y+h*.43f,
+                         x-1,y+h-5, x-w+5,y+h-7};
+        float cheek[] = {x-2,y+2, x+w-5,y+4, x+w-3,y+h*.50f,
+                         x+w-6,y+h-5, x-1,y+h-5, x+3,y+h*.43f};
+        cvPolyGrad(crown,5,0xADB2A1,0x4C605E,1);
+        cvPolyGrad(cheek,6,0x697672,0x293940,1);
+        cvLine(x-2,y+3,x+3,y+h*.43f,1.3f,0xDDD2AE,.78f);
+        cvLine(x+3,y+h*.43f,x-1,y+h-5,1,0x8A9A8D,.83f);
+    }
     cvLine(x - w + 2, y + 2, x + w - 2, y + 2, 1.4f, 0xC7C1A8, 1);
     cvLine(x - w + 2, y + 4, x - w + 2, y + h - 2, 1, 0xB5B59F, .8f);
     cvLine(x + w - 2, y + 4, x + w - 2, y + h - 2, 2, 0x1D2C32, 1);
@@ -242,11 +254,22 @@ static void Spider(int pose) {
         }
     cvEllipse(m.x, 156, 35, 28, 0x27353C, 1);
     cvEllipse(m.x - 2, 150, 32, 24, 0x7B8276, 1);
-    for (int n = 0; n < 4; n++) {
-        float yy = 132 + n * 12;
-        cvLine(m.x - 27, yy, m.x + 27, yy + 2, 3, 0x343F42, 1);
-        cvLine(m.x - 25, yy - 1, m.x + 25, yy + 1, 1, 0xBCB79B, 1);
+    /* Convex, overlapping chitin scutes: wide at the belly, taper at the
+     * ends. The existing contact points, five eyes and leg count do not move. */
+    static const float shellW[] = {13,25,28,21};
+    for (int n=0;n<4;n++) {
+        float yy=131+n*10.5f, w=shellW[n], x=m.x-2;
+        float plate[]={x-w,yy+4, x-w*.47f,yy-2, x+2,yy-3,
+                       x+w*.76f,yy, x+w,yy+5, x+w*.58f,yy+10,
+                       x,yy+12, x-w*.72f,yy+10};
+        float shade[]={x+2,yy-3, x+w*.76f,yy, x+w,yy+5,
+                       x+w*.58f,yy+10, x,yy+12, x+w*.16f,yy+4};
+        cvPolyGrad(plate,8,0xA5AE94,0x53665F,1);
+        cvPolyGrad(shade,6,0x747F70,0x2D4144,1);
+        cvLine(x-w*.90f,yy+4,x-w*.47f,yy-1,1.2f,0xC7C7A5,.85f);
+        cvLine(x-w*.63f,yy+9,x,yy+11,1.2f,0x293A3D,1);
     }
+    /* Articulated face remains separate from this plated abdomen. */
     cvEllipse(m.x, 185, 20, 13, 0x737F76, 1);
     for (int n = 0; n < 5; n++)
         cvEllipse(m.x - 12 + n * 6, 183 - (n % 2) * 4, 1.8f, 1.8f, 0xD17661, 1);
@@ -287,6 +310,20 @@ static void Collector(int pose) {
     cvEllipse(83, 116, 50, 25, 0x24333B, 1);
     cvEllipse(81, 113, 47, 23, 0x979889, 1);
     cvEllipse(80, 112, 42, 19, 0x5D6B6B, 1);
+    /* Hammered salvage dish: recessed off-centre boss, radiating gores and
+     * shaded inner bowl. Leave the original outline, rivets and repair tape. */
+    static const unsigned dishLight[] = {0x758481,0x87948A,0xA5AA98,0xB7B29B,
+                                         0x969D8D,0x6D7D79,0x4C6264,0x526966};
+    for (int n=0;n<8;n++) {
+        float a=n*.7853981634f,b=(n+1)*.7853981634f;
+        float u=80+cosf(a)*40,v=112+sinf(a)*17;
+        float wedge[]={u,v,80+cosf(b)*40,112+sinf(b)*17,79,116};
+        cvPolyGrad(wedge,3,dishLight[n],0x3C5154,1);
+        cvLine(u,v,79,116,1,0x354A4D,.52f);
+    }
+    cvEllipse(79,116,15,6,0x3D5050,1);
+    cvEllipse(78,114,12,4.6f,0x9B9C88,1);
+    cvLine(69,113,78,111,1,0xD2C6A2,.92f);
     for (int n = 0; n < 8; n++) {
         float a = n * 6.2831853f / 8;
         Pin(81 + cosf(a) * 43, 113 + sinf(a) * 20, 1.5f);
@@ -342,8 +379,15 @@ static void Warden(int pose) {
     float lamp = m.x + 65;
     float robe[] = {104, 143, 152, 143, 169, 190, 183, 248, 73, 248, 87, 190};
     cvPolyGrad(robe, 6, 0x717D76, 0x273740, 1);
-    for (int n = 0; n < 5; n++)
-        cvLine(94 + n * 16, 169, 81 + n * 22, 245, 1.1f, 0xA5A48B, .8f);
+    /* Broad fabric pleats belong behind the metal cage, not on its rim.
+     * Each pair converges at the waist, then opens with the robe's hem. */
+    for (int n=0;n<5;n++) {
+        float root=106+n*10.5f, hem=84+n*21.0f;
+        float fold[]={root,151, root+4,158, hem+9,246, hem-3,246};
+        float shade[]={root+4,158,root+6,163,hem+14,246,hem+9,246};
+        cvPolyGrad(fold,4,0x829085,0x536460,1);
+        cvPolyGrad(shade,4,0x51635D,0x213139,1);
+    }
     if (m.tier >= 2)
         for (int n = 0; n < 5; n++)
             Tear(89 + n * 20, 165 + n % 2 * 9, 6, 75 - (n * 5) % 19, n);
@@ -360,6 +404,11 @@ static void Warden(int pose) {
     }
     float helmet[] = {m.x, 28, m.x - 17, 46, m.x - 12, 78, m.x, 91, m.x + 12, 78, m.x + 17, 46};
     cvPolyGrad(helmet, 6, 0x8E9B90, 0x263740, 1);
+    float crown[]={m.x,30,m.x-15,46,m.x-8,61,m.x,68};
+    float cheek[]={m.x+1,31,m.x+15,46,m.x+11,77,m.x+1,88,m.x+6,59};
+    cvPolyGrad(crown,4,0xBDBFAB,0x5B726F,1);
+    cvPolyGrad(cheek,5,0x6B7B75,0x233640,1);
+    cvLine(m.x-14,47,m.x-8,59,1,0xCED0AF,.75f);
     cvLine(m.x, 29, m.x, 88, 1.3f, 0xC3BFA6, 1);
     cvLine(m.x - 17, 46, m.x, 28, 2, 0xB6B9A1, 1);
     for (int n = 0; n < 3; n++)
