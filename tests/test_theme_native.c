@@ -137,6 +137,8 @@ static void regular(void){
     int daily=CurrentRunThreatTier();PauseGame();check_palette(daily);
     currentState=STATE_MAIN_MENU;prefer(3);start(START_STORY);
     CHECK(currentState==STATE_PLAYING && protocolRun.story);
+    if(ProtocolCinematicActive())CanityKeyDown(VK_ESCAPE,0);
+    CHECK(!ProtocolCinematicActive());
     int b17=CurrentRunThreatTier();PauseGame();check_palette(b17);
 }
 static void visual_audit(void){
@@ -149,6 +151,7 @@ static void visual_audit(void){
     CHECK(renderW==2560 && renderH==1440);
     CHECK(!trainingMode && !guideMode);
     for(int lang=0;lang<2;lang++){
+        unsigned signature[sizeof sample/sizeof *sample]={0};
         LangSetPreference(lang);
         for(unsigned i=0;i<sizeof sample/sizeof *sample;i++){
             currentState=sample[i].state;
@@ -156,6 +159,10 @@ static void visual_audit(void){
             if(currentState==STATE_BANK)LoopBeginBankEdit();
             if(currentState==STATE_BESTIARY)UiArchiveOpen();
             frame();
+            unsigned hash=2166136261u;
+            for(int q=0;q<renderW*renderH;q+=29)hash=(hash^pixels[q])*16777619u;
+            for(unsigned j=0;j<i;j++)CHECK(hash!=signature[j]);
+            signature[i]=hash;
             dump(UiThemeTier(),lang,sample[i].name);
         }
     }
