@@ -13,6 +13,8 @@
 #include "mimic.h"
 #include "run_stats.h"
 #include "state.h"
+#include "world_api.h"
+#include "economy.h"
 #include <stddef.h>
 
 /* Produce a synthetic *hub* variant without touching the checked-in source.
@@ -1662,6 +1664,56 @@ static void test_scavenger_quiet_history_survives_continue(void) {
     hideStreak=0;
 }
 
+static void test_bank_intensity_preference_is_independent_of_pending_run(void) {
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;SaveTestClearReadOnly();
+    clear_meta();bankGold=bankHistMax=0;bankCarryPct=0;bankRiskPlan=1;
+    LoopQueueStart(START_NORMAL,0);
+    StartFreshTestRun();
+    CHECK(CurrentRunThreatTier()==1 && ThreatTierCommittedPlan()==4 && contractKind==1,
+          "a zero-carry standard run starts at II");
+    SaveGame();
+    CHECK(g_saveState==1 && SaveHasPendingRun(),"persist the old standard run");
+    ResetRunModeFlags();
+
+    currentState=STATE_BANK;LoopBeginBankEdit();
+    CanityKeyDown(VK_DOWN,0);CanityKeyDown(VK_RIGHT,0);CanityKeyDown(VK_RIGHT,0);
+    CHECK(bankRiskPlan==3 && PreviewThreatTier()==3,"unconfirmed next-run preview changes to IV");
+    CanityKeyDown(VK_ESCAPE,0);
+    CHECK(currentState==STATE_MAIN_MENU && bankRiskPlan==1,"Back discards the unconfirmed bank draft");
+
+    currentState=STATE_BANK;LoopBeginBankEdit();
+    CanityKeyDown(VK_DOWN,0);CanityKeyDown(VK_RIGHT,0);CanityKeyDown(VK_RIGHT,0);
+    CanityKeyDown(VK_RETURN,0);
+    CHECK(g_saveState==1 && !g_saveError,"confirm durably saves the new IV preference");
+    CanityKeyDown(VK_ESCAPE,0);
+    CHECK(currentState==STATE_MAIN_MENU && bankRiskPlan==3,"Back preserves the confirmed preference");
+
+    bankRiskPlan=1;ThreatTierRestore(0,0,0);contractKind=0;
+    CHECK(LoadSettings() && bankRiskPlan==3 && PreviewThreatTier()==3,
+          "loading disk restores IV as the next-run preference without deleting the old run");
+    ContinueRun();
+    CHECK(CurrentRunThreatTier()==1 && ThreatTierCommittedPlan()==4 && contractKind==1,
+          "Continue restores the old standard run, not the bank preview");
+
+    /* Stage location and power only; the production frame and keys handle the gate. */
+    breakerOpen=1;posX=exitX;posY=exitY;Update(.02f);
+    CHECK(exitChoiceOpen,"old powered run can choose to advance");
+    RunExitChoiceTick(.3f);CanityKeyDown('1',0);Update(.02f);
+    CHECK(currentLevel==2 && CurrentRunThreatTier()==1 && ThreatTierCommittedPlan()==4 && contractKind==1,
+          "old standard run remains separate from the new preference on F2");
+
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;LoopQueueStart(START_NORMAL,0);StartFreshTestRun();
+    CHECK(currentLevel==1 && CurrentRunThreatTier()==3 && ThreatTierCommittedPlan()==13 && contractKind==3,
+          "new run applies the saved IV selection");
+    SaveGame();
+    CHECK(g_saveState==1 && SaveHasPendingRun(),"persist the new IV run");
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;bankRiskPlan=1;ThreatTierRestore(0,0,0);contractKind=0;
+    CHECK(LoadSettings() && bankRiskPlan==3 && PreviewThreatTier()==3,"IV preference survives disk reload");
+    ContinueRun();
+    CHECK(CurrentRunThreatTier()==3 && ThreatTierCommittedPlan()==13 && contractKind==3,
+          "new run resumes with its IV pressure and contract");
+}
+
 void TestSuite_candidate_save(void);
 void TestSuite_save(void) {
     TestSuite_candidate_save();
@@ -1689,6 +1741,7 @@ void TestSuite_save(void) {
     test_difficulty_multipliers_differ();
     test_difficulty_roundtrips_through_save();
     test_wallet_save();
+    test_bank_intensity_preference_is_independent_of_pending_run();
     test_daily_clear_reward_persists();
     test_role_reward_persists_once();
     test_protected_event_schema_and_retired_story();
