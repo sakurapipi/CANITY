@@ -2,6 +2,7 @@
  * CANITY_DATA_DIR ending in plan20-trial-<mode> (see tools/run_plan20_trials.py).
  * No settings, save files or bank balances from a player are used. */
 #include "game.h"
+#include "achievements.h"
 #include "state.h"
 #include "player_api.h"
 #include "skills.h"
@@ -330,6 +331,14 @@ static int cases(const char *mode){
         int start,paid,bill,rate; P20LedgerState saved; P20ShadowResult shadow;
         CK(Plan20PrototypeEnabled(P20_SEALED)==sealed && Plan20TrialProfile(P20_SEALED)==sealed);
         CK(!Plan20PrototypeEnabled(P20_GHOST_STEP));
+        /* The exact bank identity below isolates the settlement and sealed
+           bill. Prior milestone claims belong to this synthetic profile;
+           regular gameplay continues to check and credit new milestones. */
+        InitAchievements();
+        for(int i=0;i<ACH_COUNT;i++){
+            g_achievements[i].unlocked=1;
+            g_achievements[i].progress=kAchDefs[i].target;
+        }
         currentLevel=1;isEndlessRun=0;contractKind=1;tookDamage=runSpotted=runLightUse=1;
         skillRank[SK_GOLDENESC]=1;carryAtRunStart=bankHistMax=100;bankGold=2000;carryGold=1100;
         EconomyLedgerBegin(2100);CK(SkillExtractMul()==1.5f && ContractExitMul()==1.0f);
@@ -346,6 +355,7 @@ static int cases(const char *mode){
         BankSettleWithBonus(1,17);
         CK(EconomyReceiptGet(&start,&paid,&bill,&rate));
         CK(start==2100 && paid==3100 && bill==(sealed?395:0));
+        CK(!BankSettlementPending());
         CK(bankGold==2000+3100+17+bill && carryGold==0 && carryAtRunStart==0);
         CK(EconomySealClose(1)==0);
         printf("actual A base=%d; shadow B=%d C=%d; fixed ending=%d; sealed=%d; final bank=%d\n",

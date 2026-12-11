@@ -22,6 +22,12 @@ const char *LangTr(const char *en,const char *zh){(void)zh;return en;}
 int PlatExeDir(char*out,int n){if(n)out[0]=0;return 0;}
 static int checks,failed;
 #define ASSERT(x) do{++checks;if(!(x)){fprintf(stderr,"FAIL %d %s\n",__LINE__,#x);++failed;}}while(0)
+/* Exact coin/hundredth oracle, independent of binary floating rounding.
+ * Split large cash into whole hundreds first to keep intermediate values small. */
+static int refund_expected(int cash, int percent){
+    int hundredths=(cash%100)*percent;
+    return (cash/100)*percent+hundredths/100+(hundredths%100>=50);
+}
 static void exercise(int p,int cash,int h,int level,int flags,int contract,int crown,int t,int alive){
     bankGold=2024; bankHistMax=h; carryAtRunStart=p;carryGold=cash;bankStreak=0;
     currentLevel=level;contractKind=contract;skillFactor=crown?1.5f:1.0f;tier=t;
@@ -41,7 +47,7 @@ static void exercise(int p,int cash,int h,int level,int flags,int contract,int c
         ASSERT(o.b<=a+2);
         ASSERT(o.c>=principal);
     }
-    else {ASSERT(a==(int)((double)cash*(ThreatTierRefundPercent(t)/100.0)+.5));ASSERT(o.b==a && o.c==a);}
+    else {ASSERT(a==refund_expected(cash,ThreatTierRefundPercent(t)));ASSERT(o.b==a && o.c==a);}
     ASSERT(o.carriedRatio==r && o.rawProfit==(cash>p?cash-p:0));
     ASSERT(WalletBank()==2024 && WalletRun()==cash && carryAtRunStart==p);
     WalletSettle(alive,reward); ASSERT(WalletBank()==2024+a && WalletRun()==0);
@@ -51,6 +57,10 @@ int main(void){
     for(int a=0;a<3;a++)for(int b=0;b<5;b++)for(int c=0;c<3;c++)for(int q=0;q<4;q++)
     for(int t=0;t<4;t++)for(int f=0;f<2;f++)for(int k=0;k<2;k++)for(int live=0;live<2;live++)
         exercise(ps[a],ws[b],hs[c],f?8:1,f,q,k,t,live);
+    /* Fixed vectors cover exact-half cases which binary float used to misprice. */
+    tier=0;carryGold=90;ASSERT(WalletPreviewSettle(0,0)==32);
+    carryGold=110;ASSERT(WalletPreviewSettle(0,0)==39);
+    carryGold=170;ASSERT(WalletPreviewSettle(0,0)==60);
     P20ShadowInput sample={100,1100,100,3100,1,1,1,1.5f,1};
     P20ShadowResult rr=EconomyPriceShadows(sample);ASSERT(rr.b==2600 && rr.c==1600);
     sample=(P20ShadowInput){0,1000,1000,800,1,1,.8f,1,1};
