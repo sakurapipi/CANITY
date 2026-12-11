@@ -64,6 +64,9 @@ void DrawTextSmallWin(int xWin, int yWin, const char* t, unsigned int color);
 int  DrawTextSmallWidth(const char* t);
 void DrawTextSmallLiteralWin(int x,int y,const char* text,unsigned int color);
 int TextSmallLiteralWidth(const char* text);
+/* Input is translated literal text; bounds/alignment use the same logical box
+ * as the pointer target. Font size is picked from actual framebuffer metrics. */
+void UiFitSettingLine(RECT box,const char* text,unsigned color,int align);
 void UiTrimSmallText(char* text,int width);
 void DrawTextWin(int x, int y, const char* t, unsigned int color);
 void DrawTextCenterWin(int cx, int y, const char* t, unsigned int color);

@@ -264,6 +264,26 @@ int TextWidthRaw(const char* t) {
     return (int)strlen(t) * FONT_W;
 }
 
+void UiFitSettingLine(RECT box,const char* text,unsigned color,int align) {
+    if (!text || winW<=0 || winH<=0 || renderW<=0 || renderH<=0) return;
+    const int x0=(int)((int64_t)box.left*renderW/winW);
+    const int x1=(int)((int64_t)box.right*renderW/winW);
+    const int y0=(int)((int64_t)box.top*renderH/winH);
+    const int y1=(int)((int64_t)box.bottom*renderH/winH);
+    const int bw=TextBaseWidth(text);
+    if (bw<=0 || x1<=x0 || y1<=y0) return;
+    int scale=TextScale();
+    while (scale>1 && (bw*scale>x1-x0 || FONT_H*scale>y1-y0)) --scale;
+    const int w=bw*scale,h=FONT_H*scale;
+    /* Supported settings and modal labels fit at least the native 1x font. */
+    if (w>x1-x0 || h>y1-y0) return;
+    const int px=align<0?x0:align>0?x1-w:x0+(x1-x0-w)/2;
+    const int py=y0+(y1-y0-h)/2;
+    UiTrack(px*winW/renderW,py*winH/renderH,(w*winW+renderW-1)/renderW,
+            (h*winH+renderH-1)/renderH,text);
+    DrawUiTextRaw(px,py,text,color,scale);
+}
+
 int TextSmallLiteralWidth(const char* text) { return TextBaseWidth(text)+2; }
 void DrawTextSmallLiteralWin(int x,int y,const char* text,unsigned int color) {
     if(!text || winW<=0 || winH<=0)return;

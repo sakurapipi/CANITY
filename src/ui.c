@@ -496,7 +496,8 @@ MenuGeo GetPopupGeo(void) {
 #ifndef CANITY_WEB
     if(it->value==&resIndex)title=Tr("Render Resolution","渲染分辨率");
 #endif
-    MenuGeo g=MakeGeo(title,it->count,UIS(42),UIS(26),UIS(460),UIS(34),-1);
+    const int titleH=UIS(34)+(it->value==&pitchLookEnabled?TextHeightWin()+UIS(6):0);
+    MenuGeo g=MakeGeo(title,it->count,UIS(42),UIS(26),UIS(460),titleH,-1);
     if(popupSelection>=g.maxVisibleRows && g.maxVisibleRows>0)
         g.scrollOffset=popupSelection-g.maxVisibleRows+1;
     return g;
@@ -1066,7 +1067,12 @@ void DrawPopupText(void) {
     if (currentState != STATE_SETTINGS || !settingsPopupOpen) return;
     MenuGeo p = GetPopupGeo();
     const SettingItem* it = &settings[popupItem];
-    DrawTitleWin(Transl(p.title), p.titleY, 0x00E65A5Au);
+    RECT title={p.panel.left+UIS(10),p.titleY,p.panel.right-UIS(10),p.titleY+TextHeightWin()};
+    UiFitSettingLine(title,Transl(p.title),0x00E65A5Au,0);
+    if(it->value==&pitchLookEnabled) {
+        RECT hint={title.left,title.bottom+UIS(4),title.right,p.firstY-UIS(4)};
+        UiFitSettingLine(hint,Tr("Visual artifacts possible","可能出现画面异常"),UI_WARN,0);
+    }
 
     if (it->kind == SET_SLIDER) {
         char val[32];
@@ -1100,7 +1106,9 @@ void DrawPopupText(void) {
     } else {
         for (int i=p.scrollOffset;i<p.count && i<p.scrollOffset+p.maxVisibleRows;i++) {
             unsigned int c = (i == popupSelection) ? 0x00A0FFA0u : 0x00A0A0A0u;
-            DrawTextInRow(Transl(settings[popupItem].options[i]), RowRect(p, i), c);
+            RECT r=RowRect(p,i);
+            r.left+=UIS(6); r.right-=UIS(6);
+            UiFitSettingLine(r,Transl(it->options[i]),c,0);
         }
     }
 }

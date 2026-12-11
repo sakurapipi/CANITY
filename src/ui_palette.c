@@ -116,14 +116,38 @@ void UiDreamFrame(void) {
     for (int side = 0; side < 2; side++) {
         int cx = side ? winW - pad - w : pad + w, cy = winH / 3 + side * winH / 5 + drift;
         float alpha = live ? .12f + stress * .24f : .15f;
-        for (int y = -h; y <= h; y++) {
-            int half = (int)(w * (1.0f - fabsf((float)y) / fmaxf(1, h)));
-            BlendRectWin(cx - half, cy + y, cx + half + 1, cy + y + 1, 0xDAD8CC, alpha);
-            if (abs(y) < h / 2) {
-                int iris = h / 2 - abs(y) / 2;
-                BlendRectWin(cx - iris + 2, cy + y, cx + iris + 2, cy + y + 1, 0x181A22,
-                             alpha + .15f);
-                BlendRectWin(cx - 1, cy + y, cx + 2, cy + y + 1, 0x900F1B, alpha);
+        /* The existing dream collage outside play is intentionally unchanged.
+         * In play only two tiny patches animate; no RNG or mutable clock. */
+        int lid=h,gaze=2,irisRadius=h/2;
+        unsigned paper=0xDAD8CC,ink=0x181A22;
+        if(live) {
+            const double now=g_timeSec;
+            const float inward=side?-1.f:1.f;
+            const float shift=(float)sin(now*.70 + side*.85);
+            gaze=(int)(inward*w*.08f + shift*w*(.09f+.09f*stress));
+            /* One gentle, staggered blink per 5.8s, always leaving a slit.
+             * Rise/fall have zero slope at their ends; no brightness pulse. */
+            const double phase=fmod(now+(side?.71:0),5.8);
+            float shut=1.f-fminf(1.f,(float)fabs(phase-3.0)/.39f);
+            shut=shut*shut*(3.f-2.f*shut);
+            lid=(int)(h*(1.f-.84f*shut)+.5f);
+            if(lid<1)lid=1;
+            irisRadius=(int)(h*(.50f+.13f*stress));
+            int shade=(int)(32.f*stress);
+            paper=(unsigned)((218-shade)<<16|(216-shade)<<8|(204-shade));
+        }
+        for (int y = -lid; y <= lid; y++) {
+            int half = (int)(w * (1.0f - fabsf((float)y) / (float)lid));
+            BlendRectWin(cx - half, cy + y, cx + half + 1, cy + y + 1, paper, alpha);
+            if (abs(y) < (live?(lid+1)/2:h/2)) {
+                int iris = irisRadius - abs(y) / 2;
+                int lo=cx+gaze-iris,hi=cx+gaze+iris;
+                /* Clip the entire iris to the eyelid's painted scanline. */
+                if(lo<cx-half)lo=cx-half;
+                if(hi>cx+half+1)hi=cx+half+1;
+                BlendRectWin(lo, cy + y, hi, cy + y + 1, ink,alpha + .15f);
+                int pupil=live?cx+gaze:cx;
+                BlendRectWin(pupil-1,cy+y,pupil+2,cy+y+1,0x900F1B,alpha);
             }
         }
         for (int i = 0; i < 7; i++) {

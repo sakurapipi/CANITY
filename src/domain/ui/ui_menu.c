@@ -1057,13 +1057,16 @@ static void DrawGenericMenuRows(MenuGeo g, int sel, int popupOpen, const int* id
            36px，装不下两行 24px 的文字，标签会压到相邻行 —— 显示不全。 */
         if (it && IsKeyBindItem(it)) {
             RECT row = RowRect(g, i);
-            int th = TextHeightWin();
-            int y = row.top + ((row.bottom - row.top) - th) / 2;
-            DrawTextWin(row.left + UIS(8), y, Transl(it->name), c);
             const char *valStr = BindActionOfItem(it) == rebindingAct
                 ? "..." : Transl(VkName(*it->value));
-            int tw = TextWidthWin(valStr);
-            DrawTextWin(row.right - UIS(8) - tw, y, valStr, 0x0070B0D0u);
+            row.left+=UIS(8); row.right-=UIS(8);
+            RECT name=row,value=row;
+            int reserved=(TextWidthWin(valStr)*winW+renderW-1)/renderW;
+            if(reserved>(row.right-row.left)/2)reserved=(row.right-row.left)/2;
+            value.left=row.right-reserved;
+            name.right=value.left-UIS(6);
+            UiFitSettingLine(name,Transl(it->name),c,-1);
+            UiFitSettingLine(value,valStr,0x0070B0D0u,1);
             continue;
         }
 
@@ -1124,6 +1127,16 @@ static void DrawGenericMenuRows(MenuGeo g, int sel, int popupOpen, const int* id
             char text[256]; snprintf(text,sizeof(text),"%s",MenuLabel(i));
             ClampRowText(text,row.right-row.left-UIS(8));
             DrawTextInRowLeft(text,row,c);
+        } else if(currentState==STATE_SETTINGS) {
+            RECT row=RowRect(g,i);
+            row.left+=UIS(6); row.right-=UIS(6);
+            if (it && it->value==&pitchLookEnabled) {
+                /* The warning remains in the accessible label, and is shown
+                 * without abbreviation in the modal BEFORE the user commits. */
+                char line[104];
+                snprintf(line,sizeof line,"%s: %s",Transl(it->name),Transl(it->options[*it->value?1:0]));
+                UiFitSettingLine(row,line,c,0);
+            } else UiFitSettingLine(row,Transl(MenuLabel(i)),c,0);
         } else if(currentState==STATE_SKILL_PICK && pickMode!=1 && skillPickOptions[i]==IR_ARMOR) {
             DrawThickHideRow(MenuLabel(i),RowRect(g,i),c);
         } else DrawTextInRow(MenuLabel(i), RowRect(g, i), c);

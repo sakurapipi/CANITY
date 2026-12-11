@@ -15,6 +15,7 @@
 #include "calibration.h"
 #include "tactical_tools.h"
 #include "ui.h"
+#include "ui_theme.h"
 #include "ui_menu.h"
 #include "wrench.h"
 #include <stdio.h>
@@ -358,6 +359,104 @@ static void campaign_header_contract(void){
     InitPixels();SyncWindowSize();
 }
 
+
+/* Inspect the actual bitmap glyphs painted by the menu, not strlen/estimated
+ * widths. A throwaway native framebuffer also exercises pointer geometry. */
+void DrawPopupPanel(void);
+void DrawPopupText(void);
+static RECT ink_bounds(unsigned ink, int y0, int y1) {
+    RECT b={renderW,renderH,-1,-1};
+    if(y0<0)y0=0;
+    if(y1>renderH)y1=renderH;
+    for(int y=y0;y<y1;y++)for(int x=0;x<renderW;x++)
+        if(pixels[(size_t)y*renderW+x]==ink){
+            if(x<b.left)b.left=x;
+            if(x>b.right)b.right=x;
+            if(y<b.top)b.top=y;
+            if(y>b.bottom)b.bottom=y;
+        }
+    return b;
+}
+static int ink_inside(RECT ink,RECT box){
+    return ink.right>=ink.left && ink.left>=box.left && ink.right<box.right &&
+           ink.top>=box.top && ink.bottom<box.bottom;
+}
+static void settings_ink_contract(void){
+    const int sizes[][2]={{640,360},{800,600},{1920,1080},{2560,1440}};
+    const int pages[]={SETPAGE_DISPLAY,SETPAGE_GAME,SETPAGE_ACT};
+    const int oldBudget=pixelBudget; pixelBudget=2560*1440;
+    currentState=STATE_SETTINGS;renderScaleIndex=0;resIndex=RES_AUTO;
+    for(size_t n=0;n<sizeof sizes/sizeof sizes[0];n++){
+        testWidth=sizes[n][0];testHeight=sizes[n][1];InitPixels();SyncWindowSize();
+        VERIFY(renderW==testWidth && renderH==testHeight);
+        for(int lang=LANG_EN;lang<=LANG_ZH;lang++){
+            g_lang=lang;
+            for(size_t j=0;j<sizeof pages/sizeof pages[0];j++){
+                settingsPage=pages[j];settingsPopupOpen=0;
+                int ids[SETTING_COUNT],count=PageItems(ids);
+                for(int i=0;i<count;i++){
+                    settingsSelection=i;menuScrollOffsets[STATE_SETTINGS]=i;
+                    MenuGeo g=GetMenuGeo();RECT box=RowRect(g,i);
+                    memset(pixels,0,(size_t)renderW*renderH*sizeof(*pixels));
+                    UiDrawMenuPages();
+                    RECT ink=ink_bounds(0x008CFF8C,box.top-4,box.bottom+4);
+                    VERIFY(ink_inside(ink,box));
+                    VERIFY(MenuPointerRowAt(g,(box.left+box.right)/2,(box.top+box.bottom)/2)==i);
+                    VERIFY(MenuPointerRowAt(g,box.right,(box.top+box.bottom)/2)==-1);
+                    if(settings[ids[i]].value==&pitchLookEnabled){
+                        const char* warning=Tr("Visual artifacts possible","可能出现画面异常");
+                        VERIFY(strstr(UiMenuAccessibleLabel(i),warning)!=NULL);
+                        printf("Pitch %s %dx%d: ink [%ld,%ld] inside row [%ld,%ld)\n",
+                               lang==LANG_EN?"EN":"ZH",renderW,renderH,ink.left,ink.right,box.left,box.right);
+                        settingsPopupOpen=1;popupItem=ids[i];
+                        for(int v=0;v<2;v++){
+                            popupSelection=v;MenuGeo m=GetPopupGeo();RECT r=RowRect(m,v);
+                            memset(pixels,0,(size_t)renderW*renderH*sizeof(*pixels));
+                            DrawPopupPanel();DrawPopupText();
+                            RECT warningInk=ink_bounds(UI_WARN,m.panel.top,m.firstY);
+                            VERIFY(ink_inside(warningInk,m.panel) && warningInk.bottom<m.firstY);
+                            VERIFY(ink_inside(ink_bounds(0x00A0FFA0,r.top-2,r.bottom+2),r));
+                            VERIFY(MenuPointerRowAt(m,(r.left+r.right)/2,(r.top+r.bottom)/2)==v);
+                        }
+                        settingsPopupOpen=0;
+                    }
+                }
+            }
+        }
+    }
+    pixelBudget=oldBudget;g_lang=LANG_EN;
+}
+static int sample_eye(double t,int side,unsigned* hash){
+    g_timeSec=t;
+    memset(pixels,0,(size_t)renderW*renderH*sizeof(*pixels));UiDreamFrame();
+    int w=UIS(45),h=UIS(19),pad=UIS(9);
+    if(w>winW/10)w=winW/10;
+    if(h>winH/16)h=winH/16;
+    int cx=side?winW-pad-w:pad+w,cy=winH/3+side*winH/5+(int)(sinf((float)t*.34f)*UIS(3));
+    int count=0;*hash=2166136261u;
+    /* Exclude the static edge registration marks from the measurement. */
+    for(int y=cy-h;y<=cy+h;y++)for(int x=cx-w+w/3;x<=cx+w-w/3;x++){
+        unsigned pix=pixels[(size_t)y*renderW+x];*hash=(*hash^pix)*16777619u;count+=pix!=0;
+    }
+    return count;
+}
+static void eyes_contract(void){
+    unsigned h0,h1,h2;
+    resIndex=0;testWidth=800;testHeight=600;InitPixels();SyncWindowSize();
+    currentState=STATE_PLAYING;vignetteOn=1;sanity=.621f*SanityMax();
+    VERIFY(sample_eye(0,0,&h0)==0);
+    sanity=.61f*SanityMax();VERIFY(sample_eye(0,0,&h0)>0);
+    sanity=.2f*SanityMax();int opened=sample_eye(0,0,&h0);
+    int gaze=sample_eye(1.4,0,&h1);
+    VERIFY(opened>0 && gaze==opened && h0!=h1);
+    VERIFY(sample_eye(0,0,&h2)==opened && h0==h2);
+    int blinkL=sample_eye(3.0,0,&h1),other=sample_eye(3.0,1,&h2);
+    int blinkR=sample_eye(2.29,1,&h1);
+    VERIFY(blinkL>0 && blinkL<opened/2 && blinkR>0 && blinkR<opened/2 && other>opened/2);
+    vignetteOn=0;VERIFY(sample_eye(0,1,&h1)==0);
+    currentState=STATE_PAUSED;vignetteOn=1;VERIFY(sample_eye(0,1,&h1)==0);
+    printf("Eye centre pixels: open=%d left blink=%d right blink=%d other eye=%d\n",opened,blinkL,blinkR,other);
+}
 int main(void){
     g_lang=LANG_EN;
     InitPixels();SyncWindowSize();
@@ -384,6 +483,8 @@ int main(void){
     details_contract();
     display_contract();
     campaign_header_contract();
+    settings_ink_contract();
+    eyes_contract();
     printf("Windows native UI regression: %d/%d pass\n",assertions-failures,assertions);
     return failures?1:0;
 }
