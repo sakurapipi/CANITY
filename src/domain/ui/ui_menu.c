@@ -1551,6 +1551,21 @@ void BankSliderRect(int slider,RECT* rect) {
     int top=winH*34/100+slider*(winH*24/100);
     *rect=(RECT){UIS(35),top,winW*55/100,top+UIS(18)};
 }
+/* The four colored plans are controls. The painter and both input backends
+ * must agree about their logical bounds, including the gaps between cards. */
+void BankTierRect(int tier,RECT* rect) {
+    int pad=UIS(35),w=(winW-2*pad)/4,y=winH*81/100,h=UIS(23);
+    int textH=FONT_H*winH/(renderH>0?renderH:1);
+    if(h<textH+UIS(4))h=textH+UIS(4);
+    *rect=(RECT){pad+tier*w,y,pad+(tier+1)*w-UIS(5),y+h};
+}
+int BankTierAt(int x,int y) {
+    for(int tier=0;tier<4;tier++) {
+        RECT r;BankTierRect(tier,&r);
+        if(x>=r.left && x<r.right && y>=r.top && y<r.bottom)return tier;
+    }
+    return -1;
+}
 int BankSliderAt(int x,int y) {
     for(int slider=0;slider<2;slider++) { RECT r;
         BankSliderRect(slider,&r);
@@ -1626,9 +1641,9 @@ static void BankSliderHelp(int slider,RECT r,int endY) {
 }
 static void DrawBankPage(void) {
     BlendRectWin(0,0,winW,winH,UI_BG_PANEL,1);
-    RECT back;BankBackRect(&back);UiRow(back.left,back.top,back.right,back.bottom,UI_ROW_NORMAL,1);
-    DrawTextSmallLiteralWin(back.left+UIS(15),back.top+UIS(12),Tr("BACK","返回"),UI_ACCENT);
     const int changed=LoopBankEditDirty();
+    RECT back;BankBackRect(&back);UiRow(back.left,back.top,back.right,back.bottom,UI_ROW_NORMAL,1);
+    DrawTextInRow(changed?Tr("CANCEL","取消"):Tr("BACK","返回"),back,UI_ACCENT);
     RECT save;BankSaveRect(&save);
     UiRow(save.left,save.top,save.right,save.bottom,changed?UI_ROW_SEL:UI_ROW_NORMAL,1);
     DrawTextInRow(Tr("SAVE & BACK","保存并返回"),save,changed?UI_ACCENT:UI_INK_DIM);
@@ -1668,18 +1683,20 @@ static void DrawBankPage(void) {
     BankFact(x,y,w,rowH,Tr("ON DEATH AT THIS TIER","本档阵亡返还"),text,UI_INK);
     /* All four plans remain selectable without a minimum bank balance. */
     static const char* tierNames[4] = {"I  / BLUE", "II / VIOLET", "III / AMBER", "IV / BLOOD"};
-    int chipW=(winW-pad*2)/4,chipY=winH*81/100;
-    int chipH=UIS(23),smallH=FONT_H*winH/(renderH>0?renderH:1);
-    if(chipH<smallH+UIS(4))chipH=smallH+UIS(4);
+    int smallH=FONT_H*winH/(renderH>0?renderH:1);
+    RECT chip;
     for(int stage=0;stage<4;stage++) {
-        int chipX=pad+stage*chipW,right=chipX+chipW-UIS(5);
-        BlendRectWin(chipX,chipY,right,chipY+chipH,UI_BG_ROW,1);
-        FrameRectWin(chipX,chipY,right,chipY+chipH,ThreatTierColor(stage),stage==PreviewThreatTier()?2:1,1);
-        BankSmallLine(chipX+UIS(6),chipY+(chipH-smallH)/2,right-chipX-UIS(12),tierNames[stage],ThreatTierColor(stage));
+        BankTierRect(stage,&chip);
+        int selected=stage==bankRiskPlan;
+        BlendRectWin(chip.left,chip.top,chip.right,chip.bottom,selected?UI_BG_SEL:UI_BG_ROW,1);
+        FrameRectWin(chip.left,chip.top,chip.right,chip.bottom,ThreatTierColor(stage),1,selected?2:1);
+        char label[32];
+        snprintf(label,sizeof label,"%s%s",selected?"> ":"",tierNames[stage]);
+        BankSmallLine(chip.left+UIS(6),(chip.top+chip.bottom-smallH)/2,chip.right-chip.left-UIS(12),label,ThreatTierColor(stage));
     }
-    const int footer=chipY+chipH+UIS(8);
+    const int footer=chip.bottom+UIS(8);
     BankSmallLine(pad,footer,winW-pad*2,changed
-        ? Tr("Unsaved: Save or Enter. Back discards.","未保存：点保存或回车确认。返回会取消。")
+        ? Tr("Save & Back applies. Cancel or Esc discards.","保存并返回以应用。取消或 Esc 放弃更改。")
         : Tr("Applies to a new run. Continue keeps its tier.","只影响新局。继续游戏保留原档位。"),changed?UI_WARN:UI_INK_DIM);
     if(footer+2*smallH+UIS(4)<=winH)
         BankSmallLine(pad,footer+smallH+UIS(4),winW-pad*2,

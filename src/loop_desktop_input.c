@@ -656,6 +656,14 @@ void CanityMouseClick(int mx, int my) {
             if(!LoopBankEditDirty())CanityMenuAction();
             return;
         }
+        int tier=BankTierAt(mx,my);
+        if(tier>=0) {
+            CanityMouseRelease();
+            bankSelectedSlider=1;
+            bankRiskPlan=tier;
+            uiDirty=1;
+            return;
+        }
         int slider=BankSliderAt(mx,my);
         if(slider>=0) { bankSelectedSlider=slider;bankPointerSlider=slider;BankSetSliderFromPointer(slider,mx); }
         return;

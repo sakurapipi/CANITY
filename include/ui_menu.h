@@ -85,6 +85,8 @@ void SafehouseCardRect(int row,RECT* rect);
 int SafehouseCardAt(int x,int y);
 void BankSliderRect(int slider,RECT* rect);
 int BankSliderAt(int x,int y);
+void BankTierRect(int tier,RECT* rect);
+int BankTierAt(int x,int y);
 void BankSetSliderFromPointer(int slider,int x);
 void BankAdjustSlider(int slider,int delta);
 void BankBackRect(RECT* rect);

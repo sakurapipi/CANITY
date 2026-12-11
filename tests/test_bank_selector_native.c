@@ -6,6 +6,7 @@
 #include "present_api.h"
 #include "ui_menu.h"
 #include "ui_archive.h"
+#include "ui_theme.h"
 #include "state.h"
 #include "threat_tier.h"
 #include "economy.h"
@@ -38,6 +39,63 @@ static void draft(int plan){
 static void saved_is(int expected){
     int carry,risk;LoopBankSavedPreferences(&carry,&risk);
     C(carry==0 && risk==expected);
+}
+static void key(int vk){CanityKeyDown(vk,0);CanityKeyUp(vk);}
+static void tap_rect(RECT r,int pointer){
+    int x=(r.left+r.right)/2,y=(r.top+r.bottom)/2;
+    if(pointer){CanityPointerDown(x,y);CanityPointerUp(x,y);}
+    else {
+        WindowProc(NULL,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,y));
+        WindowProc(NULL,WM_LBUTTONUP,0,MAKELPARAM(x,y));
+    }
+}
+static unsigned menu_color(void){
+    UiLayoutBegin();UiDrawMenuPages();
+    return pixels[renderW/2]&0xffffffu;
+}
+static void chip_paths(void){
+    /* Resume an already running IV Classic afterwards: editing an outside
+     * contract must change both the actual menu paint and next start, not this run. */
+    CanityMenuAction();C(currentState==STATE_PAUSED);
+    menuSelection=2;key(VK_RETURN);
+    C(currentState==STATE_MAIN_MENU && hasSave && SaveHasPendingRun());
+    RECT save;BankSaveRect(&save);
+    for(int backend=0;backend<2;backend++)for(int stage=0;stage<4;stage++){
+        enter_bank();
+        RECT chip;BankTierRect(stage,&chip);
+        int y=(chip.top+chip.bottom)/2;
+        C(BankTierAt(chip.left,y)==stage && BankTierAt(chip.right,y)==-1);
+        tap_rect(chip,backend);
+        C(bankRiskPlan==stage && BankSelectedControl()==1 && PreviewThreatTier()==stage);
+        tap_rect(save,backend);
+        C(currentState==STATE_MAIN_MENU && g_saveState==1 && menu_color()==ThreatTierColor(stage));
+    }
+    enter_bank();
+    RECT chip;BankTierRect(0,&chip);tap_rect(chip,0);
+    key(VK_RIGHT);C(bankRiskPlan==1 && bankCarryPct==0);
+    key(VK_ESCAPE);C(currentState==STATE_MAIN_MENU && bankRiskPlan==3);
+    enter_bank();tap_rect(chip,1);back();C(bankRiskPlan==3);
+
+    /* A high-gold start may be above the choice; never draw its chip as selected. */
+    int oldGold=bankGold,oldCarry=bankCarryPct;
+    bankGold=5750;bankCarryPct=BANK_CARRY_STEPS-1;
+    enter_bank();tap_rect(chip,0);
+    C(bankRiskPlan==0 && PreviewThreatTier()>0);
+    UiLayoutBegin();UiDrawMenuPages();
+    for(int stage=0;stage<4;stage++){
+        BankTierRect(stage,&chip);
+        int x=(chip.right-8)*renderW/winW,y=((chip.top+chip.bottom)/2)*renderH/winH;
+        C((pixels[y*renderW+x]&0xffffffu)==(stage==0?UI_BG_SEL:UI_BG_ROW));
+    }
+    back();bankGold=oldGold;bankCarryPct=oldCarry;
+    enter_bank();BankTierRect(0,&chip);tap_rect(chip,1);tap_rect(save,1);
+    bankRiskPlan=1;C(LoadSettings() && bankRiskPlan==0 && menu_color()==ThreatTierColor(0));
+    menuSelection=0;C(MainMenuResolve()==MENU_CONTINUE);key(VK_RETURN);
+    C(currentState==STATE_PLAYING && CurrentRunThreatTier()==3 && contractKind==3);
+    CanityMenuAction();menuSelection=2;key(VK_RETURN);
+    menuSelection=2;C(MainMenuResolve()==MENU_CLASSIC);key(VK_RETURN);
+    C(LoopRunReplacementPending());key(VK_RIGHT);key(VK_RETURN);
+    C(currentState==STATE_PLAYING && CurrentRunThreatTier()==0 && contractKind==0);
 }
 int main(void){
     if(!getenv("CANITY_DATA_DIR"))return 2;
@@ -73,6 +131,7 @@ int main(void){
     CanityKeyDown(VK_RETURN,0);CanityKeyUp(VK_RETURN);
     C(currentState==STATE_PLAYING && currentLevel==1 && !dailyMode);
     C(CurrentRunThreatTier()==3 && ThreatTierCommittedPlan()>=13 && contractKind==3);
+    chip_paths();
     printf("Outside risk selector: %d/%d passed\n",checks-failures,checks);
     return failures?1:0;
 }
