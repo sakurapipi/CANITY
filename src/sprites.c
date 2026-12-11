@@ -27,8 +27,70 @@ int SpriteBakeEvolutionTier(void){return evolutionBakeTier;}
 Sprite* SpriteBakeTarget(int id) { return &g_sprites[id]; }
 int SpriteBakeIndex(const Sprite* sprite) { return (int)(sprite - g_sprites); }
 
+/* Rest and strike are the same tool: one three-plane forging, blued bevel
+ * and copper-dark grip. All relief is baked, never evaluated during a swing. */
+static void WrenchGripRelief(float x,float y,float dx,float dy,float vx,float vy) {
+    float bar[]={x+dx*.04f-vx*5,y+dy*.04f-vy*5,
+                 x+dx*.09f+vx*4,y+dy*.09f+vy*4,
+                 x+dx*.87f+vx*3,y+dy*.87f+vy*3,
+                 x+dx*.93f-vx*4,y+dy*.93f-vy*4};
+    cvPolyGrad(bar,4,0x83644C,0x352820,.85f);
+    cvLine(x+dx*.10f+vx*8,y+dy*.10f+vy*8,
+           x+dx*.81f+vx*8,y+dy*.81f+vy*8,1.8f,0xBC9573,.73f);
+    cvLine(x+dx*.15f-vx*4,y+dy*.15f-vy*4,
+           x+dx*.78f-vx*4,y+dy*.78f-vy*4,1.3f,0x211D1A,.8f);
+}
+static void WrenchHeadRelief(float x,float y,float k) {
+    float lip[]={x-25*k,y-41*k,x+29*k,y-36*k,x+34*k,y-25*k,
+                 x+16*k,y-30*k,x-24*k,y-34*k};
+    float face[]={x-20*k,y-32*k,x+18*k,y-28*k,x+28*k,y-12*k,
+                  x+21*k,y+15*k,x-19*k,y+21*k,x-8*k,y-1*k};
+    float cheek[]={x+29*k,y-35*k,x+41*k,y-13*k,x+27*k,y+19*k,
+                   x-20*k,y+23*k,x+19*k,y+14*k,x+28*k,y-11*k};
+    cvPolyGrad(face,6,0xC8C2AB,0x7D7867,.92f);
+    cvPolyGrad(cheek,6,0x76878A,0x303C40,.94f);
+    cvPolyGrad(lip,5,0xE0D6B8,0x958E7D,.94f);
+    cvLine(x-20*k,y-38*k,x+29*k,y-33*k,1.1f*k,0xFAE5BF,.85f);
+    cvLine(x+38*k,y-14*k,x+26*k,y+16*k,1.35f*k,0xCBD1C0,.82f);
+}
+static void WrenchPinRelief(float x,float y) {
+    cvEllipse(x-1,y-1,7.2f,7.2f,0xC5B8A0,.88f);
+    cvEllipse(x+.5f,y+.8f,5.2f,5.2f,0x615F56,1);
+    cvLine(x-2,y+3,x+3,y-2,2.6f,0x2C302F,1);
+    cvLine(x-3,y+2,x+2,y-3,1,0xDBD0B6,.82f);
+}
+/* Clearing at the current supersample size keeps the real hollow jaw. */
+static void WrenchEraseJaw(SpriteBakeCanvasState* canvas,const float* jaw) {
+    int sz=canvas->scale, w=CANVAS_W*sz,h=CANVAS_H*sz;
+    float minX=jaw[0],minY=jaw[1],maxX=jaw[0],maxY=jaw[1];
+    for (int i=1;i<4;i++) {
+        if(jaw[i*2]<minX)minX=jaw[i*2];
+        if(jaw[i*2]>maxX)maxX=jaw[i*2];
+        if(jaw[i*2+1]<minY)minY=jaw[i*2+1];
+        if(jaw[i*2+1]>maxY)maxY=jaw[i*2+1];
+    }
+    int x0=(int)minX*sz,x1=((int)maxX+1)*sz;
+    int y0=(int)minY*sz,y1=((int)maxY+1)*sz;
+    for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++){
+        if(x<0||y<0||x>=w||y>=h)continue;
+        float fx=(x+.5f)/sz,fy=(y+.5f)/sz;
+        int in=0;
+        for(int i=0;i<4;i++){
+            int j=(i+1)%4;
+            float ay=jaw[i*2+1],by=jaw[j*2+1];
+            if ((ay<=fy && by>fy)||(by<=fy && ay>fy)) {
+                float edge=jaw[i*2]+((fy-ay)/(by-ay))*(jaw[j*2]-jaw[i*2]);
+                if(fx<edge)in^=1;
+            }
+        }
+        if(in)canvas->pixels[(size_t)y*w+x]=0;
+    }
+}
+
 static void BakeWrenchStrike(void) {
     SpriteBakeCanvasState* canvas=SpriteBakeCanvas();
+    int previousScale=canvas->scale;
+    canvas->scale=2;
     cvClear();
     float c = CANVAS_W * 0.5f;   /* 128 */
 
@@ -55,6 +117,7 @@ static void BakeWrenchStrike(void) {
     cvLine(ax0, ay0, ax1, ay1, 30, 0x004C443Au, 1.0f);
     cvLine(ax0 + vx * 6, ay0 + vy * 6, ax1 + vx * 6, ay1 + vy * 6, 8, 0x00766C5Eu, 1.0f);
     cvLine(ax0 - vx * 7, ay0 - vy * 7, ax1 - vx * 7, ay1 - vy * 7, 6, 0x00221C16u, 1.0f);
+    WrenchGripRelief(ax0,ay0,dx,dy,vx,vy);
 
     /* 缠带：三道，比待机更紧（间距更小） */
     for (int i = 0; i < 3; i++) {
@@ -87,6 +150,7 @@ static void BakeWrenchStrike(void) {
     }
     cvPoly(outline, 10, 0x00080A0Eu, 1.0f);
     cvPolyGrad(head, 10, 0x00C4BCACu, 0x005E564Au, 1.0f);
+    WrenchHeadRelief(hx,hy,k);
 
     /* 钳口：张开更大（V 形），开向左侧；比待机款明显 */
     {
@@ -96,24 +160,7 @@ static void BakeWrenchStrike(void) {
             hx - 14 * k, hy + 16 * k,     /* 下颚根 */
             hx - 44 * k, hy + 24 * k      /* 下颚尖 */
         };
-        int y0 = (int)(hy - 40 * k), y1 = (int)(hy + 30 * k);
-        for (int y = y0; y <= y1; y++) {
-            if (y < 0 || y >= CANVAS_H) continue;
-            for (int x = (int)(hx - 54 * k); x <= (int)hx; x++) {
-                if (x < 0 || x >= CANVAS_W) continue;
-                float fx = (float)x + 0.5f, fy = (float)y + 0.5f;
-                int inside = 0;
-                for (int i = 0; i < 4; i++) {
-                    int j = (i + 1) % 4;
-                    float ay = mouth[i * 2 + 1], by = mouth[j * 2 + 1];
-                    if ((ay <= fy && by > fy) || (by <= fy && ay > fy)) {
-                        float t2 = (fy - ay) / (by - ay);
-                        if (fx < mouth[i * 2] + t2 * (mouth[j * 2] - mouth[i * 2])) inside ^= 1;
-                    }
-                }
-                if (inside) canvas->pixels[(size_t)y * CANVAS_W + x] = 0;
-            }
-        }
+        WrenchEraseJaw(canvas,mouth);
     }
 
     /* 齿：沿开口边缘，上下各三颗（出招时咬合） */
@@ -132,7 +179,7 @@ static void BakeWrenchStrike(void) {
         float nx = hx + 26 * k, ny = hy + 2 * k;
         cvEllipse(nx, ny, 12.0f, 12.0f, 0x00080A0Eu, 1.0f);
         cvEllipse(nx, ny, 9.0f, 9.0f, 0x0094897Au, 1.0f);
-        cvEllipse(nx - 2, ny - 2, 3.4f, 3.4f, 0x00302A22u, 1.0f);
+        WrenchPinRelief(nx,ny);
     }
 
     /* 摇柄（同位置） */
@@ -150,10 +197,13 @@ static void BakeWrenchStrike(void) {
     cvLine(hx - 52 * k, hy + 22 * k, hx - 70 * k, hy + 30 * k, 3, 0x00FFEAB4u, 0.55f);
 
     cvFinish(&g_sprites[SPR_WRENCH_STRIKE]);
+    canvas->scale=previousScale;
 }
 
 static void BakeWrench(void) {
     SpriteBakeCanvasState* canvas=SpriteBakeCanvas();
+    int previousScale=canvas->scale;
+    canvas->scale=2;
     cvClear();
     float c = CANVAS_W * 0.5f;
 
@@ -172,6 +222,7 @@ static void BakeWrench(void) {
     cvLine(ax0 + vx * 6, ay0 + vy * 6, ax1 + vx * 6, ay1 + vy * 6, 8, 0x006E6456u, 1.0f);
     /* 阴影面 */
     cvLine(ax0 - vx * 7, ay0 - vy * 7, ax1 - vx * 7, ay1 - vy * 7, 6, 0x00241E18u, 1.0f);
+    WrenchGripRelief(ax0,ay0,dx,dy,vx,vy);
 
     /* 缠带：四道，垂直轴向 */
     for (int i = 0; i < 4; i++) {
@@ -205,6 +256,7 @@ static void BakeWrench(void) {
     }
     cvPoly(outline, 10, 0x00080A0Eu, 1.0f);
     cvPolyGrad(head, 10, 0x00B4AC9Cu, 0x005A5348u, 1.0f);
+    WrenchHeadRelief(hx,hy,1);
 
     /* 开口：把嘴巴挖成背景色（用画布擦除） */
     {
@@ -215,25 +267,7 @@ static void BakeWrench(void) {
             hx - 38, hy + 8
         };
         /* 用 alpha 擦出开口：直接写 0 */
-        int y0 = (int)hy - 34, y1 = (int)hy + 14;
-        for (int y = y0; y <= y1; y++) {
-            if (y < 0 || y >= CANVAS_H) continue;
-            for (int x = (int)hx - 44; x <= (int)hx; x++) {
-                if (x < 0 || x >= CANVAS_W) continue;
-                float fx = (float)x + 0.5f, fy = (float)y + 0.5f;
-                /* 点在张开的多边形内？ */
-                int inside = 0;
-                for (int i = 0; i < 4; i++) {
-                    int j = (i + 1) % 4;
-                    float ay = mouth[i * 2 + 1], by = mouth[j * 2 + 1];
-                    if ((ay <= fy && by > fy) || (by <= fy && ay > fy)) {
-                        float t = (fy - ay) / (by - ay);
-                        if (fx < mouth[i * 2] + t * (mouth[j * 2] - mouth[i * 2])) inside ^= 1;
-                    }
-                }
-                if (inside) canvas->pixels[(size_t)y * CANVAS_W + x] = 0;
-            }
-        }
+        WrenchEraseJaw(canvas,mouth);
     }
 
     /* 上下颚的齿：只画在开口边缘，短而粗 */
@@ -248,7 +282,7 @@ static void BakeWrench(void) {
         float nx = hx + 26, ny = hy + 2;
         cvEllipse(nx, ny, 12.0f, 12.0f, 0x00080A0Eu, 1.0f);
         cvEllipse(nx, ny, 9.0f, 9.0f, 0x00908878u, 1.0f);
-        cvEllipse(nx - 2, ny - 2, 3.4f, 3.4f, 0x00302A22u, 1.0f);
+        WrenchPinRelief(nx,ny);
     }
 
     /* 锈斑 */
@@ -265,6 +299,7 @@ static void BakeWrench(void) {
     }
 
     cvFinish(&g_sprites[SPR_WRENCH]);
+    canvas->scale=previousScale;
 }
 
 void SpritesInit(void) {
@@ -586,42 +621,51 @@ void DrawSpriteRot(int id, int x, int y, int w, int h,
     int lr = (s->shade[li] >> 16) & 0xFF;
 
     float ca = cosf(angle), sa = sinf(angle);
+    int ix0=x<0?-x:0, ix1=w<renderW-x?w:renderW-x;
+    int iy0=y<0?-y:0, iy1=h<renderH-y?h:renderH-y;
+    if(ix0>=ix1 || iy0>=iy1)return;
+    /* Restrict storage to a fixed span. The old per-pixel formula is
+     * separable over columns and rows; reuse its original float products. */
+    enum { ROT_COLUMN_BATCH=256 };
+    for(int ib=ix0;ib<ix1;ib+=ROT_COLUMN_BATCH) {
+        float colX[ROT_COLUMN_BATCH],colY[ROT_COLUMN_BATCH];
+        int ie=ix1-ib<ROT_COLUMN_BATCH?ix1:ib+ROT_COLUMN_BATCH;
+        for(int i=ib;i<ie;i++) {
+            float u=((float)i+.5f)/(float)w-pivotX;
+            colX[i-ib]=u*ca;colY[i-ib]=-u*sa;
+        }
+        for (int j=iy0;j<iy1;j++) {
+            int py=y+j;
+            float v=((float)j+.5f)/(float)h-pivotY;
+            float rowX=v*sa,rowY=v*ca;
+            for (int i=ib;i<ie;i++) {
+                int pxi=x+i;
+                float su=colX[i-ib]+rowX,sv=colY[i-ib]+rowY;
+                float fx = (su + pivotX) * (float)s->w - 0.5f;
+                float fy = (sv + pivotY) * (float)s->h - 0.5f;
+                if (fx < 0.0f || fy < 0.0f || fx >= (float)(s->w - 1) || fy >= (float)(s->h - 1)) continue;
 
-    for (int j = 0; j < h; j++) {
-        int py = y + j;
-        if (py < 0 || py >= renderH) continue;
-        for (int i = 0; i < w; i++) {
-            int pxi = x + i;
-            if (pxi < 0 || pxi >= renderW) continue;
-
-            /* 绘制框内归一化坐标（以支点为原点） */
-            float u = ((float)i + 0.5f) / (float)w - pivotX;
-            float v = ((float)j + 0.5f) / (float)h - pivotY;
-            /* 反向旋转，回到未旋转的源图位置 */
-            float su = u * ca + v * sa;
-            float sv = -u * sa + v * ca;
-            float fx = (su + pivotX) * (float)s->w - 0.5f;
-            float fy = (sv + pivotY) * (float)s->h - 0.5f;
-            if (fx < 0.0f || fy < 0.0f || fx >= (float)(s->w - 1) || fy >= (float)(s->h - 1)) continue;
-
-            int x0 = (int)fx, y0 = (int)fy;
-            float tx = fx - (float)x0, ty = fy - (float)y0;
-            unsigned int p00 = s->px[(size_t)y0 * s->w + x0];
-            unsigned int p10 = s->px[(size_t)y0 * s->w + x0 + 1];
-            unsigned int p01 = s->px[(size_t)(y0 + 1) * s->w + x0];
-            unsigned int p11 = s->px[(size_t)(y0 + 1) * s->w + x0 + 1];
-            float w00 = (1.0f - tx) * (1.0f - ty), w10 = tx * (1.0f - ty);
-            float w01 = (1.0f - tx) * ty,          w11 = tx * ty;
-            float a = (((p00 >> 24) & 0xFF) * w00 + ((p10 >> 24) & 0xFF) * w10 +
-                       ((p01 >> 24) & 0xFF) * w01 + ((p11 >> 24) & 0xFF) * w11) / 255.0f;
-            if (a < 0.004f) continue;
-            int r = (int)((((p00 >> 16) & 0xFF) * w00 + ((p10 >> 16) & 0xFF) * w10 +
-                           ((p01 >> 16) & 0xFF) * w01 + ((p11 >> 16) & 0xFF) * w11) * lr) >> 8;
-            int g = (int)((((p00 >> 8) & 0xFF) * w00 + ((p10 >> 8) & 0xFF) * w10 +
-                           ((p01 >> 8) & 0xFF) * w01 + ((p11 >> 8) & 0xFF) * w11) * lr) >> 8;
-            int b = (int)(((p00 & 0xFF) * w00 + (p10 & 0xFF) * w10 +
-                           (p01 & 0xFF) * w01 + (p11 & 0xFF) * w11) * lr) >> 8;
-            PutPixelBlend(pxi, py, (unsigned int)((r << 16) | (g << 8) | b), a * alpha);
+                int x0 = (int)fx, y0 = (int)fy;
+                if(x0>s->bx1 || x0+1<s->bx0 || y0>s->by1 || y0+1<s->by0)continue;
+                float tx = fx - (float)x0, ty = fy - (float)y0;
+                unsigned int p00 = s->px[(size_t)y0 * s->w + x0];
+                unsigned int p10 = s->px[(size_t)y0 * s->w + x0 + 1];
+                unsigned int p01 = s->px[(size_t)(y0 + 1) * s->w + x0];
+                unsigned int p11 = s->px[(size_t)(y0 + 1) * s->w + x0 + 1];
+                if (((p00|p10|p01|p11)>>24)==0)continue;
+                float w00 = (1.0f - tx) * (1.0f - ty), w10 = tx * (1.0f - ty);
+                float w01 = (1.0f - tx) * ty,          w11 = tx * ty;
+                float a = (((p00 >> 24) & 0xFF) * w00 + ((p10 >> 24) & 0xFF) * w10 +
+                           ((p01 >> 24) & 0xFF) * w01 + ((p11 >> 24) & 0xFF) * w11) / 255.0f;
+                if (a < 0.004f) continue;
+                int r = (int)((((p00 >> 16) & 0xFF) * w00 + ((p10 >> 16) & 0xFF) * w10 +
+                               ((p01 >> 16) & 0xFF) * w01 + ((p11 >> 16) & 0xFF) * w11) * lr) >> 8;
+                int g = (int)((((p00 >> 8) & 0xFF) * w00 + ((p10 >> 8) & 0xFF) * w10 +
+                               ((p01 >> 8) & 0xFF) * w01 + ((p11 >> 8) & 0xFF) * w11) * lr) >> 8;
+                int b = (int)(((p00 & 0xFF) * w00 + (p10 & 0xFF) * w10 +
+                               (p01 & 0xFF) * w01 + (p11 & 0xFF) * w11) * lr) >> 8;
+                PutPixelBlend(pxi, py, (unsigned int)((r << 16) | (g << 8) | b), a * alpha);
+            }
         }
     }
 }

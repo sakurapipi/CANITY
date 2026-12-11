@@ -334,17 +334,56 @@ static int RoomGuideBody(int theme,int x,int y,int width,int top,int bottom,int 
     y=ArchiveDetailText(Tr("RISK / COUNTERPLAY","风险与应对"),x,y,width,top,bottom,0x00DB997Du,draw);
     return ArchiveDetailText(g_lang==LANG_ZH?riskZh[theme]:riskEn[theme],x,y,width,top,bottom,UI_INK,draw);
 }
-static void DrawRoomBlueprint(int theme,int variant,RECT box){
+static void DrawRoomBlueprint(int theme,int variant,RECT box) {
     RoomTemplate layout;
     if(!RoomTemplateBuildCurrent(theme,variant,0,&layout))return;
-    int cell=(box.right-box.left)/layout.w;
-    if((box.bottom-box.top)/layout.h<cell)cell=(box.bottom-box.top)/layout.h;
+    int w=box.right-box.left,h=box.bottom-box.top;
+    if(w<layout.w || h<layout.h)return;
+    int pad=UIS(5),th=TextHeightWin();
+    if(pad<3)pad=3;
+    /* Narrow cards display only the variant identifier instead of forcing
+     * labels over the map. Both wide/compact cards still show the same tiles. */
+    int panel=w/2>UIS(68) && h>=th+pad*2;
+    int legend=panel && h>=2*th+pad*2;
+    int plotLeft=panel?box.left+w/2:box.left;
+    int cell=(box.right-plotLeft-2*pad)/layout.w;
+    if((h-2*pad)/layout.h<cell)cell=(h-2*pad)/layout.h;
     if(cell<1)return;
-    int left=box.left+(box.right-box.left-layout.w*cell)/2;
-    int top=box.top+(box.bottom-box.top-layout.h*cell)/2;
+    int left=plotLeft+(box.right-plotLeft-layout.w*cell)/2;
+    int top=box.top+(h-layout.h*cell)/2;
+    int right=left+layout.w*cell,bottom=top+layout.h*cell;
+    const unsigned ink=0xAEC8D1u,rule=0x385D70u,grid=0x355366u,
+                   paper=0x142B3Bu,floor=0x203E50u,pillar=0x749AABu;
+    BlendRectWin(box.left,box.top,box.right,box.bottom,paper,1);
+    FrameRectWin(box.left,box.top,box.right,box.bottom,rule,1,1);
+    BlendRectWin(left,top,right,bottom,floor,1);
+    if(cell>=3) {
+        for(int x=1;x<layout.w;x++)BlendRectWin(left+x*cell,top,left+x*cell+1,bottom,grid,1);
+        for(int y=1;y<layout.h;y++)BlendRectWin(left,top+y*cell,right,top+y*cell+1,grid,1);
+    }
     for(int y=0;y<layout.h;y++)for(int x=0;x<layout.w;x++){
-        unsigned color=layout.tiles[y][x]==ROOM_TILE_PILLAR?0x0089A9BBu:0x001E3443u;
-        BlendRectWin(left+x*cell,top+y*cell,left+(x+1)*cell-1,top+(y+1)*cell-1,color,1);
+        if(layout.tiles[y][x]!=ROOM_TILE_PILLAR)continue;
+        int xx=left+x*cell,yy=top+y*cell;
+        int seam=cell>=4?1:0;
+        BlendRectWin(xx+seam,yy+seam,xx+cell,yy+cell,pillar,1);
+        if(cell>=8) {
+            BlendRectWin(xx+2,yy+2,xx+cell-1,yy+3,ink,1);
+            BlendRectWin(xx+cell-2,yy+3,xx+cell-1,yy+cell-1,rule,1);
+        }
+    }
+    FrameRectWin(left-1,top-1,right+1,bottom+1,rule,1,1);
+    if(panel) {
+        int x=box.left+pad*2,y=box.top+(h-(legend?2*th:th))/2;
+        char title[48];
+        snprintf(title,sizeof title,"%s %c",Tr("PLAN","布局"),'A'+variant);
+        DrawTextWin(x,y,title,ink);
+        if(legend) {
+            y+=th;
+            int marker=th/2;
+            if(marker<3)marker=3;
+            BlendRectWin(x,y+th/4,x+marker,y+th/4+marker,pillar,1);
+            DrawTextWin(x+marker+pad,y,Tr("PILLAR","柱"),ink);
+        }
     }
 }
 static void DrawDetailButtons(MenuGeo g) {
