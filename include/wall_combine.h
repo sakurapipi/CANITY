@@ -53,4 +53,3 @@ int PlatGpuWallPreviewEnabled(void);
 void PlatGpuWallShutdown(void);
 #endif
 #endif
-
