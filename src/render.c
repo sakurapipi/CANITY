@@ -375,6 +375,48 @@ static void SetThemeLight(int id) {
 
 
 
+/* Secondary actors do not all expose a locomotion heading. Track only their
+ * world displacement for rendering; an idle actor keeps its last facing
+ * instead of rotating like a card while the player walks around it. Never
+ * serialize this state. Reanchor on scene break/teleport rather than "walking"
+ * the skipped distance. One slot per actual actor, not per screen location. */
+typedef struct { float x,y,heading,phase; double last; int valid,seed,level; } ArtTrack;
+static ArtTrack creatureTrack[EVO_ACTORS];
+static void ArtTrackSample(int slot,float x,float y,float* heading,float* phase,float* activity){
+    ArtTrack* a=&creatureTrack[slot];
+    double age=g_timeSec-a->last;
+    float dx=x-a->x,dy=y-a->y,d2=dx*dx+dy*dy;
+    if(!a->valid || a->seed!=roomSeedUsed || a->level!=currentLevel || age<0 || age>.5 || d2>1.44f){
+        *a=(ArtTrack){x,y,*heading,0,g_timeSec,1,roomSeedUsed,currentLevel};
+    }else if(d2>.00000001f){
+        a->heading=atan2f(dy,dx);
+        a->phase=fmodf(a->phase+sqrtf(d2)*3.5f,2*3.14159265f/3*1024);
+        a->x=x;a->y=y;
+    }
+    a->last=g_timeSec;
+    *heading=slot==EVO_WARDEN && WardenActive()?WardenRenderHeading():a->heading;
+    if((slot==EVO_WARDEN || slot==EVO_MIMIC || slot==EVO_MIMIC+1) &&
+       evolution.actors[slot].phase && fabsf(evolution.actors[slot].aimX)+fabsf(evolution.actors[slot].aimY)>.05f)
+        *heading=atan2f(evolution.actors[slot].aimY,evolution.actors[slot].aimX);
+    *phase=a->phase;
+    /* A frozen distance phase is the stationary pose; don't reset/snap either
+     * leg merely because a render frame lies between two simulation ticks. */
+    if(*activity>0)*activity=.82f;
+}
+static void ArtView(float wx,float wy,float facing,float* yaw,float* front){
+    float dx=posX-wx,dy=posY-wy,d2=dx*dx+dy*dy;
+    if(!isfinite(d2)||d2<1e-8f||!isfinite(facing)){*yaw=0;*front=1;return;}
+    float inv=1.f/sqrtf(d2),fx=cosf(facing),fy=sinf(facing);
+    *yaw=fminf(1,fmaxf(-1,(fx*dy-fy*dx)*inv));
+    *front=fminf(1,fmaxf(-1,(fx*dx+fy*dy)*inv));
+}
+void DrawTrackedCreature(int slot,int spr,float wx,float wy,float halfH,float heading,
+                         float phase,unsigned tint,float tintMix,float activity) {
+    if(CreatureReliefEnabled() && slot>=0 && slot<EVO_ACTORS)
+        ArtTrackSample(slot,wx,wy,&heading,&phase,&activity);
+    DrawCreatureActor(spr,wx,wy,halfH,1,1,heading,phase,tint,tintMix,activity);
+}
+
 static void DrawCrateSprite(int i) {
     if (i < 0 || i >= containerCount) return;
     Container* c = &containers[i];
@@ -401,7 +443,7 @@ static void DrawMimicSprite(int i) {
     if (m->state == MIM_NONE || m->state == MIM_GONE) return;
 
     if (m->state == MIM_ANGRY) {
-        DrawCreatureActor(SPR_MON_MIMIC,m->x,m->y,.52f,1,1,0,m->breathPh,0,0,1);
+        DrawTrackedCreature(EVO_MIMIC+i,SPR_MON_MIMIC,m->x,m->y,.52f,atan2f(posY-m->y,posX-m->x),m->breathPh,0,0,m->stun>0?0:1);
     } else {
         int material=SceneMaterialAt((int)m->x,(int)m->y);
         int locked=m->containerIdx>=0 && m->containerIdx<containerCount && containers[m->containerIdx].locked;
@@ -524,7 +566,13 @@ void DrawBakedPropArt(int spr, float wx, float wy, float baseZ, float halfH, flo
             int fullW=(int)(sp->w*scale+.5f),fullH=(int)(sp->h*scale+.5f);
             SpritePose pose={(float)g_timeSec+(spr==SPR_PROP_SPIDER?.8f:2.1f),(float)g_timeSec*1.8f,spr==SPR_PROP_SPIDER?.3f:0,0,EvolutionPoseSignal(spr)};
             float localLight=light*lightK+FlareLightAt(wx,wy)*.8f;
-            DrawSpriteCreature(spr,dx-(int)(sp->bx0*scale),dy-(int)(sp->by0*scale),fullW,fullH,localLight,1,1,s.ty,0,0,&pose);
+            int px=dx-(int)(sp->bx0*scale),py=dy-(int)(sp->by0*scale);
+            if(spr==SPR_PROP_SPIDER && CreatureReliefEnabled()){
+                float heading=atan2f(posY-wy,posX-wx),yaw,front;
+                ArtTrackSample(EVO_SPIDER,wx,wy,&heading,&pose.stride,&pose.activity);
+                ArtView(wx,wy,heading,&yaw,&front);
+                DrawSpriteRelief(spr,px,py,fullW,fullH,localLight,1,s.ty,0,0,&pose,yaw,front);
+            }else DrawSpriteCreature(spr,px,py,fullW,fullH,localLight,1,1,s.ty,0,0,&pose);
         }else{
             DrawSpriteSubZ(spr, sp->bx0, sp->by0, bw, bh, dx, dy, dw, h,light*lightK,PropThreatAlpha(&s),s.ty);
         }
@@ -590,9 +638,21 @@ void DrawCreatureActor(int spr,float wx,float wy,float halfH,float lightK,
     if(!box.ok || box.ty<.55f || !SpritesReady())return;
     int w=box.width,h=box.height,size=w>h?w:h;if(size<2)return;
     int use=spr,mirror=0,frame=0;
+    float yaw=0,front=1;
+    int relief=CreatureReliefEnabled() && spr!=SPR_MON_ECHO && spr!=SPR_MON_PARASITE;
+    if(relief)ArtView(wx,wy,facing,&yaw,&front);
     if(spr==SPR_MON_HUNTER || spr==SPR_MON_HUNTER2 || spr==SPR_MON_HUNTER3 || spr==SPR_MON_LIGHT || spr==SPR_MON_LEECH){
-        Monster model;memset(&model,0,sizeof(model));model.active=1;model.x=wx;model.y=wy;model.facing=facing;model.walkPhase=stride;
-        MonsterSpriteSelect(spr,wx,wy,&model,&use,&mirror,&frame);
+        if(relief){
+            /* The same authored plate across the front/quarter/profile arc:
+             * perspective changes continuously, not at the old 60 degree seam.
+             * Rear uses the authored side plate, not the face painted backwards. */
+            int rear=front<-.30f;
+            use=spr+2*rear+(((int)(stride*3.f))&1);
+            mirror=rear && yaw<0;
+        }else{
+            Monster model;memset(&model,0,sizeof(model));model.facing=facing;model.walkPhase=stride;
+            MonsterSpriteSelect(spr,wx,wy,&model,&use,&mirror,&frame);
+        }
     }
     float light=SpriteShade(box.ty,.10f)*ArtMonsterLight(wx,wy)*lightK;
     light+=FlareLightAt(wx,wy)*.85f;
@@ -605,7 +665,9 @@ void DrawCreatureActor(int spr,float wx,float wy,float halfH,float lightK,
         signal=fminf(1,evolution.actors[EVO_LIGHT+1].signal);
     }
     SpritePose pose={(float)g_timeSec+spr*.27f,stride,fminf(1,activity+signal*.4f),mirror,signal};
-    DrawSpriteCreature(use,box.centerX-size/2,box.baseY-size,size,size,light,1,zTest,box.ty,tint,tintMix,&pose);
+    if(relief)
+        DrawSpriteRelief(use,box.centerX-size/2,box.baseY-size,size,size,light,zTest,box.ty,tint,tintMix,&pose,yaw,front);
+    else DrawSpriteCreature(use,box.centerX-size/2,box.baseY-size,size,size,light,1,zTest,box.ty,tint,tintMix,&pose);
 }
 /* ===== v2.4.6 **距离压迫感**（全部怪物共用的唯一入口）=====
    用户反馈：只有新怪有衰减，听声怪/追光怪还是老样子，整体不统一。

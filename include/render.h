@@ -159,6 +159,8 @@ void DrawEchoRadarPulse(void);
 void DrawGluePuddle(void);
 
 /* 2026-11-16：拆分后 render_props.c 也要用（原为 render.c 内部工具）。 */
+void DrawTrackedCreature(int slot,int spr,float wx,float wy,float halfH,float heading,
+                         float phase,unsigned tint,float tintMix,float activity);
 void DrawCreatureActor(int spr,float wx,float wy,float halfH,float lightK,int zTest,float facing,float stride,unsigned int tint,float tintMix,float activity);
 
 /* 2026-11-16：拆到 domain/render/render_surface.c。 */

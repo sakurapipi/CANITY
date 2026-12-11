@@ -173,6 +173,10 @@ void DrawSpriteCreature(int id,int x,int y,int w,int h,float light,float alpha,
                         int zTest,float zDist,unsigned int tint,float tintMix,const SpritePose* pose);
 
 /* 带色调偏移的版本（Boss 换色、受击闪白） */
+void DrawSpriteRelief(int id,int x,int y,int w,int h,float light,int zTest,float depth,
+                      unsigned tint,float mix,const SpritePose* pose,float yaw,float front);
+int CreatureReliefEnabled(void);
+
 void DrawSpriteTint(int id, int x, int y, int w, int h,
                     float light, float alpha, int zTest, float zDist,
                     unsigned int tint, float tintMix);

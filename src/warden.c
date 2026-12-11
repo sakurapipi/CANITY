@@ -646,6 +646,7 @@ static void SendPlayerToStart(void) {
 
 /* v2.4.54：调试用的 WardenStateName / WardenBlockT 已删除 */
 /* v2.4.47：渲染层用 —— 追击中变红、失明中变白（没电形态） */
+float WardenRenderHeading(void) { return warden.facing; }
 int WardenChasing(void) { return warden.state == WD_CHASE; }
 
 /* 2026-11-03：HUD 倒计时用 —— 正在锁定中 / 还剩几秒 */

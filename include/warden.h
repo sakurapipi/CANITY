@@ -28,5 +28,6 @@ float WardenSpeedNow(void);
 float WardenChaseSpeedNow(void);
 
 int WardenChasing(void);
+float WardenRenderHeading(void);
 
 #endif

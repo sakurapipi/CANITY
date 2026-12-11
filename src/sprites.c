@@ -306,8 +306,13 @@ static void BakeWrench(void) {
     canvas->scale=previousScale;
 }
 
+static void PrepareCreatureRims(void);
+static int creatureRelief = 1;
+int CreatureReliefEnabled(void){return creatureRelief;}
 void SpritesInit(void) {
     if (g_ready) return;
+    const char *rollback=getenv("CANITY_CREATURE_RELIEF");
+    creatureRelief=!(rollback && !strcmp(rollback,"0"));
     for (int i = 0; i < SPR_COUNT; i++) {
         g_sprites[i].w = SPR_W;
         g_sprites[i].h = SPR_H;
@@ -394,6 +399,7 @@ void SpritesInit(void) {
     BakeUiCursor();
     BakeUiRow();
     g_ready = 1;
+    PrepareCreatureRims();
     /* ==================================================================
      * **舱门样张导出必须放在所有烘焙之后**
      * ------------------------------------------------------------------
@@ -591,6 +597,8 @@ static void DrawSpriteSurface(int id, int x, int y, int w, int h,
         }
     }
 }
+#include "domain/sprites/creature_relief.inc"
+
 void DrawSpriteTint(int id,int x,int y,int w,int h,float light,float alpha,int zTest,float zDist,unsigned int tint,float tintMix){
     DrawSpriteSurface(id,x,y,w,h,light,alpha,zTest,zDist,tint,tintMix,NULL,0);
 }
@@ -938,6 +946,7 @@ void SpritesSetEvolutionTier(int tier) {
     BakeMonster(SPR_MON_WARDEN_CHASE, 9, 2);
     BakeMonster(SPR_MON_MIMIC, 13, 0);
     BakeProp(SPR_PROP_SPIDER, 16);
+    PrepareCreatureRims();
 }
 
 /* Reference creatures already carry their own metal/cloth finish. Do not

@@ -1,4 +1,5 @@
 #include "shot_spec.h"
+#include "monster_evolution.h"
 #include "tactical_tools.h"
 /* 2026-11-16：从 render.c 拆出的**世界道具/投掷物绘制**（域内解耦，行为不变）。
    这一簇包含投影工具 ProjectPoint、染色怪物、怪物列表、投掷物与胶水坑。
@@ -147,7 +148,9 @@ void DrawOrbSprite(float wx, float wy, float z, float worldR,
 /* 荧光棒（落地发光体也用同一套，只是 z=0、半径略大） */
 
 static void DrawTintedBeast(int spr,float wx,float wy,float halfH,unsigned int tint,float tintMix){
-    DrawCreatureActor(spr,wx,wy,halfH,1,1,atan2f(posY-wy,posX-wx),(float)g_timeSec*1.4f,tint,tintMix,.55f);
+    int slot=spr==SPR_MON_LEECH?EVO_COLLECTOR:spr==SPR_MON_SHADE?EVO_SCAV:
+             (spr==SPR_MON_SPIDER || spr==SPR_MON_WARDEN_CHASE)?EVO_WARDEN:-1;
+    DrawTrackedCreature(slot,spr,wx,wy,halfH,atan2f(posY-wy,posX-wx),(float)g_timeSec*1.4f,tint,tintMix,.55f);
 }
 
 void DrawNewMonsters(void) {
