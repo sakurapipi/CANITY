@@ -162,7 +162,7 @@ static void WebFrame(void) {
      * ================================================================ */
     {
         static int s_lockWanted = -1;   /* currentState 在 game.h 里已有正确类型 */
-        int want = (currentState == STATE_PLAYING && !calibActive && !lockActive && !exitChoiceOpen && !TacticalPanelOpen() && !(isMapOpen && mapFullScreen)) ? 1 : 0;
+        int want = (currentState == STATE_PLAYING && PlatFocused() && !ProtocolCinematicActive() && !LoopRunReplacementPending() && !(guideMode && tutorialDone) && !calibActive && !lockActive && !exitChoiceOpen && !TacticalPanelOpen() && !(isMapOpen && mapFullScreen)) ? 1 : 0;
         if (want != s_lockWanted) {
             PlatSetCursorLock(want);
             s_lockWanted = want;
@@ -173,7 +173,8 @@ static void WebFrame(void) {
         int mdx = 0, mdy = 0;
         PlatMouseDelta(&mdx, &mdy);
         /* 局内就转，不要求 Pointer Lock 已生效（见上面那段注释） */
-        if ((mdx || mdy) && currentState==STATE_PLAYING && !calibActive && !lockActive &&
+        if ((mdx || mdy) && currentState==STATE_PLAYING && PlatFocused() && !ProtocolCinematicActive() &&
+            !LoopRunReplacementPending() && !(guideMode && tutorialDone) && !calibActive && !lockActive &&
             !exitChoiceOpen && !TacticalPanelOpen() && !(isMapOpen && mapFullScreen)) {
             CanityMouseLook(mdx, mdy);
         }

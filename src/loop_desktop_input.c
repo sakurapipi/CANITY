@@ -1582,6 +1582,9 @@ static void MapCursorRefresh(void) {
     uiDirty = 1;
 }
 
+static int WindowCampaignPointer(void) {
+    return ProtocolCinematicActive() || LoopRunReplacementPending() || (guideMode && tutorialDone);
+}
 static LRESULT WindowMouseMove(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
     (void)hwnd; (void)uMsg; (void)wParam; (void)lParam;
     if (currentState == STATE_PLAYING && exitChoiceOpen) {
@@ -1949,6 +1952,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
             /* 按住 TAB 看图时切走窗口会收不到 KEYUP，这里兜底关掉 */
             LoopClearInputEdges();
             LoopCancelTransientInput();
+            PlatSetCapture(0);
             return 0;
 
         case WM_SETFOCUS:
@@ -1960,9 +1964,8 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
                 /* 游戏中（含小窗地图）隐藏光标 —— 鼠标是锁定的。
                    只有全屏地图才显示箭头光标。 */
                 int mouseFree = (currentState != STATE_PLAYING) ||
-                                (isMapOpen && mapFullScreen) || lockActive || (exitChoiceOpen && exitPointerVisible) || calibActive || TacticalPanelOpen();
-                if (!mouseFree) SetCursor(NULL);
-                else /* 2026-11-06（R4）：光标样式归平台层；ForceCursor(1) 已处理可见性 */
+                                (isMapOpen && mapFullScreen) || lockActive || (exitChoiceOpen && exitPointerVisible) || calibActive || TacticalPanelOpen() || WindowCampaignPointer();
+                SetCursor(mouseFree ? LoadCursor(NULL, IDC_ARROW) : NULL);
                 return TRUE;
             }
             break;
@@ -2016,6 +2019,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
             return 0;
 
         case WM_CAPTURECHANGED:
+            bankPointerSlider=-1;
             CancelPointerDrag();
             return 0;
 

@@ -262,6 +262,10 @@ void PlatMouseDelta(int* dx, int* dy) {
    这里用 GetCursorInfo 把光标状态直接拧到目标值（原有逻辑）。 */
 void PlatShowCursor(int visible) {
     CURSORINFO ci;
+    /* The relative world handler may have selected a null cursor. Showing
+       the cursor counter alone cannot make that null shape visible. */
+    if (visible && g_hwnd && GetForegroundWindow()==g_hwnd)
+        SetCursor(LoadCursor(NULL, IDC_ARROW));
     for (int i = 0; i < 64; i++) {
         ci.cbSize = sizeof(ci);
         if (!GetCursorInfo(&ci)) break;
@@ -312,7 +316,7 @@ int PlatTakeMouseClick(int* x, int* y) { /* PLATFORM_NOOP: Native startup/window
 void PlatSetCapture(int on) {
     if (!g_hwnd) return;
     if (on) SetCapture(g_hwnd);
-    else ReleaseCapture();
+    else if (GetCapture()==g_hwnd) ReleaseCapture();
 }
 
 void PlatSetCursorPos(int x, int y) {
