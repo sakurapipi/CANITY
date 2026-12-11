@@ -12,6 +12,7 @@ static void RenderFloorBandLegacy246(int y0, int y1) {
        所以这里改成单次全屏通道：每一行按 y 相对地平线判上下，分别采样地板/天花板。
        之前那套"地板行 + 镜像天花板"在抬头时会留下一条黑带，低头时上下颠倒。 */
     for (int y = y0; y < y1; y++) {
+        if(wallCoverFloor && y>=wallCoverY0 && y<wallCoverY1)continue;
         unsigned int* row = pixels + (size_t)y * renderW;
         /* v1.13 真俯仰：该行的视线竖直分量（旋转后） */
         float cyv = (float)(centery - y) / (float)renderH;
@@ -61,6 +62,7 @@ static void RenderFloorBandLegacy246(int y0, int y1) {
         unsigned int fogB = (unsigned int)(fogAmt * (float)themeFogB);
 
         for (int x = 0; x < renderW; x++) {
+            if(WallAlreadyWrote(x,y)){fx+=stepX;fy+=stepY;continue;}
             int cX = (int)fx, cY = (int)fy;
             int tx2 = ((int)((fx - cX) * (float)TEX_WIDTH)) & (TEX_WIDTH - 1);
             int ty2 = ((int)((fy - cY) * (float)TEX_HEIGHT)) & (TEX_HEIGHT - 1);

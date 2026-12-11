@@ -1544,6 +1544,25 @@ static unsigned EventFogBlend(unsigned color, unsigned tint, unsigned alpha) {
 static unsigned EventFogAmount(float distance) {
     return levelEvent==EV_FOG && distance>4?(unsigned)fminf(232,(distance-4)*27):0;
 }
+/* Each wall worker publishes only its own columns. After the phase barrier
+   the plane pass can skip texels that the opaque wall already replaced.
+   Empty spans cover nothing; no z test or sampling rule is changed. */
+static int wallOpaqueTop[MAX_SCREEN],wallOpaqueEnd[MAX_SCREEN];
+static int wallCoverFloor,wallCoverY0,wallCoverY1;
+static inline int WallAlreadyWrote(int x,int y) {
+    return wallCoverFloor && y>=wallOpaqueTop[x] && y<wallOpaqueEnd[x];
+}
+static inline void RecordOpaqueWall(int x,int top,int end) {
+    wallOpaqueTop[x]=top;wallOpaqueEnd[x]=end;
+}
+static void PreparePlaneCoverage(void) {
+    int lo=0,hi=renderH;
+    for(int x=0;x<renderW;x++){
+        if(wallOpaqueTop[x]>lo)lo=wallOpaqueTop[x];
+        if(wallOpaqueEnd[x]<hi)hi=wallOpaqueEnd[x];
+    }
+    wallCoverY0=lo;wallCoverY1=hi;
+}
 #include "domain/render/legacy/render_246_floor.inc"
 static void RenderFloorRows(int y0,int y1);
 static void RenderFloorBand(int y0, int y1) {
@@ -1564,6 +1583,7 @@ static void RenderFloorRows(int y0, int y1) {
        所以这里改成单次全屏通道：每一行按 y 相对地平线判上下，分别采样地板/天花板。
        之前那套"地板行 + 镜像天花板"在抬头时会留下一条黑带，低头时上下颠倒。 */
     for (int y = y0; y < y1; y++) {
+        if(wallCoverFloor && y>=wallCoverY0 && y<wallCoverY1)continue;
         unsigned int* row = pixels + (size_t)y * renderW;
         /* Inverse of RenderProjectHeight: a floor/wall seam has exactly the
            same forward depth. Do not rotate the ray again after y-shear. */
@@ -1610,6 +1630,7 @@ static void RenderFloorRows(int y0, int y1) {
         unsigned int fogB = (unsigned int)(fogAmt * (float)themeFogB);
 
         for (int x = 0; x < renderW; x++) {
+            if(WallAlreadyWrote(x,y)){fx+=stepX;fy+=stepY;continue;}
             int cX = (int)fx, cY = (int)fy;
             int tx2 = ((int)((fx - cX) * (float)TEX_WIDTH)) & (TEX_WIDTH - 1);
             int ty2 = ((int)((fy - cY) * (float)TEX_HEIGHT)) & (TEX_HEIGHT - 1);
@@ -1724,6 +1745,7 @@ static void RenderWallSurface(int x, const WallRay* ray) {
     int drawStart = yTop < 0 ? 0 : yTop;
     int drawEnd = yBottom > renderH ? renderH : yBottom;
     if (drawEnd <= drawStart) return;
+    RecordOpaqueWall(x,drawStart,drawEnd);
 
     float wallX = (side == 0) ? (posY + perpWallDist * rayDirY) : (posX + perpWallDist * rayDirX);
     wallX -= floorf(wallX);
@@ -1912,6 +1934,7 @@ static void RenderWallSurface(int x, const WallRay* ray) {
 
 static void RenderWallBand(int x0, int x1) {
     for (int x = x0; x < x1; x++) {
+        RecordOpaqueWall(x,0,0);
         WallRay ray = CastWallRay(x);
         RenderWallSurface(x, &ray);
     }
@@ -2107,8 +2130,11 @@ void Render3D(void) {
     }
 
     storyFloorTrailActive=PrepareStoryFloorTrail(storyFloorTrail);
-    RunPhase(1);
     RunPhase(2);
+    PreparePlaneCoverage();
+    wallCoverFloor=1;
+    RunPhase(1);
+    wallCoverFloor=0;
     if(levelEvent==EV_MIRROR) {
         for(int i=0;i<2;i++){
             float x,y;if(!EventResidue(i,&x,&y))continue;

@@ -30,6 +30,7 @@ static void RenderWallSurfaceLegacy246(int x, int halfH, const WallRay* ray) {
     int drawStart = yTop < 0 ? 0 : yTop;
     int drawEnd = yBottom > renderH ? renderH : yBottom;
     if (drawEnd <= drawStart) return;
+    RecordOpaqueWall(x,drawStart,drawEnd);
 
     float wallX = (side == 0) ? (posY + perpWallDist * rayDirY) : (posX + perpWallDist * rayDirX);
     wallX -= floorf(wallX);
