@@ -2023,6 +2023,9 @@ static void DrawGroundShadow(int cx, int cyFloor, int halfW, float ty) {
 void Render3D(void) {
     SpritesSetEvolutionTier(CurrentRunThreatTier());
     PerceptionUpdate(vignetteOn?RoomThemeSanityRatio(sanity/fmaxf(1,SanityMax())):1.0f,g_timeSec);
+    /* Do not fade out the accessibility override: the previous low-sanity
+       frame must not leave the vision blur running after Settings is closed. */
+    if(!vignetteOn)perception=PerceptionEvaluate(1.0f,g_timeSec);
     int halfH = renderH / 2;
 
     /* 只清上半屏（下半会被地板整片覆盖） */

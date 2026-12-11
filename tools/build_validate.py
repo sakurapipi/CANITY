@@ -231,6 +231,16 @@ if objects_ok and run([GCC,'tests/test_story_input_native.c',*exit_objects,*flag
         directory,env=plan20_env(Path(parent),'off')
         run([story_input],env,label='B-17 controller regression',cwd=directory,timeout=60,
             evidence_type='native controller dispatch; mock XInput, isolated profile')
+ui_a11y=cache/'test_ui_a11y_native.exe'
+ui_a11y_wrap=['-Wl,--wrap='+key for key in ('PlatFocused','PlatKeyDown','PlatShowCursor',
+    'PlatSetCapture','PlatCenterCursor','PlatWindowSize','PlatAcquireTarget',
+    'DrawTextWin','DrawTextSmallLiteralWin','DrawTextMediumLiteralWin')]
+if objects_ok and run([GCC,'tests/test_ui_a11y_native.c',*objects,*flags,*ui_a11y_wrap,*libs,'-o',ui_a11y],
+                      label='compile native UI accessibility regression'):
+    with tempfile.TemporaryDirectory(prefix='native-ui-a11y-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        run([ui_a11y],env,label='native UI accessibility regression',cwd=directory,timeout=60,
+            evidence_type='production HUD, settings and help rendering with isolated native runtime')
 
 trials=cache/'test_plan20_prototypes.exe'
 trial_ok=objects_ok and run([GCC,'tests/plan20_prototypes_native.c',*objects,*flags,*libs,'-o',trials],

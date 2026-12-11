@@ -1275,6 +1275,16 @@ static void DrawEventReferenceCard(int map) {
     int step=TextMediumLiteralHeight()+UIS(4);
     int x=winW-width-pad*2,y=bottom-5*step-pad;
     if(y<pad)y=pad;
+    if(!map){
+        /* An informational card must never cover actionable pause rows. */
+        const MenuGeo menu=GetMenuGeo();
+        if(x-pad<menu.panel.right && y-pad<menu.panel.bottom &&
+           bottom>menu.panel.top){
+            int clear=menu.panel.bottom+pad*2;
+            if(bottom-clear<step*2+pad)return; /* The map still shows the card. */
+            if(y<clear)y=clear;
+        }
+    }
     BlendRectWin(x-pad,y-pad,winW-pad,bottom,UI_BG_PANEL,.91f);
     FrameRectWin(x-pad,y-pad,winW-pad,bottom,d->color,.8f,1);
     y=UiDossierText(Tr(d->nameEn,d->nameZh),x,y,width,bottom-pad,d->color);

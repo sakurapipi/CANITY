@@ -12,6 +12,7 @@
 #include "present_api.h"
 #include "loop_api.h"
 #include "state.h"
+#include "render.h"
 static int category=0,selection=0;
 static int detailOffset,detailMore;
 static char search[64];
@@ -162,11 +163,16 @@ static int HelpHeading(const char *text,int x,int y,unsigned color) {
 static void DrawHelpDetail(HelpLayout l) {
     int rx=l.split+UIS(22), w=l.right-rx-UIS(20), y=l.top+UIS(20);
     int bottom=l.bottom-UIS(14);
-    if(category==2 && search[0] && SkillFindByName(search)<0){
-        DrawTextSmallLiteralWin(rx,y,Tr("NO MATCHING SKILL","未找到匹配技能"),UI_INK_DIM);
-        return;
-    }
     char label[128];
+    if(category==2 && search[0]){
+        snprintf(label,sizeof(label),Tr("SEARCH: %s","搜索：%s"),search);
+        UiTrimSmallText(label,w*renderW/(winW>0?winW:1));
+        y=HelpHeading(label,rx,y,UI_INFO);
+        if(SkillFindByName(search)<0){
+            HelpHeading(Tr("NO MATCHING SKILL","未找到匹配技能"),rx,y,UI_WARN);
+            return;
+        }
+    }
     snprintf(label,sizeof(label),"%s",EntryTitle(selection));
     UiTrimSmallText(label,w);
     DrawTextSmallLiteralWin(rx,y,label,UI_INK_TITLE);
@@ -175,17 +181,8 @@ static void DrawHelpDetail(HelpLayout l) {
     y+=UIS(13);
     if (category==2) {
         int id=PlayerId(selection);
-        if(search[0] && SkillFindByName(search)<0)
-            y=HelpHeading(Tr("NO MATCHING SKILLS","没有匹配的技能"),rx,y,UI_WARN);
-        else {
-            y=HelpHeading(Tr("EFFECT","技能效果"),rx,y,UI_ACCENT);
-            y=UiDossierText(SkillDisplayDescription(id),rx,y,w,bottom,UI_INK);
-        }
-        if (search[0] && y+UIS(38)<bottom) {
-            snprintf(label,sizeof(label),Tr("SEARCH: %s","搜索：%s"),search);
-            UiTrimSmallText(label,w);
-            HelpHeading(label,rx,y+UIS(12),UI_INFO);
-        }
+        y=HelpHeading(Tr("EFFECT","技能效果"),rx,y,UI_ACCENT);
+        UiDossierText(SkillDisplayDescription(id),rx,y,w,bottom,UI_INK);
         return;
     }
     if (category==3) {

@@ -29,6 +29,7 @@
 #include "ui.h"
 #include "ui_text.h"
 #include "ui_pages.h"
+#include "ui_archive.h"
 #include "ui_menu.h"
 #include "lang.h"
 #include "weapons.h"
@@ -51,7 +52,7 @@
 #include "ui_theme.h"
 
 static const unsigned int kBranchColor[7] = {0x79CDF2,0xB8D9FA,0xE8ADB7,0xB6BBC9,0xD0C6ED,0x98D8C8,0xF1F5FF};
-#define SST_TEXT10 74
+#define SST_TEXT10 84
 #define SST_GAP10  30
 #define SST_WANT10 80
 #define SK_WX      210.0f    /* 世界网格：列间距 */
@@ -448,6 +449,12 @@ static void DrawSkillTreeCanvas(const SkillTreeDrawContext* context) {
     }
 }
 
+static int SkillFooterTop(SkillTreeLayout layout,int th) {
+    /* Dossier glyphs are measured in window pixels, including at 25%. */
+    int titleHeight=th*winH/(renderH>0?renderH:1);
+    return layout.panel.bottom-2*th-titleHeight-2*TextMediumLiteralHeight()-UIS(14);
+}
+
 static void DrawSkillTreeDetails(const SkillTreeDrawContext* context) {
     SkillTreeLayout L = context->layout;
     int TH = context->TH;
@@ -457,7 +464,7 @@ static void DrawSkillTreeDetails(const SkillTreeDrawContext* context) {
     /* ---------- 底部固定：缩放值 + 详情 + 提示 ---------- */
     {
         const SkillDef* d = &skillDefs[sel];
-        int dy = L.panel.bottom - TH * 4;
+        int dy = SkillFooterTop(L,TH);
         char b[128];
 
         sprintf(b, "%.2fx", skillView.zoom);
@@ -470,37 +477,23 @@ static void DrawSkillTreeDetails(const SkillTreeDrawContext* context) {
         }
         DrawTextWin(zoomX, dy - TH, b, 0x00808080u);
 
-        sprintf(b, "%s   [%s]", SkillDisplayName(sel),
-                SkillArchetypeName(SkillArchetype(sel), g_lang == LANG_ZH));
-        ClampRowText(b, innerR - innerL);
-        DrawTextWin(innerL, dy, b, 0x00E8E8E8u);
-
-        /* ================================================================
-         * v6 第 48 轮：**技能树从来没显示过价格**
-         * ================================================================
-         * 用户实机反馈：「技能树那里面升级所需要的钱，你没标明出来」。
-         *
-         * 顺手挖出第二个 bug：下面那个「够不够钱」用的是
-         * **carryGold（局内金币）**，而技能树花的是 **bankGold（银行）**。
-         * 主菜单里 carryGold 恒为 0 —— 所以永远显示「金币不够」，
-         * 哪怕银行里躺着十万。
-         * ================================================================ */
         int costNow = SkillCost(sel);
         if(costNow>=0)costNow+=d->coreCost*GOLD_PER_CORE;
         if(SkillSwitchable(sel))costNow=SKILL_SWITCH_COST;
-
-        {   /* 第二行：描述左，价格右 */
-            static char cb[32];
-            int cw = 0;
-            if (costNow >= 0) {
-                sprintf(cb, "%s %d", Tr("COST", "价格"), costNow);
-                cw = TextWidthWin(cb) + UIS(16);
-                DrawTextWin(innerR - TextWidthWin(cb), dy + TH, cb, UI_GOLD);
-            }
-            snprintf(b,sizeof(b),"%s",SkillDisplayDescription(sel));
-            ClampRowText(b, innerR - innerL - cw);
-            DrawTextWin(innerL, dy + TH, b, 0x008A8A8Au);
+        int titleWidth=innerR-innerL;
+        if(costNow>=0){
+            char price[32];
+            snprintf(price,sizeof price,"%s %d",Tr("COST","价格"),costNow);
+            int costWidth=TextWidthWin(price)*winW/renderW;
+            titleWidth-=costWidth+UIS(16);
+            DrawTextWin(innerR-costWidth,dy,price,UI_GOLD);
         }
+        snprintf(b,sizeof b,"%s   [%s]",SkillDisplayName(sel),
+                 SkillArchetypeName(SkillArchetype(sel),g_lang==LANG_ZH));
+        ClampRowText(b,titleWidth);
+        DrawTextWin(innerL,dy,b,UI_INK_TITLE);
+        UiDossierText(SkillDisplayDescription(sel),innerL,dy+TH*winH/renderH+UIS(3),innerR-innerL,
+                      L.panel.bottom-TH*2-UIS(3),UI_INK);
 
         {
             const char* st; unsigned int sc;
@@ -514,7 +507,7 @@ static void DrawSkillTreeDetails(const SkillTreeDrawContext* context) {
             else { st = Tr("ENTER / SPACE / CLICK TO BUY", "回车、空格或左键购买"); sc = 0x0060FF90u; }
             char status[160];snprintf(status,sizeof(status),"%s",st);
             ClampRowText(status,innerR-innerL-UIS(150));
-            DrawTextWin(innerL,dy+TH*2,status,sc);
+            DrawTextWin(innerL,L.panel.bottom-TH*2,status,sc);
             RECT button;HubPurchaseRect(&button);
             int enabled=SkillCanBuy(sel) || (SkillSwitchable(sel)&&WalletCanPayBank(SKILL_SWITCH_COST));
             UiRow(button.left,button.top,button.right,button.bottom,enabled?UI_ROW_SEL:UI_ROW_DISABLED,1.0f);
@@ -615,7 +608,7 @@ void DrawSkillTree(void) {
     int innerL = L.panel.left + L.padX;
     int innerR = L.panel.right - L.padX;
     int gTop = L.curY + TH + TH / 2;          /* 图区上界 */
-    int gBot = L.panel.bottom - TH * 4;        /* 图区下界 = 详情条顶边 */
+    int gBot = SkillFooterTop(L,TH);        /* 图区下界 = 详情条顶边 */
     /* v6 **图区下界要留够详情条的空间** ——
        详情条三行从 panel.bottom - TH*4 开始，而节点高 0.62*SK_WY*skillView.zoom，
        原来 gBot 正好等于详情首行 y，第 3 行的节点会压上去。

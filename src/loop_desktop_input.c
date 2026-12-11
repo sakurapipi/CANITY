@@ -1462,10 +1462,19 @@ static int DispatchKey(int vk, int repeat, int menuAction) {
         else if(menuAction==ACT_MENU_CONFIRM || key.confirm)keyPressed[g_bindings[ACT_MENU_CONFIRM]]=1;
         return 0;
     }
+    /* Keyboard repeats belong to the screen that received the physical
+       press. A chart ending while W is held must not navigate Recovery. */
+    static unsigned rhythmOwnedKeys;
+    const char *rhythmLanes="QWER";
+    const char *rhythmLane=menuAction<0 ? strchr(rhythmLanes,vk) : NULL;
+    unsigned rhythmKey=rhythmLane && *rhythmLane ? 1u<<(rhythmLane-rhythmLanes) : 0;
+    if(!repeat)rhythmOwnedKeys&=~rhythmKey;
     if(calibActive && (currentState==STATE_PLAYING || currentState==STATE_SAFEHOUSE)) {
+        rhythmOwnedKeys|=rhythmKey;
         if(!repeat)CalibInputKey(vk);
         return 0;
     }
+    if(repeat && (rhythmOwnedKeys&rhythmKey)!=0)return 0;
     /* 2026-11-16（用户要求）：移除 K 键直接开小游戏的入口。
        原来按一下 K 就在任意位置启动音游，容易误触；现在只有
        藏身点内（空格/交互）与安全屋"休整服务"能进小游戏。 */

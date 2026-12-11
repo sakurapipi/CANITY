@@ -1122,9 +1122,7 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
             float t = timer.secondsLeft;
             static char wbuf[64];
             int atFloor = !timer.canShorten;
-            if(!qteHint)
-                snprintf(wbuf,sizeof wbuf,"%.1fs",(double)t);
-            else if (atFloor)
+            if (atFloor)
                 snprintf(wbuf, sizeof(wbuf), "%s  %.1fs",
                          (g_lang == LANG_ZH) ? "只能等" : "WAIT", (double)t);
             else
@@ -1138,6 +1136,14 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
                    原来在 winH/2 + 46，正好和底部的
                    「HOLD E SEARCH」/「PULL -> ...」撞在一起叠字。 */
                 DrawTextWin((winW - tw) / 2, winH / 2 - UIS(64), wbuf, col);
+                if (qteHint) {
+                    const char* detail=atFloor
+                        ? Tr("THE WEB WILL WEAR OFF","蛛网将自行消散")
+                        : Tr("QUICK PRESSES SHORTEN THE WEB","快速连按可缩短束缚");
+                    int smallW=TextSmallLiteralWidth(detail)*winW/(renderW>0?renderW:1);
+                    if(smallW<=winW-UIS(12))
+                        DrawTextSmallLiteralWin((winW-smallW)/2,winH/2-UIS(91),detail,col);
+                }
             }
         }
     }

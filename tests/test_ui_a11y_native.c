@@ -1,0 +1,146 @@
+#include "common.h"
+#include "control_effect.h"
+#include "game.h"
+#include "help_book.h"
+#include "lang.h"
+#include "loop_api.h"
+#include "loop_private.h"
+#include "perception.h"
+#include "plat.h"
+#include "present_api.h"
+#include "render.h"
+#include "state.h"
+#include "shop.h"
+#include "calibration.h"
+#include "ui.h"
+#include "ui_menu.h"
+#include <stdio.h>
+#include <string.h>
+
+static int assertions, failures, cues, context, queries, noMatch, skillDescription, skillPrice, eventY;
+static int testWidth=1280, testHeight=720;
+#define VERIFY(x) do { ++assertions; if (!(x)) { ++failures; fprintf(stderr,"line %d: %s\n",__LINE__,#x); } } while(0)
+
+int __wrap_PlatFocused(void){return 1;}
+int __wrap_PlatKeyDown(int k){(void)k;return 0;}
+void __wrap_PlatShowCursor(int visible){(void)visible;}
+void __wrap_PlatSetCapture(int capture){(void)capture;}
+void __wrap_PlatCenterCursor(void){}
+void __wrap_PlatWindowSize(int*w,int*h){if(w)*w=testWidth;if(h)*h=testHeight;}
+unsigned* __wrap_PlatAcquireTarget(int w,int h){
+    static unsigned buffer[2560*1440];(void)w;(void)h;return buffer;
+}
+void __real_DrawTextWin(int x,int y,const char *text,unsigned color);
+void __wrap_DrawTextWin(int x,int y,const char *text,unsigned color){
+    if(!strcmp(text,"COST 1300"))++skillPrice;
+    if(!strncmp(text,"MASH H",6) || !strncmp(text,"WAIT ",5))++cues;
+    __real_DrawTextWin(x,y,text,color);
+}
+void __real_DrawTextSmallLiteralWin(int x,int y,const char *text,unsigned color);
+void __wrap_DrawTextSmallLiteralWin(int x,int y,const char *text,unsigned color){
+    if(!strcmp(text,"QUICK PRESSES SHORTEN THE WEB"))++context;
+    if(!strcmp(text,"SEARCH: SILENTQQQ") || !strcmp(text,"SEARCH: SILENT"))++queries;
+    if(!strcmp(text,"NO MATCHING SKILL"))++noMatch;
+    __real_DrawTextSmallLiteralWin(x,y,text,color);
+}
+
+void __real_DrawTextMediumLiteralWin(int x,int y,const char *text,unsigned color);
+void __wrap_DrawTextMediumLiteralWin(int x,int y,const char *text,unsigned color){
+    if(strstr(text,"6/8/10 cells"))++skillDescription;
+    if(!strcmp(text,"BLOOD MOON"))eventY=y;
+    __real_DrawTextMediumLiteralWin(x,y,text,color);
+}
+
+static void text(const char *s){while(*s)HelpBookText((unsigned char)*s++);}
+static void search_contract(void){
+    currentState=STATE_HELP;
+    HelpBookKey('3');HelpBookText('3');
+    text("SILENTQQQ");
+    queries=noMatch=0;
+    HelpBookDraw();
+    VERIFY(queries==1 && noMatch==1);
+    HelpBookKey(VK_BACK);HelpBookKey(VK_BACK);HelpBookKey(VK_BACK);
+    queries=noMatch=0;
+    HelpBookDraw();
+    VERIFY(queries==1 && noMatch==0);
+}
+static int setting_row(int *val) {
+    int ids[SETTING_COUNT];
+    int n=PageItems(ids);
+    for(int i=0;i<n;i++)if(settings[ids[i]].value==val)return i;
+    return -1;
+}
+static void display_contract(void){
+    currentState=STATE_SETTINGS;
+    settingsPage=SETPAGE_DISPLAY;
+    int row=setting_row(&resIndex),quality=setting_row(&renderScaleIndex);
+    VERIFY(row>=0 && quality>=0);
+    if(row<0 || quality<0)return;
+    isFullscreen=0;
+    VERIFY(strstr(UiMenuAccessibleLabel(row),"Windowed Resolution")!=NULL);
+    isFullscreen=1;
+    VERIFY(strstr(UiMenuAccessibleLabel(row),"Windowed only")!=NULL);
+    testWidth=2560;testHeight=1440;
+    int widths[4];
+    for(int i=0;i<4;i++){
+        renderScaleIndex=i;InitPixels();SyncWindowSize();
+        widths[i]=renderW;
+        char dimensions[40];snprintf(dimensions,sizeof dimensions,"%dx%d",renderW,renderH);
+        VERIFY(strstr(UiMenuAccessibleLabel(quality),dimensions)!=NULL);
+    }
+    printf("1440p quality render widths: %d %d %d %d\n",widths[0],widths[1],widths[2],widths[3]);
+    VERIFY(widths[0]>widths[1] && widths[1]>widths[2] && widths[2]>widths[3]);
+}
+
+static void rhythm_contract(void){
+    currentState=STATE_SAFEHOUSE;
+    shopPage=SHP_REST;shopRow=4;
+    /* Model the chart's final frame with the key still physically held. */
+    calibActive=1;CanityKeyDown('W',0);
+    calibActive=0;
+    CanityKeyDown('W',1);CanityKeyDown('W',1);
+    VERIFY(shopRow==4);
+    CanityKeyUp('W');CanityKeyDown('W',0);
+    VERIFY(shopRow==3);
+}
+
+static void details_contract(void){
+    currentState=STATE_HUB;
+    isFullscreen=0;renderScaleIndex=0;
+    testWidth=2251;testHeight=1203;InitPixels();SyncWindowSize();
+    hubSelection=0;skillDescription=skillPrice=0;
+    DrawSkillTree();
+    VERIFY(skillDescription==1 && skillPrice==1);
+
+    /* The real event card must be outside the real pause-menu panel. */
+    currentState=STATE_PAUSED;levelEvent=EV_BLOOD_MOON;
+    renderScaleIndex=3;testWidth=800;testHeight=600;InitPixels();SyncWindowSize();
+    MenuGeo pause=GetMenuGeo();
+    eventY=-1;RenderFrame();
+    VERIFY(eventY<0 || eventY>=pause.panel.bottom);
+}
+
+int main(void){
+    g_lang=LANG_EN;
+    InitPixels();SyncWindowSize();
+    search_contract();
+    LoopQueueStart(START_NORMAL,0);StartGame();
+    VERIFY(currentState==STATE_PLAYING);
+    g_bindings[ACT_DODGE]='H';
+    ControlReset();
+    VERIFY(ControlBeginTimed(CTRL_SPIDER_WEB,5.0f,.5f,1.0f));
+    qteHint=0;cues=context=0;DrawHUD();VERIFY(cues==1 && context==0);
+    qteHint=1;cues=context=0;DrawHUD();VERIFY(cues==1 && context==1);
+    ControlReset();
+    BuildShadeTables();sanity=3;vignetteOn=1;g_timeSec=4;Render3D();
+    g_timeSec=5;Render3D();VERIFY(perception.stress>0.5f);
+    vignetteOn=0;g_timeSec=5.01;Render3D();
+    VERIFY(perception.stress==0 && perception.grain==0 &&
+           perception.distortion==0 && perception.contamination==0 &&
+           perception.flicker==1);
+    rhythm_contract();
+    details_contract();
+    display_contract();
+    printf("Windows native UI regression: %d/%d pass\n",assertions-failures,assertions);
+    return failures?1:0;
+}

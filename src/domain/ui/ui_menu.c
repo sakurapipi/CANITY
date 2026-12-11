@@ -393,6 +393,20 @@ static const char* MenuLabel(int i) {
             if (i >= n) return "Back";
             const SettingItem* it = &settings[idx[i]];
             const char* label=Transl(it->name);
+#ifndef CANITY_WEB
+            if (it->value == &resIndex) {
+                label=Tr("Windowed Resolution","窗口分辨率");
+                if (isFullscreen) {
+                    snprintf(buf,sizeof buf,"%s: %s",label,Tr("Windowed only","仅窗口模式"));
+                    return buf;
+                }
+            }
+#endif
+            if (it->value == &renderScaleIndex && *it->value >= 0 && *it->value < it->count) {
+                snprintf(buf,sizeof buf,Tr("Quality: %d%% | %dx%d","画质：%d%% | %dx%d"),
+                         renderScales[*it->value],renderW,renderH);
+                return buf;
+            }
             if (IsKeyBindItem(it)) {
                 return label;
             }
