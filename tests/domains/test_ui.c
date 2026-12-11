@@ -362,10 +362,14 @@ static void test_thick_hide_copy(void) {
 static void test_medium_map_legend_fits(void) {
     const int savedW=winW,savedH=winH,savedScale=renderScaleIndex,savedFull=mapFullScreen;
     const int savedLang=g_lang,savedStory=protocolRun.story,savedFlags=protocolRun.flags;
+    const int oldRes=resIndex,oldBudget=pixelBudget;
+    /* Exercise the original upscaled 600x450 legend geometry, without relying
+       on Medium to shrink resolution: only the Auto budget owns that choice. */
+    resIndex=RES_AUTO;pixelBudget=600*450;
     winW=800;winH=600;renderScaleIndex=1;mapFullScreen=1;
     protocolRun.story=2;protocolRun.flags=PROTOCOL_MISSIONS;
     InitPixels();
-    CHECK(pixels && renderW==600 && renderH==450,"native 75% map regression uses its real framebuffer");
+    CHECK(pixels && renderW==600 && renderH==450,"native Auto map regression uses its real 600x450 framebuffer at Medium detail");
     for (g_lang=LANG_EN;g_lang<LANG_COUNT;g_lang++) {
         memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
         UiLayoutBegin();RenderMap();
@@ -377,6 +381,7 @@ static void test_medium_map_legend_fits(void) {
         }
         CHECK(ink>100 && !atEdge,"English and Chinese map legends draw without reaching the right gutter");
     }
+    resIndex=oldRes;pixelBudget=oldBudget;
     winW=savedW;winH=savedH;renderScaleIndex=savedScale;mapFullScreen=savedFull;
     g_lang=savedLang;protocolRun.story=savedStory;protocolRun.flags=savedFlags;
     InitPixels();UiLayoutBegin();
