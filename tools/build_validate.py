@@ -276,6 +276,17 @@ if objects_ok and run([GCC,'tests/test_hunter_perception_native.c',*objects,*fla
             required_output=(b'Native hearing and attack routes: 31/31 passed',),
             evidence_type='production 120 Hz acoustic clue, search, cover, contact and stun routes')
 
+
+orbit=cache/'test_creature_orbit_native.exe'
+if objects_ok and run([GCC,'tests/bench_creature_orbit.c',*objects,*flags,*libs,'-o',orbit],
+                      label='compile native continuous creature orbit'):
+    with tempfile.TemporaryDirectory(prefix='native-creature-orbit-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        env['CANITY_CREATURE_RELIEF']='3'
+        run([orbit],env,label='native continuous creature orbit',cwd=directory,timeout=60,
+            required_output=(b'PASS native 2K 360 creature camera orbit mode 3',),
+            evidence_type='native 2K camera turn, face/side/back reconstruction, pose/occlusion')
+
 music_cache=cache/'test_music_cache_native.exe'
 if objects_ok and run([GCC,'tests/test_music_cache_native.c',*objects,*flags,*libs,'-o',music_cache],
                       label='compile native music cache'):
