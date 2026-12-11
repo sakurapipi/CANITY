@@ -27,7 +27,10 @@ static int hudProbe;
 #define VERIFY(x) do { ++assertions; if (!(x)) { ++failures; fprintf(stderr,"line %d: %s\n",__LINE__,#x); } } while(0)
 
 int __wrap_PlatFocused(void){return 1;}
-int __wrap_PlatKeyDown(int k){(void)k;return 0;}
+static int leftMouseHeld,rightMouseHeld;
+int __wrap_PlatKeyDown(int k){
+    return k==VK_LBUTTON?leftMouseHeld:k==VK_RBUTTON?rightMouseHeld:0;
+}
 void __wrap_PlatShowCursor(int visible){(void)visible;}
 void __wrap_PlatSetCapture(int capture){(void)capture;}
 void __wrap_PlatCenterCursor(void){}
@@ -224,6 +227,35 @@ static void cancel_throw_edge_contract(void){
     LoopClearInputEdges();LoopCancelTransientInput();
 }
 
+static void cancel_throw_mouse_contract(void){
+    const int savedThrow=g_bindings[ACT_THROW],savedWrench=g_bindings[ACT_CANCEL_CHARGE];
+    const float dt=1.f/120.f;
+    currentState=STATE_PLAYING;
+    throwCd=wrenchCd=wrenchSwingT=0;
+    g_bindings[ACT_THROW]=VK_RBUTTON;g_bindings[ACT_CANCEL_CHARGE]=VK_LBUTTON;
+    LoopClearInputEdges();LoopCancelTransientInput();Update(dt);
+    rightMouseHeld=1;WindowProc(NULL,WM_RBUTTONDOWN,0,0);
+    for(int i=0;i<8;i++)Update(dt);
+    VERIFY(isCharging);
+    leftMouseHeld=1;WindowProc(NULL,WM_LBUTTONDOWN,0,0);
+    Update(dt);
+    VERIFY(!isCharging);
+    for(int i=0;i<8;i++)Update(dt);
+    VERIFY(wrenchCharge==0);
+    leftMouseHeld=rightMouseHeld=0;
+    WindowProc(NULL,WM_LBUTTONUP,0,0);WindowProc(NULL,WM_RBUTTONUP,0,0);
+    Update(dt);
+    VERIFY(wrenchSwingT==0 && wrenchCd==0);
+    leftMouseHeld=1;WindowProc(NULL,WM_LBUTTONDOWN,0,0);
+    for(int i=0;i<8;i++)Update(dt);
+    VERIFY(wrenchCharge>0);
+    leftMouseHeld=0;WindowProc(NULL,WM_LBUTTONUP,0,0);
+    Update(dt);
+    VERIFY(wrenchSwingT>0 && wrenchCd>0);
+    g_bindings[ACT_THROW]=savedThrow;g_bindings[ACT_CANCEL_CHARGE]=savedWrench;
+    LoopClearInputEdges();LoopCancelTransientInput();
+}
+
 static void rhythm_contract(void){
     currentState=STATE_SAFEHOUSE;
     shopPage=SHP_REST;shopRow=4;
@@ -296,6 +328,7 @@ int main(void){
     rebind_contract();
     mouse_rebinding_contract();
     cancel_throw_edge_contract();
+    cancel_throw_mouse_contract();
     details_contract();
     display_contract();
     campaign_header_contract();
