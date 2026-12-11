@@ -513,17 +513,21 @@ body.touchmenu #entry:not(.saveopen){bottom:53px}
     var look = document.getElementById('look');
     var lookId = null, lastX = 0, lastY = 0;
     function ended(e,id){if(id===null)return false;for(var i=0;i<e.changedTouches.length;i++)if(e.changedTouches[i].identifier===id)return true;return false;}
-    look.addEventListener('touchstart', function (e) {
-      if(lookId!==null)return;
+    function startLook(e) {
+      if(lookId!==null || !(Module._CanityUiFlags && Module._CanityUiFlags()&1))return;
       var t = e.changedTouches[0];
       lookId = t.identifier; lastX = t.clientX; lastY = t.clientY;
       Module._touchLook = true;
       e.preventDefault();
-    }, { passive: false });
-    look.addEventListener('touchmove', function (e) {
+    }
+    look.addEventListener('touchstart',startLook,{passive:false});
+    document.addEventListener('touchmove', function (e) {
+      if(lookId===null)return;
+      var consumed=false;
       for (var i = 0; i < e.changedTouches.length; i++) {
         var t = e.changedTouches[i];
         if (t.identifier !== lookId) continue;
+        consumed=true;
         var dx = t.clientX - lastX;
         var dy = t.clientY - lastY;
         lastX = t.clientX;
@@ -533,10 +537,10 @@ body.touchmenu #entry:not(.saveopen){bottom:53px}
            现在把纵向位移交下去；开关关闭时游戏侧（render.c UpdatePitch）自己忽略。 */
         Module._mouseDY = (Module._mouseDY || 0) + dy * 2;
       }
-      e.preventDefault();
+      if(consumed)e.preventDefault();
     }, { passive: false });
     function endLook(e){if(ended(e,lookId)){lookId=null;Module._touchLook=false;}}
-    look.addEventListener('touchend',endLook,false);look.addEventListener('touchcancel',endLook,false);
+    document.addEventListener('touchend',endLook,false);document.addEventListener('touchcancel',endLook,false);
 
     // ==================================================================
     // 左半屏移动区（v5）
@@ -596,8 +600,8 @@ body.touchmenu #entry:not(.saveopen){bottom:53px}
     }
 
     if (movezone) {
-      movezone.addEventListener('touchstart', function (e) {
-        if(moveId!==null)return;
+      function startMove(e) {
+        if(moveId!==null || !(Module._CanityUiFlags && Module._CanityUiFlags()&1))return;
         var t = e.changedTouches[0];
         moveId = t.identifier;
         moveKeys = {up:resolveName('MOVE_FWD'),down:resolveName('MOVE_BACK'),
@@ -612,18 +616,22 @@ body.touchmenu #entry:not(.saveopen){bottom:53px}
         applyMove(0, 0);
         moveStickKnob(0, 0);
         e.preventDefault();
-      }, { passive: false });
+      }
+      movezone.addEventListener('touchstart',startMove,{passive:false});
 
-      movezone.addEventListener('touchmove', function (e) {
+      document.addEventListener('touchmove', function (e) {
+        if(moveId===null)return;
+        var consumed=false;
         for (var i = 0; i < e.changedTouches.length; i++) {
           var t = e.changedTouches[i];
           if (t.identifier !== moveId) continue;
+          consumed=true;
           var dx = t.clientX - originX;
           var dy = t.clientY - originY;
           applyMove(dx, dy);
           moveStickKnob(dx, dy);
         }
-        e.preventDefault();
+        if(consumed)e.preventDefault();
       }, { passive: false });
 
       function endMove(e) {
@@ -633,8 +641,15 @@ body.touchmenu #entry:not(.saveopen){bottom:53px}
         if (stickEl) stickEl.classList.remove('on');
         if (knob) knob.style.transform = '';
       }
-      movezone.addEventListener('touchend', endMove, false);
-      movezone.addEventListener('touchcancel', endMove, false);
+      document.addEventListener('touchend',endMove,false);
+      document.addEventListener('touchcancel',endMove,false);
+      // The first touch after mouse input was hit-tested before the touch
+      // overlay became visible. Keep that same gesture on the intended zone.
+      Module.canvas.addEventListener('touchstart',function(e){
+        if(!Module._usingTouch || !e.changedTouches.length)return;
+        var zone=e.changedTouches[0].clientX < window.innerWidth*.46;
+        if(zone)startMove(e);else startLook(e);
+      },{passive:false});
     }
 
     Module._resetTouchInput=function(hard){
@@ -833,10 +848,27 @@ body.touchmenu #entry:not(.saveopen){bottom:53px}
         if(Module._actx && Module._actx.suspend){var p=Module._actx.suspend();if(p && p.catch)p.catch(function(){});}
       }
     });
+    var touchOverlay=document.getElementById('touch');
+    function setInputMode(touch){
+      if(Module._usingTouch===touch)return;
+      clearInput(true);Module._usingTouch=touch;
+      touchOverlay.classList.toggle('on',touch);
+      document.body.classList.toggle('touchControls',touch);
+      if(Module._updateRotate)Module._updateRotate();
+    }
     window.addEventListener('pointerdown',function(e){
-      if(e.pointerType!=='mouse' && e.pointerType!=='touch')return;
-      var touch=e.pointerType==='touch';
-      if(Module._usingTouch!==touch){clearInput(true);Module._usingTouch=touch;document.getElementById('touch').classList.toggle('on',touch);document.body.classList.toggle('touchControls',touch);if(Module._updateRotate)Module._updateRotate();}
+      if(e.pointerType==='mouse' || e.pointerType==='touch')
+        setInputMode(e.pointerType==='touch');
+    },true);
+    window.addEventListener('pointermove',function(e){
+      if(e.pointerType!=='mouse' || !Module._usingTouch || !(e.movementX || e.movementY))return;
+      var beforeHit=e.target;
+      setInputMode(false);
+      // This event may still target the overlay that it just hid. Preserve
+      // that first delta; later mouse events take the normal canvas path.
+      if(touchOverlay.contains(beforeHit)){
+        Module._mouseDX=e.movementX||0;Module._mouseDY=e.movementY||0;
+      }
     },true);
     var fullscreen=document.getElementById('fullscreenBtn');
     function fullElement(){return document.fullscreenElement || document.webkitFullscreenElement || document.webkitCurrentFullScreenElement;}
