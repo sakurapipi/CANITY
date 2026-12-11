@@ -15,7 +15,9 @@
 #include "player_api.h"
 #include "world_api.h"
 #include "present_api.h"
+#include "wall_combine.h"
 #include "present_gpu.inc"
+#include "wall_gpu.inc"
 
 
 /* ---------------------------------------------------------------------
@@ -253,6 +255,7 @@ void PlatPresentFrame(const PlatPresentRect* r, const unsigned int* src, int sw,
 }
 
 void PlatShutdown(void) {
+    PlatGpuWallShutdown();
     GpuClose();
     PlatReleaseLetterbox();
     if (s_memDC)  { DeleteDC(s_memDC); s_memDC = NULL; }

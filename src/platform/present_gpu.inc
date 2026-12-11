@@ -281,6 +281,7 @@ static int GpuFrame(HWND hwnd,const PlatPresentRect *r,const unsigned int *src,i
     return 1;
 }
 static void GpuSelectMode(int mode) {
+    if(mode==PRESENT_CPU_ONLY)PlatGpuWallShutdown();
     GpuClose();s_gpuUnavailable=0;s_retryAt=0;s_retryCount=0;s_wantsGpu=0;s_presentMode=mode;
     GpuRoute(mode==PRESENT_GPU_COMBINE?PRESENT_ROUTE_PENDING:PRESENT_ROUTE_CPU);
 }
