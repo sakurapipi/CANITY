@@ -226,8 +226,19 @@ static int warden_block_fixture(void) {
     breakerOpen=breaker.active=1; exitX=exitY=12.5f; hiddenIn=-1;
     memset(worldMap,0,sizeof(worldMap));
     WardenReset(); WardenSpawnIfPowered(); CK(WardenActive());
+    /* Model a sustained, audible walk, not speed alone. The production
+     * footstep path applies the normal hearing radius and no stepped sound
+     * is emitted during the stationary escape below. */
+    const float dt=.025f;
+    float untilFootstep=0;
     for(int t=0;t<240 && !WardenChasing();t++){
-        posX=WardenX()+3.f; posY=WardenY(); playerMoveSpeedNow=1.f; UpdateWarden(.025f);
+        posX=WardenX()+3.f; posY=WardenY(); playerMoveSpeedNow=1.f;
+        if(untilFootstep<=0){
+            MakeActionNoise(posX,posY,WALK_NOISE_RADIUS,NOISE_WALK);
+            untilFootstep+=WALK_NOISE_INTERVAL;
+        }
+        UpdateWarden(dt);
+        untilFootstep-=dt;
     }
     CK(WardenChasing());
     for(int t=0;t<2400 && !WardenBlocking();t++){
