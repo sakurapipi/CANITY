@@ -362,8 +362,8 @@ static void WearPoly(const float *p,int n,unsigned low,unsigned high,int opacity
                 /* Coarse fixed grain survives downsampling; all jitter lives
                  * in the material, not the live renderer. */
                 unsigned grain=((unsigned)(x>>3)*1129u)^((unsigned)(y>>3)*1327u);
-                grain^=grain*31413u;
-                unsigned color=(grain&7u)>5u?high:low;
+                grain=(grain^(grain>>11))*31413u;
+                unsigned color=((grain>>9)&7u)>5u?high:low;
                 unsigned r=((((dst>>16)&255u)*old+((color>>16)&255u)*alpha)+127u)/255u;
                 unsigned g=((((dst>>8)&255u)*old+((color>>8)&255u)*alpha)+127u)/255u;
                 unsigned b=(((dst&255u)*old+(color&255u)*alpha)+127u)/255u;
