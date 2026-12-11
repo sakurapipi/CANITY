@@ -78,7 +78,7 @@ void RunEconomyRestorePursuit(const PursuitCredit saved[MON_HUNTER_MAX+LIGHTBEAS
 void RunEconomyFloorGold(void){
     if(trainingMode)return;
     BindFloor();if(paidMask&0x80000000u)return;
-    float floorGold=modShardMul/(dailyMode?fmaxf(.01f,DailyGoldMul()):1);
+    float floorGold=modShardMul/DailyCrateOnlyGoldMul();
     int reward=(int)(GoldExitAt(currentLevel)*BenchExitGoldMul()*RelicShardMul()*floorGold*
                      RoomThemeLootMul()*SkillGoldMul()*(RunFuseLess()?.9f:1)+.5f);
     reward+=containerCount*GOLD_NEWROOM;

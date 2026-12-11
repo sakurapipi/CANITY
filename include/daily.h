@@ -69,6 +69,7 @@ void  DailyMarkDone(void);
 float DailyMonsterSpeedMul(void);
 float DailyBatteryDrainMul(void);
 float DailyGoldMul(void);
+float DailyCrateOnlyGoldMul(void);
 int   DailyGoldTierBonus(void);
 float DailyNoiseMul(void);
 float DailySecondSpawnOffset(void);

@@ -469,11 +469,12 @@ float DailyBatteryDrainMul(void) {
     if (!dailyMode) return 1.0f;
     return (DailyRunMod() == DM_DARK) ? 1.30f : 1.00f;
 }
+float DailyCrateOnlyGoldMul(void) {
+    return (dailyMode && DailyRunMod() == DM_RICH) ? 1.80f : 1.0f;
+}
 float DailyGoldMul(void) {
-    if (!dailyMode) return 1.0f;
-    if (DailyRunMod() == DM_GREED) return 1.50f;
-    if (DailyRunMod() == DM_RICH)  return 1.80f;
-    return 1.00f;
+    if (dailyMode && DailyRunMod() == DM_GREED) return 1.50f;
+    return DailyCrateOnlyGoldMul();
 }
 int DailyGoldTierBonus(void) {
     return (dailyMode && DailyRunMod() == DM_GREED) ? 2 : 0;

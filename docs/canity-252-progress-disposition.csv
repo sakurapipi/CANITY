@@ -1,0 +1,66 @@
+id,status,evidence
+E01,BASELINE_SOURCE,"DailyMarkDone rolls bank, completion, date and streak back on failure; DailyTick retries. Exact same-run retry not replayed."
+E02,BASELINE_SOURCE,BankSettleWithBonus prices the run before staging DailyObserve(DQ_ESCAPE); clean/damaged no-hit quote also passed in the native probe.
+E03,BASELINE_SOURCE,ExtractCurrentRun updates best level and mode score before transactional settlement.
+E04,BASELINE_SOURCE,RewardCandidateUsable and ApplyInstantSkill both enforce BottleCap for flares.
+E05,BASELINE_SOURCE,Shard Bag and Pack Rat credit actual wallet increase to totalGoldEarned; no wallet saturation overshoot.
+E06,BASELINE_SOURCE,ShopStockSnapshot records current floor offers and discount; RestoreRunProgress restores them. Exact cold scenario not rerun.
+E07,BASELINE_SOURCE,Same-floor ShopStockSnapshot persists per-row cooldown; new floor resets it. Exact cold scenario not rerun.
+E10,BASELINE_SOURCE,ShopServiceStatus identifies unavailability in Daily/campaign.
+E11,BASELINE_SOURCE,Shortcut availability explicitly excludes non-Endless final floors and boss floors.
+E13,BASELINE_SOURCE,UpdatePreflight no longer erases previous hunt mask during pause; new runs reset positional hunt-state separately.
+E14,BASELINE_SOURCE,Early extraction score includes mimicsEscapedThisRun times MIM_SCORE_BONUS.
+E15,BASELINE_SOURCE,"Both normal descent and early payout use WardenCaughtOnFloor, not generalized damage, for clean-floor credit."
+E16,REPAIRED_NATIVE,The baseline removed the rich-crate 1.8x factor but stripped the global Debt Collector multiplier too; now neutral and RICH exit rewards match while GREED retains its stated bonus. Breaker shares helper and compiled; only exit was numerically exercised.
+E17,BASELINE_SOURCE,"RunFuseLess contributes a 0.9 multiplier for documented crate, breaker and exit paths."
+E18,BASELINE_SOURCE,MED KIT and NERVE SHOT use RunSanityGainMul.
+E19,BASELINE_SOURCE,"HUD renders the actual ACT_SWING binding used by ultimate activation, not Q literal."
+E20,BASELINE_REGRESSION,"Confirmed via native world suite: picking STATIC SHOCK changes only armed state, no target cannot consume it, explicit activation applies correct mixed-duration effect and is spent once."
+E21,BASELINE_SOURCE,InitializeRunScene resets ultimate use; SaveRunProgress capture and restore persists use in the same run. Cold exact trigger not rerun.
+E22,BASELINE_SOURCE,PursuitCredit sidecar persists engaged/quiet/armed/cooldown and validates the same floor.
+E24,BASELINE_SOURCE,GenerateLevel records unique modifiers in modsSeenMask/count and restores per-run history.
+E28,BASELINE_SOURCE,Un-discountable special row is moved to a different discount row when replacing row 4.
+E29,BASELINE_SOURCE,Both rendered shop countdown and action feedback now use rounded-up cooldown.
+E30,BASELINE_SOURCE,CompleteHeldContainer increments searchedCount and runSearched only when the event cache claim succeeds.
+E31,BASELINE_SOURCE,HeldInteractionSeconds applies search multipliers only to search interactions; breaker keeps base duration.
+E33,BASELINE_SOURCE,Recovery detail displays two decimal places for actual fractional gain.
+E34,BASELINE_SOURCE,Death score and best records are computed before BankSettle instead of after save.
+E35,BASELINE_SOURCE,Result menu includes score in the defeat receipt and fallback. No manual render assertion this round.
+E36,BASELINE_SOURCE,Spider web captures call CatchCountBumpRun; result path reads CatchCountThisRun.
+E37,BASELINE_SOURCE,"Achievement threshold uses floorf(ThreatValue()+small tolerance), not raw truncation. Exact 23-purchase sequence not rerun."
+E38,BASELINE_SOURCE,UNDER THE WARDEN flag uses WardenWatching rather than generic chase status.
+E40,BASELINE_SOURCE,LoopClearPurchaseConfirmations invalidates a pending refund when leaving or changing surfaces/selection.
+E41,BASELINE_SOURCE,"SkillResetAll snapshots ranks/keystone and rolls back bank and state on failed write. Native progress smoke checks cover normal reset, not the original lock."
+E42,BASELINE_SOURCE,"Run-upgrade purchase, Bench purchase and Bench refund take wallet/state snapshots and revert failed writes; no-success message for failure/empty state."
+E45,UNVERIFIED,Original training-station zero-charge observation not replayed; PlayerTickVitals contains hide recovery but that alone does not establish the native training path actually reaches it.
+E46,BASELINE_SOURCE,HushTick consumes recovery only when stamina is below capacity.
+E47,REPAIRED_NATIVE,Actual permanent skill description now makes the existing Daily and B-17 exclusion explicit in both languages; no balance change. Checked the real UI description provider.
+E49,BASELINE_SOURCE,WalletPreviewSettle uses integer percentages and positive half-up rounding.
+E50,BASELINE_SOURCE,Settlement marker and payout staged to one primary commit with pending/retry UI. Exact injected split-write failure not repeated.
+E51,BASELINE_SOURCE,Preview and settlement cap available bank headroom; documented quote excludes unrelated subsequent achievements.
+E52,BASELINE_SOURCE,HUD divides crank timer by the same skill/bench-adjusted duration as the completion path.
+E53,BASELINE_SOURCE,LoopCancelTransientInput clears crank timer and charging context when leaving input. Exact hot-vs-cold setup not rereplayed.
+E55,REPAIRED_NATIVE,"Real extraction-confirmation drawing receives a separate expiry warning after date roll, while estimate/cancel remain available; red/green draw-call probe."
+E56,BASELINE_SOURCE,"UpdatePlayableTimers stops when sanity is already depleted, before incrementing runTime or granting achievements."
+E57,REPAIRED_COMPILE_ONLY,"Character dossier now says selected by default, Daily uses Survivor; mode behavior unchanged. Compiled actual UI C99; fresh visual capture not taken."
+E58,BASELINE_SOURCE,ProtocolActivate accepts fractional sanity above cost (e.g. 4.75 for cost 4) while still forbidding spending all sanity at exact equality.
+E59,BASELINE_SOURCE,Role multiplier applied before flat +0.5 s per Ability Tuning rank.
+E60,REPAIRED_NATIVE,"Actual EN/ZH skill descriptions state 2.5x passive loss at zero battery, preserving behavior. Checked real UI description provider."
+E61,BASELINE_SOURCE,Empty character node set returns separate -2 path; no false next-floor restriction.
+E62,REPAIRED_NATIVE,"Quiet preparation is tracked on actual displacement, not key intent. Native wall fixture holds a real wall for three seconds and verifies quiet starts on first actual departure."
+E63,REPAIRED_NATIVE,An already completed Daily replay still shows its selected modifier and active restrictions at opening. Isolated profile fixture exercised the real StartGame notice.
+E64,BASELINE_SOURCE,Daily-clear bonus stages into the atomic settlement save; failures leave pending settlement with retry instead of marking payout finished. Exact write failure not repeated.
+E65,BASELINE_SOURCE,"Daily modifier description uses gold tier, not threat tier."
+E66,BASELINE_SOURCE,Rhythm Finish submits positive gold to DailyObserve(DQ_COLLECT) before leaving the overlay. Exact cold window-close replay not repeated.
+E67,BASELINE_SOURCE,Recovery panel shows remaining rhythm gold budget for the current floor.
+E68,BASELINE_SOURCE,"Light Fuses immediately reduces current fusesNeeded when applicable, with 2-fuse floor, instead of offering an unusable final-floor-only future benefit."
+E69,BASELINE_SOURCE,Deep Dividend now specifies base powered-exit gold rather than the entire mixed payout.
+E71,BASELINE_REGRESSION,Overload blows set run/floor damage in source; native clean/damaged extraction regression confirms qualifying floors settle atomically. No new natural overload route run.
+E72,BASELINE_SOURCE,CARRY description distinguishes Standard throwables; tactical tool capacity remains separate.
+E73,BASELINE_SOURCE,Real generic hunter capture also calls BestiaryNoteFloor. Exact 5-floor natural replay not repeated.
+E74,BASELINE_SOURCE,Bestiary floor seen mask is persisted and rebound to saved floor. Exact repeated-Continue case not repeated.
+E75,BASELINE_SOURCE,Permanent menu purchase invokes AchCheckSkillNodes immediately.
+E76,BASELINE_SOURCE,B-17 end-of-run banking calls AchCheckBankAfterSettlement; exact story run not rerun.
+E77,BASELINE_SOURCE,Light-beast actual tracking marks discovery through detector reporting; original real-sight matched pair was not replayed.
+E78,BASELINE_SOURCE,Bank risk UI labels base estimate and explains Daily adjustments.
+E79,BASELINE_SOURCE,"Direct tactical collisions reach throwHitCountRun, without adding near-area effects. Exact ECHO MARKSMAN run not repeated."

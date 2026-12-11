@@ -1179,7 +1179,7 @@ static void CompleteHeldBreaker(void) {
                 {  WardenSpawnIfPowered(); }   /* v7 B1: 通电 -> 守门人出现 */
         SpawnParticles(breaker.x, breaker.y, 0);   /* v2.1：通电火花 */
                     fusesHeld -= fusesNeeded;
-                    float floorGold=modShardMul/(dailyMode?fmaxf(.01f,DailyGoldMul()):1);
+                    float floorGold=modShardMul/DailyCrateOnlyGoldMul();
                     int reward=(int)(GoldBreakerAt(currentLevel)*RelicShardMul()*floorGold*
                                      RoomThemeLootMul()*SkillGoldMul()*(RunFuseLess()?.9f:1)+.5f);
                     reward+=EventGoldCredit(EVENT_BREAKER,reward,0);

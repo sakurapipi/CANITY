@@ -150,16 +150,6 @@ PlayerFrameInput PlayerPrepareMovement(float dt) {
     }
     int moving=(inF!=0 || inS!=0);
     PlayerTickSprintGrace(dt,wantSprint && moving);
-    /* ==================================================================
-     * 2026-11-08（第 7 轮）：**静止计时** —— 幽灵流派四个节点共用
-     * ------------------------------------------------------------------
-     * 玩家原话「流派感不明显」：30 个节点里 25 个是倍率，没有一个
-     * 改变"什么时候该站着不动"。这四个把静止变成战术。
-     * ================================================================ */
-    quietStepTime=fmaxf(0,quietStepTime-dt);
-    if (moving && ghostStillT>=3 && SkillGhostLandOwned()) quietStepTime=3;
-    if (moving) ghostStillT = 0.0f;
-    else if (ghostStillT < 99.0f) ghostStillT += dt;
     /* v2.1：走路相位，手持模型和准星都跟着动 */
     bobPhase += dt * (sprinting ? 11.0f : (moving ? 7.0f : 1.6f));
     if (bobPhase > 6283.0f) bobPhase -= 6283.0f;
@@ -266,7 +256,15 @@ void PlayerApplyMovement(float dt, const PlayerFrameInput* input) {
     float fromX=posX,fromY=posY;
     if (dx != 0.0f && !Blocked(posX + dx, posY)) posX += dx;
     if (dy != 0.0f && !Blocked(posX, posY + dy)) posY += dy;
-    playerMoveSpeedNow=dt>0 ? sqrtf(Dist2(fromX,fromY,posX,posY))/dt : 0;
+    float displacement=Dist2(fromX,fromY,posX,posY);
+    playerMoveSpeedNow=dt>0 ? sqrtf(displacement)/dt : 0;
+    /* Collision can reject all movement even while a direction key is held.
+       Arm the silent steps at the first actual displacement, before noise. */
+    quietStepTime=fmaxf(0,quietStepTime-dt);
+    if(displacement>1e-8f) {
+        if(ghostStillT>=3 && SkillGhostLandOwned())quietStepTime=3;
+        ghostStillT=0;
+    } else if(ghostStillT<99)ghostStillT+=dt;
 
 }
 

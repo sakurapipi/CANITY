@@ -11,7 +11,12 @@
 #include "run_rewards.h"
 #include "ui.h"
 #include "save.h"
+#include "run_economy.h"
+#include "event_runtime.h"
 #include "skills.h"
+#include "player_tick.h"
+#include "lockbox.h"
+#include "control_effect.h"
 #include "lang.h"
 #include <stdio.h>
 #include <string.h>
@@ -92,6 +97,51 @@ static void check_replay_tip(void){
     CHECK(pickupMsg && pickupMsgTimer>0 && strstr(pickupMsg,"COMPLETE / REPLAY") &&
           strstr(pickupMsg,DailyModTextEn()) && strstr(pickupMsg,DailyRestrictTextEn()));
 }
+static void check_daily_gold_scope(void){
+    const int days[]={20261216,20261201,20261210};
+    const int rules[]={DM_NORMAL,DM_RICH,DM_GREED};
+    int reward[3];
+    currentLevel=2;containerCount=0;
+    EventClearFloor();
+    for(int i=0;i<3;i++){
+        dailyMode=1;dailySeed=days[i];DailyGenerateForDate((unsigned)dailySeed);
+        CHECK(DailyModId()==rules[i]);
+        carryGold=0;modShardMul=DailyGoldMul();
+        RunEconomyRestore(currentLevel,0,0);
+        RunEconomyFloorGold();
+        reward[i]=WalletRun();
+    }
+    CHECK(reward[0]>0 && reward[0]==reward[1]);
+    CHECK(reward[2]>reward[0]);
+}
+static void move_for(int frames){
+    for(int i=0;i<frames;i++){
+        const float dt=.052f;
+        PlayerFrameInput in=PlayerPrepareMovement(dt);
+        PlayerApplyMovement(dt,&in);
+    }
+}
+
+static void check_silent_land_wall(void){
+    dailyMode=0;currentState=STATE_PLAYING;trainingMode=0;hiddenIn=-1;
+    lockActive=holdingNow=cranking=0;jumperControlT=0;ControlReset();
+    for(int y=8;y<=12;y++)for(int x=8;x<=12;x++)worldMap[y][x]=0;
+    roomPropCount=0;worldMap[10][11]=1;posX=10.75f;posY=10.5f;dirX=1;dirY=0;
+    g_bindings[ACT_MOVE_FWD]='W';g_bindings[ACT_SPRINT]=VK_LSHIFT;
+    memset(keys,0,sizeof keys);PlayerResetSprintGrace();ghostStillT=0;
+    skillRank[SK_GHOST_LAND]=1;stamina=100;
+    move_for(60);
+    CHECK(ghostStillT>=3);
+    keys['W']=keys[VK_LSHIFT]=1;
+    float x=posX;
+    move_for(60);
+    CHECK(posX==x && ghostStillT>=3 && PlayerQuietStepTime()==0);
+    dirX=-1;stamina=StaminaMax();
+    move_for(1);
+    CHECK(posX<x && ghostStillT==0 && PlayerQuietStepTime()>=2.99f);
+    memset(keys,0,sizeof keys);
+}
+
 int main(void){
     if(!getenv("CANITY_DATA_DIR"))return 2;
     srand(1234);InitPixels();InitAchievements();
@@ -100,6 +150,8 @@ int main(void){
     check_extract(0);
     check_expired();
     check_replay_tip();
+    check_daily_gold_scope();
+    check_silent_land_wall();
     g_lang=LANG_EN;
     CHECK(strstr(SkillDisplayDescription(SK_DECOY),"Not available in Daily or B-17."));
     CHECK(strstr(SkillDisplayDescription(SK_METAB),"passive loss is 2.5x."));
