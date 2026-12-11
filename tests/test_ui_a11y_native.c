@@ -25,7 +25,8 @@ static int assertions, failures, cues, context, queries, noMatch, skillDescripti
 static int testWidth=1280, testHeight=720;
 typedef struct { int x,y,w,h,seen; } HudGeometry;
 static HudGeometry hudLine[3];
-static int hudProbe;
+static int hudProbe,subtitleProbe;
+static RECT subtitleInkBox;
 #define VERIFY(x) do { ++assertions; if (!(x)) { ++failures; fprintf(stderr,"line %d: %s\n",__LINE__,#x); } } while(0)
 
 int __wrap_PlatFocused(void){return 1;}
@@ -57,6 +58,8 @@ void __wrap_DrawTextWin(int x,int y,const char *text,unsigned color){
 }
 void __real_DrawTextSmallLiteralWin(int x,int y,const char *text,unsigned color);
 void __wrap_DrawTextSmallLiteralWin(int x,int y,const char *text,unsigned color){
+    if(subtitleProbe && !strcmp(text,Tr("QUICK PRESSES SHORTEN THE WEB","快速连按可缩短束缚")))
+        subtitleInkBox=(RECT){x,y,x+TextSmallLiteralWidth(text),y+FONT_H};
     if(!strcmp(text,"QUICK PRESSES SHORTEN THE WEB"))++context;
     if(!strcmp(text,"SEARCH: SILENTQQQ") || !strcmp(text,"SEARCH: SILENT"))++queries;
     if(!strcmp(text,"NO MATCHING SKILL"))++noMatch;
@@ -391,6 +394,12 @@ static void settings_ink_contract(void){
         VERIFY(renderW==testWidth && renderH==testHeight);
         for(int lang=LANG_EN;lang<=LANG_ZH;lang++){
             g_lang=lang;
+            currentState=STATE_PLAYING;ControlReset();ControlBeginTimed(CTRL_SPIDER_WEB,5,.5f,1);qteHint=1;
+            subtitleInkBox=(RECT){0};subtitleProbe=1;DrawHUD();subtitleProbe=0;
+            VERIFY(subtitleInkBox.right>subtitleInkBox.left && subtitleInkBox.left>=0 &&
+                   subtitleInkBox.right<=winW && subtitleInkBox.top>=0 &&
+                   subtitleInkBox.bottom<=winH/2-UIS(64));
+            ControlReset();currentState=STATE_SETTINGS;
             for(size_t j=0;j<sizeof pages/sizeof pages[0];j++){
                 settingsPage=pages[j];settingsPopupOpen=0;
                 int ids[SETTING_COUNT],count=PageItems(ids);
@@ -403,6 +412,17 @@ static void settings_ink_contract(void){
                     VERIFY(ink_inside(ink,box));
                     VERIFY(MenuPointerRowAt(g,(box.left+box.right)/2,(box.top+box.bottom)/2)==i);
                     VERIFY(MenuPointerRowAt(g,box.right,(box.top+box.bottom)/2)==-1);
+                    if(settings[ids[i]].fvalue==&gammaValue){
+                        settingsPopupOpen=1;popupItem=ids[i];MenuGeo m=GetPopupGeo();
+                        memset(pixels,0,(size_t)renderW*renderH*sizeof(*pixels));
+                        DrawPopupPanel();DrawPopupText();
+                        const int gap=UIS(3),h=TextHeightWin();
+                        RECT a=ink_bounds(UI_INK_DIM,m.panel.bottom-gap-h,m.panel.bottom-gap);
+                        RECT b=ink_bounds(UI_INK_DIM,m.panel.bottom-2*gap-2*h,m.panel.bottom-2*gap-h);
+                        VERIFY(ink_inside(a,m.panel) && ink_inside(b,m.panel) && b.bottom<a.top);
+                        VERIFY(b.top>=SliderTrackRect(m).bottom+UIS(10)+h);
+                        settingsPopupOpen=0;
+                    }
                     if(settings[ids[i]].value==&pitchLookEnabled){
                         const char* warning=Tr("Visual artifacts possible","可能出现画面异常");
                         VERIFY(strstr(UiMenuAccessibleLabel(i),warning)!=NULL);

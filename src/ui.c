@@ -479,7 +479,7 @@ MenuGeo GetPopupGeo(void) {
         g.title = it->name;
         g.count = 0;
         int pad = UIS(26), titlePx = UIS(34);
-        int contentH = UIS(140);
+        int contentH = UIS(140)+TextHeightWin(); /* two complete lines of key help */
         int panelW = UIS(460);
         if (panelW > winW - 80) panelW = winW - 80;
         int panelH = pad * 2 + titlePx + UIS(24) + contentH;
@@ -1098,11 +1098,16 @@ void DrawPopupText(void) {
         DrawTextWin(t.left, t.bottom + UIS(10), l, 0x008C8C8Cu);
         DrawTextWin(t.right - TextWidthWin(r), t.bottom + UIS(10), r, 0x008C8C8Cu);
 
-        char hint[128];
-        snprintf(hint,sizeof hint,Tr("DRAG OR USE ARROWS / %s SAVE / %s CANCEL","拖动或用方向键调整 / %s 保存 / %s 取消"),
+        /* Keep movement and confirmation separate. The old one-line allocation
+         * silently discarded the tail after the dossier wrapper hit its floor. */
+        const int gap=UIS(3),h=TextHeightWin(),x0=p.panel.left+UIS(8),x1=p.panel.right-UIS(8);
+        RECT keys={x0,p.panel.bottom-gap-h,x1,p.panel.bottom-gap};
+        RECT move={x0,keys.top-gap-h,x1,keys.top-gap};
+        char hint[96];
+        snprintf(hint,sizeof hint,Tr("%s SAVE / %s CANCEL","%s 保存 / %s 取消"),
                  VkName(g_bindings[ACT_MENU_CONFIRM]),VkName(g_bindings[ACT_MENU_CANCEL]));
-        UiDossierText(hint,p.panel.left+UIS(12),p.panel.bottom-UIS(38),
-                      p.panel.right-p.panel.left-UIS(24),p.panel.bottom,UI_INK_DIM);
+        UiFitSettingLine(move,Tr("DRAG OR USE ARROWS","拖动或用方向键调整"),UI_INK_DIM,0);
+        UiFitSettingLine(keys,hint,UI_INK_DIM,0);
     } else {
         for (int i=p.scrollOffset;i<p.count && i<p.scrollOffset+p.maxVisibleRows;i++) {
             unsigned int c = (i == popupSelection) ? 0x00A0FFA0u : 0x00A0A0A0u;
