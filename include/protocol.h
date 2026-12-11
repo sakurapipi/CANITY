@@ -44,7 +44,7 @@ void ProtocolTickAbilityInput(void);
 float ProtocolSprintCap(void);
 float ProtocolPursuitDrain(void);
 float ProtocolWrenchStunBonus(void);
-int ProtocolSprintGrace(float dt,int requested);
+int ProtocolSprintGrace(float dt,int recovered);
 const char *ProtocolAbilityName(int role);
 int ProtocolRoleUnlocked(int role);
 int ProtocolFreeRoleReward(void);

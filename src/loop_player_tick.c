@@ -29,6 +29,23 @@
 #include "lang.h"
 
 static int secondWindUsed = 0;
+static int sprintExhausted;
+static const float sprintRecoveryFraction = 0.20f;
+
+void PlayerSpendStamina(float amount) {
+    if (amount>0.0f) stamina=fmaxf(0.0f,stamina-amount);
+    if (stamina<=0.0f) sprintExhausted=1;
+}
+
+int PlayerSprintExhausted(void) {
+    return stamina <= 0.0f || (sprintExhausted && stamina < StaminaMax() * sprintRecoveryFraction);
+}
+
+void PlayerRestoreSprintExhaustion(int locked) {
+    sprintExhausted = !!locked;
+    sprintExhausted = PlayerSprintExhausted();
+    staminaIdle = 0.0f;
+}
 static float quietStepTime;
 float PlayerQuietStepTime(void) { return quietStepTime; }
 float secondWindTimer = 0.0f;   /* v3.0 二次呼吸：体力归零后的宽限秒数 */
@@ -99,12 +116,13 @@ void PlayerTickBattery(float dt){
 }
 
 void PlayerResetSprintGrace(void) {
+    sprintExhausted = 0;
     secondWindUsed = 0;
     secondWindTimer = 0.0f;
     quietStepTime=0;
 }
 
-void PlayerTickSprintGrace(float dt, int wantSprint) {
+static void TickSecondWind(float dt, int recovered) {
     if (!HasKeystone(SK_LASTRESORT)) {
         secondWindUsed=0;
         secondWindTimer=0;
@@ -112,7 +130,7 @@ void PlayerTickSprintGrace(float dt, int wantSprint) {
     }
     /* Recovery must be checked outside the empty-stamina trigger branch. */
     if (stamina > StaminaMax() * 0.5f) secondWindUsed = 0;
-    if (!secondWindUsed && stamina <= 0.0f && wantSprint) {
+    if (!secondWindUsed && recovered) {
         secondWindTimer = TUNE_SECOND_WIND_SECONDS;
         secondWindUsed = 1;
     }
@@ -120,7 +138,7 @@ void PlayerTickSprintGrace(float dt, int wantSprint) {
         secondWindTimer -= dt;
         if (secondWindTimer < 0.0f) secondWindTimer = 0.0f;
     }
-    /* A grace period permits sprinting; it never forces a released sprint key. */
+    /* This benefit waives drain, not the exhaustion lock. */
 }
 
 PlayerFrameInput PlayerPrepareMovement(float dt) {
@@ -149,25 +167,28 @@ PlayerFrameInput PlayerPrepareMovement(float dt) {
         inF=0;inS=0;
     }
     int moving=(inF!=0 || inS!=0);
-    PlayerTickSprintGrace(dt,wantSprint && moving);
+    const int wasExhausted=sprintExhausted;
+    sprintExhausted = PlayerSprintExhausted();
+    const int recovered=wasExhausted && !sprintExhausted;
+    TickSecondWind(dt,recovered);
     /* v2.1：走路相位，手持模型和准星都跟着动 */
     bobPhase += dt * (sprinting ? 11.0f : (moving ? 7.0f : 1.6f));
     if (bobPhase > 6283.0f) bobPhase -= 6283.0f;
 
-    /* v3.0：二次呼吸宽限期内，体力为 0 也允许冲刺 */
-    int roleGrace=ProtocolSprintGrace(dt,wantSprint && moving);
-    sprinting = (wantSprint && moving && (stamina > 0.0f || secondWindTimer > 0.0f || roleGrace));
+    /* The perks waive drain only after the exhaustion lock has cleared. */
+    int roleGrace=ProtocolSprintGrace(dt,recovered);
+    sprinting = (wantSprint && moving && !sprintExhausted);
     if (sprinting) {
         sprintedThisLevel = 1;  /* 标记本局冲刺过 */
         sprintedAnyFloor = 1;   /* v3.3：跨层不清零，SILENT SHADOW 用 */
-        stamina -= STAMINA_DRAIN * BenchSprintCostMul() * RunUpgStaminaMul() * ProtocolSprintDrain() * dt;   /* v3.0 体能强化 */
-        if (stamina < 0.0f) stamina = 0.0f;
+        if (secondWindTimer<=0.0f && !roleGrace)
+            PlayerSpendStamina(STAMINA_DRAIN * BenchSprintCostMul() * RunUpgStaminaMul() * ProtocolSprintDrain() * dt);   /* v3.0 体能强化 */
         staminaIdle = 0.5f;
     } else if (staminaIdle > 0.0f) {
         staminaIdle -= dt;
     } else if (stamina < StaminaMax()) {
         /* v3.0：藏在藏身点里体力回得更快（×3）—— 这是藏身点的主要收益 */
-    stamina += STAMINA_REGEN * dt * ((hiddenIn >= 0) ? HIDE_STAMINA_REGEN_MUL : 1.0f);
+        stamina += STAMINA_REGEN * dt * ((hiddenIn >= 0) ? HIDE_STAMINA_REGEN_MUL : 1.0f);
         if (stamina > StaminaMax()) stamina = StaminaMax();
     }
 

@@ -5,6 +5,7 @@
 #include "state.h"
 #include "entity.h"
 #include "player_api.h"
+#include "player_tick.h"
 #include "world_api.h"
 #include "tutorial.h"
 #include "loop_api.h"
@@ -175,7 +176,8 @@ void ProtocolActivate(void) {
         AbilityNotice(LangTr("Aim at clear floor ahead","请瞄准前方可用地面"));
         return;
     }
-    *resource-=cost;
+    if(role==3)PlayerSpendStamina(cost);
+    else *resource-=cost;
     float cooldown=baseCooldown[role]-(Own(2)?role==0?7:role==3?6:0:0);
     int tuning=RunUpgLevel(RUN_UPG_ROLE);
     protocolRun.cooldown=cooldown-3.f*tuning;
@@ -269,9 +271,9 @@ float ProtocolSprintDrain(void) {
     if (protocolRun.role==3 && guardSprint>0) return .8f;
     return protocolRun.role==0 && active>0?(Own(5)?.7f:.8f):1;
 }
-int ProtocolSprintGrace(float dt,int requested) {
+int ProtocolSprintGrace(float dt,int recovered) {
     if (protocolRun.role!=0 || !Own(8) || active<=0 || secondWindTimer>0) return 0;
-    if (requested && stamina<=0 && !once) {grace=1;once=1;}
+    if (recovered && !once) {grace=1;once=1;}
     grace=fmaxf(0,grace-dt);
     return grace>0;
 }
@@ -489,7 +491,7 @@ static const RoleNodeText roleNodes[4][PROTOCOL_NODE_COUNT]={
         {{"Measured Stride","控制步幅"},{"Instinct lowers sprint drain by 30%","求生本能生效时，冲刺体耗降低30%"}},
         {{"Reflex","本能反应"},{"First contact during Instinct restores 15 stamina","本能生效期间，第一次接触伤害回复15体力"}},
         {{"Flying Start","爆发起步"},{"First 2s permit up to 0.68 extra tiles/s from Instinct","前2秒冲刺额外速度上限为每秒0.68格"}},
-        {{"Last Stride","最后一步"},{"One 1s sprint grace at zero stamina","体力归零时可额外冲刺1秒，每次发动限一次"}},
+        {{"Last Stride","最后一步"},{"After recovering from empty stamina to 20%, sprint free for 1s (once per activation)","体力耗尽并恢复至20%后，冲刺1秒不消耗体力，每次发动限一次"}},
         {{"Nerves of Steel","钢铁意志"},{"Lose pursuit during Instinct to recover 6 sanity once per floor","本能生效时甩开追击可恢复6理智，每层一次"}}
     },{
         {{"Wide Coil","宽幅线圈"},{"Field width increases to 3.5 tiles","阻滞区加宽至3.5格"}},

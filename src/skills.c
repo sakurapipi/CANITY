@@ -60,7 +60,7 @@ const SkillDef skillDefs[] = {
     /* ---- 第 5 行：跨支 keystone（全局只持有一个） ---- */
     {"SILENT RUN",   "Sprinting makes no noise; maximum stamina is 30% lower", 0, 1, {3900,0,0},  2, 32, 1},
     {"GREED",   "Gold x1.5, gold threat tier +2", 1, 1, {3900,0,0},       0, 36, 1},
-    {"SECOND WIND",  "Sprint 3s after empty stamina. Passive recovery near powered exits -50%.", 2, 1, {3900,0,0},       0, 39, 1},
+    {"SECOND WIND",  "After recovering from empty stamina to 20%, sprint free for 3s. Passive recovery near powered exits -50%.", 2, 1, {3900,0,0},       0, 39, 1},
     {"LIGHTLESS",      "Start with light off; movement noise -25%", 3, 1, {3900,0,0},       0, 31, 1},
 
     /* ==================================================================
@@ -1080,7 +1080,7 @@ static const char* kSkillDescZh[SKILL_COUNT]={
     "每局一次，跳过非首领层。",
     "冲刺无声，但降低体力上限。",
     "金币收入提高50%，金币压力增加两档。",
-    "体力耗尽后仍可冲刺3秒，通电出口附近的被动理智恢复减半。",
+    "体力耗尽并恢复至20%后，冲刺3秒不消耗体力；通电出口附近的被动理智恢复减半。",
     "开局关灯，并降低移动噪音。",
     "搜箱无声并增加箱子收益。",
     "增加撤离收益。",

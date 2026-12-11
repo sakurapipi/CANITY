@@ -142,37 +142,93 @@ static void test_session_input_cancellation(void) {
     CHECK(resetInputState, "throw-button history must resync in its owning frame stage");
 }
 
-static void test_sprint_grace_rearms_and_resets(void) {
-    int savedRank = skillRank[SK_LASTRESORT];
-    int savedKeystone = activeKeystone;
-    float savedStamina = stamina;
-    skillRank[SK_LASTRESORT] = 1;
-    activeKeystone = SK_LASTRESORT;
+static void test_sprint_exhaustion(void) {
+    const int rank=skillRank[SK_LASTRESORT], keystone=activeKeystone;
+    enter_playing();
+    activeKeystone=-1;
+    const int silentRank=skillRank[SK_SILENTRUN];
+    const float stockMaximum=StaminaMax();
+    skillRank[SK_SILENTRUN]=1;
+    activeKeystone=SK_SILENTRUN;
+    CHECK(StaminaMax()<stockMaximum, "fixture uses a modified stamina maximum");
+    CanityKeyDown('W',0);
+    CanityKeyDown(VK_SHIFT,0);
+    stamina=0.01f;
+    PlayerPrepareMovement(0.01f);
+    CHECK(sprinting && stamina==0.0f, "ordinary sprint can drain the final stamina");
+    int jitter=0;
+    for(int i=0;i<500 && stamina<StaminaMax()*.199f;i++){
+        PlayerPrepareMovement(0.01f);
+        jitter|=sprinting;
+    }
+    CHECK(!jitter && stamina>=StaminaMax()*.199f,
+          "held sprint walks without jitter and still regenerates");
+    stamina=StaminaMax()*.199f;
+    CanityKeyUp(VK_SHIFT);
+    CanityKeyDown(VK_SHIFT,0);
+    PlayerPrepareMovement(0.0f);
+    CHECK(!sprinting && PlayerSprintExhausted(), "re-press below 20 percent cannot bypass the lock");
+    stamina=StaminaMax()*.20f;
+    PlayerPrepareMovement(0.01f);
+    CHECK(sprinting && !PlayerSprintExhausted(), "held sprint resumes exactly at 20 percent of actual max");
+    CanityKeyUp(VK_SHIFT);
+    stamina=StaminaMax()*.10f;
+    staminaIdle=0;
+    float partial=stamina;
+    PlayerPrepareMovement(0.01f);
+    CHECK(!sprinting && stamina>partial, "ordinary partial stamina still recharges");
+    CanityKeyDown(VK_SHIFT,0);
+    PlayerPrepareMovement(0.01f);
+    CHECK(sprinting, "ordinary partial stamina still sprints without having exhausted");
+
+    skillRank[SK_LASTRESORT]=1;
+    activeKeystone=SK_LASTRESORT;
+    stamina=0;
+    PlayerPrepareMovement(0.01f);
+    CHECK(!sprinting && secondWindTimer==0, "second wind never bypasses zero stamina");
+    stamina=StaminaMax()*.20f;
+    const float recovery=stamina;
+    PlayerPrepareMovement(0.01f);
+    CHECK(sprinting && secondWindTimer>0 && stamina==recovery,
+          "second wind waives cost only after recovery");
+    stamina=0;
+    PlayerPrepareMovement(0.01f);
+    CHECK(!sprinting, "external depletion relocks even during an active benefit");
+    stamina=StaminaMax()*.10f;
+    SaveGame();
+    ResetRunModeFlags();
+    CHECK(LoadSettings(), "saved exhausted run remains continuable");
+    ContinueRun();
+    CHECK(PlayerSprintExhausted(), "continue restores sub-20-percent exhaustion");
+    const int floor=currentLevel;
+    finish_floor();
+    CHECK(currentLevel==floor+1 && PlayerSprintExhausted(),
+          "ordinary floor transition retains exhaustion when stamina is not refilled");
+    enter_playing();
+    CHECK(!PlayerSprintExhausted() && stamina==StaminaMax(),
+          "new run cannot inherit exhaustion");
+    CanityKeyDown('W',0);
+    CanityKeyDown(VK_SHIFT,0);
+    activeKeystone=-1;
+    protocolRun.role=0;
+    protocolRun.nodes=1u<<8;
+    protocolRun.cooldown=0;
+    ProtocolActivate();
+    stamina=0;
+    PlayerPrepareMovement(0.01f);
+    CHECK(!sprinting, "runner last stride never bypasses exhaustion");
+    stamina=StaminaMax()*.20f;
+    const float runnerRecovery=stamina;
+    PlayerPrepareMovement(0.01f);
+    CHECK(sprinting && stamina==runnerRecovery,
+          "runner last stride waives cost only after recovery");
+    protocolRun.nodes=0;
+    ProtocolFloorReset();
+    skillRank[SK_SILENTRUN]=silentRank;
+    skillRank[SK_LASTRESORT]=rank;
+    activeKeystone=keystone;
     PlayerResetSprintGrace();
-    stamina = 0.0f;
-    PlayerTickSprintGrace(0.1f, 1);
-    CHECK(secondWindTimer > 0.0f, "empty stamina grants one grace period");
-    float previous = secondWindTimer;
-    PlayerTickSprintGrace(0.1f, 0);
-    CHECK(secondWindTimer < previous, "grace time expires even after the sprint key is released");
-    PlayerTickSprintGrace(TUNE_SECOND_WIND_SECONDS + 1.0f, 1);
-    PlayerTickSprintGrace(0.1f, 1);
-    CHECK(secondWindTimer == 0.0f, "exhausted grace cannot retrigger without recovery");
-    stamina = StaminaMax() * 0.75f;
-    PlayerTickSprintGrace(0.1f, 0);
-    stamina = 0.0f;
-    PlayerTickSprintGrace(0.1f, 1);
-    CHECK(secondWindTimer > 0.0f, "recovered stamina rearms grace outside the exhaustion branch");
-    PlayerResetSprintGrace();
-    PlayerTickSprintGrace(0.1f, 1);
-    CHECK(secondWindTimer > 0.0f, "a new session cannot inherit a consumed private grace flag");
-    skillRank[SK_LASTRESORT] = 0;
-    PlayerTickSprintGrace(0.1f, 1);
-    CHECK(secondWindTimer == 0.0f, "removing the keystone also removes its active grace");
-    skillRank[SK_LASTRESORT] = savedRank;
-    activeKeystone = savedKeystone;
-    stamina = savedStamina;
-    PlayerResetSprintGrace();
+    LoopClearInputEdges();
 }
 
 
@@ -666,7 +722,7 @@ void TestSuite_update(void) {
     test_shared_map_release_and_tree_drag();
     test_invalid_action_and_key_indices();
     test_session_input_cancellation();
-    test_sprint_grace_rearms_and_resets();
+    test_sprint_exhaustion();
     test_training_pad_refills_items();
     test_smoke_blinds_the_monster();
     test_empty_wrench_swing_leaves_a_visible_marker();

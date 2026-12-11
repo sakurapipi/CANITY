@@ -3,6 +3,7 @@
 #include "threat_tier.h"
 #include "mimic.h"
 #include "entity.h"
+#include "player_tick.h"
 #include "player_api.h"
 #include "world_api.h"
 #include "audio.h"
@@ -36,7 +37,7 @@ int EvolutionMimicUpdate(int index, float dt) {
             float dx = posX - m->x, dy = posY - m->y, d = sqrtf(dx * dx + dy * dy);
             if (!PlayerInsidePoweredExitSafety() && d <= 1.6f && d > .01f && (dx * a->aimX + dy * a->aimY) / d > .85f &&
                 HasLOS(m->x, m->y, posX, posY))
-                stamina = fmaxf(0, stamina - 8);
+                PlayerSpendStamina(8);
             a->phase = 2;
             a->timer = .5f;
         } else if (a->phase == 2 && a->timer <= 0) {

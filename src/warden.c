@@ -45,6 +45,7 @@
 #include "item_effects.h"
 #include "campaign.h"
 #include "entity.h"
+#include "player_tick.h"
 #include "loop_api.h"
 #include "player_api.h"
 #include "world_api.h"
@@ -1255,7 +1256,7 @@ static int WardenEvolution(float dt) {
             if (moving && d2 <= 49 && len > .01f && (dx * a->aimX + dy * a->aimY) / len > .9f &&
                 HasLOS(warden.x, warden.y, posX, posY) &&
                 !SegmentInSmoke(warden.x, warden.y, posX, posY))
-                stamina = fmaxf(0, stamina - 10);
+                PlayerSpendStamina(10);
             a->phase = 0;
             EvolutionRelease(EVO_WARDEN);
         }

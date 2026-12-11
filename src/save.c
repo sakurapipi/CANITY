@@ -1281,6 +1281,7 @@ typedef struct {
     StatusFx hunterSlow;
     StoryTrial storyTrial;
     float scavengerQuiet;
+    int sprintExhausted;
 } SaveRunProgress;
 
 static int RunProgressIndex(void) {
@@ -1312,6 +1313,7 @@ static int CaptureRunProgress(void) {
     progress.bestiaryFloorMask=BestiaryFloorMask(currentLevel);
     progress.storyTrial=ProtocolCaptureTrial();
     progress.scavengerQuiet=ScavengerQuietTime();
+    progress.sprintExhausted=PlayerSprintExhausted();
     WardenCapture(&progress.wardenSnapshot);
     progress.wardenCaught=WardenCaughtOnFloor();
     progress.wardenClean=wardenCleanFloors;
@@ -1354,9 +1356,11 @@ static void RestoreRunProgress(int fromCheckpoint) {
                               || chunk->size==offsetof(SaveRunProgress,hunterSlow)
                               || chunk->size==offsetof(SaveRunProgress,storyTrial)
                               || chunk->size==offsetof(SaveRunProgress,scavengerQuiet)
+                              || chunk->size==offsetof(SaveRunProgress,sprintExhausted)
                               || chunk->size==sizeof progress))
             memcpy(&progress,chunk->data,chunk->size);
     }
+    PlayerRestoreSprintExhaustion(progress.floor==currentLevel && progress.sprintExhausted==1);
     wardenCleanFloors=progress.wardenClean<0?0:progress.wardenClean;
     echoCellsTotalRun=progress.echoCells<0?0:progress.echoCells;
     runSearched=progress.searched<0?0:progress.searched;

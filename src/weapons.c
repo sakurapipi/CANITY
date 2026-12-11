@@ -4,6 +4,7 @@
 #include "world_api.h"
 #include "present_api.h"
 #include "entity.h"
+#include "player_tick.h"
 #include "skills.h"   /* posX/battery/stamina/sanity 在这里 */
 
 /* ------------------------------------------------------------------ */
@@ -84,8 +85,7 @@ void WeaponSpend(int res, float amount) {
     if (amount <= 0.0f) return;
     switch (res) {
     case WRES_STAMINA:
-        stamina -= amount;
-        if (stamina < 0.0f) stamina = 0.0f;
+        PlayerSpendStamina(amount);
         break;
     case WRES_BATTERY:
         battery -= amount;

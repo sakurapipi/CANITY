@@ -10,6 +10,7 @@
 #include "map_rooms.h"
 #include "hatch.h"
 #include "entity.h"
+#include "player_tick.h"
 #include "loop_api.h"
 #include "player_api.h"
 #include "world_api.h"
@@ -185,7 +186,8 @@ int RoomThemeActivate(int idx) {
         Monster* actor=&monHunters[best];float oldX=posX,oldY=posY;
         posX=actor->x;posY=actor->y;actor->x=oldX;actor->y=oldY;
         actor->stun=fmaxf(actor->stun,5.0f);actor->pathLen=actor->pathIdx=0;actor->repath=0;
-        stamina-=40;RoomThemeStartEvent(4,5);MakeNoise(oldX,oldY,22);break;
+        PlayerSpendStamina(40);
+        RoomThemeStartEvent(4,5);MakeNoise(oldX,oldY,22);break;
     }
     case HATCH_HELL:
         if(!WalletSpendRun(RoomThemeGoldCost(hatch->kind,carryGold)))return 0;

@@ -13,9 +13,11 @@ typedef struct PlayerFrameInput {
 /* 0 means the existing LAST RESORT path consumed this tick; caller returns. */
 int PlayerTickVitals(float dt, int inSafe);
 void PlayerTickBattery(float dt);
-/* Session-local grace state is reset on new run, leave and continue. */
+/* Reset runtime sprint state on new run, leave and before loading a run. */
 void PlayerResetSprintGrace(void);
-void PlayerTickSprintGrace(float dt, int wantSprint);
+void PlayerSpendStamina(float amount);
+int PlayerSprintExhausted(void);
+void PlayerRestoreSprintExhaustion(int locked);
 PlayerFrameInput PlayerPrepareMovement(float dt);
 void PlayerApplyMovement(float dt, const PlayerFrameInput* input);
 

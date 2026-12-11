@@ -10,6 +10,7 @@
 #include "entity.h"
 #include "world_api.h"
 #include "player_api.h"
+#include "player_tick.h"
 #include "present_api.h"
 #include "cell_meta.h"
 #include "map_rooms.h"
@@ -324,6 +325,8 @@ int ProtocolAdvance(void) {
     protocolRun.role=currentLevel;
     protocolRun.cooldown=0;
     sanity=SanityMax();battery=BatteryMax();stamina=StaminaMax();
+    PlayerResetSprintGrace();
+    staminaIdle=0.0f;
     return 1;
 }
 

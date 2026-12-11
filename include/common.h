@@ -1278,7 +1278,7 @@ static inline float Dist2(float ax, float ay, float bx, float by) {
 #define CANITY_TUNED_NUMBERS 1
 #define TUNE_SLIP_AWAY_SECONDS      3.0f   /* VANISH：脱战多少秒隐身 */
 #define TUNE_SLIP_AWAY_SECONDS_UP   2.0f   /* 拥有 SK_SLIP 之后 */
-#define TUNE_SECOND_WIND_SECONDS    3.0f   /* SECOND WIND：体力归零后还能冲几秒 */
+#define TUNE_SECOND_WIND_SECONDS    3.0f   /* SECOND WIND：从耗尽恢复至阈值后的免消耗冲刺时长 */
 #define TUNE_CHARGE_FULL_SECONDS    0.5f   /* 满蓄力基准秒数 */
 #define TUNE_STEADY_HAND_MUL        0.64f  /* STEADY HAND：蓄力时间倍率 */
 
