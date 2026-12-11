@@ -2,7 +2,7 @@
 1,主代理（6 项）,R01,root,既有修复已复测,原生最低画质、中文状态实际保留改绑 Y，且不显示英文 MAP FREE/CLOSE。
 2,主代理（6 项）,R02,root,既有改动，仅源码核对,Current source has translated controls / updated placement / measured legend width; isolated same-scenario replay not claimed.
 3,主代理（6 项）,R03,root,本轮有改动，待原场景复测,Radio box repositioned and measured to avoid truncation; original in-game subtitle route still needs interactive replay.
-4,主代理（6 项）,R04,root,本轮修复并验证,Headless Edge exact integrated snapshot b26afd1 at 1280×720 and 1600×900: first two lesson hints and headings complete; checkpoint and crosshair remain visible. Native fixture covers longer hints.
+4,主代理（6 项）,R04,root,本轮修复并验证,Edge 1280×720、1600×900 实测前两课不截断；最终包的 960×540 触屏测试确认文字、目标菱形和首次投掷提示各自可见且不重叠。
 5,主代理（6 项）,R06,root,既有修复已复测,800×600 最低画质原生渲染与全部中文字幕字形对照，图例末行完整。
 6,主代理（6 项）,R07,root,本轮修复并验证,"Integrated native geometry captures at 1503×829 and 800×600; level, threat, and sanity fit without intersections."
 7,世界、移动与撤离（34 项）,W01,world,既有修复已复测,Windows 原生：静止 40 帧实位移、速度和 Warden 察觉均为 0（probe）。
