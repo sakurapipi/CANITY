@@ -266,6 +266,16 @@ if objects_ok and run([GCC,'tests/bench_creature_depth.c',*objects,*flags,*libs,
                 required_output=receipts,
                 evidence_type='native 2K motion/occlusion/grounding; fixture timings are not performance acceptance')
 
+
+hunter=cache/'test_hunter_perception_native.exe'
+if objects_ok and run([GCC,'tests/test_hunter_perception_native.c',*objects,*flags,*libs,'-o',hunter],
+                      label='compile native hearing and attack routes'):
+    with tempfile.TemporaryDirectory(prefix='native-hunter-routes-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        run([hunter],env,label='native hearing and attack routes',cwd=directory,timeout=45,
+            required_output=(b'Native hearing and attack routes: 31/31 passed',),
+            evidence_type='production 120 Hz acoustic clue, search, cover, contact and stun routes')
+
 music_cache=cache/'test_music_cache_native.exe'
 if objects_ok and run([GCC,'tests/test_music_cache_native.c',*objects,*flags,*libs,'-o',music_cache],
                       label='compile native music cache'):
