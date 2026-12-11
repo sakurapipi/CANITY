@@ -398,7 +398,6 @@ void ProtocolCinematicDraw(void) {
     }
     DrawTextCenterWin(cx,winH/10,"C A N I T Y",0xadd7cb);
     const int left=winW/10,width=winW-2*left;
-    const int subtitleY=winH*68/100,subtitleEnd=winH*83/100;
     char subtitle[256];
     if (filmKind==2) {
         snprintf(subtitle,sizeof subtitle,"%s",LangTr("B-17 closed. The evacuation log had no blank lines.","B-17已关闭，疏散名册上没有空着的名字。"));
@@ -412,13 +411,19 @@ void ProtocolCinematicDraw(void) {
             film>6?ProtocolRoleName(protocolRun.role):ProtocolFloorName(),
             LangTr("Story prologue · Three chapters","剧情序章 · 共三章"));
     }
-    UiDossierText(subtitle,left,subtitleY,width,subtitleEnd,0xf0eae1);
 #ifdef CANITY_WEB
     const char *skip=LangTr("Press Enter or tap to skip","按回车或轻触跳过");
 #else
     const char *skip=LangTr("Press Enter to skip","按回车跳过");
 #endif
-    UiDossierText(skip,left,winH*84/100,width,winH,0xa6bdbe);
+    /* Low render scales have a physical font-size floor; reserve the
+       actual wrapped height instead of a fixed percentage of the window. */
+    const int bottom=winH-UIS(18),gap=UIS(10);
+    const int skipY=bottom-UiDossierMeasure(skip,width);
+    const int subtitleBottom=skipY-gap;
+    const int subtitleY=subtitleBottom-UiDossierMeasure(subtitle,width);
+    UiDossierText(subtitle,left,subtitleY,width,subtitleBottom,0xf0eae1);
+    UiDossierText(skip,left,skipY,width,bottom,0xa6bdbe);
 }
 int ProtocolProp(int id,float *x,float *y) {
     if (!ProtocolPeacefulStory() || id<0 || id>=PROTOCOL_DEVICE_COUNT) return 0;

@@ -126,7 +126,7 @@ int UiArchiveDetailButtonAt(int x,int y){
     return 0;
 }
 
-int UiDossierScrolled(const char* text,int x,int y,int width,int bottom,unsigned color,int skip,int *remaining){
+static int DossierFlow(const char* text,int x,int y,int width,int bottom,unsigned color,int skip,int *remaining,int draw){
     if(remaining)*remaining=0;
     if(!text || width<=0)return y;
     int height=TextMediumLiteralHeight(),step=height+UIS(4);
@@ -150,13 +150,21 @@ int UiDossierScrolled(const char* text,int x,int y,int width,int bottom,unsigned
         }
         line[fit]=0;
         if(skip>0)skip--;
-        else {DrawTextMediumLiteralWin(x,y,line,color);y+=step;}
+        else {if(draw)DrawTextMediumLiteralWin(x,y,line,color);y+=step;}
         text+=fit;
         while(*text==' ')text++;
         if(*text=='\n')text++;
     }
     if(remaining)*remaining=*text && skip==0;
     return y;
+}
+
+int UiDossierMeasure(const char* text,int width){
+    return DossierFlow(text,0,0,width,0x3fffffff,0,0,NULL,0);
+}
+
+int UiDossierScrolled(const char* text,int x,int y,int width,int bottom,unsigned color,int skip,int *remaining){
+    return DossierFlow(text,x,y,width,bottom,color,skip,remaining,1);
 }
 
 int UiDossierText(const char* text,int x,int y,int width,int bottom,unsigned color){

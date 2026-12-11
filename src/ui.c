@@ -1208,43 +1208,58 @@ static void RenderFrameScene(void) {
 }
 
 
+static const char* RunReplacementButtonLabel(int index,int retired) {
+    return retired?(index?Tr("CONTINUE [Y]","确认迁移 [Y]"):Tr("EXIT [ESC]","退出 [ESC]")):
+        index?Tr("REPLACE [Y]","覆盖进度 [Y]"):Tr("KEEP PROGRESS [ESC]","保留进度 [ESC]");
+}
 void RunReplacementButtonRect(int index,RECT* r){
-    int gap=UIS(12),w=winW*34/100,h=UIS(42),x=winW*15/100;
-    if(index)x+=w+gap;
-    *r=(RECT){x,winH*58/100,x+w,winH*58/100+h};
+    const int gap=UIS(12),w=winW*34/100,pad=UIS(8);
+    const int retired=SaveRetiredStoryPending(),lineWidth=w-2*pad;
+    int h=UIS(42);
+    for(int i=0;i<2;i++){
+        const int needed=UiDossierMeasure(RunReplacementButtonLabel(i,retired),lineWidth)+2*pad;
+        if(needed>h)h=needed;
+    }
+    const int x=winW*15/100+(index?w+gap:0);
+    int top=winH*58/100;
+    const int latest=winH-UIS(24)-h;
+    if(top>latest)top=latest;
+    *r=(RECT){x,top,x+w,top+h};
 }
 static void DrawRunReplacement(void){
     if(!LoopRunReplacementPending())return;
     BlendRectWin(0,0,winW,winH,0x030609,.94f);
-    int x=winW*12/100,y=winH*34/100,right=winW*88/100;
-    UiPanel9(x,y,right,winH*72/100,1);
-    int retired=SaveRetiredStoryPending();
-    if(retired){
-        int pad=UIS(18);
-        int bodyY=UiDossierText(Tr("LEGACY STORY ARCHIVED","旧版剧情进度已归档"),
-                               x+pad,y+UIS(12),right-x-2*pad,winH*47/100,UI_ACCENT)+UIS(5);
-        bodyY=UiDossierText(SaveRetiredStoryArchiveName(), x+pad,bodyY,right-x-2*pad,
-                            winH*51/100,UI_ACCENT)+UIS(4);
-        UiDossierText(Tr("Bank gold and unlocks stay. Restore this archive in RC3.",
-                         "银行金币和已解锁内容会保留。可在 RC3 恢复此归档。"),
-                      x+pad,bodyY,right-x-2*pad,winH*58/100,UI_INK);
-    }else DrawTextMediumLiteralWin(x+UIS(18),y+UIS(16),Tr("A RUN IS ALREADY IN PROGRESS","当前有正在游玩的进度"),UI_ACCENT);
-    if(!retired)DrawTextSmallLiteralWin(x+UIS(18),y+UIS(57),Tr("Replace it with a new run? Cancel keeps your progress.","是否用新对局覆盖？取消将保留原有进度。"),UI_INK);
+    const int x=winW*12/100,right=winW*88/100,pad=UIS(12);
+    const int retired=SaveRetiredStoryPending(),width=right-x-2*pad;
+    const char *title=retired?Tr("LEGACY STORY ARCHIVED","旧版剧情已归档"):
+        Tr("A RUN IS ALREADY IN PROGRESS","当前存在未完成的进度");
+    const char *body=retired?Tr("Bank gold and unlocks stay. Restore this archive in RC3.",
+                               "银行金币和已解锁内容会保留。请在 RC3 恢复此归档。"):
+        Tr("Replace it with a new run? Cancel keeps your progress.",
+           "是否用新对局覆盖？取消将保留原进度。");
+    const char *archive=retired?SaveRetiredStoryArchiveName():NULL;
+    RECT buttons;RunReplacementButtonRect(0,&buttons);
+    int panelBottom=winH*72/100,y=winH*34/100;
+    if(panelBottom<buttons.bottom+pad)panelBottom=buttons.bottom+pad;
+    const int gap=UIS(4),bodyBottom=buttons.top-pad;
+    int needed=2*pad+gap+UiDossierMeasure(title,width)+UiDossierMeasure(body,width);
+    if(archive)needed+=gap+UiDossierMeasure(archive,width);
+    if(y>buttons.top-needed)y=buttons.top-needed;
+    if(y<pad)y=pad;
+    UiPanel9(x,y,right,panelBottom,1);
+    int bodyY=UiDossierText(title,x+pad,y+pad,width,bodyBottom,UI_ACCENT)+gap;
+    if(archive)bodyY=UiDossierText(archive,x+pad,bodyY,width,bodyBottom,UI_ACCENT)+gap;
+    UiDossierText(body,x+pad,bodyY,width,bodyBottom,UI_INK);
     for(int i=0;i<2;i++){
         RECT r;RunReplacementButtonRect(i,&r);UiRow(r.left,r.top,r.right,r.bottom,LoopRunReplacementChoice()==i?UI_ROW_SEL:UI_ROW_NORMAL,1);
-        const char* label=retired?(i?Tr("CONTINUE [Y]","确认迁移 [Y]"):Tr("EXIT [ESC]","退出 [ESC]")):
-            i?Tr("REPLACE [Y]","覆盖进度 [Y]"):Tr("KEEP PROGRESS [ESC]","保留进度 [ESC]");
-        int color=i?UI_DANGER:UI_OK;
-        int padding=UIS(8),limit=r.right-r.left-2*padding;
-        int width=TextMediumLiteralWidth(label);
-        if(width<=limit) DrawTextMediumLiteralWin(r.left+(r.right-r.left-width)/2,r.top+UIS(10),label,color);
-        else {
-            char fitted[64];
-            snprintf(fitted,sizeof fitted,"%s",label);
-            ClampRowText(fitted,limit);
-            width=TextSmallLiteralWidth(fitted);
-            if(width<=limit) DrawTextSmallLiteralWin(r.left+(r.right-r.left-width)/2,r.top+UIS(10),fitted,color);
-        }
+        const char* label=RunReplacementButtonLabel(i,retired);
+        const unsigned color=i?UI_DANGER:UI_OK;
+        const int padding=UIS(8),limit=r.right-r.left-2*padding;
+        const int width=TextMediumLiteralWidth(label);
+        const int height=UiDossierMeasure(label,limit);
+        const int x=width<=limit?r.left+(r.right-r.left-width)/2:r.left+padding;
+        const int y=r.top+(r.bottom-r.top-height)/2;
+        UiDossierText(label,x,y,limit,r.bottom-padding,color);
     }
 }
 

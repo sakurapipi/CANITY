@@ -223,6 +223,15 @@ if objects_ok and run([GCC,'tests/test_exit_input_native.c',*exit_objects,*flags
         directory,env=plan20_env(Path(parent),'off')
         run([exit_input],env,label='native exit input regression',cwd=directory,timeout=60,
             evidence_type='native input and settlement path; mock XInput and Win32 key state')
+story_input=cache/'test_story_input_native.exe'
+story_wrap=['-Wl,--wrap='+key for key in ('PlatFocused','PlatShowCursor')]
+if objects_ok and run([GCC,'tests/test_story_input_native.c',*exit_objects,*flags,*story_wrap,*libs,'-o',story_input],
+                      label='compile B-17 controller regression'):
+    with tempfile.TemporaryDirectory(prefix='story-controller-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        run([story_input],env,label='B-17 controller regression',cwd=directory,timeout=60,
+            evidence_type='native controller dispatch; mock XInput, isolated profile')
+
 trials=cache/'test_plan20_prototypes.exe'
 trial_ok=objects_ok and run([GCC,'tests/plan20_prototypes_native.c',*objects,*flags,*libs,'-o',trials],
                             label='compile Plan20 runtime harness')

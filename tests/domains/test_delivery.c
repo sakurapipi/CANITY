@@ -1,5 +1,6 @@
 #include "../test_common.h"
 static void test_training_supplies_do_not_leak_into_normal_run(void);
+void TestRunReplacementLabels(void);
 #include "loop_api.h"
 #include "loop_private.h"
 #include "plat.h"
@@ -54,7 +55,10 @@ void TestSuite_delivery(void){
     memset(skillRank,0,sizeof(expected));ContinueRun();
     CHECK(!memcmp(expected,skillRank,sizeof(expected)),"all current player skills survive save/continue");
     SaveGame();currentState=STATE_MAIN_MENU;LoopQueueStart(START_DAILY,0);StartGame();CHECK(LoopRunReplacementPending(),"existing progress prompts before replacement");
-    LoopResolveRunReplacement(0);CHECK(currentState==STATE_MAIN_MENU && SaveHasPendingRun(),"cancel preserves progress");
+    TestRunReplacementLabels();
+    RECT keep;RunReplacementButtonRect(0,&keep);
+    CanityMouseClick((keep.left+keep.right)/2,(keep.top+keep.bottom)/2);
+    CHECK(currentState==STATE_MAIN_MENU && SaveHasPendingRun(),"click on keep preserves progress");
 }
 
 static void test_training_supplies_do_not_leak_into_normal_run(void){

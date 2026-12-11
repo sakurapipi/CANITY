@@ -89,13 +89,22 @@ void DrawTutorialPanel(void) {
     if (!trainingMode && currentState==STATE_PLAYING && !calibActive && !lockActive &&
         !isMapOpen && !ProtocolCinematicActive() && ProtocolShowGuide()) {
         if (ProtocolPeacefulStory()) {
-            int boxW=winW*48/100, x=winW-boxW-UIS(12), top=UIS(13);
-            int pad=UIS(7),height=5*TextMediumLiteralHeight()+4*pad;
+            int boxW=winW*48/100, top=UIS(13),pad=UIS(7);
             const char *objective=ProtocolObjective();
+            const char *title=Tr("CURRENT OBJECTIVE","当前目标");
+            int width=boxW-2*pad;
+            if(TextMediumLiteralWidth(title)>width ||
+               UiDossierMeasure(objective,width)>winH/5) {
+                boxW=winW*72/100;
+                width=boxW-2*pad;
+            }
+            const int x=winW-boxW-UIS(12);
+            const int bodyY=top+2*pad+UiDossierMeasure(title,width);
+            const int height=bodyY-top+UiDossierMeasure(objective,width)+pad;
             BlendRectWin(x,top,x+boxW,top+height,UI_BG_PANEL,.94f);
             FrameRectWin(x,top,x+boxW,top+height,UI_EDGE,.85f,1);
-            DrawTextSmallLiteralWin(x+pad,top+pad,Tr("CURRENT OBJECTIVE","当前目标"),UI_ACCENT);
-            UiDossierText(objective,x+pad,top+2*pad+TextMediumLiteralHeight(),boxW-2*pad,top+height-pad,UI_INK);
+            UiDossierText(title,x+pad,top+pad,width,bodyY,UI_ACCENT);
+            UiDossierText(objective,x+pad,bodyY,width,top+height-pad,UI_INK);
         }
     }
     if(!trainingMode || currentState!=STATE_PLAYING || calibActive || lockActive || (isMapOpen && mapFullScreen))return;
@@ -300,11 +309,16 @@ void DrawPickupToast(void) {
     if (DrawRescueCard()) return;
     const char *radio=ProtocolRadioLine();
     if (radio && currentState==STATE_PLAYING && !calibActive && !isMapOpen && !TacticalPanelOpen()) {
+        const int pad=UIS(8);
         int w=winW*58/100;
+        if(UiDossierMeasure(radio,w-2*pad)>winH/6)w=winW*76/100;
+        const int height=UiDossierMeasure(radio,w-2*pad)+2*pad;
         int x=(winW-w)/2,y=winH*44/100;
-        BlendRectWin(x,y,x+w,y+UIS(40),UI_BG_PANEL,.97f);
-        FrameRectWin(x,y,x+w,y+UIS(40),UI_EDGE,.85f,1);
-        UiDossierText(radio,x+UIS(8),y+UIS(4),w-UIS(16),y+UIS(40),UI_GOLD);
+        if(y+height>winH*61/100)y=winH*61/100-height;
+        if(y<UIS(20))y=UIS(20);
+        BlendRectWin(x,y,x+w,y+height,UI_BG_PANEL,.97f);
+        FrameRectWin(x,y,x+w,y+height,UI_EDGE,.85f,1);
+        UiDossierText(radio,x+pad,y+pad,w-2*pad,y+height-pad,UI_GOLD);
         return;
     }
     if(toast.message[0] && PlatNow()<toast.until &&

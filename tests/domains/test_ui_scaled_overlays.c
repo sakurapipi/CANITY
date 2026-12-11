@@ -3,6 +3,9 @@
 #include "calibration.h"
 #include "lockbox.h"
 #include "ui_theme.h"
+#include "protocol.h"
+#include "ui_archive.h"
+#include "tutorial.h"
 #include "../../src/domain/ui/ui_overlay.h"
 
 static int painted_text(unsigned int *actual,const char *text,int small,unsigned int ink,int fromY) {
@@ -21,7 +24,66 @@ static int painted_text(unsigned int *actual,const char *text,int small,unsigned
     return 0;
 }
 
+
+static int story_ink(unsigned int color) {
+    int count=0;
+    for(size_t i=0;i<(size_t)renderW*renderH;i++) count+=pixels[i]==color;
+    return count;
+}
+static int story_reference(const char *text,unsigned int color) {
+    memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
+    int remaining=0;
+    UiDossierScrolled(text,6,4,winW-12,winH,color,0,&remaining);
+    CHECK(!remaining,"story reference must have enough room for every glyph");
+    return story_ink(color);
+}
+static void test_story_copy(void) {
+    const int oldW=winW,oldH=winH,oldQuality=renderScaleIndex,oldLang=g_lang;
+    const int oldGuide=protocolProfile.guide,oldMap=isMapOpen,oldTraining=trainingMode;
+    const int oldLock=lockActive,oldCalib=calibActive;
+    const GameState oldState=currentState;
+    const ProtocolRun oldRun=protocolRun;
+    const StoryTrial oldTrial=ProtocolCaptureTrial();
+    winW=800;winH=600;currentState=STATE_PLAYING;
+    protocolRun.story=3;protocolRun.role=3;protocolRun.flags=PROTOCOL_MISSIONS|1;
+    protocolProfile.guide=0;isMapOpen=trainingMode=lockActive=calibActive=0;
+    for(renderScaleIndex=0;renderScaleIndex<4;renderScaleIndex++){
+        InitPixels();
+        CHECK(pixels!=NULL,"story UI test needs the real framebuffer");
+        const size_t bytes=(size_t)renderW*renderH*sizeof *pixels;
+        for(g_lang=LANG_EN;g_lang<LANG_COUNT;g_lang++){
+            const char *ending=Tr("B-17 closed. The evacuation log had no blank lines.",
+                                  "B-17\u5df2\u5173\u95ed\uff0c\u758f\u6563\u540d\u518c\u4e0a\u6ca1\u6709\u7a7a\u7740\u7684\u540d\u5b57\u3002");
+            const int endingExpected=story_reference(ending,0xf0eae1);
+            memset(pixels,0,bytes);
+            ProtocolCinematicTransition(1);ProtocolCinematicDraw();
+            if(story_ink(0xf0eae1)!=endingExpected)
+                fprintf(stderr,"END scale=%d lang=%d expected=%d actual=%d\n",
+                        renderScaleIndex,g_lang,endingExpected,story_ink(0xf0eae1));
+            CHECK(story_ink(0xf0eae1)==endingExpected,"B-17 ending renders all subtitle glyphs");
+            ProtocolCinematicSkip();
+            for(int alarm=0;alarm<2;alarm++){
+                const StoryTrial trial={.time=alarm?5.9f:6.1f,.x=2,.y=2};
+                ProtocolRestoreTrial(&trial);
+                int expected=story_reference(ProtocolObjective(),UI_INK);
+                memset(pixels,0,bytes);
+                DrawTutorialPanel();
+                if(story_ink(UI_INK)!=expected)
+                    fprintf(stderr,"OBJECTIVE scale=%d lang=%d alarm=%d expected=%d actual=%d\n",
+                            renderScaleIndex,g_lang,alarm,expected,story_ink(UI_INK));
+                CHECK(story_ink(UI_INK)==expected,"B-17 pressure objective renders all instruction glyphs");
+            }
+        }
+    }
+    winW=oldW;winH=oldH;renderScaleIndex=oldQuality;g_lang=oldLang;
+    protocolProfile.guide=oldGuide;isMapOpen=oldMap;trainingMode=oldTraining;
+    lockActive=oldLock;calibActive=oldCalib;currentState=oldState;
+    protocolRun=oldRun;ProtocolRestoreTrial(&oldTrial);InitPixels();UiLayoutBegin();
+}
+
+
 void TestUiScaledOverlays(void) {
+    test_story_copy();
     const int oldW=winW,oldH=winH,oldQuality=renderScaleIndex,oldLang=g_lang;
     const int oldHidden=hiddenIn,oldSafe=playerInSafe,oldLock=lockActive,oldCalib=calibActive;
     const float oldCooldown=calibCooldown;
@@ -48,4 +110,38 @@ void TestUiScaledOverlays(void) {
     winW=oldW;winH=oldH;renderScaleIndex=oldQuality;g_lang=oldLang;
     currentState=oldState;hiddenIn=oldHidden;playerInSafe=oldSafe;lockActive=oldLock;
     calibActive=oldCalib;calibCooldown=oldCooldown;InitPixels();UiLayoutBegin();
+}
+
+void TestRunReplacementLabels(void) {
+    const int oldW=winW,oldH=winH,oldQuality=renderScaleIndex,oldLang=g_lang;
+    winW=800;winH=600;
+    CHECK(LoopRunReplacementPending(),"replacement fixture has an actual pending prompt");
+    for(renderScaleIndex=0;renderScaleIndex<4;renderScaleIndex++){
+        InitPixels();
+        for(g_lang=LANG_EN;g_lang<LANG_COUNT;g_lang++){
+            RECT keep;RunReplacementButtonRect(0,&keep);
+            const char *label=Tr("KEEP PROGRESS [ESC]",
+                "保留进度 [ESC]");
+            memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
+            int remaining=0;
+            UiDossierScrolled(label,6,4,keep.right-keep.left-2*UIS(8),winH,UI_OK,0,&remaining);
+            CHECK(!remaining,"full keep label can be laid out at nominal button width");
+            const int expected=story_ink(UI_OK);
+            RenderFrame();
+            int inside=0,outside=0;
+            for(int y=0;y<renderH;y++)for(int x=0;x<renderW;x++){
+                if(pixels[(size_t)y*renderW+x]!=UI_OK)continue;
+                if(x*winW>=keep.left*renderW && (x+1)*winW<=keep.right*renderW &&
+                   y*winH>=keep.top*renderH && (y+1)*winH<=keep.bottom*renderH)inside++;
+                else outside++;
+            }
+            if(outside || inside!=expected)
+                fprintf(stderr,"KEEP scale=%d lang=%d expected=%d inside=%d outside=%d\n",
+                        renderScaleIndex,g_lang,expected,inside,outside);
+            CHECK(!outside,"keep lettering must never reach a different hitbox");
+            CHECK(inside==expected,"every glyph of the keep label fits inside its clickable bounds");
+        }
+    }
+    winW=oldW;winH=oldH;renderScaleIndex=oldQuality;g_lang=oldLang;
+    InitPixels();UiLayoutBegin();
 }
