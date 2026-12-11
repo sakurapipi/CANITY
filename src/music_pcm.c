@@ -133,7 +133,7 @@ int MusicPcmLoad(int scene,const char* path){
     *slot=decoded;
     pcmCacheBytes+=bytes;
     /* A successful same-scene replacement can be shorter than the old track. */
-    if(playingScene==scene){cursor=0;seekPending=-1;filterL=filterR=0;}
+    if(playingScene==scene){cursor=0;seekPending=-1;}
     ReleaseSRWLockExclusive(&pcmCacheLock);return 1;
 }
 
