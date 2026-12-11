@@ -122,7 +122,7 @@ static void vault_population_budget(void) {
         for(int y=4;y<=12;y++)for(int x=4;x<=12;x++)cellMeta[y][x].roomId=1;
         containerCount=MAX_CONTAINERS;memset(containers,0,sizeof(containers));
         for(int i=0;i<containerCount;i++){containers[i].active=1;containers[i].x=2.5f+i;containers[i].y=20.5f;containers[i].content=i<2?1:10;}
-        RoomThemePopulateVault();
+        RoomThemePopulateVault(MAX_CONTAINERS);
         int count=0,fuses=0;
         for(int i=0;i<containerCount;i++){
             Container* c=&containers[i];fuses+=c->content==1;

@@ -5,6 +5,7 @@
  */
 #include "../test_common.h"
 #include "decoy_runtime.h"
+#include "core_rng.h"
 #include "monster_rules.h"
 #include "room_theme.h"
 #include "room_template.h"
@@ -1251,6 +1252,32 @@ static void test_room_cost_and_single_commit(void) {
     CHECK(x==5 && y==5,"sound well still relocates footsteps after leaving the room");
     StartFreshTestRun();
 }
+/* Themed-room and anomaly placement must not silently refill the slots that
+ * CRAMPED intentionally removes, or consume the headroom promised by RICH. */
+static void test_endless_crate_modifiers_survive_room_generation(void) {
+    const int depths[]={18,36,54,72};
+    const int mods[]={-2,2,4}; /* neutral, CRAMPED, RICH */
+    const int oldForce=g_forceMod;
+    for(unsigned f=0;f<sizeof depths/sizeof *depths;f++){
+        int counts[3];
+        for(unsigned m=0;m<sizeof mods/sizeof *mods;m++){
+            StartFreshTestRun();EventResetRun();
+            isEndlessRun=1;dailyMode=campaignMode=trainingMode=0;
+            g_forceMod=mods[m];currentLevel=depths[f];srand(31);rng_world_seed(31);
+            GenerateLevel();
+            int fuses=0;
+            for(int i=0;i<containerCount;i++)if(containers[i].active && containers[i].content==1)fuses++;
+            counts[m]=containerCount;
+            CHECK(fuses==fusesNeeded && containerCount>=fuses+3 && containerCount<=MAX_CONTAINERS,
+                  "deep Endless preserves all mandatory fuses and space for ordinary loot");
+        }
+        CHECK(counts[1]<counts[0] && counts[0]<counts[2],
+              "CRAMPED and RICH change final crate counts after themed rooms are placed");
+    }
+    g_forceMod=oldForce;
+    StartFreshTestRun();
+}
+
 /* Paired ordinary chests differ only in the room bonus. Drive the actual hold
  * interaction; the wallet delta must include the covenant multiplier here too. */
 static int covenant_search_gold(int inRoom,int paid) {
@@ -1460,6 +1487,7 @@ void TestSuite_world(void) {
     test_sound_propagation();
     test_lure_walls_and_daily_modifier();
     test_room_cost_and_single_commit();
+    test_endless_crate_modifiers_survive_room_generation();
     test_covenant_includes_ordinary_room_gold();
     test_vault_pool_is_bounded_and_persistent();
     TestCandidateDaily();

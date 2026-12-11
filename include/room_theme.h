@@ -26,7 +26,8 @@ void RoomThemeSetMadness(int enabled);
 int RoomThemeMadness(void);
 float RoomThemeSanityRatio(float actual);
 float RoomThemeLootMul(void);
-void RoomThemePlaceVault(void);
+/* containerLimit excludes any separately reserved floor-event crate. */
+void RoomThemePlaceVault(int containerLimit);
 void RoomThemeStartEvent(int kind,float seconds);
 void RoomThemeRedirectNoise(float* x,float* y);
 void RoomThemeSaveEvent(int* kind,float* time);
@@ -44,7 +45,7 @@ int RoomThemeSwapTarget(void);
 void RoomThemeLatchTarget(int hatch);
 int RoomThemeContains(float x,float y);
 void RoomThemeGuideStep(int step,const char **label,float *progress,int *alternate);
-void RoomThemePopulateVault(void);
+void RoomThemePopulateVault(int containerLimit);
 int RoomThemeVaultBonus(int index);
 int RoomThemeVaultChest(int index);
 int RoomThemeVaultResult(int* stake,int* total);

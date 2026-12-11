@@ -1333,7 +1333,12 @@ void GenerateLevel(void) {
     }
     work.contCap = ConfigureFloorResources();
     EventPlanFloor(rebuild, CurrentRunThreatTier(), (unsigned)roomSeedUsed);
-    if (levelEvent==EV_SUPPLY && work.contCap>=MAX_CONTAINERS) work.contCap=MAX_CONTAINERS-1;
+    /* Mandatory fuses and the optional anomaly cache have reserved slots.
+       In Endless, themed chests must replace ordinary ones once this floor's
+       rolled crate budget is reached, rather than erasing CRAMPED/RICH. */
+    const int cacheReserve=levelEvent==EV_SUPPLY;
+    const int roomContainerLimit=(isEndlessRun?work.contCap:MAX_CONTAINERS)-cacheReserve;
+    if(work.contCap>roomContainerLimit)work.contCap=roomContainerLimit;
     PlaceFloorContainers(&work);
     DistributeFloorLoot();
     SpawnFloorPopulation();
@@ -1341,7 +1346,7 @@ void GenerateLevel(void) {
     PlaceFloorBreaker(&work);
     if(CampaignExitDistNow()>1.01f && breaker.active)
         FindFarthestFromCell((int)breaker.x,(int)breaker.y,&exitX,&exitY);
-    RoomThemePlaceVault();
+    RoomThemePlaceVault(roomContainerLimit);
     EventPlaceFloor();
     EventActivateFloor();
     RevealCartography(); /* Tiles must exist before we reveal them. */

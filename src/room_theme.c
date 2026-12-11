@@ -209,9 +209,9 @@ void RoomThemeTick(float dt) {
     roomTheme.spent=hatchCount>0 && hatches[0].state==HATCH_FIRED;
     RoomThemeAmbience(dt);
 }
-void RoomThemePlaceVault(void){
+void RoomThemePlaceVault(int containerLimit){
     if(trainingMode)return;
-    if(roomTheme.active && roomTheme.theme==HATCH_STORAGE && RoomThemeIsCurrent(0)){RoomThemePopulateVault();return;}
+    if(roomTheme.active && roomTheme.theme==HATCH_STORAGE && RoomThemeIsCurrent(0)){RoomThemePopulateVault(containerLimit);return;}
     if(roomTheme.layoutVersion>=ROOM_LAYOUT_COMPACT)for(int i=0;i<containerCount;i++) {
         Container* c=&containers[i];int x=(int)c->x,y=(int)c->y;
         if(c->active && !c->searched && x>0 && y>0 && x<MAP_WIDTH-1 && y<MAP_HEIGHT-1 && cellMeta[y][x].roomId) {
@@ -223,8 +223,12 @@ void RoomThemePlaceVault(void){
         if(HatchNearest(x+.5f,y+.5f,1.5f)>=0)continue;
         int clash=0;for(int i=0;i<containerCount;i++)if(Dist2(x+.5f,y+.5f,containers[i].x,containers[i].y)<2)clash=1;
         if(clash)continue;
-        int index=containerCount<MAX_CONTAINERS-(levelEvent==EV_SUPPLY)?containerCount:-1;
-        if(index<0)for(int i=containerCount-1;i>=0;i--)if(containers[i].content!=1 && !containers[i].searched){index=i;break;}
+        int index=containerCount<containerLimit && containerCount<MAX_CONTAINERS?containerCount:-1;
+        if(index<0)for(int i=containerCount-1;i>=0;i--){
+            const Container* existing=&containers[i];
+            if(existing->active && existing->content!=1 && !existing->searched &&
+               !existing->mimicHost && !existing->mimicShell){index=i;break;}
+        }
         if(index<0)return;
         Container* c=&containers[index];int fuse=index<containerCount && c->content==1;memset(c,0,sizeof(*c));c->x=x+.5f;c->y=y+.5f;c->active=1;c->locked=1;
         c->lockType=(cellMeta[y][x].themeId+currentLevel)%LOCK_TYPE_COUNT;c->lockCode=(int)(rng_world_next()&0xFFF);c->content=fuse?1:10;
