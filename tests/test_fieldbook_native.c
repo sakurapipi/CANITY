@@ -78,18 +78,18 @@ int main(int argc,char **argv){
             while(!sawTip && guard++<80){
                 if(guard%3==0)HelpBookClick(downX,downY);
                 else if(guard%3==1)HelpBookKey(VK_NEXT);
-                else HelpBookWheel(1,winW-10);
+                else HelpBookWheel(1,winW-20,winH/2);
                 oneframe();observedKey|=seenKey;
             }
             CHECK(sawTip && observedKey && guard<80);
             for(int i=0;i<guard;i++){
                 if(i%3==0)HelpBookClick(upX,upY);
-                else if(i%3==1)HelpBookWheel(-1,winW-10);
+                else if(i%3==1)HelpBookWheel(-1,winW-20,winH/2);
                 else HelpBookKey(VK_PRIOR);
             }
             oneframe();CHECK(stepScale>0);
             if(s==0){
-                const int count[5]={5,5,SKILL_PLAYER_COUNT,BESTIARY_COUNT,TOOL_COUNT+BENCH_COUNT+INRUN_COUNT};
+                const int count[5]={5,5,SKILL_PLAYER_COUNT,3,TOOL_COUNT+BENCH_COUNT+INRUN_COUNT};
                 for(int t=0;t<5;t++){
                     HelpBookKey('1'+t);
                     for(int i=0;i<count[t];i++){
@@ -100,7 +100,7 @@ int main(int argc,char **argv){
                 HelpBookKey('3');HelpBookText('z');HelpBookText('z');HelpBookText('z');oneframe();
                 CHECK(strstr(transcript,lang==LANG_EN?"NO MATCHING SKILL":"未找到匹配技能"));
                 HelpBookKey(VK_BACK);HelpBookClearSearch();oneframe();CHECK(!strstr(transcript,"ZZZ"));
-                HelpBookKey('2');HelpBookWheel(1,1);oneframe();CHECK(foundIndex==2 && plates==0);
+                HelpBookKey('2');HelpBookWheel(1,winW/10,winH/2);oneframe();CHECK(foundIndex==2 && plates==0);
                 HelpBookClick(winW/2,winH*70/720+3);oneframe();CHECK(HelpBookSearching());
             }
             HelpBookClick(backX,backY);CHECK(currentState==STATE_PAUSED);currentState=STATE_HELP;

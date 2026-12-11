@@ -193,69 +193,7 @@ static const char* MenuLabel(int i) {
             }
             return bb;
         }
-        case STATE_HELP: {
-            /* 只放玩法提示，不再列键位 —— 键位可在 Settings 里改绑，
-               静态表一改绑就过时；真正的键位看 Settings → Movement / Actions / Menu Keys。
-               行数要控制在 14 行以内：面板高度 = 14×28 + 标题 + 内边距
-               ≈ 500，在 600 高的窗口里才留得下边距。 */
-            /* v1.8：前 10 行是按键说明书，直接读当前绑定 ——
-               新玩家最需要的就是"我该按哪个键"，而且改键之后这里会跟着变。 */
-            static char kb[128];
-            int ridx = i + (helpPage == 1 ? HELP_PAGE_ROWS : 0);   /* v2.2：分页 */
-            if (ridx >= 0 && ridx < HELP_KEY_ROWS) {
-                switch (ridx) {
-                case 0: sprintf(kb, "%s:  %s %s %s %s", Tr("MOVE","移动"),
-                                VkName(g_bindings[ACT_MOVE_FWD]), VkName(g_bindings[ACT_MOVE_LEFT]),
-                                VkName(g_bindings[ACT_MOVE_BACK]), VkName(g_bindings[ACT_MOVE_RIGHT])); break;
-                case 1: sprintf(kb, "%s: %s  (NOISE)", Tr("SPRINT","冲刺"), VkName(g_bindings[ACT_SPRINT])); break;
-                case 2: sprintf(kb, "%s: HOLD %s  (NOISE)", Tr("SEARCH","搜查"), VkName(g_bindings[ACT_INTERACT])); break;
-                case 3: snprintf(kb,sizeof(kb),Tr("CRANK: HOLD %s / OUTSIDE HIDING ONLY","摇电：按住%s / 仅隐藏点外可用"),VkName(g_bindings[ACT_CRANK])); break;
-                case 4: sprintf(kb, "%s: %s", Tr("LIGHT","手电"), VkName(g_bindings[ACT_FLASHLIGHT])); break;
-                case 5: sprintf(kb, "%s: %s (FULL)  TAB (MINI)", Tr("MAP","地图"), VkName(g_bindings[ACT_MAP])); break;
-                case 6: sprintf(kb, "%s: %s", Tr("THROW","投掷"), VkName(g_bindings[ACT_THROW])); break;
-                case 7: sprintf(kb, "%s: %s %s %s  (WHEEL: ALL)", Tr("SLOT","选槽"),
-                                VkName(g_bindings[ACT_SELECT_1]), VkName(g_bindings[ACT_SELECT_2]),
-                                VkName(g_bindings[ACT_SELECT_3])); break;
-                case 8: sprintf(kb, "%s: %s  (KNOCK: NOISE)", Tr("KNOCK","敲击"),
-                                VkName(g_bindings[ACT_CANCEL_CHARGE])); break;
-                default: sprintf(kb, "%s: %s  DODGE: %s", Tr("PAUSE","暂停"),
-                                VkName(g_bindings[ACT_PAUSE]), VkName(g_bindings[ACT_DODGE])); break;
-                }
-                {
-                    MenuGeo hg = GetMenuGeo();
-                    ClampRowText(kb, (hg.panel.right - hg.panel.left) - UIS(44));
-                }
-                return kb;
-            }
-            static const char* helps[] = {
-                "SEARCH CONTAINERS FOR FUSES,",   /* v2.9：拆两行，原来后半句被截掉 */
-    "THEN POWER THE BREAKER.",
-                "",
-                "RUNNING AND SEARCHING MAKE NOISE.",
-                "WALKING IS QUIET, BUT 5S OF IT STARTS TO WHISPER.",
-                "",
-                "BOTTLE: THROW IT AT A MONSTER TO HIT IT.",
-                "  THROW A BOTTLE TO MAKE NOISE AND LURE IT AWAY.",
-                "  GIVES AWAY YOUR POSITION.",
-                "",
-                "FACE JUMPER: PRESS SPACE TO DODGE IT.",
-        "SLING: THROW IT AT A LOCKED CRATE TO SHATTER THE LOCK (LOUD).",
-                "  IF IT LANDS ON YOUR FACE, PRESS THE KEY.",
-                "  MISS BOTH AND YOU LOSE SANITY."
-            };
-            const int helpRows = (int)(sizeof(helps) / sizeof(helps[0]));
-            {
-                int j = i - HELP_KEY_ROWS;
-                if (j >= 0 && j < helpRows) {
-                    static char hb2[192];
-                    sprintf(hb2, "%s", helps[j]);
-                    MenuGeo hg = GetMenuGeo();
-                    ClampRowText(hb2, (hg.panel.right - hg.panel.left) - UIS(44));
-                    return hb2;
-                }
-            }
-            return "";
-        }
+        case STATE_HELP: return HelpBookEntryLabel(i);
         case STATE_SAFEHOUSE: {
             return ShopRowText(i);
         }

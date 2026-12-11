@@ -8,6 +8,7 @@
  * explicitly. Shared save-facing names retain their existing representation.
  */
 #include "common.h"
+#include "help_book.h"
 #include "ui_menu.h"
 #include "loop_private.h"
 #include "echo_marks.h"
@@ -1190,7 +1191,7 @@ void ActivateMenuItem(void) {
             UiArchiveOpen();uiDirty=1;
             break;
         case MENU_HELP:
-            prevState=currentState;currentState=STATE_HELP;uiDirty=1;
+            HelpBookOpen();
             break;
         case MENU_SETTINGS:
             prevState=currentState;currentState=STATE_SETTINGS;

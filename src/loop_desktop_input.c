@@ -368,7 +368,7 @@ void CanityToggleFlashlight(void) {
 void CanityMouseWheel(int delta, int mx, int my) {
     Plan20CancelRescueQuote();
     if (delta == 0) return;
-    if (currentState == STATE_HELP) { HelpBookWheel(delta>0?-1:1,mx); return; }
+    if (currentState == STATE_HELP) { HelpBookWheel(delta>0?-1:1,mx,my); return; }
     if(currentState==STATE_SETTINGS){
         int n=SettingsRowCount();
         if(settingsPopupOpen){
@@ -528,6 +528,7 @@ void CanityTreeZoom(int direction) {
 }
 
 void CanityMouseMove(int mx, int my) {
+    if(currentState==STATE_HELP){HelpBookMouseMove(mx,my);return;}
     if(LoopRunReplacementPending())return;
     /* 入参已是渲染(=逻辑)空间，见 HitTestMenu 的契约 */
     g_mousePos.x = mx;
@@ -577,6 +578,7 @@ static void BenchClick(int node, int button) {
 }
 
 void CanityMouseClick(int mx, int my) {
+    if(currentState==STATE_HELP){HelpBookClick(mx,my);return;}
     if(calibActive)return;
     if(currentState==STATE_SAFEHOUSE && shopPage!=SHP_TREE)LoopClearPurchaseConfirmations();
     if(lockActive){LockClick(mx,my);return;}
@@ -611,7 +613,6 @@ void CanityMouseClick(int mx, int my) {
         return;
     }
     if(currentState==STATE_SKILL_PICK){int i=SkillPickAt(mx,my);if(i>=0){skillPickSel=i;CloseSkillPick();}return;}
-    if(currentState==STATE_HELP){HelpBookClick(mx,my);return;}
     if(currentState==STATE_SAFEHOUSE && shopPage==SHP_SHOP){RECT r;ShopRefreshButtonRect(&r);
         if(mx>=r.left && mx<r.right && my>=r.top && my<r.bottom){ShopRefresh();return;}}
 
@@ -1444,6 +1445,17 @@ static int DispatchKey(int vk, int repeat, int menuAction) {
      * second chord, not an unrelated key that dismisses the quote. */
     if((vk!=P20_RESCUE_KEY && (vk!=VK_SHIFT || !RescueShortcutNeedsShift())) ||
        currentState!=STATE_PLAYING || ProtocolCinematicActive())Plan20CancelRescueQuote();
+    if(currentState==STATE_HELP) {
+        if(!repeat) {
+            if(menuAction>=0 || HelpBookSearching()) { HelpBookKey(vk); return 0; }
+            if(vk==(int)g_bindings[ACT_MENU_UP] || vk=='W')vk=VK_UP;
+            else if(vk==(int)g_bindings[ACT_MENU_DOWN] || vk=='S')vk=VK_DOWN;
+            else if(vk==(int)g_bindings[ACT_MENU_LEFT] || vk=='A')vk=VK_LEFT;
+            else if(vk==(int)g_bindings[ACT_MENU_RIGHT] || vk=='D')vk=VK_RIGHT;
+            HelpBookKey(vk);
+        }
+        return 0;
+    }
     if (ProtocolCinematicActive()) {
         if (!repeat && (vk==VK_ESCAPE || vk==VK_RETURN || vk==VK_SPACE))ProtocolCinematicSkip();
         return 0;
@@ -1501,17 +1513,6 @@ static int DispatchKey(int vk, int repeat, int menuAction) {
         return 0;
     }
     if(TacticalInputKey(vk,repeat) || UiArchiveTierKey(vk))return 0;
-    if(currentState==STATE_HELP) {
-        if(!repeat) {
-            if(menuAction>=0 || HelpBookSearching()) { HelpBookKey(vk); return 0; }
-            if(vk==(int)g_bindings[ACT_MENU_UP] || vk=='W')vk=VK_UP;
-            else if(vk==(int)g_bindings[ACT_MENU_DOWN] || vk=='S')vk=VK_DOWN;
-            else if(vk==(int)g_bindings[ACT_MENU_LEFT] || vk=='A')vk=VK_LEFT;
-            else if(vk==(int)g_bindings[ACT_MENU_RIGHT] || vk=='D')vk=VK_RIGHT;
-            HelpBookKey(vk);
-        }
-        return 0;
-    }
     if(currentState==STATE_PLAYING && vk=='B' && !LoopGameplayKeyBound(vk) && !repeat && (!trainingMode || guideMode) && !lockActive && !calibActive) {
         if(!trainingMode){SaveGame();if(g_saveState==2){
             pickupMsg=Tr("COULD NOT SAVE: GUIDE NOT OPENED. CHECK SAVE LOCATION.","无法保存：未进入引导层，请检查存档位置。");
@@ -1578,6 +1579,15 @@ static int WindowCampaignPointer(void) {
 }
 static LRESULT WindowMouseMove(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
     (void)uMsg; (void)wParam;
+    if(currentState==STATE_HELP){
+        int x=(short)LOWORD(lParam),y=(short)HIWORD(lParam);
+        MouseToLogical(&x,&y);CanityMouseMove(x,y);
+        if(hwnd){
+            TRACKMOUSEEVENT tracking={sizeof(tracking),TME_LEAVE,hwnd,0};
+            TrackMouseEvent(&tracking);
+        }
+        return 0;
+    }
     if (currentState==STATE_PLAYING && exitChoiceOpen) {
         RunExitChoicePointer();
         return 0;
@@ -1644,7 +1654,7 @@ static LRESULT WindowMouseWheel(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lPar
     if(currentState==STATE_SETTINGS || currentState==STATE_BESTIARY || currentState==STATE_HELP || currentState==STATE_HUB ||
        currentState==STATE_PLAYING || (currentState==STATE_SAFEHOUSE && shopPage==SHP_TREE)){
         POINT point={(short)LOWORD(lParam),(short)HIWORD(lParam)};
-        ScreenToClient(g_hwnd,&point);
+        if(hwnd && !ScreenToClient(hwnd,&point))return 0;
         int x=point.x,y=point.y;MouseToLogical(&x,&y);
         CanityMouseWheel(GET_WHEEL_DELTA_WPARAM(wParam),x,y);return 0;
     }
@@ -1671,6 +1681,7 @@ static LRESULT WindowMouseWheel(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lPar
 
 static LRESULT WindowLeftDown(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
     (void)hwnd; (void)uMsg; (void)wParam; (void)lParam;
+    if(currentState==STATE_HELP){ClickMenu((short)LOWORD(lParam),(short)HIWORD(lParam));return 0;}
     if (currentState == STATE_PLAYING && exitChoiceOpen) {
         int x = (short)LOWORD(lParam), y = (short)HIWORD(lParam);
         MouseToLogical(&x, &y);
@@ -1788,6 +1799,11 @@ static LRESULT WindowSizeChanged(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lPa
                     if (resIndex==RES_AUTO) InitPixels();
                     SyncWindowSize();
                     ApplyFov();
+                    if(currentState==STATE_HELP){
+                        int x=-1,y=-1;
+                        if(hwnd && GetForegroundWindow()==hwnd){PlatCursorPos(&x,&y);MouseToLogical(&x,&y);}
+                        HelpBookMouseMove(x,y);
+                    }
                     uiDirty = 1;
                 }
             }
@@ -1865,6 +1881,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
             return 0;
 
         case WM_KILLFOCUS:
+            if(currentState==STATE_HELP)HelpBookMouseMove(-1,-1);
     Plan20CancelRescueQuote();
             /* 按住 TAB 看图时切走窗口会收不到 KEYUP，这里兜底关掉 */
             LoopClearInputEdges();
@@ -1890,12 +1907,13 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
         case WM_MOUSEMOVE: return WindowMouseMove(hwnd, uMsg, wParam, lParam);
 
         case WM_MOUSELEAVE:
-            if(currentState==STATE_SAFEHOUSE)CanityMouseMove(-1,-1);
+            if(currentState==STATE_HELP || currentState==STATE_SAFEHOUSE)CanityMouseMove(-1,-1);
             return 0;
 
         case WM_MOUSEWHEEL: return WindowMouseWheel(hwnd, uMsg, wParam, lParam);
 
         case WM_LBUTTONDOWN:
+            if(currentState==STATE_HELP)return WindowLeftDown(hwnd,uMsg,wParam,lParam);
             if(ProtocolCinematicSkip() || NativeMouseBindingDown(VK_LBUTTON))return 0;
             return WindowLeftDown(hwnd, uMsg, wParam, lParam);
 

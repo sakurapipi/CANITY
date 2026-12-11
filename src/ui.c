@@ -9,6 +9,7 @@
  * 公共绘制原语与帧合成；技能树、通知、HUD、页面分别由 domain/ui 拥有。
  */
 #include "common.h"
+#include "help_book.h"
 #include "tactical_tools.h"
 #include "monster_rules.h"
 #include "hush.h"
@@ -435,8 +436,8 @@ MenuGeo GetMenuGeo(void) {
             return g;
         }
         case STATE_BESTIARY: return UiArchiveGeometry();
-        case STATE_HELP:      return MakeGeo(helpPage == 1 ? Tr("HELP  -  RULES", "帮助  -  规则") : Tr("HELP  -  CONTROLS", "帮助  -  按键"),
-                                            HELP_PAGE_ROWS, UIS(29), UIS(22), UIS(1000), UIS(30), STATE_HELP);
+        case STATE_HELP:      return MakeGeo(Tr("SURVIVAL GUIDE","生存指南"),
+                                            HelpBookEntryCount(), UIS(29), UIS(22), UIS(1000), UIS(30), STATE_HELP);
         case STATE_PAUSED:    return MakeGeo("PAUSED", 3, UIS(56), UIS(38), UIS(520), UIS(56), STATE_PAUSED);
         case STATE_GAMEOVER:  return MakeGeo(gameWon ? "YOU ESCAPED" : "YOU LOST YOUR MIND", 3, UIS(48), UIS(34), UIS(660), UIS(40), STATE_GAMEOVER);
         case STATE_SETTINGS:  return MakeGeo(PageTitle(settingsPage), SettingsRowCount(), UIS(44), UIS(30), UIS(680), UIS(44), STATE_SETTINGS);

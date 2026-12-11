@@ -294,6 +294,8 @@ if objects_ok and run([GCC,'tests/test_ui_a11y_native.c',*objects,*flags,*ui_a11
             evidence_type='production HUD, settings and help rendering with isolated native runtime')
 
 hotfix_specs=(
+    ('fieldbook_pointer', ('UiDrawLiteralAtScale','UiRow','UiDossierPortrait','DrawEvolutionPortrait','DrawTextWin','PlatShowCursor'),
+     'Win32 fieldbook pointer and discovery:', 'hidden real HWND client and screen coordinates, Bilingual Guide and Codex gate'),
     ('fieldbook', ('UiDrawLiteralAtScale','UiDossierPortrait'), 'Survival fieldbook:',
      'native bilingual fieldbook layout, sprites, remapped input, pointer navigation and scroll reachability'),
     ('tree_visual', ('PlatAcquireTarget','PlatShowCursor','PlatFocused','UiFitSettingLine'),
