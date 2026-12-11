@@ -54,39 +54,39 @@ The report covers exactly the 78 distinct actor/tool rows in the frozen ledger. 
 | A48 | Baseline change also confirmed by isolated native replay |
 | A49 | Baseline change also confirmed by isolated native replay |
 | A50 | New patch: focused native regression |
-| A51 | Baseline change found; isolated case not individually rerun |
-| A52 | Baseline change found; isolated case not individually rerun |
-| A53 | Baseline change found; isolated case not individually rerun |
-| A55 | Baseline change found; isolated case not individually rerun |
-| A56 | Baseline change found; isolated case not individually rerun |
-| A57 | Baseline change found; isolated case not individually rerun |
-| A58 | Baseline change found; isolated case not individually rerun |
-| A59 | Baseline change found; isolated case not individually rerun |
-| A60 | Baseline change found; isolated case not individually rerun |
-| A61 | Baseline change found; isolated case not individually rerun |
-| A62 | Baseline change found; isolated case not individually rerun |
+| A51 | Baseline change also confirmed by isolated native replay |
+| A52 | Baseline change also confirmed by isolated native replay |
+| A53 | Baseline change also confirmed by isolated native replay |
+| A55 | Baseline change found; no completed directly comparable replay |
+| A56 | Baseline change found; no completed directly comparable replay |
+| A57 | Baseline change also confirmed by isolated native replay |
+| A58 | Baseline change also confirmed by isolated native replay |
+| A59 | Baseline change found; no completed directly comparable replay |
+| A60 | Baseline change found; no completed directly comparable replay |
+| A61 | Baseline change found; no completed directly comparable replay |
+| A62 | Baseline change also confirmed by isolated native replay |
 | A63 | New patch: native text assertions or source review (see below) |
-| A64 | Baseline change found; isolated case not individually rerun |
-| A65 | Baseline change found; isolated case not individually rerun |
-| A66 | Baseline change found; isolated case not individually rerun |
-| A67 | Baseline change found; isolated case not individually rerun |
-| A68 | Baseline change found; isolated case not individually rerun |
+| A64 | Baseline change found; no completed directly comparable replay |
+| A65 | Baseline change found; no completed directly comparable replay |
+| A66 | Baseline change also confirmed by isolated native replay |
+| A67 | Baseline change found; no completed directly comparable replay |
+| A68 | Baseline change found; no completed directly comparable replay |
 | A70 | New patch: focused native regression |
-| A71 | Baseline change found; isolated case not individually rerun |
+| A71 | Baseline change also confirmed by isolated native replay |
 | A72 | New patch: native text assertions or source review (see below) |
-| A73 | Baseline change found; isolated case not individually rerun |
-| A74 | Baseline change found; isolated case not individually rerun |
-| A75 | Baseline change found; isolated case not individually rerun |
-| A76 | Baseline change found; isolated case not individually rerun |
+| A73 | Baseline change also confirmed by isolated native replay |
+| A74 | Baseline change also confirmed by isolated native replay |
+| A75 | Baseline change found; no completed directly comparable replay |
+| A76 | Baseline change also confirmed by isolated native replay |
 | A77 | New patch: focused native regression |
-| A78 | Baseline change found; isolated case not individually rerun |
-| A79 | Baseline change found; isolated case not individually rerun |
-| A80 | Baseline change found; isolated case not individually rerun |
-| A81 | Baseline change found; isolated case not individually rerun |
-| A82 | Baseline change found; isolated case not individually rerun |
+| A78 | Baseline change found; no completed directly comparable replay |
+| A79 | Baseline change found; no completed directly comparable replay |
+| A80 | Baseline change found; no completed directly comparable replay |
+| A81 | Baseline change found; no completed directly comparable replay |
+| A82 | Baseline change found; no completed directly comparable replay |
 | A83 | New patch: native text assertions or source review (see below) |
-| A84 | Baseline change found; isolated case not individually rerun |
-| A85 | Baseline change found; isolated case not individually rerun |
+| A84 | Baseline change found; no completed directly comparable replay |
+| A85 | Baseline change found; no completed directly comparable replay |
 
 ## Baseline source evidence
 
@@ -129,3 +129,10 @@ The report covers exactly the 78 distinct actor/tool rows in the frozen ledger. 
 - Accepted recovery requires positive wallet receipt of tagged Collector gold. Tags survive pooling with ordinary bags; a full wallet cannot erase a bag or claim credit. A split or partially redeemed bag cannot count a second time within one encounter. Recovery state clears on a new run.
 - Optional save chunk `0x0011` carries same-floor bag tag amounts and the last credited encounter. Existing SaveBlob and SaveRunProgress layouts remain unchanged. In pre-fix saves older ground bags have no reliable tag; active Collector bounty converted on import is known stolen gold. Do not claim a legacy snapshot can retroactively identify already dropped bags.
 - Cold-save/cold-continue native regressions pass for mixed collector bags and repeat pickup of a same-encounter fragment. Final actor suite **528** checks, evolution **52**, localization **17**; the unrelated world test fixture and legacy-profile render-scale assertion still prevent claiming the unintegrated all-domain suite passed.
+
+## Additional original-probe results
+
+- Same probe, newer production objects: 300 generated-floor A51 cases yielded zero respawn overlaps and zero timed-spawn overlaps. The A52 new Hunter regained fresh bait response and A53 inactive Hunter left the decoy intact.
+- A57 both hit/miss retained 0.8-second recovery state and 14s cooldown; A58 near-web solvent cleared at charges 0.1, 0.5 and 1.0. A62 stage device succeeded at both 0.20 and 0.70 tiles; the world lane tracks other exact distances. A66 both remaining individual anchors retained equal slowdown.
+- A71 both optical/hearing attacks and Scavenger triggered the counter and paused passive drain for the observed interval. A73 an already lit flare still attracted a Light Beast while the player hid. A74 armed at 14.1s showed 0.9s left, and arming after expiry showed no folded decoy. A76 sonar marked both Light Beasts and the Spider separately. A77 confirmed the 12s resistance, refusal banner and reapplication after expiry.
+- Several original input scenarios do not produce a comparable pair on the newer simulation. For A75, A78–A82, A84 and A85 do not count this as a successful replay; the status remains source-based and interactive verification is open.
