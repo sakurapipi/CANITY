@@ -61,7 +61,7 @@
 typedef struct { char message[384]; double until; } UiToastState;
 static UiToastState toast;
 
-static void DrawLessonMarker(float wx, float wy) {
+static void DrawLessonMarker(float wx, float wy,int panelLeft,int panelBottom) {
     float dx = wx - posX, dy = wy - posY;
     float distance = sqrtf(dx*dx + dy*dy);
     if (distance < .25f) return;
@@ -71,18 +71,28 @@ static void DrawLessonMarker(float wx, float wy) {
     int cx = winW / 2;
     float ratio = depth > .05f ? side / (depth * cone) : (side < 0 ? -2 : 2);
     int x = cx + (int)(fmaxf(-.85f, fminf(.85f, ratio)) * cx);
-    int y = winH * 42 / 100, r = UIS(8);
+    const int r=UIS(8);
+    const int fbW=renderW>0?renderW:1,fbH=renderH>0?renderH:1;
+    const int captionH=(FONT_H*winH+fbH-1)/fbH;
+    char label[80];
+    snprintf(label,sizeof(label),Tr("%s %.1f TILES","%s %.1f 格"),
+             ratio<-.85f?"<":ratio>.85f?">":"",distance);
+    const int width=(TextSmallLiteralWidth(label)*winW+fbW-1)/fbW;
+    const int captionPad=UIS(5);
+    int y=winH*42/100;
+    if(x+width/2+captionPad>=panelLeft && y-r<panelBottom) {
+        const int clear=panelBottom+r+captionPad;
+        if(clear+r+captionH+2*captionPad<winH)y=clear;
+        else return; /* Do not paint over the actionable lesson text. */
+    }
     for (int row=-r;row<=r;row++) {
         int half = r-abs(row), py=y+row;
         BlendRectWin(x-half-1,py,x+half+2,py+1,UI_BG_PANEL,.95f);
         BlendRectWin(x-half,py,x+half+1,py+1,UI_ACCENT,.85f);
     }
-    char label[80];
-    snprintf(label,sizeof(label),Tr("%s %.1f TILES","%s %.1f 格"),
-             ratio<-.85f?"<":ratio>.85f?">":"",distance);
-    int width=TextSmallLiteralWidth(label);
-    BlendRectWin(x-width/2-UIS(5),y+r+UIS(3),x+width/2+UIS(5),y+r+UIS(25),UI_BG_PANEL,.88f);
-    DrawTextSmallLiteralWin(x-width/2,y+r+UIS(6),label,UI_INK);
+    const int by=y+r+captionPad;
+    BlendRectWin(x-width/2-captionPad,by,x+width/2+captionPad,by+captionH+2*captionPad,UI_BG_PANEL,.88f);
+    DrawTextSmallLiteralWin(x-width/2,by+captionPad,label,UI_INK);
 }
 
 void DrawTutorialPanel(void) {
@@ -161,13 +171,13 @@ void DrawTutorialPanel(void) {
     const int hintEnd=objectiveEnd+gap+UiDossierMeasure(hint,width);
     const int assistEnd=hintEnd+gap+UiDossierMeasure(assist,width);
     const int bottom=assistEnd+pad;
-    float tx,ty;TutorialTarget(&tx,&ty);
-    DrawLessonMarker(tx,ty);
     BlendRectWin(x,top,x+w,bottom,UI_BG_PANEL,.96f);FrameRectWin(x,top,x+w,bottom,UI_EDGE_HOT,1,1);
     UiDossierText(heading,x+pad,y,width,headingEnd,UI_ACCENT);
     UiDossierText(objective,x+pad,headingEnd+gap,width,objectiveEnd,UI_INK_TITLE);
     UiDossierText(hint,x+pad,objectiveEnd+gap,width,hintEnd,UI_INK);
     UiDossierText(assist,x+pad,hintEnd+gap,width,assistEnd,UI_INFO);
+    float tx,ty;TutorialTarget(&tx,&ty);
+    DrawLessonMarker(tx,ty,x,bottom);
 }
 
 void DrawSaveStatusBanner(void) {
