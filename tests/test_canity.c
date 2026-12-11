@@ -683,10 +683,19 @@ static void test_stable_visuals_and_input(void) {
         free((void*)music_src);
         free((void*)calib_src);
     }
-    check(contains(render,"RenderPostBand(int y0,int y1)") &&
-          contains(render,"perception.grain") && contains(render,"perception.seed") &&
-          contains_tight(render,"noise=noise*1664525u+1013904223u;"),
-          "low-sanity rendering retains bounded seeded dynamic grain rather than requiring an obsolete variable name");
+    {
+        const char* post = read_file("src/domain/render/render_post_tables.inc");
+        check(contains(render,"RenderPostBand(int y0,int y1)") &&
+              contains(render,"domain/render/render_post_tables.inc") &&
+              contains(render,"PreparePostFrame()") &&
+              contains(post,"perception.grain") &&
+              contains_tight(post,"postSpeck[i]=(int)(((i-128)/128.0f)*grain);") &&
+              contains(render,"perception.seed") &&
+              contains_tight(render,"noise=noise*1664525u+1013904223u;") &&
+              contains_tight(render,"postSpeck[noise>>24]"),
+              "low-sanity post-processing applies bounded grain indexed by seeded noise");
+        free((void*)post);
+    }
     free((void*)game);
     free((void*)ui);
     free((void*)render);
