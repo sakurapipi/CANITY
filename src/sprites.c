@@ -17,6 +17,10 @@
 #include "common.h"
 #include "render.h"
 #include "art.h"
+#if defined(__SSE2__) && !defined(CANITY_WEB)
+#include <emmintrin.h>
+#define SPRITE_SUBZ_SIMD 1
+#endif
 
 #include "domain/sprites/sprite_bake.h"
 
@@ -797,98 +801,119 @@ void DrawSpriteSub(int id, int sx, int sy, int sw, int sh,
  * 所以这里和 DrawSpriteTint 用**同一套双线性**，
  * 只是把采样范围限制在艺术包围盒内 —— 既不糊边，也不画透明区。
  * ================================================================ */
+/* Four independent colour lanes, not fewer samples or approximate reciprocals.
+ * Byte channels multiplied by byte alpha are exact in float. Lane 3 holds
+ * the original alpha, so the four weighted adds preserve scalar ordering. */
+#ifdef SPRITE_SUBZ_SIMD
+static inline __m128 SubZPremul(unsigned p) {
+    __m128i bytes=_mm_cvtsi32_si128((int)p);
+    __m128i channels=_mm_unpacklo_epi8(bytes,_mm_setzero_si128());
+    __m128i scale=_mm_set_epi16(0,0,0,0,1,p>>24,p>>24,p>>24);
+    __m128i prod=_mm_mullo_epi16(channels,scale);
+    return _mm_cvtepi32_ps(_mm_unpacklo_epi16(prod,_mm_setzero_si128()));
+}
+#endif
+
+typedef struct { int px,tx0,tx1; float fx; } SubZColumn;
+
 void DrawSpriteSubZ(int id, int sx, int sy, int sw, int sh,
                     int dx, int dy, int dw, int dh,
                     float light, float alpha, float zDist) {
-    if (!g_ready || dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return;
-    if (alpha <= 0.003f) return;
-    Sprite* s = &g_sprites[id];
+    if (!g_ready || id<0 || id>=SPR_COUNT || dw<=0 || dh<=0 || sw<=0 || sh<=0) return;
+    if (alpha<=0.003f) return;
+    Sprite *s=&g_sprites[id];
+    int li=(int)(light*(float)(SPR_SHADES-1)+.5f);
+    if(li<0)li=0;
+    if(li>=SPR_SHADES)li=SPR_SHADES-1;
+    int lr=(s->shade[li]>>16)&255;
 
-    int li = (int)(light * (float)(SPR_SHADES - 1) + 0.5f);
-    if (li < 0) li = 0;
-    if (li >= SPR_SHADES) li = SPR_SHADES - 1;
-    int lr = (s->shade[li] >> 16) & 0xFF;
+    int x0=sx<0?0:sx,y0=sy<0?0:sy;
+    int x1=sx+sw,y1=sy+sh;
+    if (x1>s->w)x1=s->w;
+    if (y1>s->h)y1=s->h;
+    if (x1<=x0 || y1<=y0)return;
 
-    /* 裁剪到精灵内部 */
-    int x0 = sx < 0 ? 0 : sx;
-    int y0 = sy < 0 ? 0 : sy;
-    int x1 = sx + sw; if (x1 > s->w) x1 = s->w;
-    int y1 = sy + sh; if (y1 > s->h) y1 = s->h;
-    if (x1 <= x0 || y1 <= y0) return;
+    int firstY=dy<0?-dy:0,lastY=dh<renderH-dy?dh:renderH-dy;
+    int firstX=dx<0?-dx:0,lastX=dw<renderW-dx?dw:renderW-dx;
+    if(firstX>=lastX || firstY>=lastY)return;
 
-    for (int j = 0; j < dh; j++) {
-        int py = dy + j;
-        if (py < 0 || py >= renderH) continue;
-
-        /* 目标行 -> 源行（双线性，钳在 [y0, y1-1]） */
-        float v = (float)y0 + (((float)j + 0.5f) / (float)dh) * (float)(y1 - y0) - 0.5f;
-        int ty0 = (int)floorf(v);
-        float fy = v - (float)ty0;
-        int ty1 = ty0 + 1;
-        if (ty0 < y0) ty0 = y0;
-        if (ty0 > y1 - 1) ty0 = y1 - 1;
-        if (ty1 < y0) ty1 = y0;
-        if (ty1 > y1 - 1) ty1 = y1 - 1;
-
-        const unsigned int* row0 = s->px + (size_t)ty0 * s->w;
-        const unsigned int* row1 = s->px + (size_t)ty1 * s->w;
-
-        for (int i = 0; i < dw; i++) {
-            int px = dx + i;
-            if (px < 0 || px >= renderW) continue;
-            if (zDist >= zBuffer[px]) continue;      /* 深度测试先做，省掉后面的采样 */
-
-            float u = (float)x0 + (((float)i + 0.5f) / (float)dw) * (float)(x1 - x0) - 0.5f;
-            int tx0 = (int)floorf(u);
-            float fx = u - (float)tx0;
-            int tx1 = tx0 + 1;
-            if (tx0 < x0) tx0 = x0;
-            if (tx0 > x1 - 1) tx0 = x1 - 1;
-            if (tx1 < x0) tx1 = x0;
-            if (tx1 > x1 - 1) tx1 = x1 - 1;
-
-            unsigned int p00 = row0[tx0], p10 = row0[tx1];
-            unsigned int p01 = row1[tx0], p11 = row1[tx1];
-            float w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy);
-            float w01 = (1 - fx) * fy,         w11 = fx * fy;
-
-            float a = ((float)(p00 >> 24) * w00 + (float)(p10 >> 24) * w10 +
-                       (float)(p01 >> 24) * w01 + (float)(p11 >> 24) * w11) / 255.0f;
-            if (a < 0.004f) continue;
-
-            /* 注意：**颜色要先按 alpha 加权再归一化**，
-               否则半透明边缘会被黑色拉低 —— 那正是细描边发黑的来源。 */
-            float aw = ((float)(p00 >> 24) * w00 + (float)(p10 >> 24) * w10 +
-                        (float)(p01 >> 24) * w01 + (float)(p11 >> 24) * w11);
-            if (aw < 0.5f) continue;
-            int r = (int)((((p00 >> 16) & 0xFF) * (float)(p00 >> 24) * w00 +
-                           ((p10 >> 16) & 0xFF) * (float)(p10 >> 24) * w10 +
-                           ((p01 >> 16) & 0xFF) * (float)(p01 >> 24) * w01 +
-                           ((p11 >> 16) & 0xFF) * (float)(p11 >> 24) * w11) / aw);
-            int g = (int)((((p00 >> 8) & 0xFF) * (float)(p00 >> 24) * w00 +
-                           ((p10 >> 8) & 0xFF) * (float)(p10 >> 24) * w10 +
-                           ((p01 >> 8) & 0xFF) * (float)(p01 >> 24) * w01 +
-                           ((p11 >> 8) & 0xFF) * (float)(p11 >> 24) * w11) / aw);
-            int b = (int)(((p00 & 0xFF) * (float)(p00 >> 24) * w00 +
-                           (p10 & 0xFF) * (float)(p10 >> 24) * w10 +
-                           (p01 & 0xFF) * (float)(p01 >> 24) * w01 +
-                           (p11 & 0xFF) * (float)(p11 >> 24) * w11) / aw);
-
-            /* 2026-11-06：**局部换色**（七主题共用一套舱门靠它）。
-               判据与 DrawSpriteTint 完全一致：只替换接近洋红 key 的像素，
-               其余（金属、门板、阴影）保持原样。 */
-            if (g_accentOn && r > 150 && b > 150 && g < 110) {
-                r = (int)((g_accentCol >> 16) & 0xFF);
-                g = (int)((g_accentCol >> 8) & 0xFF);
-                b = (int)(g_accentCol & 0xFF);
+    /* The billboard's x coordinates and occlusion do not depend on row.
+       This also keeps offscreen or wall-covered columns out of both kernels. */
+    SubZColumn cols[MAX_SCREEN];
+    int count=0;
+    for(int i=firstX;i<lastX;i++){
+        int px=dx+i;
+        if(zDist>=zBuffer[px])continue;
+        float u=(float)x0+(((float)i+.5f)/(float)dw)*(float)(x1-x0)-.5f;
+        int tx0=(int)floorf(u),tx1=tx0+1;
+        float fx=u-(float)tx0;
+        if(tx0<x0)tx0=x0;
+        if(tx0>x1-1)tx0=x1-1;
+        if(tx1<x0)tx1=x0;
+        if(tx1>x1-1)tx1=x1-1;
+        cols[count++]=(SubZColumn){px,tx0,tx1,fx};
+    }
+    if(!count)return;
+    for(int j=firstY;j<lastY;j++){
+        float v=(float)y0+(((float)j+.5f)/(float)dh)*(float)(y1-y0)-.5f;
+        int ty0=(int)floorf(v),ty1=ty0+1;
+        float fy=v-(float)ty0;
+        if(ty0<y0)ty0=y0;
+        if(ty0>y1-1)ty0=y1-1;
+        if(ty1<y0)ty1=y0;
+        if(ty1>y1-1)ty1=y1-1;
+        const unsigned *row0=s->px+(size_t)ty0*s->w;
+        const unsigned *row1=s->px+(size_t)ty1*s->w;
+        unsigned *dst=pixels+(size_t)(dy+j)*renderW;
+        for(int i=0;i<count;i++){
+            int tx0=cols[i].tx0,tx1=cols[i].tx1;
+            unsigned p00=row0[tx0],p10=row0[tx1],p01=row1[tx0],p11=row1[tx1];
+            if(!((p00|p10|p01|p11)>>24))continue;
+            float fx=cols[i].fx;
+            float w00=(1-fx)*(1-fy),w10=fx*(1-fy),w01=(1-fx)*fy,w11=fx*fy;
+            int r,g,b;
+            float a;
+#ifdef SPRITE_SUBZ_SIMD
+            __m128 sum=_mm_add_ps(_mm_mul_ps(SubZPremul(p00),_mm_set1_ps(w00)),
+                                  _mm_mul_ps(SubZPremul(p10),_mm_set1_ps(w10)));
+            sum=_mm_add_ps(sum,_mm_mul_ps(SubZPremul(p01),_mm_set1_ps(w01)));
+            sum=_mm_add_ps(sum,_mm_mul_ps(SubZPremul(p11),_mm_set1_ps(w11)));
+            __m128 rgba=_mm_shuffle_ps(sum,sum,_MM_SHUFFLE(3,3,3,3));
+            float aw=_mm_cvtss_f32(rgba);
+            a=aw/255.0f;
+            if(a<.004f || aw<.5f)continue;
+            __m128i rgb=_mm_cvttps_epi32(_mm_div_ps(sum,rgba));
+            b=_mm_cvtsi128_si32(rgb);
+            g=_mm_cvtsi128_si32(_mm_srli_si128(rgb,4));
+            r=_mm_cvtsi128_si32(_mm_srli_si128(rgb,8));
+#else
+            float a00=(float)(p00>>24),a10=(float)(p10>>24);
+            float a01=(float)(p01>>24),a11=(float)(p11>>24);
+            float aw=a00*w00+a10*w10+a01*w01+a11*w11;
+            a=aw/255.0f;
+            if(a<.004f || aw<.5f)continue;
+            r=(int)((((p00>>16)&255)*a00*w00+((p10>>16)&255)*a10*w10+
+                      ((p01>>16)&255)*a01*w01+((p11>>16)&255)*a11*w11)/aw);
+            g=(int)((((p00>>8)&255)*a00*w00+((p10>>8)&255)*a10*w10+
+                      ((p01>>8)&255)*a01*w01+((p11>>8)&255)*a11*w11)/aw);
+            b=(int)(((p00&255)*a00*w00+(p10&255)*a10*w10+
+                      (p01&255)*a01*w01+(p11&255)*a11*w11)/aw);
+#endif
+            if(g_accentOn && r>150 && b>150 && g<110) {
+                r=(g_accentCol>>16)&255;g=(g_accentCol>>8)&255;b=g_accentCol&255;
             }
-            r = (r * lr) >> 8; g = (g * lr) >> 8; b = (b * lr) >> 8;
-            PutPixelBlend(px, py, (unsigned int)((r << 16) | (g << 8) | b), a * alpha);
+            r=(r*lr)>>8;g=(g*lr)>>8;b=(b*lr)>>8;
+            float mix=a*alpha,keep=1.0f-mix;
+            unsigned *pixel=dst+cols[i].px,q=*pixel;
+            r=(int)(r*mix+((q>>16)&255)*keep);
+            g=(int)(g*mix+((q>>8)&255)*keep);
+            b=(int)(b*mix+(q&255)*keep);
+            *pixel=(unsigned)(r<<16|g<<8|b);
         }
     }
 }
 
-/* 水平镜像 blit */
+/* Draw the same billboard with its horizontal sample direction reversed. */
 void DrawSpriteFlip(int id,int x,int y,int w,int h,float light,float alpha,int zTest,float zDist){
     DrawSpriteSurface(id,x,y,w,h,light,alpha,zTest,zDist,0,0,NULL,1);
 }
