@@ -240,7 +240,7 @@ if objects_ok and run([GCC,'tests/test_exit_input_native.c',*exit_objects,*flags
         run([exit_input],env,label='native exit input regression',cwd=directory,timeout=60,
             evidence_type='native input and settlement path; mock XInput and Win32 key state')
 story_input=cache/'test_story_input_native.exe'
-story_wrap=['-Wl,--wrap='+key for key in ('PlatFocused','PlatShowCursor')]
+story_wrap=['-Wl,--wrap='+key for key in ('PlatFocused','PlatMinimized','PlatKeyDown','PlatShowCursor')]
 if objects_ok and run([GCC,'tests/test_story_input_native.c',*exit_objects,*flags,*story_wrap,*libs,'-o',story_input],
                       label='compile B-17 controller regression'):
     with tempfile.TemporaryDirectory(prefix='story-controller-',dir=cache) as parent:
