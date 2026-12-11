@@ -1443,6 +1443,86 @@ static void test_collector_uses_current_player_safety(void) {
     CollectorResetRun();breakerOpen=playerInSafe=0;
 }
 
+static void tap_bag_pickup(void) {
+    int key=g_bindings[ACT_INTERACT];
+    CHECK(key>0 && key<256,"a bound interaction key is available");
+    keyPressed[key]=1;
+    MoneyTick(0);
+    keyPressed[key]=0;
+}
+
+static void test_collector_credits_wallet_pickup_only(void) {
+    for(int wrench=0;wrench<=1;wrench++) {
+        clear_meta();StartFreshTestRun();ProtocolFloorReset();
+        memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+        currentState=STATE_PLAYING;currentLevel=16;levelEvent=-1;
+        dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;roomPropCount=0;
+        exitChoiceOpen=safeRoom.active=breakerOpen=0;
+        posX=posY=17.5f;carryGold=1000;
+        for(int n=0;n<64 && !CollectorActive();n++){
+            CollectorResetRun();CollectorSpawnIfEligible();
+        }
+        CHECK(CollectorActive(),"a real Collector enters the test floor");
+        posX=CollectorX()-.02f;posY=CollectorY();
+        UpdateCollector(.016f);
+        int stolen=CollectorBounty();
+        CHECK(stolen>0 && carryGold==1000-stolen && !bountyRecovered,
+              "a real Collector theft credits nothing before recovery");
+        posX=CollectorX();posY=CollectorY();
+        if(wrench) {
+            for(int hit=0;hit<3;hit++)CollectorHitByWrench(posX,posY);
+        }else CollectorBurstBounty();
+        CHECK(CollectorBounty()==0 && MoneyBagNearestToPlayer()==stolen &&
+              carryGold==1000-stolen && !bountyRecovered,
+              "both impact paths drop a bag but do not credit recovery");
+        int prePickup=carryGold;
+        carryGold=INT_MAX;
+        tap_bag_pickup();
+        CHECK(!bountyRecovered && MoneyBagNearestToPlayer()==stolen,
+              "a full wallet does not claim or erase the stolen loot");
+        carryGold=prePickup;
+        tap_bag_pickup();
+        CHECK(carryGold==1000 && bountyRecovered==1 && !MoneyBagNearestToPlayer(),
+              "positive wallet pickup credits the theft once");
+        MoneyBagDropAt(posX,posY,11);
+        tap_bag_pickup();
+        CHECK(carryGold==1011 && bountyRecovered==1,
+              "ordinary dropped gold is not bounty recovery");
+    }
+    CollectorResetRun();MoneyBagsResetForNewFloor();
+}
+
+static void test_collector_bounty_provenance_cold_resume(void) {
+    clear_meta();StartFreshTestRun();ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof protocolRun);
+    CollectorLoadRun((int[3]){1,1,currentLevel});
+    carryGold=100;
+    for(int i=0;i<MAX_MONEYBAG;i++)MoneyBagDropAt(posX,posY,10);
+    MoneyBagDropBountyAt(posX,posY,30); /* Must merge with an ordinary bag. */
+    SaveGame();
+    CHECK(g_saveState==1,"mixed Collector bag can be saved on the real floor");
+    CollectorResetRun();MoneyBagsResetForNewFloor();
+    CHECK(LoadSettings(),"mixed Collector bag save is readable");
+    ContinueRun();
+    CHECK(MoneyBagNearestToPlayer()==40 && !bountyRecovered,
+          "cold load preserves mixed bag amount without prematurely counting it");
+    tap_bag_pickup();
+    CHECK(carryGold==140 && bountyRecovered==1,
+          "cold-loaded bag credits its stolen portion exactly once");
+    MoneyBagDropBountyAt(posX,posY,20);
+    SaveGame();
+    CHECK(g_saveState==1,"credited encounter and another bag fragment can be saved");
+    CollectorResetRun();MoneyBagsResetForNewFloor();
+    CHECK(LoadSettings(),"fragment save remains readable");
+    ContinueRun();
+    for(int i=0;i<MAX_MONEYBAG;i++)tap_bag_pickup();
+    CHECK(carryGold==180 && bountyRecovered==1,
+          "cold re-entry cannot claim the same encounter again through a fragment");
+    StartFreshTestRun();
+    CHECK(!bountyRecovered && !CollectorRecoveredEncounter(),
+          "new run clears Collector recovery state");
+}
+
 static void test_actor_tooltips_cover_real_rules(void) {
     const int language=g_lang;
     const BestiaryEntry *light=&bestiary[BST_ID_LIGHT];
@@ -1573,6 +1653,8 @@ void TestSuite_actors(void) {
     test_warden_chase_respects_cover();
     test_warden_jammer_resistance_feedback();
     test_actor_tooltips_cover_real_rules();
+    test_collector_credits_wallet_pickup_only();
+    test_collector_bounty_provenance_cold_resume();
     test_struggle_assist_clears_on_release();
     test_collector_uses_current_player_safety();
     test_full_map_freezes_floor_threats();

@@ -119,4 +119,7 @@ void ResetSecondSpawn(void);
 void CollectorResetRun(void);
 void CollectorSaveRun(int out[3]);
 void CollectorLoadRun(const int data[3]);
+int CollectorRecoveredEncounter(void);
+void CollectorRestoreRecoveredEncounter(int encounter);
+void CollectorRecordBountyPickup(void);
 #endif /* CANITY_ENTITY_H */

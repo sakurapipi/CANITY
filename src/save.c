@@ -1488,10 +1488,58 @@ static void RestoreEvents(int fromCheckpoint) {
     }
 }
 
+static int CaptureBountyRecovery(void) {
+    int index=-1,legacy=0;
+    for(int i=0;i<s_carry.count;i++) {
+        if(s_carry.chunks[i].id==SC_BOUNTY_RECOVERY)index=i;
+        if(s_carry.chunks[i].id==SC_LEGACY29)legacy=1;
+    }
+    int values[2+MAX_MONEYBAG]={0};
+    int active=g_save.hasRun && runInProgress;
+    if(active) {
+        values[0]=currentLevel;
+        values[1]=CollectorRecoveredEncounter();
+        MoneyBagsCaptureBounty(values+2);
+    }
+    int needed=values[1]!=0;
+    for(int i=0;i<MAX_MONEYBAG;i++)needed|=values[i+2]!=0;
+    if(!needed) {
+        if(index>=0) {
+            free(s_carry.chunks[index].data);
+            --s_carry.count;
+            memmove(s_carry.chunks+index,s_carry.chunks+index+1,
+                    (size_t)(s_carry.count-index)*sizeof(s_carry.chunks[0]));
+        }
+        return 1;
+    }
+    if(index<0 && s_carry.count+!legacy>=SAVE_MAX_CHUNKS)return 0;
+    unsigned char *bytes=malloc(sizeof values);
+    if(!bytes)return 0;
+    memcpy(bytes,values,sizeof values);
+    if(index<0)index=s_carry.count++;
+    else free(s_carry.chunks[index].data);
+    s_carry.chunks[index]=(SaveCarryChunk){SC_BOUNTY_RECOVERY,1,sizeof values,bytes};
+    return 1;
+}
+
+static void RestoreBountyRecovery(int fromCheckpoint) {
+    if(fromCheckpoint)return;
+    for(int i=0;i<s_carry.count;i++) {
+        const SaveCarryChunk *chunk=&s_carry.chunks[i];
+        if(chunk->id!=SC_BOUNTY_RECOVERY || chunk->schema!=1 || chunk->size!=SAVE_BOUNTY_RECOVERY_BYTES)continue;
+        int values[2+MAX_MONEYBAG];
+        memcpy(values,chunk->data,sizeof values);
+        if(values[0]!=currentLevel)return;
+        CollectorRestoreRecoveredEncounter(values[1]);
+        MoneyBagsRestoreBounty(values+2);
+        return;
+    }
+}
+
 static int CandidateRunValid(const SaveBlob *b);
 static void WriteSaveCandidates(void) {
     if(!CaptureEvolutionChunks()){g_saveState=2;g_saveError=SaveCarriedSchemasSupported()?SAVE_ERR_CAPACITY:SAVE_ERR_PAYLOAD;return;}
-    if (!CaptureFloorRules() || !CaptureRunProgress() || !CaptureEvents() ||
+    if (!CaptureFloorRules() || !CaptureRunProgress() || !CaptureEvents() || !CaptureBountyRecovery() ||
         (captureStoryEntry && !CaptureStoryEntry())) {
         g_saveState=2;g_saveError=SAVE_ERR_CAPACITY;return;
     }
@@ -2619,11 +2667,12 @@ static void ContinueSavedRun(int fromCheckpoint) {
     RoomThemeLoadEvent(g_save.roomEventKindV43,g_save.roomEventTimeV43);
     CollectorLoadRun(g_save.collectorRunV44);
     MoneyBagsLoad(&g_save.moneyBagPositionsV45[0][0],g_save.moneyBagAmountsV45);
+    RestoreBountyRecovery(fromCheckpoint);
     if(g_save.collectorBountyV45>0){
         /* A transient thief becomes a recoverable bag instead of deleting stolen money. */
         float x=g_save.collectorPositionV45[0],y=g_save.collectorPositionV45[1];
         if(!isfinite(x) || !isfinite(y) || x<1 || y<1 || x>=MAP_WIDTH-1 || y>=MAP_HEIGHT-1 || Blocked(x,y)){x=posX;y=posY;}
-        MoneyBagDropAt(x,y,g_save.collectorBountyV45);
+        MoneyBagDropBountyAt(x,y,g_save.collectorBountyV45);
     }
     counterKillUsed=g_save.counterKillUsedV45==1;
     {int data[15]={g_save.dailyGoalId,g_save.dailyGoalParam,g_save.dailyProgress,g_save.dailyDone,g_save.dailyStreak,(int)g_save.dailyQuestDate,(int)g_save.dailyLastCompletedDate};

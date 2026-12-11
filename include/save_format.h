@@ -75,6 +75,7 @@ typedef struct {
 } SaveChunkDesc;
 
 #define SAVE_FLOOR_RULES_BYTES (1 + sizeof(float))
+#define SAVE_BOUNTY_RECOVERY_BYTES ((2 + MAX_MONEYBAG) * sizeof(int))
 
 /* ---- 已知块 id ---- */
 enum {
@@ -88,6 +89,7 @@ enum {
     SC_INVENTORY_ORDER = 0x000D,
     SC_EVENT_V1 = 0x000F,
     SC_RUN_PROGRESS = 0x0010, /* Optional v47 run counters and timers, schema 1. */
+    SC_BOUNTY_RECOVERY = 0x0011, /* Optional v47 collector encounter and bag provenance. */
     SC_FLOOR_RULES = 0x000E, /* Schema 1: retired event byte, then float flare budget. */
     SC_WORLD    = 0x0004,   /* worldMap + explored */
     SC_LEGACY29 = 0x00FF,   /* 过渡期：整份 SaveBlob 原样字节 */

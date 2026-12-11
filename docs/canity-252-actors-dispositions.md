@@ -22,37 +22,37 @@ The report covers exactly the 78 distinct actor/tool rows in the frozen ledger. 
 | A11 | Baseline change also confirmed by isolated native replay |
 | A12 | Baseline change also confirmed by isolated native replay |
 | A13 | Baseline change also confirmed by isolated native replay |
-| A14 | Open shared case, track once with E09 |
-| A15 | Baseline change found; isolated case not individually rerun |
+| A14 | New patch: original probe and focused native regressions, including cold save/continue; count once globally with E09 |
+| A15 | Baseline change also confirmed by isolated native replay |
 | A16 | New patch: focused native regression |
 | A17 | Baseline change also confirmed by isolated native replay |
-| A19 | Baseline change found; isolated case not individually rerun |
-| A21 | Baseline change found; isolated case not individually rerun |
-| A22 | Baseline change found; isolated case not individually rerun |
-| A23 | Baseline change found; isolated case not individually rerun |
-| A24 | Baseline change found; isolated case not individually rerun |
-| A25 | Baseline change found; isolated case not individually rerun |
-| A26 | Baseline change found; isolated case not individually rerun |
-| A27 | Baseline change found; isolated case not individually rerun |
-| A28 | Baseline change found; isolated case not individually rerun |
-| A29 | Baseline change found; isolated case not individually rerun |
-| A30 | Baseline change found; isolated case not individually rerun |
-| A31 | Baseline change found; isolated case not individually rerun |
+| A19 | Baseline change also confirmed by isolated native replay |
+| A21 | Baseline change also confirmed by isolated native replay |
+| A22 | Baseline change also confirmed by isolated native replay |
+| A23 | Baseline change also confirmed by isolated native replay |
+| A24 | Baseline change also confirmed by isolated native replay |
+| A25 | Baseline change also confirmed by isolated native replay |
+| A26 | Baseline change also confirmed by isolated native replay |
+| A27 | Baseline change also confirmed by isolated native replay |
+| A28 | Baseline change also confirmed by isolated native replay |
+| A29 | Baseline change also confirmed by isolated native replay |
+| A30 | Baseline change also confirmed by isolated native replay |
+| A31 | Baseline change also confirmed by isolated native replay |
 | A32 | New patch: focused native regression |
 | A33 | New patch: native text assertions or source review (see below) |
-| A34 | Baseline change found; isolated case not individually rerun |
-| A35 | Baseline change found; isolated case not individually rerun |
+| A34 | Baseline change also confirmed by isolated native replay |
+| A35 | Baseline change also confirmed by isolated native replay |
 | A36 | Baseline restored three bands; new patch preserves 9-tile mid threshold, tests 12/13 and aligns documentation |
-| A38 | Baseline change found; isolated case not individually rerun |
-| A39 | Baseline change found; isolated case not individually rerun |
-| A41 | Baseline change found; isolated case not individually rerun |
-| A42 | Baseline change found; isolated case not individually rerun |
-| A43 | Baseline change found; isolated case not individually rerun |
-| A44 | Baseline change found; isolated case not individually rerun |
-| A46 | Baseline change found; isolated case not individually rerun |
-| A47 | Baseline change found; isolated case not individually rerun |
-| A48 | Baseline change found; isolated case not individually rerun |
-| A49 | Baseline change found; isolated case not individually rerun |
+| A38 | Baseline change also confirmed by isolated native replay |
+| A39 | Baseline change also confirmed by isolated native replay |
+| A41 | Baseline change also confirmed by isolated native replay |
+| A42 | Baseline change also confirmed by isolated native replay |
+| A43 | Baseline change also confirmed by isolated native replay |
+| A44 | Baseline change also confirmed by isolated native replay |
+| A46 | Baseline change also confirmed by isolated native replay |
+| A47 | Baseline change also confirmed by isolated native replay |
+| A48 | Baseline change also confirmed by isolated native replay |
+| A49 | Baseline change also confirmed by isolated native replay |
 | A50 | New patch: focused native regression |
 | A51 | Baseline change found; isolated case not individually rerun |
 | A52 | Baseline change found; isolated case not individually rerun |
@@ -122,3 +122,10 @@ The report covers exactly the 78 distinct actor/tool rows in the frozen ledger. 
 
 
 - Reused frozen QA probe entry points on the patched production objects. A01–A13 and A17 showed expected results; A14 still reproduced both sides of E09 (stone and successful pickup: wallet restored but no progress; wrench before pickup: progress credited already). The probes used temporary synthetic profiles and did not launch or modify the game UI.
+
+## Collector clawback (A14/E09)
+
+- The same former release probe now distinguishes the two paths correctly: stone + successful pickup restored 1,000 wallet gold and gave one recovery; wrench knockdown without pickup left 800 wallet gold and gave zero.
+- Accepted recovery requires positive wallet receipt of tagged Collector gold. Tags survive pooling with ordinary bags; a full wallet cannot erase a bag or claim credit. A split or partially redeemed bag cannot count a second time within one encounter. Recovery state clears on a new run.
+- Optional save chunk `0x0011` carries same-floor bag tag amounts and the last credited encounter. Existing SaveBlob and SaveRunProgress layouts remain unchanged. In pre-fix saves older ground bags have no reliable tag; active Collector bounty converted on import is known stolen gold. Do not claim a legacy snapshot can retroactively identify already dropped bags.
+- Cold-save/cold-continue native regressions pass for mixed collector bags and repeat pickup of a same-encounter fragment. Final actor suite **528** checks, evolution **52**, localization **17**; the unrelated world test fixture and legacy-profile render-scale assertion still prevent claiming the unintegrated all-domain suite passed.

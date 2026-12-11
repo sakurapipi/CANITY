@@ -27,6 +27,7 @@ typedef struct {
     int   amount;
     float life;
     int   active;
+    int   bountyGold; /* All Collector bags on a floor come from one encounter. */
 } MoneyBag;
 static MoneyBag moneyBags[MAX_MONEYBAG];
 /* v7：清道夫的触发条件用的两个计数器 */
@@ -55,17 +56,23 @@ void MoneyBagTake(int idx) {
     if (idx < 0 || idx >= MAX_MONEYBAG) return;
     SuspicionClearSourceAt(moneyBags[idx].x,moneyBags[idx].y,SUSP_GOLD);
     moneyBags[idx].active = 0;
+    moneyBags[idx].bountyGold = 0;
 }
-void MoneyBagDropAt(float x, float y, int amount) {
+static void DropBag(float x,float y,int amount,int bountyGold) {
     if (amount <= 0) return;
     int slot = -1;
     for (int i = 0; i < MAX_MONEYBAG; i++) if (!moneyBags[i].active) { slot = i; break; }
     if (slot<0) {
-        slot=0;amount=amount>INT_MAX-moneyBags[slot].amount?INT_MAX:amount+moneyBags[slot].amount;
+        slot=0;
+        long long joined=(long long)amount+moneyBags[slot].amount;
+        long long marked=(long long)bountyGold+moneyBags[slot].bountyGold;
+        amount=joined>INT_MAX?INT_MAX:(int)joined;
+        bountyGold=marked>amount?amount:(int)marked;
         MoneyBagTake(slot);
     }
     moneyBags[slot].x = x; moneyBags[slot].y = y;
     moneyBags[slot].amount = amount;
+    moneyBags[slot].bountyGold=bountyGold;
     moneyBags[slot].life = 45.0f;
     moneyBags[slot].active = 1;
     {   float st = (float)amount / 1000.0f * 5.0f;
@@ -74,9 +81,22 @@ void MoneyBagDropAt(float x, float y, int amount) {
         SuspicionAdd(x, y, st, 0.6f, 45.0f, SUSP_GOLD); }
 }
 
+void MoneyBagDropAt(float x,float y,int amount) { DropBag(x,y,amount,0); }
+void MoneyBagDropBountyAt(float x,float y,int amount) { DropBag(x,y,amount,amount); }
+
+void MoneyBagsCaptureBounty(int out[MAX_MONEYBAG]) {
+    for(int i=0;i<MAX_MONEYBAG;i++)out[i]=moneyBags[i].active?moneyBags[i].bountyGold:0;
+}
+void MoneyBagsRestoreBounty(const int in[MAX_MONEYBAG]) {
+    for(int i=0;i<MAX_MONEYBAG;i++) {
+        int value=in[i];
+        moneyBags[i].bountyGold=moneyBags[i].active && value>=0 && value<=moneyBags[i].amount?value:0;
+    }
+}
+
 void MoneyBagsResetForNewFloor(void) {
 
-    for (int i = 0; i < MAX_MONEYBAG; i++) moneyBags[i].active = 0;
+    memset(moneyBags,0,sizeof moneyBags);
     moneyDropOpen = 0;
 }
 
@@ -133,6 +153,7 @@ void MoneyTick(float dt) {
                             moneyBags[slot].x = bx;
                             moneyBags[slot].y = by;
                             moneyBags[slot].amount = amt;
+                            moneyBags[slot].bountyGold=0;
                             moneyBags[slot].life = 45.0f;
                             moneyBags[slot].active = 1;
                             {  WalletSpendRun(amt); }
@@ -171,8 +192,13 @@ void MoneyTick(float dt) {
             int before=WalletRun();
             WalletAddRun(amount);
             int credited=WalletRun()-before;
+            int recovered=credited<moneyBags[index].bountyGold?credited:moneyBags[index].bountyGold;
+            if(recovered>0)CollectorRecordBountyPickup();
             if(credited>=amount)MoneyBagTake(index);
-            else moneyBags[index].amount-=credited;
+            else {
+                moneyBags[index].amount-=credited;
+                moneyBags[index].bountyGold-=recovered;
+            }
             if(credited>0) {
                 PlaySfx(SFX_POWER,.7f);
                 pickupMsg=Tr("BAG RECOVERED","钱袋已收回");
@@ -195,7 +221,7 @@ void MoneyBagsLoad(const float* positions,const int* amounts){
         float x=positions[i*3],y=positions[i*3+1],life=positions[i*3+2];
         if(amounts[i]<=0 || !isfinite(life) || life<=0)continue;
         if(!isfinite(x) || !isfinite(y) || x<1 || y<1 || x>=MAP_WIDTH-1 || y>=MAP_HEIGHT-1 || Blocked(x,y)){x=posX;y=posY;}
-        moneyBags[i]=(MoneyBag){x,y,amounts[i],fminf(life,45),1};
+        moneyBags[i]=(MoneyBag){x,y,amounts[i],fminf(life,45),1,0};
         SuspicionAdd(x,y,fmaxf(5,fminf(100,amounts[i]/200.0f)),.6f,moneyBags[i].life,SUSP_GOLD);
     }
 }

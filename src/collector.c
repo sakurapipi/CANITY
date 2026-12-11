@@ -70,13 +70,26 @@ typedef struct {
 } Collector;
 
 Collector collector;
-static int runEncounters=0,stealsThisRun=0,attemptedFloor=0;
-void CollectorResetRun(void){runEncounters=stealsThisRun=attemptedFloor=0;CollectorReset();}
+static int runEncounters=0,stealsThisRun=0,attemptedFloor=0,lastRecoveredEncounter=0;
+void CollectorResetRun(void) {
+    runEncounters=stealsThisRun=attemptedFloor=lastRecoveredEncounter=bountyRecovered=0;
+    CollectorReset();
+}
+int CollectorRecoveredEncounter(void) { return lastRecoveredEncounter; }
+void CollectorRestoreRecoveredEncounter(int encounter) {
+    lastRecoveredEncounter=encounter>=0 && encounter<=runEncounters?encounter:0;
+}
+void CollectorRecordBountyPickup(void) {
+    if(runEncounters<=lastRecoveredEncounter)return;
+    lastRecoveredEncounter=runEncounters;
+    if(bountyRecovered<3)bountyRecovered++;
+}
 void CollectorSaveRun(int out[3]){out[0]=runEncounters;out[1]=stealsThisRun;out[2]=attemptedFloor;}
 void CollectorLoadRun(const int data[3]){
     runEncounters=data[0]<0?0:data[0]>3?3:data[0];
     stealsThisRun=data[1]<0?0:data[1]>3?3:data[1];
     attemptedFloor=data[2]<0?0:data[2];
+    lastRecoveredEncounter=0;
     /* In-flight entities are not serialized: consumed appearances stay consumed. */
     CollectorReset();
 }
@@ -238,7 +251,7 @@ void CollectorBurstBounty(void) {
 
     collector.stunT = 0.8f;
 
-    if (collector.bounty <= 0) {
+    if (collector.bounty <= 0 || !MoneyBagCanDrop(collector.bounty)) {
         collector.fleeTimer = 3.0f;
         PlaySfx(SFX_GLASS, 0.75f);
         AddShake(0.12f, 0.09f);
@@ -247,7 +260,7 @@ void CollectorBurstBounty(void) {
         return;
     }
 
-    MoneyBagDropAt(collector.x, collector.y, collector.bounty);
+    MoneyBagDropBountyAt(collector.x,collector.y,collector.bounty);
     collector.bounty = 0;
     collector.hits = 0;
     collector.fleeTimer = COLLECTOR_FLEE_TIME;
@@ -298,12 +311,12 @@ void CollectorHitByWrench(float hx, float hy) {
         AddShake(0.10f, 0.08f);
     }
 
-    if (collector.hits >= CollectorHitsToDrop() && collector.bounty > 0) {
-        MoneyBagDropAt(collector.x, collector.y, collector.bounty);
+    if (collector.hits >= CollectorHitsToDrop() && collector.bounty > 0 &&
+        MoneyBagCanDrop(collector.bounty)) {
+        MoneyBagDropBountyAt(collector.x,collector.y,collector.bounty);
         collector.bounty = 0;
         collector.hits = 0;
         PlaySfx(SFX_GLASS, 0.85f);
-        {  bountyRecovered++; }   /* v7：CLAWBACK 成就用 */
         (void)0; /* Enemy encounter narration removed. */
         (void)0; /* No encounter-toast timer. */
     }
@@ -494,8 +507,10 @@ int CollectorMagneticPull(int apply) {
         return MoneyBagCanDrop(amount);
     float bagX=collector.x,bagY=collector.y;
     ProgressionTetherLanding(&bagX,&bagY);
-    if (!MoneyBagTryDropAt(bagX, bagY, amount))
+    if (!MoneyBagCanDrop(amount) || !isfinite(bagX) || !isfinite(bagY) ||
+        bagX<1 || bagY<1 || bagX>=MAP_WIDTH-1 || bagY>=MAP_HEIGHT-1 || Blocked(bagX,bagY))
         return 0;
+    MoneyBagDropBountyAt(bagX,bagY,amount);
     collector.bounty -= amount;
     collector.stunT = fmaxf(collector.stunT, .75f);
     a->flags |= 2;

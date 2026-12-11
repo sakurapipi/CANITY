@@ -46,7 +46,7 @@ int SaveChunkSchemaSupported(unsigned short id, unsigned short schema) {
     case SC_SETTINGS: case SC_LOBBY: case SC_RUN: case SC_WORLD: case SC_LEGACY29:
     case SC_EVOLUTION_V1: case SC_TACTICAL_ITEMS_V1: case SC_DAILY_CLEAR:
     case SC_PROTOCOL_CHECKPOINT: case SC_INVENTORY_ORDER: case SC_EVENT_V1: case SC_FLOOR_RULES:
-    case SC_RUN_PROGRESS:
+    case SC_RUN_PROGRESS: case SC_BOUNTY_RECOVERY:
         return schema == 1;
     default: return 1; /* Unknown IDs remain opaque and byte-preserved. */
     }
@@ -91,6 +91,7 @@ int SaveValidateStatus(const void* bytes, size_t length) {
             if (!isfinite(budget) || budget < 0 || budget > FLARE_HEAL_FLOOR_BUDGET)
                 return SAVE_ERR_EVENT;
         }
+        if (desc.id==SC_BOUNTY_RECOVERY && desc.size!=SAVE_BOUNTY_RECOVERY_BYTES) return 0;
         used += desc.size;
         if (desc.id == SC_LEGACY29) {
             int status = BlobStatus(body, desc.size);
