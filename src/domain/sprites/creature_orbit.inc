@@ -111,7 +111,8 @@ static void SculptStockSection(OrbitSection* q,int family,int j,float v,int w,fl
         /* Retain shoulder plates and protruding attachments when the stock
          * row has them; use larger shaping changes below the rib anchor. */
         float target=fminf(1.07f,fmaxf(.68f,width/r));
-        q->xScale=1.f+(target-1.f)*body;
+        const float armRoot=OrbitSmooth((y-rig->shoulder-6.f)/16.f);
+        q->xScale=1.f+(target-1.f)*body*armRoot;
         q->radius+=(fminf(depth,r*1.19f)-q->radius)*body;
         q->bend+=(forward-q->bend)*body;
     }else if(j!=RELIEF_CENTRE){
