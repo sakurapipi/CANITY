@@ -552,14 +552,12 @@ void CanityMouseMove(int mx, int my) {
         else CanityMouseRelease();
         return;
     }
-    if(currentState==STATE_SAFEHOUSE && shopPage!=SHP_TREE) {
-        safehouseHoverTab=-1;
-        for(int tab=0;tab<SAFEHOUSE_PAGES;tab++) {
-            int x0,y0,x1,y1;PageTabRect(tab,&x0,&y0,&x1,&y1);
-            if(mx>=x0 && mx<=x1 && my>=y0 && my<=y1)safehouseHoverTab=tab;
+    if(currentState==STATE_SAFEHOUSE) {
+        const int tab=SafehouseTabAt(mx,my);
+        const int row=shopPage==SHP_TREE?-1:SafehouseCardAt(mx,my);
+        if(tab!=safehouseHoverTab || row!=safehouseHoverRow){
+            safehouseHoverTab=tab;safehouseHoverRow=row;uiDirty=1;
         }
-        int row=SafehouseCardAt(mx,my);
-        if(row!=safehouseHoverRow){safehouseHoverRow=row;uiDirty=1;}
         return;
     }
     if (currentState != STATE_PLAYING) {
@@ -650,23 +648,9 @@ void CanityMouseClick(int mx, int my) {
     if (trial>=0) {LoopQueueStart(START_TRAINING,trial+1);StartGame();return;}
 
     if (currentState == STATE_MAIN_MENU || currentState == STATE_PAUSED) {
-        /* 2026-11-08（第 6 轮）：**点空白处不该激活"当前选中项"**
-           —— 原来 HitTestMenu 没命中任何行，ActivateMenuItem 却照样执行，
-           等于"点空白 = 点光标那一行"，玩家一点角落就开局。 */
-        int hitRow = 0;
-        {
-            MenuGeo g3 = GetMenuGeo();
-            for (int i = 0; i < g3.count; i++) {
-                RECT r = RowRect(g3, i);
-                if (mx >= r.left && mx <= r.right && my >= r.top && my <= r.bottom) {
-                    hitRow = 1;
-                    break;
-                }
-            }
-        }
-        HitTestMenu(mx, my);
-        if (hitRow) ActivateMenuItem();
-        uiDirty = 1;
+        int row=MenuPointerRowAt(GetMenuGeo(),mx,my);
+        if(row>=0){menuSelection=row;ActivateMenuItem();}
+        uiDirty=1;
         return;
     }
     if(currentState==STATE_BANK) {
@@ -683,10 +667,8 @@ void CanityMouseClick(int mx, int my) {
     }
     if(currentState==STATE_SAFEHOUSE && shopPage!=SHP_TREE) {
         if(ShopBackButtonAt(mx,my)) {ShopLeave();return;}
-        for(int tab=0;tab<SAFEHOUSE_PAGES;tab++) {
-            int x0,y0,x1,y1;PageTabRect(tab,&x0,&y0,&x1,&y1);
-            if(mx>=x0 && mx<=x1 && my>=y0 && my<=y1) {shopPage=ShopPageAtTab(tab);shopRow=0;uiDirty=1;return;}
-        }
+        int tab=SafehouseTabAt(mx,my);
+        if(tab>=0) {shopPage=ShopPageAtTab(tab);shopRow=0;CanityMouseMove(mx,my);uiDirty=1;return;}
         int row=SafehouseCardAt(mx,my);
         if(row>=0) {shopRow=row;ShopActivate();uiDirty=1;}
         return;
@@ -717,11 +699,10 @@ void CanityMouseClick(int mx, int my) {
 
     if (currentState == STATE_SAFEHOUSE && shopPage == SHP_TREE) {
         if (BenchBuyButtonAt(mx,my)) { benchClickNode=-1; BenchDragEnd(); ShopActivate(); uiDirty=1; return; }
-        for (int tab = 0; tab < SAFEHOUSE_PAGES; tab++) {
-            int x0,y0,x1,y1; PageTabRect(tab,&x0,&y0,&x1,&y1);
-            if (mx>=x0 && mx<=x1 && my>=y0 && my<=y1) {
-                LoopClearPurchaseConfirmations();shopPage=ShopPageAtTab(tab); shopRow=0; uiDirty=1; return;
-            }
+        int tab=SafehouseTabAt(mx,my);
+        if(tab>=0){
+            LoopClearPurchaseConfirmations();shopPage=ShopPageAtTab(tab);shopRow=0;
+            CanityMouseMove(mx,my);uiDirty=1;return;
         }
         int id = BenchNodeAt(mx,my);
         if (id >= 0) BenchClick(id, 0);
@@ -1596,137 +1577,65 @@ static int WindowCampaignPointer(void) {
     return ProtocolCinematicActive() || LoopRunReplacementPending() || (guideMode && tutorialDone);
 }
 static LRESULT WindowMouseMove(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
-    (void)hwnd; (void)uMsg; (void)wParam; (void)lParam;
-    if (currentState == STATE_PLAYING && exitChoiceOpen) {
+    (void)uMsg; (void)wParam;
+    if (currentState==STATE_PLAYING && exitChoiceOpen) {
         RunExitChoicePointer();
         return 0;
     }
-    if(calibActive)return 0;
-    if(currentState==STATE_BANK || (currentState==STATE_SAFEHOUSE && shopPage!=SHP_TREE)) {
-        int x=(short)LOWORD(lParam),y=(short)HIWORD(lParam);MouseToLogical(&x,&y);CanityMouseMove(x,y);return 0;
+    if(calibActive || ProtocolCinematicActive() || LoopRunReplacementPending() ||
+       (currentState==STATE_PLAYING && guideMode && tutorialDone)){
+        firstMouseMove=1;
+        return 0;
+    }
+    if(currentState!=STATE_PLAYING || lockActive || TacticalPanelOpen() ||
+       (isMapOpen && mapFullScreen)){
+        int x=(short)LOWORD(lParam),y=(short)HIWORD(lParam);
+        MouseToLogical(&x,&y); /* lParam is client pixels; convert once. */
+        if(currentState==STATE_SAFEHOUSE && hwnd){
+            TRACKMOUSEEVENT tracking={sizeof(tracking),TME_LEAVE,hwnd,0};
+            TrackMouseEvent(&tracking);
+        }
+        if(lockActive || TacticalPanelOpen()){
+            g_mousePos.x=x;g_mousePos.y=y;uiDirty=1;return 0;
+        }
+        if(currentState==STATE_HUB && SkillIsDragging()){
+            SkillDragMove(x,y);return 0;
+        }
+        if(currentState==STATE_SAFEHOUSE && shopPage==SHP_TREE)BenchDragMove(x,y);
+        if(currentState==STATE_SETTINGS){
+            if(rebindingAct>=0)return 0;
+            if(settingsPopupOpen && sliderDragging && popupItem>=0 &&
+               popupItem<SETTING_COUNT && settings[popupItem].kind==SET_SLIDER){
+                const SettingItem *it=&settings[popupItem];
+                float v=SliderXToValue(GetPopupGeo(),x,it->fmin,it->fmax,it->fstep);
+                if(v!=*it->fvalue){*it->fvalue=v;uiDirty=1;}
+                return 0;
+            }
+        }
+        CanityMouseMove(x,y);
+        return 0;
     }
 
-            /* v6：技能树拖拽中 */
-            if (currentState == STATE_HUB && SkillIsDragging()) {
-                int wx = (short)LOWORD(lParam), wy = (short)HIWORD(lParam);
-                POINT pt = { wx, wy };
-                /* lParam is already in client coordinates. */
-                int mx2 = pt.x, my2 = pt.y;
-                MouseToLogical(&mx2, &my2);
-                SkillDragMove(mx2, my2);
-                return 0;
-            }
-            /* v3.0：**锁盘打开时也必须更新鼠标位置**。
-               原来 g_mousePos 只在 currentState != STATE_PLAYING 时才写，
-               而锁盘是游戏中打开的 → 坐标永远是 {0,0}，
-               LockHitTest 全部落空，玩家点哪里都没反应。
-               这是「锁盘每一个效果都不行」的根因。 */
-            if(TacticalPanelOpen()){int x=(short)LOWORD(lParam),y=(short)HIWORD(lParam);MouseToLogical(&x,&y);g_mousePos.x=x;g_mousePos.y=y;uiDirty=1;return 0;}
-            if (lockActive) {
-                int lmx = (short)LOWORD(lParam), lmy = (short)HIWORD(lParam);
-                MouseToLogical(&lmx, &lmy);
-                g_mousePos.x = lmx;
-                g_mousePos.y = lmy;
-                /* 锁盘打开时鼠标是 UI 指针，不能再回中/转视角 */
-                uiDirty = 1;
-                return 0;
-            }
-
-            /* v3.0：安全屋行悬停 —— 记录鼠标落在第几行，供绘制高亮 */
-            if (currentState == STATE_SAFEHOUSE) {
-                int hx = (short)LOWORD(lParam), hy = (short)HIWORD(lParam);
-                MouseToLogical(&hx, &hy);
-                MenuGeo hg = GetMenuGeo();
-                int f = -1;
-                for (int i = 0; i < hg.count; i++) {
-                    RECT r = RowRect(hg, i);
-                    if (hx >= r.left && hx <= r.right && hy >= r.top && hy <= r.bottom) { f = i; break; }
-                }
-                if (f != safehouseHoverRow) { safehouseHoverRow = f; uiDirty = 1; }
-                /* v3.0：页签悬停也一起算（原来这个变量全工程无人赋值） */
-                {
-                    int ht = -1;
-                    /* v6：**TREE(2) / UPGRADE(4) 两页已退役** ——
-                       Tab 会跳过它们，鼠标也必须跳过，否则键盘进不去、
-                       鼠标却点得进，行为不一致。 */
-                    for (int t = 0; t < SAFEHOUSE_PAGES; t++) {
-                        /* v6：**不再跳过任何页** —— 5 个页签全可用 */
-                        int tx0, ty0, tx1, ty1;
-                        PageTabRect(t, &tx0, &ty0, &tx1, &ty1);
-                        if (hx >= tx0 && hx <= tx1 && hy >= ty0 && hy <= ty1) { ht = t; break; }
-                    }
-                    if (ht != safehouseHoverTab) { safehouseHoverTab = ht; uiDirty = 1; }
-                }
-            }
-
-            /* v2.9：改造树画布拖拽（自绘光标已删除，这里只服务拖拽） */
-            if (currentState == STATE_SAFEHOUSE && shopPage == SHP_TREE) {
-                int rx = (short)LOWORD(lParam), ry = (short)HIWORD(lParam);
-                MouseToLogical(&rx, &ry);
-                BenchDragMove(rx, ry);
-            }
-            int mx = (short)LOWORD(lParam), my = (short)HIWORD(lParam);
-            /* v1.8：三选一面板支持鼠标悬停选中 */
-            if (currentState == STATE_SKILL_PICK) {
-                MouseToLogical(&mx,&my);CanityMouseMove(mx,my);
-                return 0;
-            }
-
-            if (currentState != STATE_PLAYING) {
-                if (currentState == STATE_SETTINGS && rebindingAct >= 0) return 0;
-                if (settingsPopupOpen && sliderDragging && popupItem >= 0 &&
-                    settings[popupItem].kind == SET_SLIDER) {
-                    const SettingItem* it = &settings[popupItem];
-                    MenuGeo p = GetPopupGeo();
-                    int lmx = mx, lmy = my;
-                    MouseToLogical(&lmx, &lmy);   /* 拖拽坐标也必须换到 UI 逻辑空间 */
-                    float v = SliderXToValue(p, lmx, it->fmin, it->fmax, it->fstep);
-                    if (v != *it->fvalue) { *it->fvalue = v; uiDirty = 1; }
-                    return 0;
-                }
-                g_mousePos.x = mx;
-                g_mousePos.y = my;
-                {
-                    /* HitTestMenu 现在要逻辑坐标（见它的注释） */
-                    int hmx = mx, hmy = my;
-                    MouseToLogical(&hmx, &hmy);
-                    HitTestMenu(hmx, hmy);
-                }
-                return 0;
-            }
-            /* 全屏地图：鼠标交给菜单（此时鼠标是释放的，可以点东西）。
-               小窗地图：**不拦截** —— 鼠标仍然锁定在中心，
-               玩家可以边看小地图边转视角、继续玩。 */
-            if (isMapOpen && mapFullScreen) return 0;
-
-            /* v1.8：中心点必须用**实时客户区**算。
-               原来用 winW/winH（固定 800x600），最大化后真窗口是 1711x964，
-               光标会被 SetCursorPos 拉到左上角，表现为"最大化了鼠标就用不了"。 */
-            RECT cr;
-            GetClientRect(hwnd, &cr);
-            int cw2 = cr.right - cr.left, ch2 = cr.bottom - cr.top;
-            /* 画面现在铺满整个客户区，光标就回到客户区中心 */
-            POINT center = { cw2 / 2, ch2 / 2 };
-            ClientToScreen(hwnd, &center);
-
-            POINT currentPos;
-            GetCursorPos(&currentPos);
-            if (firstMouseMove) {
-                firstMouseMove = 0;
-                SetCursorPos(center.x, center.y);
-                lastMousePos = center;
-                return 0;
-            }
-            /* SetCursorPos 回到中心本身又会触发一次 WM_MOUSEMOVE，
-               这种“回声”必须丢弃，否则消息队列被自己灌满，帧率会塌 */
-            if (currentPos.x == center.x && currentPos.y == center.y) return 0;
-
-            int dx = currentPos.x - lastMousePos.x;
-            int dyv = currentPos.y - lastMousePos.y;
-            CanityMouseLook(dx, dyv);
-            SetCursorPos(center.x, center.y);
-            lastMousePos = center;
-            return 0;
+    /* Only focused gameplay owns relative camera movement and recentering. */
+    RECT client;
+    POINT current;
+    if(!hwnd || GetForegroundWindow()!=hwnd || !GetClientRect(hwnd,&client) ||
+       !GetCursorPos(&current)){
+        firstMouseMove=1;
+        return 0;
+    }
+    POINT center={(client.right-client.left)/2,(client.bottom-client.top)/2};
+    ClientToScreen(hwnd,&center);
+    if(firstMouseMove){
+        firstMouseMove=0;
+    }else if(current.x==center.x && current.y==center.y){
+        return 0;
+    }else{
+        CanityMouseLook(current.x-lastMousePos.x,current.y-lastMousePos.y);
+    }
+    SetCursorPos(center.x,center.y);
+    lastMousePos=center;
+    return 0;
 }
 
 static LRESULT WindowMouseWheel(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
@@ -1821,40 +1730,17 @@ static LRESULT WindowLeftDown(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam
                 uiDirty = 1;
                 return 0;
             }
-            /* v2.8：安全屋页签 + 改造树节点点击 */
-            if (currentState == STATE_SAFEHOUSE) {
-                int mx0 = (short)LOWORD(lParam), my0 = (short)HIWORD(lParam);
-                MouseToLogical(&mx0, &my0);
-                /* 页签 */
-                for (int t = 0; t < SAFEHOUSE_PAGES; t++) {
-                        /* v6：**退役页（TREE/UPGRADE）鼠标也要跳过** ——
-                           hover 循环跳过了、click 循环没跳，
-                           结果键盘进不去、鼠标却点得进，行为自相矛盾。 */
-                        /* v6：**不再跳过任何页** —— 5 个页签全可用 */
-                    int x0, y0, x1, y1;
-                    PageTabRect(t, &x0, &y0, &x1, &y1);
-                    if (mx0 >= x0 && mx0 <= x1 && my0 >= y0 && my0 <= y1) {
-                        benchClickNode = -1;
-                        shopPage = ShopPageAtTab(t);
-                        shopRow = 0;
-                        uiDirty = 1;
-                        return 0;
-                    }
+            if(currentState==STATE_SAFEHOUSE && shopPage==SHP_TREE){
+                int x=(short)LOWORD(lParam),y=(short)HIWORD(lParam);
+                MouseToLogical(&x,&y);
+                if(ShopBackButtonAt(x,y) || SafehouseTabAt(x,y)>=0 ||
+                   BenchBuyButtonAt(x,y) || BenchNodeAt(x,y)>=0){
+                    CanityMouseClick(x,y);
+                }else{
+                    benchClickNode=-1;
+                    BenchDragStart(x,y);
                 }
-                if(shopPage==SHP_TREE && BenchBuyButtonAt(mx0,my0)) {
-                    BenchDragEnd();CanityMouseClick(mx0,my0);return 0;
-                }
-                /* 空白处按住 → 开始拖拽画布（v2.9，和思维导图一致） */
-                if (shopPage == SHP_TREE) {
-                    BenchDragStart(mx0, my0);
-                }
-                /* 树节点 */
-                if (shopPage == SHP_TREE) {
-                    int id = BenchNodeAt(mx0,my0);
-                    if (id >= 0) {
-                        CanityMouseClick(mx0, my0); return 0;
-                    }
-                }
+                return 0;
             }
             int mx = (short)LOWORD(lParam), my = (short)HIWORD(lParam);
 
@@ -1982,6 +1868,10 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
 
         case WM_MOUSEMOVE: return WindowMouseMove(hwnd, uMsg, wParam, lParam);
 
+        case WM_MOUSELEAVE:
+            if(currentState==STATE_SAFEHOUSE)CanityMouseMove(-1,-1);
+            return 0;
+
         case WM_MOUSEWHEEL: return WindowMouseWheel(hwnd, uMsg, wParam, lParam);
 
         case WM_LBUTTONDOWN:
@@ -2048,18 +1938,18 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
             return CanityKeyDown(vk,(lParam&(1L<<30))!=0);
         }
 
-        case WM_KEYUP:
+        case WM_KEYUP: {
             /* 锁盘打开键松开后，才允许它重新作为「任意键退出」 */
             if ((int)wParam == lockIgnoreVK) lockIgnoreVK = 0;
             /* 与 WM_KEYDOWN 保持同一套折算，否则小键盘数字的 keys[] 会卡在按下状态 */
             if (wParam >= VK_NUMPAD0 && wParam <= VK_NUMPAD9)
                 wParam = (WPARAM)('0' + (wParam - VK_NUMPAD0));
             /* v2.5：松开 TAB 立刻关掉小地图（按住才看） */
+            const int releaseMap=wParam==VK_TAB && mapHeld && currentState==STATE_PLAYING;
             CanityKeyUp((int)wParam);
-            if(wParam==VK_TAB)MapCursorRefresh();
-
-            if (wParam < 256) keys[wParam] = 0;
+            if(releaseMap)MapCursorRefresh();
             return 0;
+        }
     }
     return DefWindowProc(hwnd, uMsg, wParam, lParam);
 }

@@ -1424,14 +1424,8 @@ void HitTestMenu(int mx, int my) {
 
     /* v1.8：主菜单 / 暂停菜单也支持鼠标悬停（之前只有 HUB 和设置接了） */
     if (currentState == STATE_MAIN_MENU || currentState == STATE_PAUSED) {
-        MenuGeo g = GetMenuGeo();
-        int idx = -1;
-        if (g.rowH > 0 && my >= g.firstY) idx = (my - g.firstY) / g.rowH;
-        if(idx>=0 && idx<g.count) {
-            RECT row=RowRect(g,idx);
-            if(mx<row.left || mx>=row.right || my<row.top || my>=row.bottom)return;
-        }
-        if (idx >= 0 && idx < g.count && menuSelection != idx) {
+        int idx=MenuPointerRowAt(GetMenuGeo(),mx,my);
+        if(idx>=0 && menuSelection!=idx) {
             menuSelection = idx;
             uiDirty = 1;
         }

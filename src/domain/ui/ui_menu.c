@@ -458,6 +458,15 @@ void PageTabRect(int idx, int* x0, int* y0, int* x1, int* y1) {
     *y0=pg.panel.top+th+UIS(28)+idx*(tabH+gap); *y1=*y0+tabH;
 }
 
+int SafehouseTabAt(int x,int y) {
+    for(int tab=0;tab<SAFEHOUSE_PAGES;tab++){
+        int x0,y0,x1,y1;
+        PageTabRect(tab,&x0,&y0,&x1,&y1);
+        if(x>=x0 && x<x1 && y>=y0 && y<y1)return tab;
+    }
+    return -1;
+}
+
 void DrawMenuPanels(void) {
     if(currentState==STATE_SAFEHOUSE) {
         BlendRectWin(0,0,winW,winH,UI_BG_PANEL,1.0f);
@@ -1369,7 +1378,7 @@ int SafehouseCardAt(int x,int y) {
     for(int row=0;row<ShopRowCount();row++) {
         RECT r;
         SafehouseCardRect(row,&r);
-        if(r.right>r.left && x>=r.left && x<=r.right && y>=r.top && y<=r.bottom)return row;
+        if(x>=r.left && x<r.right && y>=r.top && y<r.bottom)return row;
     }
     return -1;
 }
@@ -1511,8 +1520,14 @@ static void DrawSafehousePage(void) {
         RECT r;
         SafehouseCardRect(row,&r);
         if(r.right<=r.left || r.bottom<=r.top)continue;
-        UiRow(r.left,r.top,r.right,r.bottom,shopRow==row?UI_ROW_SEL:UI_ROW_NORMAL,1.0f);
-        FrameRectWin(r.left,r.top,r.right,r.bottom,shopRow==row?UI_EDGE_HOT:UI_EDGE,.95f,shopRow==row?2:1);
+        const int focused=shopRow==row;
+        const int hovered=safehouseHoverRow==row &&
+            g_mousePos.x>=r.left && g_mousePos.x<r.right &&
+            g_mousePos.y>=r.top && g_mousePos.y<r.bottom;
+        /* Hover must follow the displayed card, not reassign the Enter target. */
+        UiRow(r.left,r.top,r.right,r.bottom,focused?UI_ROW_SEL:UI_ROW_NORMAL,1.0f);
+        FrameRectWin(r.left,r.top,r.right,r.bottom,focused?UI_EDGE_HOT:hovered?UI_INFO:UI_EDGE,
+                     .95f,focused||hovered?2:1);
         if(row>=count) {
             const char* label=Tr("LEAVE SAFE HOUSE","离开安全屋");
             char footer[160];

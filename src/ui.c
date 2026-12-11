@@ -570,6 +570,14 @@ RECT RowRect(MenuGeo g, int i) {
 }
 
 
+int MenuPointerRowAt(MenuGeo g,int x,int y) {
+    for(int i=g.scrollOffset;i<g.count && i<g.scrollOffset+g.maxVisibleRows;i++){
+        RECT row=RowRect(g,i);
+        if(x>=row.left && x<row.right && y>=row.top && y<row.bottom)return i;
+    }
+    return -1;
+}
+
 /* 窗口坐标 -> 渲染坐标的矩形填充（半透明） */
 void BlendRectWin(int x0, int y0, int x1, int y1, unsigned int color, float alpha) {
     int rx0 = x0 * renderW / winW, rx1 = x1 * renderW / winW;

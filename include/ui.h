@@ -21,6 +21,7 @@ RECT   SliderTrackRect(MenuGeo g);
 int    SliderValueToX(MenuGeo g, float v, float lo, float hi);
 float  SliderXToValue(MenuGeo g, int x, float lo, float hi, float step);
 RECT   RowRect(MenuGeo g, int i);
+int    MenuPointerRowAt(MenuGeo g,int x,int y);
 
 /* 主菜单项数（随 hasSave / 当前状态变化） */
 typedef enum {

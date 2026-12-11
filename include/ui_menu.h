@@ -34,6 +34,7 @@ void UiSectionRule(int cx, int y, int w);
 void UiFooterRule(int x0, int x1, int y);
 void UiRowSel(int x0, int y0, int x1, int y1, float alpha);
 void DrawPageTabs(void);
+int SafehouseTabAt(int x,int y);
 void ShopBackButtonRect(int* x0, int* y0, int* x1, int* y1);
 void DrawCalibBar(int bx, int by, int barW, int barH);
 
