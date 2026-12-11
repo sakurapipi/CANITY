@@ -60,11 +60,12 @@
 
 typedef struct { char message[384]; double until; } UiToastState;
 static UiToastState toast;
+static int guidedLessonBottom;
 
-static void DrawLessonMarker(float wx, float wy,int panelLeft,int panelBottom) {
+static int DrawLessonMarker(float wx, float wy,int panelLeft,int panelBottom) {
     float dx = wx - posX, dy = wy - posY;
     float distance = sqrtf(dx*dx + dy*dy);
-    if (distance < .25f) return;
+    if (distance < .25f) return panelBottom;
     float depth = dx*dirX + dy*dirY;
     float side = dy*dirX - dx*dirY;
     float cone = fmaxf(.20f, sqrtf(planeX*planeX + planeY*planeY));
@@ -83,7 +84,7 @@ static void DrawLessonMarker(float wx, float wy,int panelLeft,int panelBottom) {
     if(x+width/2+captionPad>=panelLeft && y-r<panelBottom) {
         const int clear=panelBottom+r+captionPad;
         if(clear+r+captionH+2*captionPad<winH)y=clear;
-        else return; /* Do not paint over the actionable lesson text. */
+        else return panelBottom; /* Do not paint over the actionable lesson text. */
     }
     for (int row=-r;row<=r;row++) {
         int half = r-abs(row), py=y+row;
@@ -93,9 +94,12 @@ static void DrawLessonMarker(float wx, float wy,int panelLeft,int panelBottom) {
     const int by=y+r+captionPad;
     BlendRectWin(x-width/2-captionPad,by,x+width/2+captionPad,by+captionH+2*captionPad,UI_BG_PANEL,.88f);
     DrawTextSmallLiteralWin(x-width/2,by+captionPad,label,UI_INK);
+    const int captionBottom=by+captionH+2*captionPad;
+    return captionBottom>panelBottom?captionBottom:panelBottom;
 }
 
 void DrawTutorialPanel(void) {
+    guidedLessonBottom=0;
     if (!trainingMode && currentState==STATE_PLAYING && !calibActive && !lockActive &&
         !isMapOpen && !ProtocolCinematicActive() && ProtocolShowGuide()) {
         if (ProtocolPeacefulStory()) {
@@ -177,7 +181,7 @@ void DrawTutorialPanel(void) {
     UiDossierText(hint,x+pad,objectiveEnd+gap,width,hintEnd,UI_INK);
     UiDossierText(assist,x+pad,hintEnd+gap,width,assistEnd,UI_INFO);
     float tx,ty;TutorialTarget(&tx,&ty);
-    DrawLessonMarker(tx,ty,x,bottom);
+    guidedLessonBottom=DrawLessonMarker(tx,ty,x,bottom);
 }
 
 void DrawSaveStatusBanner(void) {
@@ -431,6 +435,12 @@ void DrawPickupToast(void) {
     /* 2026-11-08：判据必须对**渲染缓冲**（renderW），不是窗口宽 ——
        文字是按窗口尺度排的，画进缓冲就溢出。实测 1280 窗口 / 800 缓冲下，
        `tw=992` 对 winW 判"不长"，但画出来右边被切掉一截。 */
+    if(trainingMode && guideMode && !tutorialDone && guidedLessonBottom>0) {
+        const int clear=guidedLessonBottom+UIS(8);
+        const int inkH=(TextHeightWin()*winH+renderH-1)/(renderH>0?renderH:1);
+        if(clear+inkH+UIS(8)>winH)return;
+        if(ty<clear)ty=clear;
+    }
     if (tw > renderW - 40) {
         /* 太长：小号字重算宽度并居中，绝不画到窗口外 */
         int sw3 = DrawTextSmallWidth(pickupMsg);
