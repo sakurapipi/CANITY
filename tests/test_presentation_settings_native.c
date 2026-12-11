@@ -10,8 +10,15 @@
 #include "ui.h"
 #include "ui_menu.h"
 #include "ui_text.h"
+#include "ui_frame_stats.h"
+#include "wall_combine.h"
 
 static int passed,failed,activeLine,cpuChoice,gpuChoice;
+static int previewOn,testWallRoute,wallLine,outputLine;
+static const char *expectedWall,*expectedOutput;
+/* Mock only the completed wall receipt here. Hardware execution has a separate gate. */
+int __wrap_PlatGpuWallPreviewEnabled(void){return previewOn;}
+int __wrap_PlatGpuWallRoute(void){return testWallRoute;}
 #define CHECK(x) do{if(x)++passed;else{++failed;fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);}}while(0)
 static RECT popupBox;
 static int examining, popupPaintLines;
@@ -47,6 +54,8 @@ void __wrap_UiFitSettingLine(RECT rect,const char *s,unsigned ink,int align){
     else if(!strcmp(s,g_lang==LANG_ZH?gpu_zh:"GPU Combine"))++gpuChoice;
     __real_UiFitSettingLine(rect,s,ink,align);
     if(!examining)return;
+    if(expectedWall && !strcmp(s,expectedWall))++wallLine;
+    if(expectedOutput && !strcmp(s,expectedOutput))++outputLine;
     CHECK(rect.left>=popupBox.left && rect.right<=popupBox.right &&
         rect.top>=popupBox.top && rect.bottom<=popupBox.bottom && rect.bottom>rect.top);
     verifyPaint(rect,s,ink,align);
@@ -77,7 +86,8 @@ void DrawPopupPanel(void);
 /* Optional, caller-owned evidence of the actual production popup. */
 static void capturePopup(void){
     if(!getenv("CANITY_CAPTURE_POPUP"))return;
-    char name[96];snprintf(name,sizeof name,"popup-%s-%dx%d-%d.bmp",g_lang==LANG_ZH?"zh":"en",winW,winH,PlatPresentRoute());
+    char name[96];snprintf(name,sizeof name,"%s-%s-%dx%d-%d-%d.bmp",previewOn?"wall":"popup",
+        g_lang==LANG_ZH?"zh":"en",winW,winH,PlatPresentRoute(),testWallRoute);
     FILE *f=fopen(name,"wb");if(!f){CHECK(0);return;}
     BITMAPINFOHEADER h={0};BITMAPFILEHEADER head={0};
     h.biSize=sizeof h;h.biWidth=renderW;h.biHeight=-renderH;h.biPlanes=1;h.biBitCount=32;h.biCompression=BI_RGB;
@@ -93,6 +103,41 @@ static void showPopup(void){
     CHECK(popupPaintLines==5);
     capturePopup();
     CHECK(activeLine==1&&cpuChoice==1&&gpuChoice==1);
+}
+static void showWallPopup(int wall,int presenter){
+    previewOn=1;testWallRoute=wall;
+    switch(wall){
+        case PLAT_GPU_WALL_PENDING:expectedWall=Tr("Walls: no result yet","墙面：等待游戏画面");break;
+        case PLAT_GPU_WALL_ACTIVE:expectedWall=Tr("Last walls: GPU active","上帧墙面：GPU 生效");break;
+        case PLAT_GPU_WALL_FALLBACK:expectedWall=Tr("Last walls: CPU fallback","上帧墙面：CPU 回退");break;
+        default:expectedWall=Tr("Walls: CPU only","墙面：仅用 CPU");break;
+    }
+    switch(presenter){
+        case PRESENT_ROUTE_PENDING:expectedOutput=Tr("Output: checking GPU","输出：正在检测 GPU");break;
+        case PRESENT_ROUTE_NATIVE:expectedOutput=Tr("Output: CPU 1:1","输出：CPU（1:1）");break;
+        case PRESENT_ROUTE_D3D11:expectedOutput=Tr("Output: GPU","输出：GPU 合成");break;
+        case PRESENT_ROUTE_FALLBACK:expectedOutput=Tr("Output: CPU fallback","输出：CPU 回退");break;
+        default:expectedOutput=Tr("Output: CPU only","输出：仅用 CPU");break;
+    }
+    const MenuGeo geo=GetPopupGeo();
+    popupBox=geo.panel;
+    CHECK(geo.maxVisibleRows==2 && geo.scrollOffset==0);
+    CHECK(popupBox.top>=0 && popupBox.bottom<=winH);
+    memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
+    UiLayoutBegin();UiDrawMenuPages();DrawPopupPanel();
+    cpuChoice=gpuChoice=wallLine=outputLine=popupPaintLines=0;examining=1;
+    DrawPopupText();examining=0;
+    CHECK(popupPaintLines==6&&wallLine==1&&outputLine==1&&cpuChoice==1&&gpuChoice==1);
+    capturePopup();
+    if(wall==PLAT_GPU_WALL_ACTIVE || wall==PLAT_GPU_WALL_FALLBACK){
+        /* The opt-in frame stats route is readable during a run as well. */
+        memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
+        popupBox=(RECT){0,0,winW,winH};
+        UiLayoutBegin();
+        wallLine=popupPaintLines=0;examining=1;UiDrawFrameStats();examining=0;
+        CHECK(popupPaintLines==1&&wallLine==1);
+    }
+    expectedWall=expectedOutput=NULL;previewOn=0;testWallRoute=PLAT_GPU_WALL_OFF;
 }
 static void present(int w,int h){
     RECT c={0};CHECK(GetClientRect(window,&c));
@@ -148,12 +193,12 @@ int main(int argc,char **argv){
         CHECK(strstr(UiMenuAccessibleLabel(row),lang==LANG_ZH?cpu_zh:"CPU Only")!=NULL);
         for(int i=0;i<row;i++)key(VK_DOWN);
         key(VK_RETURN);CHECK(settingsPopupOpen&&popupSelection==PRESENT_CPU_ONLY);
-        showPopup();key(VK_DOWN);key(VK_RETURN);
+        showPopup();showWallPopup(PLAT_GPU_WALL_OFF,PRESENT_ROUTE_CPU);key(VK_DOWN);key(VK_RETURN);
         CHECK(!settingsPopupOpen&&PlatPresentMode()==PRESENT_GPU_COMBINE&&fileIs(prefs,"gpu-combine\n"));
         CHECK(resIndex==res&&renderScaleIndex==quality&&fpsCapIndex==cap&&fpsCaps[cap]==0);
-        key(VK_RETURN);CHECK(settingsPopupOpen);showPopup();key(VK_ESCAPE);
+        key(VK_RETURN);CHECK(settingsPopupOpen);showPopup();showWallPopup(PLAT_GPU_WALL_PENDING,PRESENT_ROUTE_PENDING);key(VK_ESCAPE);
         present(w,h);CHECK(PlatPresentRoute()==PRESENT_ROUTE_NATIVE);
-        key(VK_RETURN);CHECK(settingsPopupOpen);showPopup();key(VK_ESCAPE);
+        key(VK_RETURN);CHECK(settingsPopupOpen);showPopup();showWallPopup(PLAT_GPU_WALL_ACTIVE,PRESENT_ROUTE_NATIVE);key(VK_ESCAPE);
         CHECK(SetWindowPos(window,NULL,0,0,1024,768,SWP_NOZORDER|SWP_NOACTIVATE));
         /* WM_SIZE can replace the backing DIB. Render at the requested
            independent resolution, then scale that actual buffer to the client. */
@@ -169,7 +214,7 @@ int main(int argc,char **argv){
         if(argc>1&&!strcmp(argv[1],"fallback"))CHECK(route==PRESENT_ROUTE_FALLBACK);
         printf("language %d %dx%d: selected GPU Combine, effective route %d\n",lang,w,h,route);
         CHECK(strstr(UiMenuAccessibleLabel(row),lang==LANG_ZH?gpu_zh:"GPU Combine")!=NULL);
-        click(RowRect(GetMenuGeo(),row));CHECK(settingsPopupOpen);showPopup();
+        click(RowRect(GetMenuGeo(),row));CHECK(settingsPopupOpen);showPopup();showWallPopup(PLAT_GPU_WALL_FALLBACK,route);
         click(RowRect(GetPopupGeo(),PRESENT_CPU_ONLY));
         CHECK(!settingsPopupOpen&&PlatPresentMode()==PRESENT_CPU_ONLY&&fileIs(prefs,"cpu-only\n"));
         present(w,h);CHECK(PlatPresentRoute()==PRESENT_ROUTE_CPU);

@@ -59,6 +59,9 @@ int  ShopBackButtonAt(int mx, int my);
 #include "player_api.h"
 #include "world_api.h"
 #include "present_api.h"
+#ifndef CANITY_WEB
+#include "wall_combine.h"
+#endif
 #include "skills.h"
 #include "bestiary.h"
 #include "score.h"
@@ -499,7 +502,13 @@ MenuGeo GetPopupGeo(void) {
 #endif
     int statusRows=it->value==&pitchLookEnabled?1:0;
 #ifndef CANITY_WEB
-    if(it->value==&presentModeSetting)statusRows=2;
+    if(it->value==&presentModeSetting) {
+        statusRows=2;
+        if(PlatGpuWallPreviewEnabled()) {
+            title=Tr("GPU Wall Preview","GPU 墙面实验");
+            statusRows=3;
+        }
+    }
 #endif
     const int titleH=UIS(34)+statusRows*(TextHeightWin()+UIS(6));
     MenuGeo g=MakeGeo(title,it->count,UIS(42),UIS(26),UIS(460),titleH,-1);
@@ -1067,6 +1076,29 @@ int RebindConsumeKey(int vk) {
 }
 
 /* 弹窗里的文字：必须在弹窗面板之后画 */
+#ifndef CANITY_WEB
+/* The final compositor and last completed wall frame are independent. In
+   particular 1:1 CPU presentation does not imply that the walls used CPU. */
+static const char *WallPreviewOutputStatus(int route) {
+    switch(route){
+        case PRESENT_ROUTE_PENDING:return Tr("Output: checking GPU","输出：正在检测 GPU");
+        case PRESENT_ROUTE_NATIVE:return Tr("Output: CPU 1:1","输出：CPU（1:1）");
+        case PRESENT_ROUTE_D3D11:return Tr("Output: GPU","输出：GPU 合成");
+        case PRESENT_ROUTE_FALLBACK:return Tr("Output: CPU fallback","输出：CPU 回退");
+        default:return Tr("Output: CPU only","输出：仅用 CPU");
+    }
+}
+
+const char *UiWallPreviewStatus(int route) {
+    switch(route){
+        case PLAT_GPU_WALL_PENDING:return Tr("Walls: no result yet","墙面：等待游戏画面");
+        case PLAT_GPU_WALL_ACTIVE:return Tr("Last walls: GPU active","上帧墙面：GPU 生效");
+        case PLAT_GPU_WALL_FALLBACK:return Tr("Last walls: CPU fallback","上帧墙面：CPU 回退");
+        default:return Tr("Walls: CPU only","墙面：仅用 CPU");
+    }
+}
+#endif
+
 void DrawPopupText(void) {
     if (currentState != STATE_SETTINGS || !settingsPopupOpen) return;
     MenuGeo p = GetPopupGeo();
@@ -1081,10 +1113,21 @@ void DrawPopupText(void) {
 #ifndef CANITY_WEB
     if(it->value==&presentModeSetting) {
         const int h=TextHeightWin(),top=title.bottom+UIS(4);
-        UiFitSettingLine((RECT){title.left,top,title.right,top+h},
-            SettingsPresentationStatus(),PlatPresentRoute()==PRESENT_ROUTE_FALLBACK?UI_WARN:UI_INFO,0);
-        UiFitSettingLine((RECT){title.left,top+h+UIS(3),title.right,p.firstY-UIS(4)},
-            Tr("GPU assists scaling only","GPU 仅辅助缩放与合成"),UI_INK_DIM,0);
+        const int output=PlatPresentRoute();
+        const unsigned outputInk=output==PRESENT_ROUTE_FALLBACK?UI_WARN:UI_INFO;
+        if(PlatGpuWallPreviewEnabled()) {
+            const int wall=PlatGpuWallRoute(),wallY=top+h+UIS(3),noteY=wallY+h+UIS(3);
+            const unsigned wallInk=wall==PLAT_GPU_WALL_FALLBACK?UI_WARN:
+                wall==PLAT_GPU_WALL_ACTIVE?UI_ACCENT:UI_INFO;
+            UiFitSettingLine((RECT){title.left,top,title.right,top+h},WallPreviewOutputStatus(output),outputInk,0);
+            UiFitSettingLine((RECT){title.left,wallY,title.right,wallY+h},UiWallPreviewStatus(wall),wallInk,0);
+            UiFitSettingLine((RECT){title.left,noteY,title.right,p.firstY-UIS(4)},
+                Tr("Other scene layers: CPU","其余画面由 CPU 绘制"),UI_INK_DIM,0);
+        } else {
+            UiFitSettingLine((RECT){title.left,top,title.right,top+h},SettingsPresentationStatus(),outputInk,0);
+            UiFitSettingLine((RECT){title.left,top+h+UIS(3),title.right,p.firstY-UIS(4)},
+                Tr("GPU assists scaling only","GPU 仅辅助缩放与合成"),UI_INK_DIM,0);
+        }
     }
 #endif
     if (it->kind == SET_SLIDER) {
