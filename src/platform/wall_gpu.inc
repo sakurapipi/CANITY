@@ -35,7 +35,8 @@ static struct {
     int route,loggedFallback,logBusy;
     unsigned logFrames;
     const WallCombineColumn *columns;
-    int left,right,ymin,ymax,commonTop,commonEnd;
+    int left,right,ymin,ymax,logSkipped;
+    int16_t starts[MAX_SCREEN+1],ends[MAX_SCREEN+1],nextStart[MAX_SCREEN],nextEnd[MAX_SCREEN];
     unsigned valid,words,arch,fog,blood,mips;
     LARGE_INTEGER started;
     double submitMs;
@@ -224,7 +225,9 @@ static HRESULT WallResources(int w,int h) {
 }
 static int WallCheck(const WallCombineColumn *columns,int w,int h) {
     if(!columns||w<1||w>MAX_SCREEN||h<1||h>MAX_SCREEN)return 0;
-    s_wall.left=w;s_wall.right=0;s_wall.ymin=h;s_wall.ymax=0;s_wall.commonTop=0;s_wall.commonEnd=h;
+    s_wall.left=w;s_wall.right=0;s_wall.ymin=h;s_wall.ymax=0;
+    memset(s_wall.starts,0xff,(size_t)(h+1)*sizeof *s_wall.starts);
+    memset(s_wall.ends,0xff,(size_t)(h+1)*sizeof *s_wall.ends);
     s_wall.valid=s_wall.words=s_wall.arch=s_wall.fog=s_wall.blood=s_wall.mips=0;
     for(int x=0;x<w;++x) {
         const WallCombineColumn *c=columns+x;
@@ -241,14 +244,13 @@ static int WallCheck(const WallCombineColumn *columns,int w,int h) {
         s_wall.right=x+1;
         if(c->top<s_wall.ymin)s_wall.ymin=c->top;
         if(c->end>s_wall.ymax)s_wall.ymax=c->end;
-        if(c->top>s_wall.commonTop)s_wall.commonTop=c->top;
-        if(c->end<s_wall.commonEnd)s_wall.commonEnd=c->end;
+        s_wall.nextStart[x]=s_wall.starts[c->top];s_wall.starts[c->top]=(int16_t)x;
+        s_wall.nextEnd[x]=s_wall.ends[c->end];s_wall.ends[c->end]=(int16_t)x;
         ++s_wall.valid;s_wall.words+=c->end-c->top;
         s_wall.arch+=(c->flags&WALL_COMBINE_ARCHITECTURE)!=0;
         s_wall.fog+=c->eventFog!=0;s_wall.blood+=(c->flags&WALL_COMBINE_BLOOD)!=0;
         s_wall.mips|=1u<<c->mip;
     }
-    if(s_wall.valid!=(unsigned)(s_wall.right-s_wall.left))s_wall.commonEnd=0;
     return s_wall.valid!=0;
 }
 static double WallMs(LARGE_INTEGER begin) {
@@ -270,7 +272,11 @@ int PlatGpuWallSubmit(const WallCombineColumn *cols,const WallCombineAtlas *atla
     if(s_wallTest==3&&s_wall.logFrames){s_wallTest=0;return WallFault("injected-reset",DXGI_ERROR_DEVICE_RESET,0);}
     if(s_wall.pending)return 0;
     QueryPerformanceCounter(&s_wall.started);
-    if(!WallCheck(cols,w,h))return 0;
+    if(!WallCheck(cols,w,h)){
+        s_wall.route=PLAT_GPU_WALL_FALLBACK;
+        if(!s_wall.logSkipped){s_wall.logSkipped=1;WallLog("fallback reason=unsupported-or-empty-columns\n");}
+        return 0;
+    }
     HRESULT hr=WallOpen();
     if(hr==S_FALSE)return 0;
     if(FAILED(hr))return WallHResult("device-or-shader",hr);
@@ -307,40 +313,54 @@ int PlatGpuWallSubmit(const WallCombineColumn *cols,const WallCombineAtlas *atla
     s_wall.busy=s_wall.pending=1;s_wall.columns=cols;s_wall.submitMs=WallMs(s_wall.started);
     return 1;
 }
-static int WallInSpan(const WallCombineColumn *col,int y) {
-    return (col->flags&WALL_COMBINE_VALID)&&y>=col->top&&y<col->end;
+static int WallSpan(const unsigned *src,unsigned *dest,int y,int a,int b,int mode) {
+    if(a>=b)return 1;
+    size_t bytes=(size_t)(b-a)*sizeof *src;
+    if(mode){memcpy(dest+a,src+(a-s_wall.left),bytes);return 1;}
+    if(!memcmp(dest+a,src+(a-s_wall.left),bytes))return 1;
+    int q=a;while(q<b&&dest[q]==src[q-s_wall.left])++q;
+    s_wall.badX=q;s_wall.badY=y;s_wall.expected=dest[q];s_wall.actual=src[q-s_wall.left];
+    return 0;
 }
-static int WallBlitSpans(const D3D11_MAPPED_SUBRESOURCE *m,const WallCombineColumn *cols,
-                         unsigned *pix,int w,int copy) {
-    const int left=s_wall.left,right=s_wall.right;
+static int WallBlitSpans(const D3D11_MAPPED_SUBRESOURCE *m,unsigned *pix,int w,int copy) {
+    uint64_t active[(MAX_SCREEN+63)/64]={0};
+    int minBlock=s_wall.left>>6,maxBlock=(s_wall.right+63)>>6;
+    /* Sweep the only O(width) top/bottom events. Densely connected wall
+       spans compare/copy as contiguous native words instead of walking every
+       pixel with a 48-byte strided descriptor. Uncovered pixels never read. */
     for(int y=s_wall.ymin;y<s_wall.ymax;++y){
+        for(int x=s_wall.ends[y];x>=0;x=s_wall.nextEnd[x])active[x>>6]&=~(UINT64_C(1)<<(x&63));
+        for(int x=s_wall.starts[y];x>=0;x=s_wall.nextStart[x])active[x>>6]|=UINT64_C(1)<<(x&63);
         unsigned *dest=pix+(size_t)y*w;
         const unsigned *src=(const unsigned*)((const char*)m->pData+(size_t)(y-s_wall.ymin)*m->RowPitch);
-        for(int x=left;x<right;){
-            int a,b;
-            if(y>=s_wall.commonTop&&y<s_wall.commonEnd){a=left;b=right;x=right;}
-            else {
-                while(x<right&&!WallInSpan(cols+x,y))++x;
-                a=x;
-                while(x<right&&WallInSpan(cols+x,y))++x;
-                b=x;
+        int run=-1;
+        for(int block=minBlock;block<maxBlock;++block){
+            int base=block*64;uint64_t bits=active[block];
+            if(bits==UINT64_MAX){if(run<0)run=base;continue;}
+            if(run>=0){
+                int end=__builtin_ctzll(~bits);
+                if(!WallSpan(src,dest,y,run,base+end,copy))return 0;
+                bits&=~((UINT64_C(1)<<end)-1);run=-1;
             }
-            if(a==b)continue;
-            size_t bytes=(size_t)(b-a)*sizeof *src;
-            if(copy)memcpy(dest+a,src+(a-left),bytes);
-            else if(memcmp(dest+a,src+(a-left),bytes)){
-                int q=a;while(q<b&&dest[q]==src[q-left])++q;
-                s_wall.badX=q;s_wall.badY=y;s_wall.expected=dest[q];s_wall.actual=src[q-left];
-                return 0;
+            while(bits){
+                int start=__builtin_ctzll(bits);
+                uint64_t gap=~(bits|((UINT64_C(1)<<start)-1));
+                if(!gap){run=base+start;break;}
+                int end=__builtin_ctzll(gap);
+                if(!WallSpan(src,dest,y,base+start,base+end,copy))return 0;
+                bits&=~((UINT64_C(1)<<end)-1);
             }
         }
+        if(run>=0&&!WallSpan(src,dest,y,run,64*maxBlock,copy))return 0;
     }
     return 1;
 }
 int PlatGpuWallFinish(const WallCombineColumn *cols,unsigned *cpu,int w,int h) {
     if(!s_wall.pending)return 0;
     s_wall.pending=0;
-    if(!cpu||!PlatGpuWallWanted()||cols!=s_wall.columns||w!=s_wall.width||h!=s_wall.height)return 0;
+    if(!cpu||!PlatGpuWallWanted()||cols!=s_wall.columns||w!=s_wall.width||h!=s_wall.height){
+        s_wall.route=PLAT_GPU_WALL_FALLBACK;return 0;
+    }
     ID3D11DeviceContext *c=s_wall.gpu->ctx;
     D3D11_MAPPED_SUBRESOURCE map;HRESULT hr;
     LARGE_INTEGER start;QueryPerformanceCounter(&start);
@@ -356,13 +376,13 @@ int PlatGpuWallFinish(const WallCombineColumn *cols,unsigned *cpu,int w,int h) {
     unsigned first;
     memcpy(&first,(const char*)map.pData+(size_t)(cols[s_wall.left].top-s_wall.ymin)*map.RowPitch,sizeof first);
     /* Do not adopt a single pixel until the full native wall comparison passes. */
-    int ok=WallBlitSpans(&map,cols,cpu,w,0);
+    int ok=WallBlitSpans(&map,cpu,w,0);
     if(s_wallTest==2&&ok){
         int i=s_wall.left;
         s_wall.badX=i;s_wall.badY=cols[i].top;
         s_wall.expected=cpu[(size_t)cols[i].top*w+i];s_wall.actual=s_wall.expected^1u;ok=0;
     }
-    if(ok)WallBlitSpans(&map,cols,cpu,w,1);
+    if(ok)WallBlitSpans(&map,cpu,w,1);
     ID3D11DeviceContext_Unmap(c,(ID3D11Resource*)s_wall.staging,0);
     const double endMs=WallMs(start);
     if(!ok){
