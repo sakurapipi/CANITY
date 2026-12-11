@@ -12,19 +12,44 @@
 #include "ui_text.h"
 
 static int passed,failed,activeLine,cpuChoice,gpuChoice;
-static RECT popupBox;
-static HWND window;
 #define CHECK(x) do{if(x)++passed;else{++failed;fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);}}while(0)
+static RECT popupBox;
+static int examining, popupPaintLines;
+static void verifyPaint(RECT r,const char *s,unsigned ink,int align){
+    const int w=TextSmallLiteralWidth(s)-2;
+    int q=TextScale(),rw=(int)(r.right-r.left),rh=(int)(r.bottom-r.top);
+    while(q>1&&(w*q>rw||FONT_H*q>rh))--q;
+    if(w<=0||w*q>rw||FONT_H*q>rh){fprintf(stderr,"clipped popup text: %s\n",s);CHECK(0);return;}
+    int x=align<0?r.left:align>0?r.right-w*q:r.left+(rw-w*q)/2;
+    const int y=r.top+(rh-FONT_H*q)/2;
+    int lineInk=0;
+    while(*s){
+        unsigned cp=CjkDecodeOne(&s);int n=(cp<128?FONT_W:12)*q;
+        const unsigned long long *rows=cp<128?NULL:CjkRows(cp,q);
+        if(cp>=128&&!rows){fprintf(stderr,"missing U+%04X at %dx%d popup\n",cp,winW,winH);CHECK(0);}
+        int glyphInk=0,maskOK=1;
+        for(int j=0;j<FONT_H*q;j++)for(int i=0;i<n;i++){
+            int colored=pixels[(size_t)(y+j)*renderW+x+i]==ink;
+            if(rows&&(rows[j]&(1ull<<(n-1-i)))&&!colored)maskOK=0;
+            glyphInk+=colored;
+        }
+        if(cp!=' '){CHECK(glyphInk>0);CHECK(maskOK);}
+        lineInk+=glyphInk;x+=n;
+    }
+    CHECK(lineInk>0);++popupPaintLines;
+}
+static HWND window;
 static const char *cpu_zh="\xe4\xbb\x85\xe7\x94\xa8 CPU",*gpu_zh="CPU + GPU \xe5\x8d\x8f\xe5\x90\x8c";
 void __real_UiFitSettingLine(RECT rect,const char *s,unsigned ink,int align);
 void __wrap_UiFitSettingLine(RECT rect,const char *s,unsigned ink,int align){
     if(!strcmp(s,SettingsPresentationStatus()))++activeLine;
     else if(!strcmp(s,g_lang==LANG_ZH?cpu_zh:"CPU Only"))++cpuChoice;
     else if(!strcmp(s,g_lang==LANG_ZH?gpu_zh:"GPU Combine"))++gpuChoice;
-    else {__real_UiFitSettingLine(rect,s,ink,align);return;}
+    __real_UiFitSettingLine(rect,s,ink,align);
+    if(!examining)return;
     CHECK(rect.left>=popupBox.left && rect.right<=popupBox.right &&
         rect.top>=popupBox.top && rect.bottom<=popupBox.bottom && rect.bottom>rect.top);
-    __real_UiFitSettingLine(rect,s,ink,align);
+    verifyPaint(rect,s,ink,align);
 }
 void __wrap_PlatShowCursor(int on){(void)on;}
 static void key(int vk){
@@ -48,9 +73,25 @@ static int currentRow(void){
     return -1;
 }
 void DrawPopupText(void);
+void DrawPopupPanel(void);
+/* Optional, caller-owned evidence of the actual production popup. */
+static void capturePopup(void){
+    if(!getenv("CANITY_CAPTURE_POPUP"))return;
+    char name[96];snprintf(name,sizeof name,"popup-%s-%dx%d-%d.bmp",g_lang==LANG_ZH?"zh":"en",winW,winH,PlatPresentRoute());
+    FILE *f=fopen(name,"wb");if(!f){CHECK(0);return;}
+    BITMAPINFOHEADER h={0};BITMAPFILEHEADER head={0};
+    h.biSize=sizeof h;h.biWidth=renderW;h.biHeight=-renderH;h.biPlanes=1;h.biBitCount=32;h.biCompression=BI_RGB;
+    DWORD n=(DWORD)(renderW*renderH*4);head.bfType=0x4D42;head.bfOffBits=sizeof head+sizeof h;head.bfSize=head.bfOffBits+n;
+    CHECK(fwrite(&head,1,sizeof head,f)==sizeof head&&fwrite(&h,1,sizeof h,f)==sizeof h&&fwrite(pixels,1,n,f)==n);
+    CHECK(fclose(f)==0);
+}
 static void showPopup(void){
     popupBox=GetPopupGeo().panel;
-    activeLine=cpuChoice=gpuChoice=0;DrawPopupText();
+    memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
+    UiDrawMenuPages();DrawPopupPanel();
+    activeLine=cpuChoice=gpuChoice=popupPaintLines=0;examining=1;DrawPopupText();examining=0;
+    CHECK(popupPaintLines==5);
+    capturePopup();
     CHECK(activeLine==1&&cpuChoice==1&&gpuChoice==1);
 }
 static void present(int w,int h){
@@ -77,7 +118,7 @@ int main(int argc,char **argv){
     if(!len||len>=MAX_PATH-40||(!wcsstr(profile,L"gpu-settings-")&&!wcsstr(profile,L"native-gpu-")))return 2;
     swprintf(prefs,MAX_PATH,L"%ls\\present-mode.cfg",profile);
     swprintf(legacy,MAX_PATH,L"%ls\\canity-p20-0.sav",profile);
-    swprintf(bad,MAX_PATH,L"%ls\\not-created",profile);
+    swprintf(bad,MAX_PATH,L"%ls\not-created",profile);
     if(GetFileAttributesW(prefs)!=INVALID_FILE_ATTRIBUTES||GetFileAttributesW(legacy)!=INVALID_FILE_ATTRIBUTES)return 3;
     CHECK(writeFixture(legacy,"untouched legacy save\n"));
     PlatPresentLoadPreference();
@@ -94,8 +135,9 @@ int main(int argc,char **argv){
         WS_POPUP|WS_VISIBLE,0,0,800,600,NULL,NULL,klass.hInstance,NULL);
     if(!window||GetForegroundWindow()==window)return 6;
     g_hwnd=window;
-    for(int lang=LANG_EN;lang<=LANG_ZH;lang++){
-        int w=lang==LANG_EN?800:640,h=lang==LANG_EN?600:360;
+    for(int pass=0;pass<4;pass++){
+        int lang=pass%2?LANG_ZH:LANG_EN;
+        int w=pass>=2?2560:640,h=pass>=2?1440:360;
         CHECK(SetWindowPos(window,NULL,0,0,w,h,SWP_NOZORDER|SWP_NOACTIVATE));
         renderW=winW=w;renderH=winH=h;pixels=PlatAcquireTarget(w,h);CHECK(pixels!=NULL);
         g_lang=lang;currentState=STATE_SETTINGS;settingsPage=SETPAGE_DISPLAY;
@@ -109,13 +151,18 @@ int main(int argc,char **argv){
         showPopup();key(VK_DOWN);key(VK_RETURN);
         CHECK(!settingsPopupOpen&&PlatPresentMode()==PRESENT_GPU_COMBINE&&fileIs(prefs,"gpu-combine\n"));
         CHECK(resIndex==res&&renderScaleIndex==quality&&fpsCapIndex==cap&&fpsCaps[cap]==0);
+        key(VK_RETURN);CHECK(settingsPopupOpen);showPopup();key(VK_ESCAPE);
         present(w,h);CHECK(PlatPresentRoute()==PRESENT_ROUTE_NATIVE);
         key(VK_RETURN);CHECK(settingsPopupOpen);showPopup();key(VK_ESCAPE);
         CHECK(SetWindowPos(window,NULL,0,0,1024,768,SWP_NOZORDER|SWP_NOACTIVATE));
+        /* WM_SIZE can replace the backing DIB. Render at the requested
+           independent resolution, then scale that actual buffer to the client. */
+        renderW=winW=w;renderH=winH=h;pixels=PlatAcquireTarget(w,h);CHECK(pixels!=NULL);
         present(w,h);
         int route=PlatPresentRoute();
         CHECK(route==PRESENT_ROUTE_D3D11||route==PRESENT_ROUTE_FALLBACK);
         if(argc>1&&!strcmp(argv[1],"hardware"))CHECK(route==PRESENT_ROUTE_D3D11);
+        if(argc>1&&!strcmp(argv[1],"fallback"))CHECK(route==PRESENT_ROUTE_FALLBACK);
         printf("language %d %dx%d: selected GPU Combine, effective route %d\n",lang,w,h,route);
         CHECK(strstr(UiMenuAccessibleLabel(row),lang==LANG_ZH?gpu_zh:"GPU Combine")!=NULL);
         click(RowRect(GetMenuGeo(),row));CHECK(settingsPopupOpen);showPopup();
