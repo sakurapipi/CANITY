@@ -985,7 +985,7 @@ static void DrawGenericMenuRows(MenuGeo g, int sel, int popupOpen, const int* id
             else if (carryGold >= cost) c = (i == sel) ? 0x008CFF8Cu : 0x00A0FFA0u;
             else c = (i == sel) ? 0x00FF8080u : 0x00B06060u;
         }
-        else c = (i == sel) ? 0x008CFF8Cu : 0x009B9B9Bu;
+        else c = (i == sel) ? UI_EDGE_HOT : UI_INK_DIM;
 
         if (currentState == STATE_GAMEOVER && i > 0) {
             if (protocolRun.story) {

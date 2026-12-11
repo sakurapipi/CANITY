@@ -92,6 +92,11 @@ static void practice(int risk,int mode,int language) {
     check_palette(risk);
     frame();
     check_panel_pixel(risk);
+    RECT r=RowRect(GetMenuGeo(),0);
+    int focused=0;
+    for(int y=r.top;y<r.bottom;y++)for(int x=r.left+(r.right-r.left)/4;x<r.right-(r.right-r.left)/4;x++)
+        if(color(x,y)==UI_EDGE_HOT)focused++;
+    CHECK(focused>5); /* Selected label uses readable tier ink, not fixed green. */
     if(mode==START_GUIDE)dump(risk,language,"training-pause");
     menuSelection=1;ActivateMenuItem();
     CHECK(currentState==STATE_SETTINGS && prevState==STATE_PAUSED);

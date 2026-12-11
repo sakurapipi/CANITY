@@ -1080,7 +1080,7 @@ void DrawPopupText(void) {
             sprintf(val,"%.0f%%",100.0 * *it->fvalue);
         else if (isGamma) sprintf(val, "%.2f", *it->fvalue);
         else sprintf(val, "%.2fx", *it->fvalue);
-        DrawTextCenterWin(winW / 2, p.firstY, val, 0x00A0FFA0u);
+        DrawTextCenterWin(winW/2,p.firstY,val,UI_EDGE_HOT);
 
         RECT t = SliderTrackRect(p);
         char l[32], r[32];
@@ -1109,7 +1109,7 @@ void DrawPopupText(void) {
         UiFitSettingLine(keys,hint,UI_INK_DIM,0);
     } else {
         for (int i=p.scrollOffset;i<p.count && i<p.scrollOffset+p.maxVisibleRows;i++) {
-            unsigned int c = (i == popupSelection) ? 0x00A0FFA0u : 0x00A0A0A0u;
+            unsigned int c = (i==popupSelection) ? UI_EDGE_HOT : UI_INK;
             RECT r=RowRect(p,i);
             r.left+=UIS(6); r.right-=UIS(6);
             UiFitSettingLine(r,Transl(it->options[i]),c,0);
