@@ -119,6 +119,13 @@ static int SceneMaterialAt(int x,int y) {
 
 static unsigned SurfaceTexel(int material,int surface,int x,int y,int level) {
     unsigned c=sceneTexture[material][surface][y][x];
+    /* At unit lighting or below no channel can saturate. Red and blue
+       occupy separate 16-bit lanes; their products cannot overlap. */
+    if ((unsigned)level<=64u) {
+        unsigned rb=((c&0x00ff00ffu)*(unsigned)level>>6)&0x00ff00ffu;
+        unsigned g=((c&0x0000ff00u)*(unsigned)level>>6)&0x0000ff00u;
+        return rb|g;
+    }
     unsigned r=(((c>>16)&255)*level)>>6;
     unsigned g=(((c>>8)&255)*level)>>6;
     unsigned b=((c&255)*level)>>6;
@@ -1507,8 +1514,8 @@ static unsigned int SampleSmoothFloor(int material,float wx,float wy,int level) 
 /* 地板：棋盘只有两种底色，亮度查表；出口发光只在出口所在格判断 */
 /* Thin world-space corner brackets replace flat coloured safety carpets. */
 static unsigned SafetyFloorMarker(unsigned color,float fx,float fy,float wx,float wy,int open) {
-    float ax=fabsf(fx-wx),ay=fabsf(fy-wy),edge=fmaxf(ax,ay),inner=fminf(ax,ay);
-    if(edge>=.76f && edge<=.83f && inner>.43f)
+    float ax=fabsf(fx-wx),ay=fabsf(fy-wy);
+    if(ax<=.83f && ay<=.83f && ax>.43f && ay>.43f && (ax>=.76f || ay>=.76f))
         return open?0xA8BEC7u:0xAA8560u;
     return color;
 }
@@ -1538,7 +1545,15 @@ static unsigned EventFogAmount(float distance) {
     return levelEvent==EV_FOG && distance>4?(unsigned)fminf(232,(distance-4)*27):0;
 }
 #include "domain/render/legacy/render_246_floor.inc"
+static void RenderFloorRows(int y0,int y1);
 static void RenderFloorBand(int y0, int y1) {
+    /* A floor row carries markers, lights and events; ceiling rows don't.
+       Give each band a share of both instead of leaving half the cores idle. */
+    int split=(renderH+1)/2;
+    RenderFloorRows((y0+1)/2,(y1+1)/2);
+    RenderFloorRows(split+y0/2,split+y1/2);
+}
+static void RenderFloorRows(int y0, int y1) {
     if(!pitchLookEnabled) { RenderFloorBandLegacy246(y0,y1); return; }
     int lightOnF = (flashlightOn && battery > 0.0f && smokeDim >= 1);
     /* Fade in spatial filtering while looking down, instead of snapping between
@@ -1917,48 +1932,69 @@ static void PrepareHorrorSource(void){
     for(int y=0;y<horrorH;y++)for(int x=0;x<horrorW;x++)horrorSource[(size_t)y*horrorW+x]=pixels[(size_t)(y*2)*renderW+x*2];
     horrorReady=1;
 }
+#include "domain/render/render_post_tables.inc"
+#ifdef CANITY_LEGACY_POST_REFERENCE
+/* Kept byte-for-byte for differential render checks, not optimized away
+   from history and not used during normal play. */
 #include "domain/render/legacy/render_246_post.inc"
+#endif
 static void RenderPostBand(int y0,int y1) {
+#ifdef CANITY_LEGACY_POST_REFERENCE
     if(!pitchLookEnabled) { RenderPostBandLegacy246(y0,y1); return; }
-    float stress=perception.stress,crisis=perception.contamination;
-    float beat=.5f+.5f*sinf((float)g_timeSec*6.0f);
-    float blind=fmaxf(0,fminf(1,FxStrength(FX_BLIND)));
-    int radius=1+(int)(stress*3),dark=(int)(256*perception.vignette);
+#endif
+    if(calmPostReady) { RenderCalmPost(y0,y1);return; }
+    float stress=perception.stress;
+    float blind=pitchLookEnabled?fmaxf(0,fminf(1,FxStrength(FX_BLIND))):0;
+    int radius=1+(int)(stress*3);
     const int quality=RenderCosmeticQuality();
-    const float grain=quality < 2 ? perception.grain/(1+quality) : 0.0f;
     const int dollFrame=ArtStyleDoll();
     const int doll=dollFrame && craftTex!=NULL;
     for(int y=y0;y<y1;y++){
         unsigned int* row=pixels+(size_t)y*renderW;
         uint32_t noise=perception.seed^(uint32_t)(y*7919+107);
-        /* No moving spatial offsets, including when Vertical Look is OFF. */
+        /* Keep the legacy, stress-driven horizontal smear only in level-look mode. */
+        int wobble=!pitchLookEnabled && vignetteOn?
+            (int)(sinf(y*.075f+(float)g_timeSec*1.9f)*perception.distortion*renderW):0;
         int veinOffset=(int)(sinf(y*.037f)*36)+(int)(perception.seed%9)*3;
+        int sy=y/2;
+        if(sy<radius)sy=radius;
+        if(sy>=horrorH-radius)sy=horrorH-radius-1;
+        const unsigned *mid=horrorReady?horrorSource+(size_t)sy*horrorW:NULL;
+        const unsigned *up=mid?mid-(size_t)radius*horrorW:NULL;
+        const unsigned *down=mid?mid+(size_t)radius*horrorW:NULL;
+        const float blur=stress*.68f;
+        /* Adjacent screen pixels usually share one half-resolution sample.
+           Reuse its four-neighbour sum, not the pixel's own colour. */
+        int prev=-1;
+        float blurR=0,blurG=0,blurB=0;
         for(int x=0;x<renderW;x++){
-            unsigned int c=row[x];float edge=vignetteMask?vignetteMask[(size_t)y*renderW+x]/255.0f:0;
+            unsigned int c=row[x];unsigned mask=vignetteMask?vignetteMask[(size_t)y*renderW+x]:0;
+            const PostMask *m=&postMask[mask];
             int r=(c>>16)&255,g=(c>>8)&255,b=c&255;
             if(horrorReady){
-                int sx=x/2;if(sx<radius)sx=radius;if(sx>=horrorW-radius)sx=horrorW-radius-1;
-                int sy=y/2;if(sy<radius)sy=radius;if(sy>=horrorH-radius)sy=horrorH-radius-1;
-                unsigned int a=horrorSource[(size_t)sy*horrorW+sx-radius],d=horrorSource[(size_t)sy*horrorW+sx+radius];
-                unsigned int u=horrorSource[(size_t)(sy-radius)*horrorW+sx],v=horrorSource[(size_t)(sy+radius)*horrorW+sx];
-                float blur=stress*.68f;
-                r=(int)(r*(1-blur)+blur*(((a>>16)&255)+((d>>16)&255)+((u>>16)&255)+((v>>16)&255))*.25f);
-                g=(int)(g*(1-blur)+blur*(((a>>8)&255)+((d>>8)&255)+((u>>8)&255)+((v>>8)&255))*.25f);
-                b=(int)(b*(1-blur)+blur*((a&255)+(d&255)+(u&255)+(v&255))*.25f);
+                int sx=(x+wobble)/2;if(sx<radius)sx=radius;if(sx>=horrorW-radius)sx=horrorW-radius-1;
+                if(sx!=prev) {
+                    unsigned a=mid[sx-radius],d=mid[sx+radius],u=up[sx],v=down[sx];
+                    unsigned rb=(a&0xff00ffu)+(d&0xff00ffu)+(u&0xff00ffu)+(v&0xff00ffu);
+                    unsigned gg=((a>>8)&255)+((d>>8)&255)+((u>>8)&255)+((v>>8)&255);
+                    blurR=blur*(rb>>16)*.25f;blurG=blur*gg*.25f;blurB=blur*(rb&1023)*.25f;
+                    prev=sx;
+                }
+                r=(int)(r*(1-blur)+blurR);
+                g=(int)(g*(1-blur)+blurG);
+                b=(int)(b*(1-blur)+blurB);
             }
             noise=noise*1664525u+1013904223u;
-            int speck=(int)((((int)(noise>>24)-128)/128.0f)*grain);
-            float blood=vignetteOn?(stress*edge*.52f+crisis*(.10f+beat*.12f)):0;
-            float vein=(quality<2 && (x+veinOffset+128)%57<2 && (noise&128))?crisis*edge*.6f:0;
-            if(quality<2 && vignetteOn && stress>.12f && edge>.48f){
+            int speck=postSpeck[noise>>24];
+            int vein=quality<2 && (x+veinOffset+128)%57<2 && (noise&128);
+            if(quality<2 && vignetteOn && stress>.12f && mask>=123){
                 /* Red/cyan ink separation on the border; preserve central navigation. */
                 int ink=((x/11+y/23)%7==0)?(int)(stress*14):0;
                 r+=ink;b+=ink/3;g-=ink/2;
             }
-            float shade=1-edge*dark/256.0f;
-            r=(int)(r*shade*(1-blood)+145*blood-45*vein)+speck;
-            g=(int)(g*shade*(1-blood*.9f)-32*vein)+speck;
-            b=(int)(b*shade*(1-blood*.85f)-28*vein)+speck;
+            r=(int)(r*m->shade*m->keepR+m->addR-(vein?m->veinR:0))+speck;
+            g=(int)(g*m->shade*m->keepG-(vein?m->veinG:0))+speck;
+            b=(int)(b*m->shade*m->keepB-(vein?m->veinB:0))+speck;
             /* Blindness reduces visibility without changing any ray/FOV. */
             float visibility=1-blind*.8f;
             r=(int)(r*visibility);g=(int)(g*visibility);b=(int)(b*visibility);
@@ -2088,6 +2124,7 @@ void Render3D(void) {
     RenderSprites();
     DrawViewModel();                 /* v2.1 第一人称手持模型 */
     PrepareHorrorSource();
+    PreparePostFrame();
     RunPhase(3);
 
     /* ==================================================================
