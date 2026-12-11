@@ -622,8 +622,15 @@ int PlatDeletePath(const char* path) {
 }
 
 EM_JS(int, js_lang_zh, (void), {
-    var l = (navigator.language || 'en').toLowerCase();
-    return l.indexOf('zh') === 0 ? 1 : 0;
+    if (typeof navigator === 'undefined') return 0;
+    var list = navigator.languages;
+    if (!list || !list.length) list = [navigator.language || 'en'];
+    for (var i=0; i<list.length; ++i) {
+        var base = String(list[i]).toLowerCase().split('-')[0];
+        if (base === 'zh') return 1;
+        if (base === 'en') return 0;
+    }
+    return 0;
 });
 
 int PlatSystemLanguageZh(void) { return js_lang_zh(); }

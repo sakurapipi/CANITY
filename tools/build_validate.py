@@ -285,6 +285,8 @@ if objects_ok and run([GCC,'tests/test_ui_a11y_native.c',*objects,*flags,*ui_a11
             evidence_type='production HUD, settings and help rendering with isolated native runtime')
 
 hotfix_specs=(
+    ('language_preference', ('__imp_GetUserDefaultUILanguage',), 'System language preference:',
+     'cold process, production settings and serialization, injected Win32 display language'),
     ('bank_selector', (), 'Outside risk selector:', 'production bank input, fresh Classic and draft rollback'),
     ('shop_pointer', ('PlatFocused','PlatKeyDown','PlatShowCursor','PlatCenterCursor','PlatSetCapture',
                       'PlatWindowSize','PlatAcquireTarget','FrameRectWin'),

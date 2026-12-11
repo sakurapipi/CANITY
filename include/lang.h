@@ -14,7 +14,12 @@ typedef enum {
     LANG_COUNT
 } LangId;
 
+/* Wire values 0/1 are existing manual choices. AUTO is a preference, never
+ * a rendered language or an index into bilingual text. */
+enum { LANG_PREF_AUTO = LANG_COUNT, LANG_PREF_COUNT };
 extern int g_lang;
+extern int g_langPreference;
+void LangSetPreference(int preference);
 
 const char* LangTr(const char* en, const char* zh);
 static inline const char* Tr(const char* en, const char* zh) {

@@ -149,7 +149,7 @@ typedef struct {
     /* ---- v9：以前没存的运行时进度 ---- */
     int bricks, acids, smokeBombs;
     unsigned int runSkillMask;
-    int lang;              /* v2.0：界面语言 */
+    int lang;              /* UI preference: 0 EN, 1 ZH, 2 follow system; unchanged layout. */
     int saveSlot;          /* v2.0：存档槽 0..2 */
     /* ---- v11：武器局外成长 ---- */
     int weaponRank[3];

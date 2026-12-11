@@ -979,3 +979,4 @@ GOLD PRESSURE	金币压力	inline-ui_menu.c
 AWARENESS	感知倍率	inline-ui_menu.c
 EXIT REWARD	撤离收益	inline-ui_menu.c
 After escaping a pursuit, hide for one stone per floor. Not available in Daily or B-17.	脱离追捕后藏身，每层可获得一颗石头。每日挑战和 B-17 不可用。	progress-audit
+System language	系统语言	settings-language

@@ -979,4 +979,5 @@ static const TrEntry kTrTable[] = {
     { "AWARENESS", "感知倍率" },
     { "EXIT REWARD", "撤离收益" },
     { "After escaping a pursuit, hide for one stone per floor. Not available in Daily or B-17.", "脱离追捕后藏身，每层可获得一颗石头。每日挑战和 B-17 不可用。" },
+    { "System language", "系统语言" },
 };

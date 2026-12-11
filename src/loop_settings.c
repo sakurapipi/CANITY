@@ -64,8 +64,7 @@ static const char* optScale[4] = {"HIGH", "MEDIUM", "LOW", "Minimal"};
 static const char* optFov[5] = {"66", "75", "85", "95", "105"};
 static const char* optOnOff[2] = {"OFF", "ON"};
 static const char* optReset[1] = {"RESET"};
-/* v6 第 ㊳ 轮：语言选项 —— 之前 g_lang 只能靠改存档改 */
-static const char* optLang[2] = {"ENGLISH", "\xe4\xb8\xad\xe6\x96\x87"};
+static const char* optLang[LANG_PREF_COUNT] = {"ENGLISH", "中文", "System language"};
 /* HUD 详细度：游戏画面上放多少字。
    Minimal = 只留必须实时知道的数值；Full = 全部显示。 */
 static const char* optHud[3] = {"Minimal", "Normal", "Full"};
@@ -144,11 +143,7 @@ SettingItem settings[] = {
     {"Mouse Sens.",     SET_SLIDER, NULL,        0, NULL, &mouseSens, 0.2f, 3.0f, 0.1f, 6},
     {"SFX Volume",      SET_SLIDER, NULL,        0, NULL, &volumeF,  0.0f, 1.0f, 0.05f, 6},
     {"Music Volume",    SET_SLIDER, NULL,        0, NULL, &musicVolumeF, 0.0f, 1.0f, 0.05f, 6},
-    /* v6 第 ㊳ 轮：**语言切换终于有入口了**
-       审计发现 LangToggle() 全工程 0 调用点 ——
-       游戏支持中英双语，但玩家在设置里找不到任何开关。
-       这里直接绑 g_lang（0=EN，1=ZH），列表循环就能切。 */
-    {"Language",        SET_LIST,   optLang,     2, &g_lang,             NULL,      0,    0,    0, 6},
+    {"Language",        SET_LIST,   optLang, LANG_PREF_COUNT, &g_langPreference, NULL,    0,    0,    0, 6},
     {"Sanity FX",       SET_LIST,   optOnOff,    2, &vignetteOn,        NULL,      0,    0,    0, 6},
     {"Show FPS",        SET_LIST,   optOnOff,    2, &showFps,           NULL,      0,    0,    0, 6},
     {"HUD Detail",      SET_LIST,   optHud,      3, &hudDetail,         NULL,      0,    0,    0, 6},
@@ -224,6 +219,8 @@ void ApplySetting(int item, int value) {
     int act = BindActionOfItem(&settings[item]);
     if (act >= 0) {
         g_bindings[act] = optKeyVKs[value];
+    } else if (settings[item].value == &g_langPreference) {
+        LangSetPreference(value);
     } else {
         *settings[item].value = value;
     }
@@ -303,6 +300,7 @@ void ActivateSettingRow(void) {
     if (settings[popupItem].value == &resetDefaultsFlag) {
         static const int defBindings[ACT_COUNT] = BINDINGS_DEFAULT;
         for (int a = 0; a < ACT_COUNT; a++) g_bindings[a] = defBindings[a];
+        LangSetPreference(LANG_PREF_AUTO);
         difficulty=DIFF_NORMAL;
         protocolProfile.guide=0;
         vignetteOn = 1; showFps = 0; hudDetail = 1; qteHint = 1;

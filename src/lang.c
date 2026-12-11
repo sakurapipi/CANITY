@@ -1,16 +1,22 @@
 #include "common.h"   /* 系统头只在 common.h 里出现（模块约定） */
 #include "lang.h"
+#include "plat.h"
 
 int g_lang = LANG_EN;
+int g_langPreference = LANG_PREF_AUTO;
+
+void LangSetPreference(int preference) {
+    g_langPreference = (preference == LANG_EN || preference == LANG_ZH) ? preference : LANG_PREF_AUTO;
+    g_lang = g_langPreference == LANG_PREF_AUTO ? (PlatSystemLanguageZh() ? LANG_ZH : LANG_EN) : g_langPreference;
+}
 
 const char* LangName(int id) {
     return (id == LANG_ZH) ? "中文" : "ENGLISH";
 }
 
-/* v6 第 38 轮：设置菜单的 Language 行直接绑 g_lang（列表循环），
-   所以不经过这个函数。保留它给未来的快捷键 / 控制台用。 */
+/* A direct toggle is a manual override, even if it started in Auto. */
 void LangToggle(void) {
-    g_lang = (g_lang + 1) % LANG_COUNT;
+    LangSetPreference(g_lang == LANG_EN ? LANG_ZH : LANG_EN);
 }
 
 /* ------------------------------------------------------------------ */

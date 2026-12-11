@@ -778,7 +778,7 @@ static void test_save_persist_contract(void) {
           "the container-slot count change needs its own legacy constant");
     check(contains(saveh, "int roomSeed;"), "v30 must carry the room replay seed");
     check(contains(saveh, "int roomCount;"), "v30 must carry the room count");
-    check(contains(savec, "g_lang = (g_save.lang == LANG_ZH)"),
+    check(contains(savec, "? g_save.lang : LANG_PREF_AUTO)"),
           "language is saved but never restored at startup");
     check(contains(savec, "s->dynamicRes = g_save.dynamicRes"),
           "retired Dynamic Res slot must retain its historical value");

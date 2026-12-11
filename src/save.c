@@ -708,7 +708,7 @@ static void CopyDisplaySettings(SaveBlob* s) {
         s->bindings[a] = (a < ACT_COUNT) ? g_bindings[a] : 0;
     /* 2026-11-06：在最后一槽写绑定表版本，读档时据此判断要不要补默认键 */
     s->bindings[BINDING_SLOTS - 1] = BINDING_SCHEMA;
-    s->lang = g_lang;
+    s->lang = g_langPreference;
     s->saveSlot = g_saveSlot;
     int bankCarry,risk;
     LoopBankSavedPreferences(&bankCarry,&risk);
@@ -997,7 +997,7 @@ static void CaptureSaveProgress(void) {
     g_save.smokeBombs = smokeBombs;
     g_save.carryGold = carryGold;
     g_save.runSkillMask = runSkillMask;
-    g_save.lang = g_lang;
+    g_save.lang = g_langPreference;
     g_save.saveSlot = g_saveSlot;
     /* v13：v2.0 新系统 */
     for (int i = 0; i < RELIC_COUNT; i++) g_save.relicOwned[i] = relicOwned[i];
@@ -1843,7 +1843,6 @@ static int ReadSettingsCandidate(LoadedSaveInfo* info) {
     }
     if(!best[0]){
         if(unreadable){g_saveState=2;g_saveError=s_saveReadOnly=SAVE_ERR_PAYLOAD;}
-        if(PlatSystemLanguageZh())g_lang=LANG_ZH;
         return 0;
     }
     long size=ReadSaveFile(best,&g_save);
@@ -2041,12 +2040,9 @@ static void ApplyLoadedSettings(const LoadedSaveInfo* info) {
     { 
       int dv = g_save.difficultyPlus1;
       difficulty = (dv >= 1 && dv <= 3) ? (dv - 1) : 1; }
-    /* v28：**语言选项在启动时也必须恢复**。
-       以前只有 ContinueRun 会写 g_lang —— 也就是说：
-         · 改完语言、退出设置，当场生效（内存里已经改了）
-         · 重启后 LoadSettings 读完 g_save.lang 却从不赋值 → 又变回英文
-       这就是「语言选项没有保存」的直接原因。 */
-    g_lang = (g_save.lang == LANG_ZH) ? LANG_ZH : LANG_EN;
+    /* Existing EN/ZH bytes are explicit choices; never guess their origin. */
+    LangSetPreference(info->fileSize >= offsetof(SaveBlob,lang)+sizeof g_save.lang
+                      ? g_save.lang : LANG_PREF_AUTO);
     gammaValue = g_save.gamma;
     mouseSens = g_save.sens;
     carryGold = g_save.carryGold;
@@ -2195,6 +2191,7 @@ static void RestoreLoadedProgress(const LoadedSaveInfo* info) {
 }
 
 int LoadSettings(void) {
+    LangSetPreference(LANG_PREF_AUTO); /* Safe default even for empty or unreadable profiles. */
     InventoryOrderRestore(NULL,0);
     LoadedSaveInfo info;
     memset(&info, 0, sizeof(info));
@@ -2400,9 +2397,7 @@ static void RestoreRunInventory(void) {
     smokeBombs  = g_save.smokeBombs;  CLAMP_ITEM(smokeBombs);
     carryGold = g_save.carryGold < 0 ? 0 : g_save.carryGold;
     runSkillMask = g_save.runSkillMask;
-    /* v3.1：界面固定英文。老存档里的 lang 字段仍保留，但不再覆盖运行时语言；
-       否则中文存档一进来整页菜单/提示还是中文。 */
-    g_lang = (g_save.lang==LANG_ZH) ? LANG_ZH : LANG_EN;
+    /* Language is a live profile setting, not a run/checkpoint field. */
 }
 
 static void RestoreRunEquipment(void) {
