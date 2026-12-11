@@ -51,7 +51,7 @@ MenuGeo UiArchiveGeometry(void){
     int pad=UIS(16),th=TextHeightWin();
     if(pad>winH/18)pad=winH/18;
     if(pad<4)pad=4;
-    g.title=Tr("FIELD GUIDE","图鉴");
+    g.title=Tr("CODEX","图鉴");
     g.panel=(RECT){pad,pad,winW-pad,winH-pad};g.titleY=g.panel.top+pad;
     g.firstY=g.titleY+th*2+UIS(28);g.count=UiArchiveEntryCount()+1;
     int available=g.panel.bottom-g.firstY-th-UIS(16);
@@ -208,7 +208,7 @@ static void DrawMonsterArchive(MenuGeo g) {
     int split = g.panel.left + (g.panel.right-g.panel.left)*32/100;
     int x = split+pad, right = g.panel.right-pad;
     UiPanel9(g.panel.left,g.panel.top,g.panel.right,g.panel.bottom,0);
-    DrawTextWin(g.panel.left+pad,g.titleY,Tr("FIELD GUIDE","图鉴"),UI_ACCENT);
+    DrawTextWin(g.panel.left+pad,g.titleY,Tr("CODEX","图鉴"),UI_ACCENT);
     char text[160];
     snprintf(text,sizeof(text),Tr("ACTIVE %d / %d","现行 %d / %d"),BestiaryCountSeen(bestiarySeen),BestiaryActiveCount());
     DrawTextWin(right-TextWidthWin(text),g.titleY,text,UI_ACCENT);
@@ -399,7 +399,7 @@ static void DrawRoomArchive(MenuGeo g){
     int th=TextHeightWin(),pad=UIS(16),split=g.panel.left+(g.panel.right-g.panel.left)*32/100;
     int x=split+pad,right=g.panel.right-pad,bottom=g.panel.bottom-th-UIS(24);
     UiPanel9(g.panel.left,g.panel.top,g.panel.right,g.panel.bottom,1);
-    DrawTextWin(g.panel.left+pad,g.titleY,Tr("FIELD GUIDE","图鉴"),UI_ACCENT);
+    DrawTextWin(g.panel.left+pad,g.titleY,Tr("CODEX","图鉴"),UI_ACCENT);
     const char* count=Tr("7 ROOM ARCHETYPES","七种主题房间");
     DrawTextWin(right-TextWidthWin(count),g.titleY,count,UI_INFO);
     BlendRectWin(split,g.firstY-UIS(8),split+1,g.panel.bottom-pad,UI_EDGE_HOT,.9f);
@@ -465,7 +465,7 @@ static void DrawEventArchive(MenuGeo g) {
     int x=split+UIS(16),bottom=g.panel.bottom-pad,y=g.firstY;
     int th=TextHeightWin();
     UiPanel9(g.panel.left,g.panel.top,g.panel.right,g.panel.bottom,1);
-    DrawTextWin(g.panel.left+pad,g.titleY,Tr("FIELD GUIDE","图鉴"),UI_ACCENT);
+    DrawTextWin(g.panel.left+pad,g.titleY,Tr("CODEX","图鉴"),UI_ACCENT);
     BlendRectWin(split,y-UIS(8),split+1,bottom,UI_EDGE_HOT,.9f);
 
     for(int i=g.scrollOffset;i<g.count && i<g.scrollOffset+g.maxVisibleRows;i++){
