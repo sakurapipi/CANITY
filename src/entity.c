@@ -477,7 +477,7 @@ static void SpawnOneLightBeast(Monster* L) {
        (index==1 && currentLevel<2 && GoldTier()<3))return;
     L->active = 1;
     L->state = 0;
-    L->speed = MonsterSpeedFor(currentLevel, LIGHTBEAST_SPEED_BASE, modSpeedMul);
+    L->speed = LightBeastSpeedNow();
     L->pathLen = 0;
     L->pathIdx = 0;
     L->repath = 0.0f;
@@ -507,6 +507,10 @@ static void SpawnOneLightBeast(Monster* L) {
     L->active = 0; /* No valid spawn cell: never stack bodies on the exit. */
 }
 
+float LightBeastSpeedNow(void) {
+    return MonsterSpeedFor(currentLevel,LIGHTBEAST_SPEED_BASE,modSpeedMul*(EventBloodMoon()?1.06f:1));
+}
+
 void SpawnLightBeast(void) {memset(lightBeasts,0,sizeof(lightBeasts));if(!ProtocolPeacefulStory() && DailyCandidateSimRandom()%100<MonsterFloorChance(SPAWN_LIGHT,currentLevel))SpawnOneLightBeast(&lightBeasts[0]);}
 void SpawnLightBeast2(void) {
     if (ProtocolPeacefulStory()) return;
@@ -516,7 +520,7 @@ void SpawnLightBeast2(void) {
 /* 2026-11-06：参数化成"更新指定那只"。
    照抄听声鬼 UpdateOneHunter(Monster* M, float dt) 的做法。 */
 static void UpdateOneLightBeast(Monster* L, float dt) {
-    if (L->active) L->speed = MonsterSpeedFor(currentLevel,LIGHTBEAST_SPEED_BASE,modSpeedMul*(EventBloodMoon()?1.06f:1));
+    if (L->active) L->speed = LightBeastSpeedNow();
     /* v3.0：**光敏怪也要更新朝向和步频** ——
        原来它从不更新 facing/walkPhase，画出来永远是朝 +X、双腿不动。 */
     {

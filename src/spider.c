@@ -43,9 +43,13 @@ extern int   worldMap[MAP_HEIGHT][MAP_WIDTH];
 extern float posX, posY;
 extern int   hiddenIn;
 
-void SpiderReset(void) {
+void SpiderBeginFloor(void) {
     memset(&s_spider, 0, sizeof(s_spider));
     s_spider.state = SPIDER_IDLE;
+}
+
+void SpiderReset(void) {
+    SpiderBeginFloor();
     s_respawnCd = 0.0f;
 }
 

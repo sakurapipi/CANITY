@@ -569,7 +569,7 @@ static const TrEntry kTrTable[] = {
     { "GREED", "贪婪" },
     { "Gold x1.5, gold threat tier +2", "金币 ×1.5，金币威胁档 +2" },
     { "SECOND WIND", "二段气" },
-    { "Sprint 3s after empty stamina, healing -50%", "续航耗尽后冲刺 3 秒，治疗 -50%" },
+    { "Sprint 3s after empty stamina. Passive recovery near powered exits -50%.", "体力耗尽后仍可冲刺3秒，通电出口附近的被动理智恢复减半。" },
     { "LIGHTLESS", "无光" },
     { "No flashlight; quieter movement (-25%)", "无手电；移动更安静（-25%）" },
     { "SILENT DEAL", "静默交易" },

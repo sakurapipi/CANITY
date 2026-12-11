@@ -60,7 +60,7 @@ const SkillDef skillDefs[] = {
     /* ---- 第 5 行：跨支 keystone（全局只持有一个） ---- */
     {"SILENT RUN",   "Sprinting makes no noise; maximum stamina is 30% lower", 0, 1, {3900,0,0},  2, 32, 1},
     {"GREED",   "Gold x1.5, gold threat tier +2", 1, 1, {3900,0,0},       0, 36, 1},
-    {"SECOND WIND",  "Sprint 3s after empty stamina, healing -50%", 2, 1, {3900,0,0},       0, 39, 1},
+    {"SECOND WIND",  "Sprint 3s after empty stamina. Passive recovery near powered exits -50%.", 2, 1, {3900,0,0},       0, 39, 1},
     {"LIGHTLESS",      "Start with light off; movement noise -25%", 3, 1, {3900,0,0},       0, 31, 1},
 
     /* ==================================================================
@@ -1063,7 +1063,7 @@ static const char* kSkillNameZh[SKILL_COUNT]={
 static const char* kSkillDescZh[SKILL_COUNT]={
     "两个吸声点之间形成一格宽静音走廊；两端须通视，跨度随等级为6/8/10格。",
     "搜箱噪音随等级降低，满级时搜箱无声。",
-    "关灯时降低脚步声，满级完全无声。",
+    "关灯时，一级脚步声降低35%，二级降低70%，三级完全无声。",
     "确认甩脱追击后，进入藏身点自动补一颗投石，每层限一次。",
     "每级增加25电量上限；低电时涓流回电，但增加理智消耗。",
     "允许边走边摇电，以移动和噪音代价换取续航。",
@@ -1079,7 +1079,7 @@ static const char* kSkillDescZh[SKILL_COUNT]={
     "每局一次，跳过非首领层。",
     "冲刺无声，但降低体力上限。",
     "金币收入提高50%，金币压力增加两档。",
-    "体力耗尽后保留短暂冲刺窗口，但降低治疗收益。",
+    "体力耗尽后仍可冲刺3秒，通电出口附近的被动理智恢复减半。",
     "开局关灯，并降低移动噪音。",
     "搜箱无声并增加箱子收益。",
     "增加撤离收益。",

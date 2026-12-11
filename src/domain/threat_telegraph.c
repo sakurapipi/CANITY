@@ -95,7 +95,7 @@ int TelegraphTick(float dt) {
         return 0;
     }
 
-    band=d<TT_NEAR_R?2:d<TT_MID_R?1:0;
+    band=d<TT_NEAR_R?2:d<=TT_MID_R?1:0;
 
     s_band = band;
     for (i = 0; i < 3; i++) if (s_cd[i] > 0.0f) s_cd[i] -= dt;

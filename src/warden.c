@@ -555,7 +555,7 @@ void WardenSpawnIfPowered(void) {
     wdBfsBuild();
 
     {  BestiaryMarkSeen(BST_ID_WARDEN); BestiaryNoteFloor(BST_ID_WARDEN, currentLevel); }
-    PlaySfx(SFX_STEP, 0.5f);
+    AudioPlayWorld(SFX_STEP,warden.x,warden.y,.5f,10,2);
 }
 
 /* ===== v2.4.46 **把玩家送回「离出口最远的位置」** =====
@@ -666,7 +666,7 @@ float WardenSpotFrac(void) {
     return f < 0.0f ? 0.0f : (f > 1.0f ? 1.0f : f);
 }
 static int WardenCanTouchPlayer(void) {
-    return Dist2(posX, posY, warden.x, warden.y) < WARDEN_TOUCH_R * WARDEN_TOUCH_R &&
+    return hiddenIn<0 && Dist2(posX, posY, warden.x, warden.y) < WARDEN_TOUCH_R * WARDEN_TOUCH_R &&
            HasLOS(warden.x, warden.y, posX, posY);
 }
 
@@ -801,7 +801,7 @@ static int WardenTickState(float dt) {
             warden.stateT = 0.0f;
             (void)0; /* Enemy encounter narration removed. */
             (void)0; /* No encounter-toast timer. */
-            PlaySfx(SFX_STEP, 0.6f);
+            AudioPlayWorld(SFX_STEP,warden.x,warden.y,.6f,10,2);
             return 0;
         }
         /* **追击**：走「从玩家出发的 BFS 梯度」，不是直线。

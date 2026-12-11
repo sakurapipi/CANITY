@@ -31,7 +31,7 @@ int EvolutionMimicUpdate(int index, float dt) {
         a->timer -= dt;
         if (a->phase == 1 && a->timer <= 0) {
             float dx = posX - m->x, dy = posY - m->y, d = sqrtf(dx * dx + dy * dy);
-            if (d <= 1.6f && d > .01f && (dx * a->aimX + dy * a->aimY) / d > .85f &&
+            if (!PlayerInsidePoweredExitSafety() && d <= 1.6f && d > .01f && (dx * a->aimX + dy * a->aimY) / d > .85f &&
                 HasLOS(m->x, m->y, posX, posY))
                 stamina = fmaxf(0, stamina - 8);
             a->phase = 2;

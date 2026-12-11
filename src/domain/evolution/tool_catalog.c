@@ -91,9 +91,9 @@ const char *ToolDetail(int tool) {
         break;
     default:
         snprintf(text, 360,
-                 Tr("Lantern disruption %.1fs / cancel windup / blockade and power remain.",
-                    "提灯失调%.1f秒，打断前摇；不结束堵门，不改变供电。"),
-                 (double)ProgressionToolValue(PG_JAM_TIME));
+                 Tr("Lantern disruption %.1fs / resistance %ds / cancels windup, not blockade or power.",
+                    "提灯失灵%.1f秒，随后抵抗%d秒；取消前摇，不取消封门，不改变供电。"),
+                 (double)ProgressionToolValue(PG_JAM_TIME),JAMMER_RESIST_SECONDS);
         break;
     }
     return text;

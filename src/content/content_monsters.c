@@ -32,7 +32,7 @@
 static float bstSpeedHunter(void) { return Hunter0()->speed; }
 static float bstHearHunter(void)  { /* FIXED_RESULT: Static bestiary catalog value; not an inactive runtime actor. */ return 8.0f; }
 static float bstChaseHunter(void) { /* FIXED_RESULT: Static bestiary catalog value; not an inactive runtime actor. */ return 14.0f; }
-static float bstSpeedLight(void) { return lightBeast.speed; }
+static float bstSpeedLight(void) { return LightBeastSpeedNow(); }
 static float bstHearLight(void)  { /* FIXED_RESULT: Static bestiary catalog value; not an inactive runtime actor. */ return 0.0f; }
 static float bstChaseLight(void) { /* FIXED_RESULT: Static bestiary catalog value; not an inactive runtime actor. */ return 10.0f; }
 static float bstSpeedJumper(void) { return SPIDER_MOVE_SPEED; }
@@ -62,10 +62,10 @@ const BestiaryEntry bestiary[BESTIARY_COUNT] = {
     {
         "LIGHT BEAST", "追光鬼", "LIGHT", "光", SPR_MON_LIGHT,
         bstSpeedLight, bstHearLight, bstChaseLight,
-        "It only sees your flashlight. It is fast.",
-        "它只看得见你的手电。很快。",
-        "Kill the light and it loses you. So does hiding.",
-        "关掉手电它就丢了目标。躲起来也行。"
+        "It is fast and follows light from flashlights or flares.",
+        "它速度很快，会追着手电或荧光棒的光走。",
+        "Switch off your light or hide. Throw a flare away from you to draw it off.",
+        "关掉手电或躲藏。把荧光棒扔到远处可以引开它。"
     },
     {
         "THREAD SPIDER", "缚丝蛛", "WEB", "蛛网", SPR_PROP_SPIDER,

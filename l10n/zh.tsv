@@ -569,7 +569,7 @@ Sprint makes no noise (stamina -30%)	冲刺无声（续航 -30%）	table
 GREED	贪婪	table
 Gold x1.5, gold threat tier +2	金币 ×1.5，金币威胁档 +2	table
 SECOND WIND	二段气	table
-Sprint 3s after empty stamina, healing -50%	续航耗尽后冲刺 3 秒，治疗 -50%	table
+Sprint 3s after empty stamina. Passive recovery near powered exits -50%.	体力耗尽后仍可冲刺3秒，通电出口附近的被动理智恢复减半。	table
 LIGHTLESS	无光	table
 No flashlight; quieter movement (-25%)	无手电；移动更安静（-25%）	table
 SILENT DEAL	静默交易	table

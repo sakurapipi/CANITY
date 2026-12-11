@@ -1179,7 +1179,7 @@ static void SpawnFloorPopulation(void) {
 
     /* 2026-11-06（第 5 轮）：缚丝蛛 —— 第 4 层起、30%、每层最多 1 只 */
     {  
-      SpiderReset(); SpiderTrySpawn(currentLevel); }
+      SpiderBeginFloor(); SpiderTrySpawn(currentLevel); }
 
     /* Battery leech is retired; clear any previous-floor transient state. */
     ResetLeeches();

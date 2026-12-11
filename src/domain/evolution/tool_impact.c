@@ -199,7 +199,7 @@ int TacticalInterruptWarden(float x,float y,float radius) {
         !HasLOS(x,y,WardenX(),WardenY())) return 0;
     EvoActor *actor=&evolution.actors[EVO_WARDEN];
     if (actor->resist>0) return -1;
-    actor->resist=12;
+    actor->resist=JAMMER_RESIST_SECONDS;
     actor->signal=ProgressionToolValue(PG_JAM_TIME);
     actor->flags|=8;
     if (actor->phase==2) {
@@ -269,7 +269,8 @@ void TacticalImpact(int kind, float x, float y) {
             tactical.dust[best] = ProgressionToolValue(PG_DUST_TIME);
     } else if (tool==TOOL_JAMMER) {
         jammerEffect=(ToolZone){x,y,.72f,TOOL_JAMMER};
-        (void)TacticalInterruptWarden(x,y,RunSkillOwned(IR_WIDEPULSE)?3:2.5f);
+        int interrupted=TacticalInterruptWarden(x,y,RunSkillOwned(IR_WIDEPULSE)?3:2.5f);
+        if (interrupted<0) Failed("WARDEN RESISTS JAMMER", "守门人抵抗干扰");
         AudioPlayWorld(SFX_POWER,x,y,.45f,6,1);
         SpawnParticles(x,y,0);
         return;

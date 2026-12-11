@@ -812,6 +812,14 @@ static void test_telegraph_bands_by_distance(void) {
     monHunters[0].y = posY - dirY * 9.0f;
     (void)TelegraphTick(0.016f);
     CHECK(TelegraphBand() == 1, "9 tiles behind you must read as the mid band");
+    monHunters[0].x = posX - dirX * 12.0f;
+    monHunters[0].y = posY - dirY * 12.0f;
+    (void)TelegraphTick(0.016f);
+    CHECK(TelegraphBand() == 0, "12 tiles behind you must read as the far band");
+    monHunters[0].x = posX - dirX * 13.0f;
+    monHunters[0].y = posY - dirY * 13.0f;
+    (void)TelegraphTick(0.016f);
+    CHECK(TelegraphBand() == -1, "13 tiles behind you is outside the warning range");
 
     /* 3 格：近距离档（背后）+ 手电该抖 */
     monHunters[0].x = posX - dirX * 3.0f;
@@ -872,9 +880,18 @@ static void test_detect_alert_fires_on_state_change(void) {
     monHunters[0].active = 1;
     monHunters[0].x = posX + 4.0f;
     monHunters[0].y = posY;
-    monHunters[0].state = 2;
+    /* Chasing a decoy differs from discovering the player. */
+    memset(worldMap,0,sizeof worldMap);
+    hiddenIn=-1;
+    monHunters[0].tx=posX+4;
+    monHunters[0].ty=posY+3;
+    monHunters[0].state = 1;
+    CHECK(DetectAlertTick(0.016f) == 0,
+          "a monster following an unrelated sound does not discover the player");
+    monHunters[0].tx=posX;
+    monHunters[0].ty=posY;
     CHECK(DetectAlertTick(0.016f) == 1,
-          "a monster switching to chase must raise exactly one alert");
+          "changing to a visible player target raises exactly one alert");
     CHECK(DetectAlertAge() < 0.05f, "the alert must reset the 'time since seen' clock");
 
     /* 持续在追不算新的发现 */
@@ -1426,7 +1443,136 @@ static void test_collector_uses_current_player_safety(void) {
     CollectorResetRun();breakerOpen=playerInSafe=0;
 }
 
+static void test_actor_tooltips_cover_real_rules(void) {
+    const int language=g_lang;
+    const BestiaryEntry *light=&bestiary[BST_ID_LIGHT];
+    CHECK(strstr(light->behaviorEn,"flares") && strstr(light->counterEn,"flare") &&
+          strstr(light->behaviorZh,"荧光棒") && strstr(light->counterZh,"荧光棒"),
+          "light beast lore teaches the flare decoy in both languages");
+    for(int zh=0;zh<=1;zh++) {
+        g_lang=zh?LANG_ZH:LANG_EN;
+        const char *steps=SkillDisplayDescription(SK_GHOSTSTEP);
+        CHECK(strstr(steps,"35%") && strstr(steps,"70%"),
+              "ghost step text states partial effectiveness below rank III");
+        CHECK(strstr(SkillDisplayDescription(SK_LASTRESORT),zh?"通电出口":"powered exits"),
+              "Second Wind describes where passive healing is halved");
+    }
+    g_lang=language;
+}
+
+static void test_warden_jammer_resistance_feedback(void) {
+    const int language=g_lang;
+    clear_meta();StartFreshTestRun();ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+    currentState=STATE_PLAYING;currentLevel=12;levelEvent=-1;
+    dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;
+    protocolRun.story=8;breakerOpen=breaker.active=1;exitX=15.5f;exitY=15.5f;
+    WardenReset();EvolutionResetFloor();WardenSpawnIfPowered();
+    CHECK(WardenActive(),"a powered exit spawns the warden");
+    g_lang=LANG_EN;
+    EvoActor *actor=&evolution.actors[EVO_WARDEN];
+    TacticalImpact(TOOL_SHOT_FIRST+TOOL_JAMMER,WardenX(),WardenY());
+    CHECK(actor->resist>0 && actor->signal>0,"the first close jammer disables the lantern");
+    actor->signal=0;pickupMsg=NULL;pickupMsgTimer=0;
+    TacticalImpact(TOOL_SHOT_FIRST+TOOL_JAMMER,WardenX(),WardenY());
+    CHECK(actor->signal==0,"repeat jammer preserves existing resistance");
+    CHECK(pickupMsgTimer>0 && pickupMsg && strstr(pickupMsg,"RESISTS"),
+          "repeat hit gives visible resistance feedback");
+    CHECK(strstr(ToolDetail(TOOL_JAMMER),"12s")!=NULL,
+          "the jammer tooltip describes the resistance window");
+    g_lang=language;WardenReset();EvolutionResetFloor();protocolRun.story=breakerOpen=0;
+}
+
+static void test_warden_chase_respects_cover(void) {
+    clear_meta();StartFreshTestRun();ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+    memset(thrown,0,sizeof thrown);roomPropCount=0;
+    currentState=STATE_PLAYING;currentLevel=4;levelEvent=-1;
+    dailyMode=trainingMode=campaignMode=0;playerInSafe=0;
+    protocolRun.story=8;breakerOpen=breaker.active=1;exitX=11.14f;exitY=11.74f;
+    ThreatTierRestore(currentLevel,0,0);
+    for(int hidden=0;hidden<=1;hidden++) {
+        hiddenIn=-1;
+        WardenReset();WardenSpawnIfPowered();
+        posX=WardenX()+2;posY=WardenY();playerMoveSpeedNow=2;
+        UpdateWarden(2);
+        CHECK(WardenActive() && WardenChasing(),"warden starts a real chase");
+        posX=11.74f;posY=12.34f;hideSpotCount=1;
+        hideSpots[0].x=posX;hideSpots[0].y=posY;hideSpots[0].active=1;hideSpots[0].broken=0;
+        hiddenIn=hidden?0:-1;
+        CHECK(HasLOS(WardenX(),WardenY(),posX,posY),"chaser has a clear path");
+        UpdateWarden(.016f);
+        const int sentBack=posX!=11.74f || posY!=12.34f;
+        CHECK((hidden?!sentBack && hiddenIn==0:sentBack),
+              "warden contact may reset exposed position but never removes a hidden player");
+    }
+    WardenReset();hiddenIn=-1;protocolRun.story=0;breakerOpen=0;
+}
+
+static void test_light_bestiary_danger_without_spawn(void) {
+    clear_meta();StartFreshTestRun();
+    currentLevel=6;levelEvent=-1;modSpeedMul=1;
+    memset(worldMap,0,sizeof worldMap);
+    memset(lightBeasts,0,sizeof lightBeasts);
+    posX=posY=3.5f;
+    int before=BestiaryDanger(BST_ID_LIGHT);
+    for(int i=0;i<100 && !lightBeasts[0].active;i++)SpawnLightBeast();
+    CHECK(lightBeasts[0].active && lightBeasts[0].speed>=1,
+          "ordinary sixth-floor light beast spawn is faster than the rating threshold");
+    CHECK(before==BestiaryDanger(BST_ID_LIGHT),
+          "light beast danger does not depend on whether a real actor happened to spawn");
+    memset(lightBeasts,0,sizeof lightBeasts);
+}
+
+static void test_spider_dispel_cross_floor(void) {
+    extern void SpiderDebugPlace(float,float);
+    clear_meta();StartFreshTestRun();currentLevel=6;GenerateLevel();
+    SpiderReset();SpiderDebugPlace(posX+1,posY);SpiderDispel();SpiderTick(5);
+    CHECK(fabsf(SpiderRespawnCd()-25)<.001f,"same run starts with five seconds of the banishment elapsed");
+    currentLevel++;GenerateLevel();
+    CHECK(fabsf(SpiderRespawnCd()-25)<.001f && !SpiderActive(),
+          "floor generation preserves remaining spider banishment without spawning");
+    SpiderTick(25);
+    CHECK(SpiderRespawnCd()==0,"banishment expires normally after the transition");
+    SpiderDebugPlace(posX+1,posY);SpiderDispel();
+    StartFreshTestRun();
+    CHECK(SpiderRespawnCd()==0,"a new run does not inherit banishment");
+    SpiderReset();
+}
+
+static void test_mimic_lunge_powered_exit_at_impact(void) {
+    clear_meta();StartFreshTestRun();ProtocolFloorReset();
+    memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+    currentState=STATE_PLAYING;currentLevel=6;levelEvent=-1;
+    dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;playerInSafe=0;
+    roomPropCount=0;exitChoiceOpen=0;ThreatTierRestore(currentLevel,3,0);
+    for(int inside=0;inside<=1;inside++) {
+        MimicReset();EvolutionResetFloor();
+        stamina=90;sanity=90;mimicCount=1;
+        posX=20.5f;posY=20.5f;exitX=22.f;exitY=20.5f;breakerOpen=1;
+        mimics[0]=(Mimic){.state=MIM_ANGRY,.x=19.2f,.y=20.5f,.containerIdx=-1};
+        CHECK(!PlayerInsidePoweredExitSafety(),"mimic lunge starts outside exit safety");
+        MimicTick(1.f/120.f);
+        CHECK(evolution.actors[EVO_MIMIC].phase==1,"Tier 3 mimic begins the visible lunge");
+        posX=inside?20.7f:20.5f;
+        CHECK(PlayerInsidePoweredExitSafety()==inside,"lunge impact uses the current physical safety circle");
+        for(int i=0;i<120 && evolution.actors[EVO_MIMIC].phase==1;i++) {
+            EvolutionTick(1.f/120.f);
+            MimicTick(1.f/120.f);
+        }
+        CHECK(evolution.actors[EVO_MIMIC].phase==2,"guarded lunge still resolves into recovery");
+        CHECK(stamina==(inside?90.f:82.f),"powered exit protects against mimic lunge stamina drain");
+    }
+    MimicReset();EvolutionResetFloor();breakerOpen=0;
+}
+
 void TestSuite_actors(void) {
+    test_mimic_lunge_powered_exit_at_impact();
+    test_spider_dispel_cross_floor();
+    test_light_bestiary_danger_without_spawn();
+    test_warden_chase_respects_cover();
+    test_warden_jammer_resistance_feedback();
+    test_actor_tooltips_cover_real_rules();
     test_struggle_assist_clears_on_release();
     test_collector_uses_current_player_safety();
     test_full_map_freezes_floor_threats();

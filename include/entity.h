@@ -69,6 +69,7 @@ void SpawnMonster(void);
 int MonsterCollect(Monster** out, int maxOut, int includeLightBeast);
 void MonsterStunAll(float seconds);
 void UpdateMonster(float dt);
+float LightBeastSpeedNow(void);
 void SpawnLightBeast(void);
 void SpawnLightBeast2(void);   /* 第二只（2026-11-06） */
 void UpdateLightBeast(float dt);

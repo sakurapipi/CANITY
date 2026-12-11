@@ -13,7 +13,7 @@
 `include/threat_telegraph.h`：
 `TelegraphTick(dt)` / `TelegraphNearestDist()` / `TelegraphBand()` / `TelegraphFlicker()`
 
-三档边界：远 >12 格（6.0 秒一次）、中 7~12 格（3.5 秒）、近 <7 格（2.0 秒）。
+距离边界：远 >9 且 ≤12（6.0 秒一次）、中距 7~9（3.5 秒）、近 <7（2.0 秒）；超过 12 格不提示。
 
 ## 绝不做
 - **不改任何 AI 状态** —— 只读位置

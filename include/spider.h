@@ -67,6 +67,7 @@ enum {
 #define SPIDER_RESPAWN_COOLDOWN 30.0f
 
 void  SpiderReset(void);
+void  SpiderBeginFloor(void); /* Preserve the active dispel cooldown. */
 /* 被扳手砸中：当场消失，并进入 30 秒不刷新冷却 */
 void  SpiderDispel(void);
 /* 是否处于"刚被砸掉"的冷却里（测试与生成用） */

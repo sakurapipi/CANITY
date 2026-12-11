@@ -7,6 +7,7 @@
 #define TOOL_ACOUSTIC_SECONDS 10.0f
 #define TOOL_PRISM_BLIND_SECONDS 3.0f
 #define TOOL_SHOT_FIRST 32
+#define JAMMER_RESIST_SECONDS 12
 #define TOOL_SHOP_FIRST 32
 int TacticalInterruptWarden(float x,float y,float radius);
 
