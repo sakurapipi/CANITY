@@ -166,75 +166,95 @@ const unsigned int* PlatTargetPtr(void) {
  * ------------------------------------------------------------------- */
 static HDC     s_bufDC  = NULL;
 static HBITMAP s_bufBmp = NULL;
-static int     s_bufW = -1, s_bufH = -1;
+static int     s_bufW, s_bufH, s_barsValid;
+static RECT    s_lastImage;
+
+static void PlatReleaseLetterbox(void) {
+    if (s_bufDC) { DeleteDC(s_bufDC); s_bufDC = NULL; }
+    if (s_bufBmp) { DeleteObject(s_bufBmp); s_bufBmp = NULL; }
+    s_bufW = s_bufH = s_barsValid = 0;
+}
+
+static BOOL PlatGdiImage(HDC dc, int x, int y, int w, int h,
+                        const unsigned int *src, int sw, int sh) {
+    if (dc == s_bufDC && s_useDIB && s_memDC && w == sw && h == sh)
+        return BitBlt(dc, x, y, w, h, s_memDC, 0, 0, SRCCOPY);
+    SetStretchBltMode(dc, COLORONCOLOR);
+    if (s_useDIB && s_memDC)
+        return StretchBlt(dc, x, y, w, h, s_memDC, 0, 0, sw, sh, SRCCOPY);
+
+    BITMAPINFO bi = {0};
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = sw;
+    bi.bmiHeader.biHeight = -sh;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    int lines = StretchDIBits(dc, x, y, w, h, 0, 0, sw, sh,
+                              src, &bi, DIB_RGB_COLORS, SRCCOPY);
+    return lines != 0 && lines != (int)GDI_ERROR;
+}
+
+static BOOL PlatBlackBars(HDC dc, const PlatPresentRect *r) {
+    const int right = r->dx + r->dw, bottom = r->dy + r->dh;
+    BOOL ok = TRUE;
+    if (r->dy > 0) ok &= PatBlt(dc, 0, 0, r->cw, r->dy, BLACKNESS);
+    if (bottom < r->ch) ok &= PatBlt(dc, 0, bottom, r->cw, r->ch - bottom, BLACKNESS);
+    if (r->dx > 0) ok &= PatBlt(dc, 0, r->dy, r->dx, r->dh, BLACKNESS);
+    if (right < r->cw) ok &= PatBlt(dc, right, r->dy, r->cw - right, r->dh, BLACKNESS);
+    return ok;
+}
 
 void PlatPresentFrame(const PlatPresentRect* r, const unsigned int* src, int sw, int sh) {
-    if (!r || !src || !g_hwnd) return;
-    if (r->cw <= 0 || r->ch <= 0) return;
+    if (!r || !src || !g_hwnd || sw <= 0 || sh <= 0) return;
+    if (r->cw <= 0 || r->ch <= 0 || r->dw <= 0 || r->dh <= 0) return;
 
     if (GpuFrame(g_hwnd,r,src,sw,sh)) return;
     HDC hdc = GetDC(g_hwnd);
     if (!hdc) return;
 
     if (r->fullBleed) {
-        SetStretchBltMode(hdc, COLORONCOLOR);
-        if (s_useDIB && s_memDC) {
-            StretchBlt(hdc, 0, 0, r->cw, r->ch, s_memDC, 0, 0, sw, sh, SRCCOPY);
-        } else {
-            BITMAPINFO bi;
-            memset(&bi, 0, sizeof(bi));
-            bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-            bi.bmiHeader.biWidth = sw;
-            bi.bmiHeader.biHeight = -sh;
-            bi.bmiHeader.biPlanes = 1;
-            bi.bmiHeader.biBitCount = 32;
-            bi.bmiHeader.biCompression = BI_RGB;
-            StretchDIBits(hdc, 0, 0, r->cw, r->ch, 0, 0, sw, sh,
-                          src, &bi, DIB_RGB_COLORS, SRCCOPY);
-        }
+        PlatGdiImage(hdc, 0, 0, r->cw, r->ch, src, sw, sh);
     } else {
         if (!s_bufDC || s_bufW != r->cw || s_bufH != r->ch) {
-            if (s_bufDC) { DeleteDC(s_bufDC); s_bufDC = NULL; }
-            if (s_bufBmp) { DeleteObject(s_bufBmp); s_bufBmp = NULL; }
+            PlatReleaseLetterbox();
             s_bufDC = CreateCompatibleDC(hdc);
             if (s_bufDC) {
                 s_bufBmp = CreateCompatibleBitmap(hdc, r->cw, r->ch);
-                SelectObject(s_bufDC, s_bufBmp);
-                s_bufW = r->cw;
-                s_bufH = r->ch;
+                if (!s_bufBmp || !SelectObject(s_bufDC, s_bufBmp)) {
+                    PlatReleaseLetterbox();
+                } else {
+                    s_bufW = r->cw; s_bufH = r->ch;
+                }
             }
         }
+        const RECT image = {r->dx, r->dy, r->dx + r->dw, r->dy + r->dh};
         if (s_bufDC) {
-            RECT all = { 0, 0, r->cw, r->ch };
-            HBRUSH blk = (HBRUSH)GetStockObject(BLACK_BRUSH);
-            FillRect(s_bufDC, &all, blk);
-            SetStretchBltMode(s_bufDC, COLORONCOLOR);
-            if (s_useDIB && s_memDC) {
-                StretchBlt(s_bufDC, r->dx, r->dy, r->dw, r->dh,
-                           s_memDC, 0, 0, sw, sh, SRCCOPY);
-            } else {
-                BITMAPINFO bi;
-                memset(&bi, 0, sizeof(bi));
-                bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-                bi.bmiHeader.biWidth = sw;
-                bi.bmiHeader.biHeight = -sh;
-                bi.bmiHeader.biPlanes = 1;
-                bi.bmiHeader.biBitCount = 32;
-                bi.bmiHeader.biCompression = BI_RGB;
-                StretchDIBits(s_bufDC, r->dx, r->dy, r->dw, r->dh, 0, 0, sw, sh,
-                              src, &bi, DIB_RGB_COLORS, SRCCOPY);
+            /* The in-memory surface is private. Each image frame fully covers
+               precisely the same interior until geometry changes; exterior bars
+               remain black. Never cache black bars on the actual HWND. */
+            if (!s_barsValid || !EqualRect(&s_lastImage, &image)) {
+                s_barsValid = PlatBlackBars(s_bufDC, r);
+                s_lastImage = image;
             }
-            BitBlt(hdc, 0, 0, r->cw, r->ch, s_bufDC, 0, 0, SRCCOPY);
+            if (s_barsValid &&
+                PlatGdiImage(s_bufDC, r->dx, r->dy, r->dw, r->dh, src, sw, sh) &&
+                BitBlt(hdc, 0, 0, r->cw, r->ch, s_bufDC, 0, 0, SRCCOPY)) {
+                ReleaseDC(g_hwnd, hdc);
+                return;
+            }
+            /* An invalid or failed buffer must not leave stale bands/player HUD. */
+            PlatReleaseLetterbox();
         }
+        PlatBlackBars(hdc, r);
+        PlatGdiImage(hdc, r->dx, r->dy, r->dw, r->dh, src, sw, sh);
     }
-
     ReleaseDC(g_hwnd, hdc);
 }
 
 void PlatShutdown(void) {
     GpuClose();
-    if (s_bufDC)  { DeleteDC(s_bufDC); s_bufDC = NULL; }
-    if (s_bufBmp) { DeleteObject(s_bufBmp); s_bufBmp = NULL; }
+    PlatReleaseLetterbox();
     if (s_memDC)  { DeleteDC(s_memDC); s_memDC = NULL; }
     if (s_dib)    { DeleteObject(s_dib); s_dib = NULL; }
     if (s_ownedPixels) { free(s_ownedPixels); s_ownedPixels = NULL; }

@@ -26,6 +26,13 @@ rewritten. This menu is Windows-only. Neither choice changes Graphics Quality,
 Render Resolution, FPS settings, input, or save progression. Driver/compositor,
 monitor, and the existing software renderer still limit observable frame rate.
 
+CPU letterboxing keeps the same nearest-neighbor scaling. The black bars in the
+private GDI buffer only need repainting when the output size or image rectangle
+changes; the viewport is fully refreshed every frame. Native 1:1 takes the
+unchanged direct path. If the compatible letterbox buffer cannot be allocated or
+presented, Win32 attempts to draw the bars and image straight to its window
+rather than leaving the previous frame visible.
+
 The same backbuffer color coordinates as GDI COLORONCOLOR are used, with integer
 pixel-center mapping. D3D11's blt model permits immediately drawing a fallback
 frame with GDI in the same HWND; flip model cannot guarantee that fallback once
@@ -40,3 +47,9 @@ Private/hidden window probes do not establish monitor scanout or whole-game FPS.
 In this RTX 4060 sample, p95 GPU-stage completion with 2K letterboxing was 2.73 ms
 versus 4.78 ms GDI, and 720p→1440p with black bars 0.63 vs 6.46 ms. Native 2K uses
 the original CPU fast path instead of treating one microbenchmark as a gain.
+
+`bench_present_paths_native.c` compares the old and current GDI presentation
+paths on a private Windows desktop with both an exact RGB framebuffer check
+and interleaved A/B timing. It also forces a bitmap allocation failure and
+checks the actual window pixels before and after recovery. This timing excludes
+scene rendering, input and monitor scanout.
