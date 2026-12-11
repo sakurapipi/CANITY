@@ -27,6 +27,7 @@
 #include "achievements.h"
 #include "skills.h"
 #include "bench.h"
+#include "ui_tree_path.h"
 #include "shop.h"
 #include "upgrade_run.h"
 #include "bestiary.h"
@@ -1264,6 +1265,11 @@ static void BenchGraphLink(int x0, int y0, int x1, int y1, unsigned int color, i
             BlendRectWin(x,y,x+2,y+2,color,.9f);
     }
 }
+static int BenchRouteParent(int id) {
+    /* Either starter connects to the union even before either is bought. */
+    if(id==BENCH_COUNT+3 && shopNodeSel==BENCH_COUNT+2)return BENCH_COUNT+2;
+    return BenchPrereqId(id);
+}
 static void DrawBenchTree(MenuGeo g) {
     (void)g;
     int th = TextHeightWin(), m = UIS(16);
@@ -1297,43 +1303,48 @@ static void DrawBenchTree(MenuGeo g) {
         BenchGraphLink(px,py,x,y,id==shopNodeSel || pre==shopNodeSel?UI_INFO:(lit?path:UI_EDGE_DIM),lit);
     }
     const unsigned int colors[4] = {0x79CDD5u,UI_ACCENT,UI_DANGER,branchColor};
-    for (int id = 0; id < BenchGraphCount(); id++) {
-        int cx = (int)(BenchNodeWorldX(id)*treeVK+treeVX), cy = (int)(BenchNodeWorldY(id)*treeVK+treeVY);
-        int x = cx-w/2, y = cy-h/2;
-        if (x < winW*.30f || x+w > winW-UIS(20) || y < UIS(70) || y+h > winH-UIS(178)) continue;
-        int group = BenchArchetype(id); if (group < 0) group = 3;
-        int owned = BenchHas(id), available = BenchCanBuy(id);
+    int count=BenchGraphCount();
+    int id=shopNodeSel>=0 && shopNodeSel<count?shopNodeSel:0;
+    int family=BenchArchetype(id);
+    const char* path=family<0?ProtocolRoleName(protocolRun.role):SkillArchetypeName(family,g_lang==LANG_ZH);
+    RECT area={(LONG)ceilf(winW*.30f),UIS(70),winW-UIS(20),winH-UIS(178)};
+    RECT boxes[BENCH_GRAPH_COUNT];
+    for (int i=0;i<count;++i) {
+        int cx=(int)(BenchNodeWorldX(i)*treeVK+treeVX),cy=(int)(BenchNodeWorldY(i)*treeVK+treeVY);
+        int x=cx-w/2,y=cy-h/2;
+        boxes[i]=(RECT){x,y,x+w,y+h};
+        if(!TreeContains(area,boxes[i]))continue;
+        int group=BenchArchetype(i);if(group<0)group=3;
+        int owned=BenchHas(i),available=BenchCanBuy(i);
         BlendRectWin(x,y,x+w,y+h,owned?0x0031474Au:0x00182432u,.97f);
-        FrameRectWin(x,y,x+w,y+h,id==shopNodeSel?UI_ACCENT:colors[group],available||owned?1.0f:.45f,id==shopNodeSel?2:1);
-        char name[40];
-        snprintf(name,sizeof(name),"%s",BenchShortName(id));
-        UiTrimSmallText(name,w-6);
-        if(w>=TextSmallLiteralWidth(name)+4 && h>=12)
-            DrawTextSmallLiteralWin(cx-TextSmallLiteralWidth(name)/2,cy-5,name,owned?0x00BCF0C9u:0x00BCC8D5u);
-        else BlendRectWin(cx-2,cy-2,cx+2,cy+2,owned?UI_OK:colors[group],1);
-        if (treeVK > .5f && h >= th+18) {
-            snprintf(line,sizeof(line),"%d",BenchNodeCost(id));
-            DrawTextSmallWin(x+4,y+h-12,line,0x00D1B373u);
+        FrameRectWin(x,y,x+w,y+h,i==id?UI_ACCENT:colors[group],available||owned?1.0f:.45f,i==id?2:1);
+        char name[40];snprintf(name,sizeof name,"%s",BenchShortName(i));
+        UiTrimSmallText(name,(w-6)*renderW/winW);
+        int costRow=treeVK>.5f && h>=th+18 ? (FONT_H*winH+renderH-1)/renderH+2 : 0;
+        if(name[0] && h-costRow>=FONT_H*winH/renderH+2){
+            UiFitSettingLine((RECT){x+2,y+1,x+w-2,y+h-costRow},name,owned?0xBCF0C9u:0xBCC8D5u,0);
+        }else BlendRectWin(cx-2,cy-2,cx+2,cy+2,owned?UI_OK:colors[group],1);
+        if(costRow) {
+            snprintf(line,sizeof line,"%d",BenchNodeCost(i));
+            UiFitSettingLine((RECT){x+4,y+h-costRow,x+w-4,y+h-1},line,0xD1B373u,-1);
         }
     }
-    const int ends[3] = {7,3,11};
-    for (int group=0; group<3; group++) {
-        int cx=(int)(BenchNodeWorldX(ends[group])*treeVK+treeVX);
-        int cy=(int)(BenchNodeWorldY(ends[group])*treeVK+treeVY)-h/2-16;
-        const char* name=SkillArchetypeName(group,0);
-        if (cx > winW*.34f && cx < winW*.93f && cy > UIS(70) && cy < winH-UIS(178))
-            DrawTextSmallWin(cx-DrawTextSmallWidth(name)/2,cy,name,colors[group]);
-    }
+    TreeDrawTerminal(TreeRouteTip(id,count,BenchRouteParent,BenchArchetype),path,
+                     area,count,boxes,UI_INFO);
     if (BenchGraphCount()>BENCH_COUNT) {
         int x=winW*.30f+UIS(14),y=UIS(55);
         char role[120];snprintf(role,sizeof role,Tr("SOUTH / %s","正南 / %s"),ProtocolAbilityName(protocolRun.role));
         UiTrimSmallText(role,winW*2/3-UIS(22));
         DrawTextSmallLiteralWin(x,y,role,branchColor);
     }
-    int id=shopNodeSel;if(id<0 || id>=BenchGraphCount())id=0;
     int x=(int)(winW*.30f)+UIS(12),y=winH-UIS(166),right=winW-m-UIS(12),bottom=winH-m;
     int width=right-x-UIS(140);BlendRectWin(x,y,right,bottom,UI_BG_PANEL,1);
-    char text[192];snprintf(text,sizeof(text),"%s",BenchNodeName(id));
+    char text[192];
+    int tagH=TextMediumLiteralHeight()+UIS(3);
+    snprintf(text,sizeof text,Tr("PATH: %s","分支：%s"),path);
+    UiFitSettingLine((RECT){x,y,right,y+tagH},text,UI_INFO,-1);
+    y+=tagH;
+    snprintf(text,sizeof(text),"%s",BenchNodeName(id));
     while(text[0] && TextMediumLiteralWidth(text)>width){size_t n=strlen(text)-1;while(n && ((unsigned char)text[n]&0xC0)==0x80)n--;text[n]=0;}
     DrawTextMediumLiteralWin(x,y+UIS(5),text,UI_ACCENT);y+=TextMediumLiteralHeight()+UIS(10);
     snprintf(text,sizeof(text),Tr("COST %d / THREAT +%.1f","价格 %d金币 / 威胁 +%.1f"),BenchNodeCost(id),(double)BenchThreatCostOf(id));UiTrimSmallText(text,width);DrawTextSmallLiteralWin(x,y,text,UI_GOLD);y+=UIS(23);

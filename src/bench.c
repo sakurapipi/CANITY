@@ -372,8 +372,9 @@ int BenchNodeAt(int x, int y) {
     for (int id = 0; id < BenchGraphCount(); id++) {
         int cx = (int)(BenchNodeWorldX(id) * treeVK + treeVX);
         int cy = (int)(BenchNodeWorldY(id) * treeVK + treeVY);
-        if (cx-w/2 < winW*.30f || cx+w/2 > winW-UIS(20) || cy-h/2 < UIS(70) || cy+h/2 > winH-UIS(178)) continue;
-        if (x >= cx-w/2 && x <= cx+w/2 && y >= cy-h/2 && y <= cy+h/2) return id;
+        int left=cx-w/2,top=cy-h/2;
+        if(left<winW*.30f || left+w>winW-UIS(20) || top<UIS(70) || top+h>winH-UIS(178))continue;
+        if(x>=left && x<left+w && y>=top && y<top+h)return id;
     }
     return -1;
 }

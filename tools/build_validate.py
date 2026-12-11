@@ -296,6 +296,8 @@ if objects_ok and run([GCC,'tests/test_ui_a11y_native.c',*objects,*flags,*ui_a11
 hotfix_specs=(
     ('fieldbook', ('UiDrawLiteralAtScale','UiDossierPortrait'), 'Survival fieldbook:',
      'native bilingual fieldbook layout, sprites, remapped input, pointer navigation and scroll reachability'),
+    ('tree_visual', ('PlatAcquireTarget','PlatShowCursor','PlatFocused','UiFitSettingLine'),
+     'Native skill paths/rank ink:', 'native graph pixels, localized path endpoints, purchase hits and save reloads'),
     ('language_preference', ('__imp_GetUserDefaultUILanguage',), 'System language preference:',
      'cold process, production settings and serialization, injected Win32 display language'),
     ('bank_selector', (), 'Outside risk selector:', 'production bank input, fresh Classic and draft rollback'),

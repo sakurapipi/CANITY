@@ -51,7 +51,7 @@
 #include "save.h"
 #include "ui_theme.h"
 
-static const unsigned int kBranchColor[7] = {0x79CDF2,0xB8D9FA,0xE8ADB7,0xB6BBC9,0xD0C6ED,0x98D8C8,0xF1F5FF};
+#include "ui_tree_path.h"
 #define SST_TEXT10 84
 #define SST_GAP10  30
 #define SST_WANT10 80
@@ -214,7 +214,9 @@ static int SkillNodeBuyable(int id) {
 }
 
 static void SkillNodeSize(int* width, int* height) {
-    float scale = skillView.zoom < SK_NODE_K ? skillView.zoom : SK_NODE_K;
+    /* Past the overview, expand the card more gently than node spacing. */
+    float scale = skillView.zoom <= SK_NODE_K ? skillView.zoom :
+                  SK_NODE_K + (skillView.zoom-SK_NODE_K)*.36f;
     int w = (int)(SK_WX * .55f * scale), h = (int)(SK_WY * .62f * scale);
     if (w < 26) w = 26;
     if (h < 18) h = 18;
@@ -307,145 +309,96 @@ static int SkSX(float wx) { return (int)(wx * skillView.zoom + skillView.x); }
 
 static int SkSY(float wy) { return (int)(wy * skillView.zoom + skillView.y); }
 
+static int SkillFooterTop(SkillTreeLayout layout,int th);
+
+static RECT SkillGraphArea(SkillTreeLayout layout,int th) {
+    /* The dossier begins one line above its title. Draws and hit tests use
+     * exactly the same half-open graph rectangle. */
+    int top=layout.curY+th+th/2, end=SkillFooterTop(layout,th)-th*winH/renderH-5;
+    return (RECT){layout.panel.left+layout.padX,top,layout.panel.right-layout.padX,end};
+}
+static int SkillRouteParent(int id) {
+    return SkillIsPlayerFacing(id) && id!=SK_ORIGIN?SkillEdgeNeighbor(id,0):-1;
+}
+static const unsigned rankInk[4]={0x83909E,0xF2C36B,0x76CAF0,0xE1D4FB};
+static const unsigned rankFill[4]={0x202A33,0x382F23,0x203746,0x342F43};
+static void SkillCardRank(RECT r,int rank,int canBuy,int selected,const char* name) {
+    int w=r.right-r.left,h=r.bottom-r.top;
+    unsigned ink=rank?rankInk[rank]:(canBuy?0xC3D5DC:0x778592);
+    BlendRectWin(r.left,r.top,r.right,r.bottom,rankFill[rank],1);
+    FrameRectWin(r.left,r.top,r.right,r.bottom,ink,rank?.85f:canBuy?.8f:.55f,1);
+    if(rank) {
+        unsigned stops[4]={0xF2C36B,0x90D8C9,0x76CAF0,0xCCA8E5};
+        int band=h/16+1;
+        if(rank!=3)BlendRectWin(r.left,r.top,r.right,r.top+band,ink,1);
+        else for(int i=0;i<4;++i)
+            BlendRectWin(r.left+w*i/4,r.top,r.left+w*(i+1)/4,r.top+band,stops[i],1);
+    }
+    if(selected) {
+        FrameRectWin(r.left-3,r.top-3,r.right+3,r.bottom+3,0x121A22,1,2);
+        FrameRectWin(r.left-4,r.top-4,r.right+4,r.bottom+4,UI_ACCENT,1,1);
+    }
+    /* One engraved Roman numeral is independent of color, text atlas and
+     * renderer scale. It follows the actual card, never floats outside. */
+    int unit=h/26+1, stem=unit, glyphW=3*unit, glyphH=h*32/100;
+    int minH=(5*winH+renderH-1)/renderH;
+    if(glyphH<minH)glyphH=minH;
+    if(glyphH>h-6)glyphH=h-6;
+    if(rank && rank*(glyphW+unit)>w-4){unit=stem=1;glyphW=3;}
+    int total=rank?rank*glyphW+(rank-1)*unit:0, pad=w/19+2;
+    char label[40];snprintf(label,sizeof label,"%s",name);
+    UiTrimSmallText(label,(w-pad*2)*renderW/winW);
+    int textH=(FONT_H*winH+renderH-1)/renderH;
+    int show=*label && h-4>=(rank?glyphH+textH+6:textH);
+    if(rank) {
+        int x=(r.left+r.right-total)/2;
+        int y=show?r.top+3+(h-glyphH-textH-6)/5:(r.top+r.bottom-glyphH)/2;
+        for(int i=0;i<rank;++i,x+=glyphW+unit) {
+            BlendRectWin(x,y,x+glyphW,y+stem,ink,1);
+            BlendRectWin(x+unit,y,x+unit+stem,y+glyphH,ink,1);
+            BlendRectWin(x,y+glyphH-stem,x+glyphW,y+glyphH,ink,1);
+        }
+        if(show)UiFitSettingLine((RECT){r.left+pad,y+glyphH+2,r.right-pad,r.bottom-2},label,0xF1EEE7,0);
+    }else if(show){
+        UiFitSettingLine((RECT){r.left+pad,r.top+2,r.right-pad,r.bottom-1},label,
+                         canBuy?0xD4E1E6:0x9BA7B1,0);
+    }
+}
 static void DrawSkillTreeCanvas(const SkillTreeDrawContext* context) {
-    int TH = context->TH;
-    int sel = context->sel;
-    int gTop = context->gTop;
-    int gBot = context->gBot;
-    /* ---------- 图区（可缩放/平移） ---------- */
-    {
-        int nodeW, nodeH; SkillNodeSize(&nodeW,&nodeH);
-        if (nodeW < 24) nodeW = 24;
-        if (nodeH < 18) nodeH = 18;
-        /* ============================================================
-         * 修：**上一条注释说了要让出一个节点高，但代码里没写**
-         * ============================================================
-         * 实测 ui_layout.txt（800x600）：
-         *   "BRE.."(157,500..237,524) × "LIGHT STEP [SILENCE]"(31,492..383,516)
-         *   交叠 67% —— 节点直接压在详情条第一行上。
-         * 现在真的把图区下界抬到详情条之上一个节点高。
-         * ============================================================ */
-        gBot -= nodeH + TH / 2;
-        if (gBot < gTop + nodeH) gBot = gTop + nodeH;
-
-
-
-        /* Only actual prerequisite connections are drawn. */
-        for (int id=0; id<SKILL_COUNT; id++) {
+    int sel=context->sel;
+    RECT area=SkillGraphArea(context->layout,context->TH);
+    RECT boxes[SKILL_COUNT];
+    for(int id=0;id<SKILL_COUNT;++id)boxes[id]=SkillNodeRect(id);
+    for(int id=0;id<SKILL_COUNT;++id) {
         if(!SkillIsPlayerFacing(id))continue;
-            RECT target=SkillNodeRect(id);
-            for (int e=0; e<SkillEdgeCount(id); e++) {
-                int pre=SkillEdgeNeighbor(id,e); RECT source=SkillNodeRect(pre);
-                int x0=(source.left+source.right)/2, y0=(source.top+source.bottom)/2;
-                int x1=(target.left+target.right)/2, y1=(target.top+target.bottom)/2;
-                int dx=x1-x0,dy=y1-y0,steps=abs(dx)>abs(dy)?abs(dx):abs(dy);
-                if(steps<1 || steps>12000) continue;
-                int lit=SkillOwned(pre);
-                int route=(id==sel || pre==sel);
-                for(int step=0;step<=steps;step+=3) {
-                    if(!lit && (step/9)%2)continue;
-                    int x=x0+(int)((float)dx*step/steps),y=y0+(int)((float)dy*step/steps);
-                    if(x>=context->innerL && x+2<context->innerR && y>=gTop && y+2<gBot)
-                        BlendRectWin(x,y,x+2,y+2,route?UI_INFO:(lit?UI_ACCENT:0x005C748Bu),.95f);
-                }
+        RECT target=boxes[id];
+        for(int e=0;e<SkillEdgeCount(id);++e){
+            int pre=SkillEdgeNeighbor(id,e);RECT source=boxes[pre];
+            int x0=(source.left+source.right)/2,y0=(source.top+source.bottom)/2;
+            int dx=(target.left+target.right)/2-x0,dy=(target.top+target.bottom)/2-y0;
+            int steps=abs(dx)>abs(dy)?abs(dx):abs(dy);
+            if(steps<1 || steps>12000)continue;
+            int lit=SkillOwned(pre),route=id==sel || pre==sel;
+            for(int step=0;step<=steps;step+=3) {
+                if(!lit && (step/9)%2)continue;
+                int x=x0+(int)((float)dx*step/steps),y=y0+(int)((float)dy*step/steps);
+                if(x>=area.left && x+2<area.right && y>=area.top && y+2<area.bottom)
+                    BlendRectWin(x,y,x+2,y+2,route?UI_INFO:(lit?UI_ACCENT:0x5C748B),.95f);
             }
         }
-        const int tips[3]={SK_GHOST_FORM,SK_RAIDER_POWER,SK_COUNTER_KILL};
-        for(int group=0;group<3;group++) {
-            RECT r=SkillNodeRect(tips[group]); const char* name=SkillArchetypeName(group,0);
-            int x=(r.left+r.right)/2-DrawTextSmallWidth(name)/2, y=r.top-16;
-            if(x>=context->innerL && x+DrawTextSmallWidth(name)<context->innerR && y>=gTop && y+12<gBot)
-                DrawTextSmallWin(x,y,name,UI_ACCENT);
-        }
-
-        /* 节点 */
-        for (int k = 0; k < SKILL_LIST_COUNT; k++) {
-            int id = kSkillList[k];
-            const SkillDef* d = &skillDefs[id];
-            int owned = (skillRank[id] > 0);
-            int canBuy = SkillNodeBuyable(id);
-            int isSel = (id == sel);
-
-            float wx, wy;
-            SkillWorldPos(id, &wx, &wy);
-            int x0 = SkSX(wx), y0 = SkSY(wy);
-            /* 跨支行横跨四列 */
-            /* v6：去掉「跨支行横跨四列」的特例 ——
-               第 ⑨ 轮把 SKILL_CROSS_ID 改成了 25（= 中心 ORIGIN），
-               于是**中心节点被画成一条横跨四列的大绿条**，盖住整个中间。
-               现在所有节点一律等宽。 */
-            int nw2 = nodeW;
-            int x1 = x0 + nw2, y1 = y0 + nodeH;
-
-            /* 图区裁剪：超出上下界的整个跳过（不裁剪像素，省开销） */
-            if (y0 < gTop || y1 > gBot || x0 < context->innerL || x1 > context->innerR) continue;
-
-            /* ============================================================
-             * v6 第 ㉕ 轮：**这里原来绕过调色盘自己写死了一套颜色**
-             * ============================================================
-             * 上面那个 SkillNodeColors() 改了半天，这一段根本没用它 ——
-             * 未拥有的节点 fill=0x181A1E / border=0x404040，
-             * 画在 0x0a1016 的面板上等于**隐形**。
-             * 实测截图：26 个节点只看得见名字，看不见框。
-             * ============================================================ */
-            unsigned int fill = owned ? 0x00384858u : 0x00222834u;
-            unsigned int bd;
-            if (owned)        bd = PAL_CYAN;
-            else if (canBuy)  bd = (((int)(g_timeSec * 2.0f) & 1)) ? UI_ACCENT : 0x008A7830u;
-            else              bd = 0x008090A0u;      /* 明显可见的灰蓝，不再是 0x404040 */
-
-            if(id>=45){static const unsigned shared[3]={0x006EB9D9u,0x0094B994u,0x00B69ADBu};bd=shared[(id-45)/2];}
-            BlendRectWin(x0, y0, x1, y1, fill, 0.92f);
-            FrameRectWin(x0, y0, x1, y1, bd, 0.95f, isSel ? 3 : 2);
-
-            /* 名字（缩得太小时只画名字） */
-            {
-                char nm[40];
-                /* v6：节点里画短名，详情条才用全长名 */
-                {
-                  snprintf(nm,sizeof(nm),"%s",SkillShortName(id)); }
-                /* ============================================================
-                 * 修：**节点名被截成 3 个字**
-                 * ============================================================
-                 * 节点框约 80px 宽，而文字按窗口缩放（scale≈2）算宽度，
-                 * 一个字符 16px → 只能放 3 个，于是 "QUIET LID" 变 "QUI.."。
-                 * 文件名是玩家唯一能认出这是哪个节点的线索，截成这样没有用。
-                 *
-                 * 改用 1x 小字（每个字符 8px），同样宽度能放 8~10 个字符。
-                 * ============================================================ */
-                unsigned int tc = owned ? 0x0090FFB0u : (canBuy ? UI_ACCENT : 0x00787878u);
-                {
-
-
-                    int sw = TextSmallLiteralWidth(nm);
-                    UiTrimSmallText(nm,nw2-4);
-                    sw = TextSmallLiteralWidth(nm);
-                    DrawTextSmallLiteralWin((x0 + x1) / 2 - sw / 2,
-                                     y0 + nodeH / 2 - 6, nm, tc);
-                }
-            }
-
-            /* 等级点（缩得太小就不画，避免糊成一团） */
-            if (skillView.zoom > 0.55f) {
-                int pw = (int)(TH / 3 * skillView.zoom); if (pw < 4) pw = 4;
-                int n = d->maxRank > 3 ? 3 : d->maxRank;
-                int tw = n * pw + (n - 1) * (pw / 2);
-                int px = (x0 + x1) / 2 - tw / 2;
-                int py = y1 - pw - TH / 3;
-                unsigned int dc = owned ? 0x0060FF90u : kBranchColor[d->branch];
-                for (int m = 0; m < n; m++) {
-                    int sx = px + m * (pw + pw / 2);
-                    if (m < skillRank[id]) BlendRectWin(sx, py, sx + pw, py + pw, dc, 0.95f);
-                    else                   FrameRectWin(sx, py, sx + pw, py + pw, dc, 0.55f, 1);
-                }
-            }
-
-            /* 选中框 */
-            if (isSel) {
-                FrameRectWin(x0 - 3, y0 - 3, x1 + 3, y1 + 3, 0x00000000u, 0.85f, 2);
-                FrameRectWin(x0 - 5, y0 - 5, x1 + 5, y1 + 5, UI_ACCENT, 0.95f, 2);
-            }
-        }
+    }
+    /* Selected card on top in an extremely tight overview; input mirrors it. */
+    for(int k=0;k<=SKILL_LIST_COUNT;++k) {
+        int id=k==SKILL_LIST_COUNT?sel:kSkillList[k];
+        if(k<SKILL_LIST_COUNT && id==sel)continue;
+        RECT r=boxes[id];
+        if(!TreeContains(area,r))continue;
+        SkillCardRank(r,SkillClampRank(id,skillRank[id]),SkillNodeBuyable(id),id==sel,SkillShortName(id));
+    }
+    if(sel!=SK_ORIGIN) {
+        int tip=TreeRouteTip(sel,SKILL_COUNT,SkillRouteParent,SkillArchetype);
+        TreeDrawTerminal(tip,SkillArchetypeName(SkillArchetype(sel),g_lang==LANG_ZH),
+                         area,SKILL_COUNT,boxes,UI_INFO);
     }
 }
 
@@ -467,16 +420,22 @@ static void DrawSkillTreeDetails(const SkillTreeDrawContext* context) {
         int dy = SkillFooterTop(L,TH);
         char b[128];
 
-        sprintf(b, "%.2fx", skillView.zoom);
-        int zoomX=innerR-TextWidthWin(b);
+        int rank=SkillClampRank(sel,skillRank[sel]);
+        const char *branch=SkillArchetypeName(SkillArchetype(sel),g_lang==LANG_ZH);
+        snprintf(b,sizeof b,Tr("PATH: %s   |   RANK %d/%d","分支：%s   |   等级 %d/%d"),
+                 branch,rank,d->maxRank);
+        int lineH=TH*winH/renderH;
+        /* Retuned owners keep the existing notice in the remaining space. */
+        int zoomWidth=TextWidthWin("2.60x")*winW/renderW+UIS(6);
+        RECT tag={innerL,dy-lineH,innerR-zoomWidth,dy};
+        UiFitSettingLine(tag,b,UI_INFO,-1);
         if (SkillOwned(sel) && (sel==SK_DECOY || sel==SK_HUSH_ECHO || sel==SK_ECHO_MAPPING)) {
-            char notice[120];
-            snprintf(notice,sizeof notice,"%s",Tr("Retuned skill · Your rank was kept","技能已重制，已购等级保留"));
-            ClampRowText(notice,zoomX-innerL-UIS(12));
-            DrawTextWin(innerL,dy-TH,notice,UI_GOLD);
+            int used=TextWidthWin(b)*winW/renderW;
+            RECT note={innerL+used+UIS(12),tag.top,tag.right,tag.bottom};
+            UiFitSettingLine(note,Tr("Retuned skill / Your rank was kept","技能已调整，已保留等级"),UI_GOLD,-1);
         }
-        DrawTextWin(zoomX, dy - TH, b, 0x00808080u);
-
+        snprintf(b,sizeof b,"%.2fx",skillView.zoom);
+        UiFitSettingLine((RECT){innerR-zoomWidth,dy-lineH,innerR,dy},b,UI_INK_DIM,1);
         int costNow = SkillCost(sel);
         if(costNow>=0)costNow+=d->coreCost*GOLD_PER_CORE;
         if(SkillSwitchable(sel))costNow=SKILL_SWITCH_COST;
@@ -488,8 +447,7 @@ static void DrawSkillTreeDetails(const SkillTreeDrawContext* context) {
             titleWidth-=costWidth+UIS(16);
             DrawTextWin(innerR-costWidth,dy,price,UI_GOLD);
         }
-        snprintf(b,sizeof b,"%s   [%s]",SkillDisplayName(sel),
-                 SkillArchetypeName(SkillArchetype(sel),g_lang==LANG_ZH));
+        snprintf(b,sizeof b,"%s",SkillDisplayName(sel));
         ClampRowText(b,titleWidth);
         DrawTextWin(innerL,dy,b,UI_INK_TITLE);
         UiDossierText(SkillDisplayDescription(sel),innerL,dy+TH*winH/renderH+UIS(3),innerR-innerL,
@@ -518,22 +476,18 @@ static void DrawSkillTreeDetails(const SkillTreeDrawContext* context) {
     /* 2026-11-08：标题放到最上层 —— chrome 永远在内容之上 */
     DrawTitleWin(Tr("THREE PATHS", "三途技能网"), L.titleY, UI_ACCENT);
 
-    DrawTextCenterWin((L.panel.left + L.panel.right) / 2, L.panel.bottom - TH,
-                      /* ================================================
-                       * 2026-11-08（实机反馈）：**这行越界 72px**
-                       * ------------------------------------------------
-                       * 实测 dump：`R x2 RESET / WHEEL ZOOM ...` 是 x=-72..872，
-                       * 画布只有 800 —— 左右各被裁掉一截。
-                       * 这里按可用宽度自动降级到短版本（信息没删，只是缩写）。
-                       * ================================================ */
-                      (TextWidthWin(Tr("TAB BRANCH / P PREREQUISITE / HOME RESET / WHEEL ZOOM / ENTER BUY",
-                                       "TAB切流派  P看前置  HOME复位  滚轮缩放  回车购买"))
-                       > (L.panel.right - L.panel.left) - UIS(16))
-                      ? Tr("TAB BRANCH / P PREV / HOME RESET / ENTER BUY",
-                           "TAB流派  P前置  HOME复位  回车购买")
-                      : Tr("TAB BRANCH / P PREREQUISITE / HOME RESET / WHEEL ZOOM / ENTER BUY",
-                           "TAB切流派  P看前置  HOME复位  滚轮缩放  回车购买"),
-                      0x00707070u);
+    /* Pin the instructions below the purchase target and above the frame.
+     * Text metrics are in framebuffer pixels, so fit the actual ink rectangle. */
+    {
+        RECT buy;HubPurchaseRect(&buy);
+        int gap=(winH+renderH-1)/renderH;
+        RECT hint={innerL,buy.bottom+gap,innerR,L.panel.bottom-gap};
+        const char *keys=Tr("TAB BRANCH / P PREREQUISITE / HOME RESET / WHEEL ZOOM / ENTER BUY",
+                            "TAB换分支  P看前置  HOME复位  滚轮缩放  回车购买");
+        if(TextSmallLiteralWidth(keys)*winW/renderW>hint.right-hint.left)
+            keys=Tr("TAB PATH / P PREV / HOME RESET / ENTER BUY","TAB分支  P前置  HOME复位  回车购买");
+        UiFitSettingLine(hint,keys,UI_INK_DIM,0);
+    }
 
     /* 2026-11-06：左侧 + / - 缩放按钮 */
     DrawHubZoomButtons();
@@ -622,10 +576,13 @@ void DrawSkillTree(void) {
         for (int k = 0; k < SKILL_LIST_COUNT; k++)
             if (skillRank[kSkillList[k]] > 0) owned++;
         char b[80];
-        sprintf(b, "%d / %d NODES", owned, SKILL_LIST_COUNT);
-        DrawTextWin(innerL, L.curY, b, 0x0060D0FFu);
-        {  sprintf(b, "GOLD %d", bankGold); }
-        DrawTextWin(innerR - TextWidthWin(b), L.curY, b, UI_GOLD);
+        int l,t,r,end;HubBackButtonRect(&l,&t,&r,&end);
+        int rowH=TH*winH/renderH;
+        snprintf(b,sizeof b,Tr("%d / %d NODES","%d / %d 节点"),owned,SKILL_LIST_COUNT);
+        int left=L.curY<end?r+UIS(8):innerL;
+        UiFitSettingLine((RECT){left,L.curY,(innerL+innerR)/2,L.curY+rowH},b,UI_INFO,-1);
+        snprintf(b,sizeof b,Tr("GOLD %d","金币 %d"),bankGold);
+        UiFitSettingLine((RECT){(innerL+innerR)/2,L.curY,innerR,L.curY+rowH},b,UI_GOLD,1);
     }
 
     const SkillTreeDrawContext context = { L, TH, sel, innerL, innerR, gTop, gBot };
@@ -663,16 +620,14 @@ RECT SkillNodeRect(int id) {
 
 int SkillNodeHitTest(int mx, int my) {
     SkillTreeLayout layout; SkillTreeCompute(&layout);
-    int th=TextHeightWin(), w,h; SkillNodeSize(&w,&h);
-    int top=layout.curY+th+th/2, bottom=layout.panel.bottom-th*4-h-th/2;
-    if(bottom<top+h)bottom=top+h;
-    int left=layout.panel.left+layout.padX, right=layout.panel.right-layout.padX;
-    if(mx<left || mx>right || my<top || my>bottom) return -1;
-    for(int id=0;id<SKILL_COUNT;id++) {
+    RECT area=SkillGraphArea(layout,TextHeightWin());
+    if(mx<area.left || mx>=area.right || my<area.top || my>=area.bottom)return -1;
+    /* Reverse actual paint order, including the elevated selected card. */
+    for(int k=SKILL_LIST_COUNT;k>=0;--k) {
+        int id=k==SKILL_LIST_COUNT?hubSelection:kSkillList[k];
         if(!SkillIsPlayerFacing(id))continue;
         RECT r=SkillNodeRect(id);
-        if(r.top<top || r.bottom>bottom || r.left<left || r.right>right) continue;
-        if(mx>=r.left && mx<=r.right && my>=r.top && my<=r.bottom) return id;
+        if(TreeContains(area,r) && mx>=r.left && mx<r.right && my>=r.top && my<r.bottom)return id;
     }
     return -1;
 }
