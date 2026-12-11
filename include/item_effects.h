@@ -9,6 +9,7 @@ extern SmokeCloud smokes[MAX_SMOKE];
 extern GlueZone glues[MAX_GLUE];
 void SpawnSmoke(float x, float y);
 void SpawnGlue(float x, float y);
+int MonsterInGlue(float x,float y);
 int PointInSmoke(float x, float y);
 int SegmentInSmoke(float x0, float y0, float x1, float y1);
 int PlayerInSmoke(void);

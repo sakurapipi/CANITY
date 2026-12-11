@@ -20,13 +20,14 @@ GlueZone  glues[MAX_GLUE];     /* v3.3 粘胶区域 */
 
 
 void SpawnSmoke(float x, float y) {
-    for (int i = 0; i < MAX_SMOKE; i++) {
-        if (smokes[i].active) continue;
-        smokes[i].x = x; smokes[i].y = y;
-        smokes[i].life = SMOKE_LIFE;
-        smokes[i].active = 1;
-        return;
+    int slot=0;
+    for(int i=0;i<MAX_SMOKE;i++){
+        if(!smokes[i].active){slot=i;break;}
+        if(smokes[i].life<smokes[slot].life)slot=i;
     }
+    smokes[slot].x=x;smokes[slot].y=y;
+    smokes[slot].life=SMOKE_LIFE;
+    smokes[slot].active=1;
 }
 
 void SpawnGlue(float x, float y) {

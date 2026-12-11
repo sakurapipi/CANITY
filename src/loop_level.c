@@ -1,10 +1,12 @@
 #include "decoy_runtime.h"
 #include "daily_candidate.h"
 #include "common.h"
+#include "run_stats.h"
 /* Scope legacy map draws to the day/ruleset floor stream on daily runs. */
 #define rand() DailyCandidateMapRandom()
 #include "protocol.h"
 #include "save.h"
+#include "loop_private.h"
 #include "evolution_art.h"
 #include "monster_evolution.h"
 #include "threat_tier.h"
@@ -652,7 +654,11 @@ static int ConfigureFloorResources(void) {
     hideSpotCount = 0;
     hiddenIn = -1;
     hideSpotNear = -1;
-    for (int i = 0; i < HIDESPOT_MAX; i++) hideSpots[i].active = 0;
+    for (int i = 0; i < HIDESPOT_MAX; i++) hideSpots[i]=(HideSpot){0};
+    floorSpotted=0;
+    floorTookDamage=0;
+    memset(smokes,0,sizeof smokes);
+    memset(glues,0,sizeof glues);
 
     if (lockActive) CloseLockOverlay();   /* v3.0：换层时别把锁盘带进新关 */
     for (int i = 0; i < MAX_CONTAINERS; i++) {
@@ -701,6 +707,9 @@ static int ConfigureFloorResources(void) {
      *
      * 这里在事件表之后叠一层，顺序：基础 → 层词条 → 事件 → 战役 → 每日
      * ================================================================ */
+    if(levelMod>=0 && levelMod<MOD_COUNT && !(modsSeenMask&(1u<<levelMod))){
+        modsSeenMask|=1u<<levelMod;modsSeenCount++;
+    }
     if (dailyMode) {
         modSpeedMul   *= DailyMonsterSpeedMul();
         modBatteryMul *= DailyBatteryDrainMul();
@@ -734,7 +743,8 @@ static int ConfigureFloorResources(void) {
         }
     } else if (isEndlessRun) {
         fusesNeeded = 2 + currentLevel / 3;   /* 见下方与箱子数联动的夹取 */
-        if (fusesNeeded > MAX_CONTAINERS) fusesNeeded = MAX_CONTAINERS; /* 新增限制 */
+        if(fusesNeeded>MAX_CONTAINERS-5)fusesNeeded=MAX_CONTAINERS-5;
+        if(RunFuseLess() && fusesNeeded>2)fusesNeeded--;
     } else {
         /* v3.0 平衡：**不再封顶 4** ——
            原来第 6 层之后恒定 4 根，18 层零变化，玩家感觉不到难度推进。
@@ -777,7 +787,8 @@ static int ConfigureFloorResources(void) {
      *   24x24 时代 +2 够用；现在按面积比给 +4（并夹到 MAX_CONTAINERS）。
      * ================================================================ */
     if (baseContainers < fusesNeeded + 4) baseContainers = fusesNeeded + 4;
-    if (baseContainers > MAX_CONTAINERS) baseContainers = MAX_CONTAINERS;
+    int baseLimit=isEndlessRun?MAX_CONTAINERS-1:MAX_CONTAINERS;
+    if(baseContainers>baseLimit)baseContainers=baseLimit;
     if (baseContainers < 5) baseContainers = 5;
 
     int contCap = (int)(ContainerTargetCount(levelMod, baseContainers) * DailyCrateCountMul() + 0.5f);
@@ -1111,22 +1122,6 @@ static void DistributeFloorLoot(void) {
             }
         }
 
-    /* ==================================================================
-     * 2026-11-06（v2.4-rc P-6）：**战役第 3/5 关的出口在这里才算**
-     * ------------------------------------------------------------------
-     * 旧版本在生成早期就读 breaker.x/y 求"离配电箱最远的格"，
-     * 但配电箱要到本段之后才真正放置 —— 读到的是**上一层**的位置；
-     * 之后还有一处无条件覆盖，于是这个设计从来没有生效过。
-     *
-     * 现在挪到配电箱定稿之后：breaker.x/y 是本层真实位置，
-     * "通电之后出口在图纸另一头"这个语义才成立。
-     * ================================================================ */
-    {
-        if (CampaignExitDistNow() > 1.01f && breaker.active) {
-            FindFarthestFromCell((int)breaker.x, (int)breaker.y, &exitX, &exitY);
-        }
-    }
-
 
 }
 
@@ -1206,7 +1201,7 @@ static void PlaceFloorBreaker(const LevelBuildWorkspace* work) {
     for (int t = 0; work->emptyCount>0 && t < 256; t++) {
         int idx = rand() % work->emptyCount;
         float bx = work->cells[idx][0] + 0.5f, by = work->cells[idx][1] + 0.5f;
-        float dFromSpawn = Dist2(bx, by, 1.5f, 1.5f);
+        float dFromSpawn = Dist2(bx, by, posX, posY);
         if (dFromSpawn < 225.0f) continue;  /* 离出生点至少 15 格 (15^2=225) */
         if (!SpotClear(bx, by, 1.6f, 2, -1)) continue;
         breaker.x = bx;
@@ -1221,7 +1216,7 @@ static void PlaceFloorBreaker(const LevelBuildWorkspace* work) {
             for (int x = 1; x < MAP_WIDTH - 1; x++) {
                 if (worldMap[y][x]) continue;
                 float bx = x + 0.5f, by = y + 0.5f;
-                float dFromSpawn = Dist2(bx, by, 1.5f, 1.5f);
+                float dFromSpawn = Dist2(bx, by, posX, posY);
                 if (dFromSpawn < 225.0f) continue;
                 if (!SpotClear(bx, by, 1.2f, 2, -1)) continue;  /* 放宽到 1.2f */
                 if (dFromSpawn > bestD2) {
@@ -1296,6 +1291,7 @@ static void RevealCartography(void) {
 void GenerateLevel(void) {
     static LevelBuildWorkspace work;
     if (protocolRun.story) currentLevel=protocolRun.story;
+    LoopResetHuntAchievements();
     int rebuild=s_collapseGen;
     DailyCandidateSeedFloor(currentLevel,rebuild);
     BalanceGhostReset();
@@ -1343,6 +1339,8 @@ void GenerateLevel(void) {
     SpawnFloorPopulation();
     if(isEndlessRun && currentLevel>10){float pressure=fminf(.65f,(currentLevel-10)*.025f);modSanityMul*=1+pressure;modBatteryMul*=1+pressure*.6f;modNoiseMul*=1+pressure*.4f;}
     PlaceFloorBreaker(&work);
+    if(CampaignExitDistNow()>1.01f && breaker.active)
+        FindFarthestFromCell((int)breaker.x,(int)breaker.y,&exitX,&exitY);
     RoomThemePlaceVault();
     EventPlaceFloor();
     EventActivateFloor();

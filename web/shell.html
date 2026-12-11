@@ -151,6 +151,10 @@
   /* Touch hit layers are explicit: navigation zones cannot cover action buttons. */
   #touch { pointer-events: none; }
   #movezone, #look { z-index: 0; }
+  body.touchmenu #touch,body.calibrating #touch{display:none}
+  body.trainingTouch #btns2{top:auto;bottom:calc(8px + env(safe-area-inset-bottom));left:8px;right:auto}
+  body.treeTouch #menuNav{left:10px;bottom:10px;transform:none;display:grid;grid-template-columns:repeat(2,40px)}
+  #accessibleMenu{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   #stick { z-index: 1; }
   #btns, #btns2 { z-index: 4; }
   #rhythmTouch { z-index: 20; }
@@ -162,7 +166,7 @@
   }
 
   #menuNav {display:none;position:fixed;bottom:calc(6px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);z-index:19;gap:4px}
-  body.touchmenu #menuNav {display:flex}
+  body.touchControls.touchmenu #menuNav {display:flex}
   #menuNav button,#screenTools button {background:#101d2deb;color:#e6f4ff;border:1px solid #7bacc8;border-radius:5px;min-width:40px;min-height:40px;font-size:17px;touch-action:none}
   #screenTools {pointer-events:auto;position:fixed;top:calc(3px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:100}
   #screenTools button {min-height:28px;font-size:12px;padding:3px 12px;opacity:.75}
@@ -174,8 +178,14 @@
 #entry{z-index:112}#saveSlotChoice{max-width:90px;background:#122334;color:white;min-height:30px}
 #saveFeedback{position:fixed;bottom:calc(70px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);z-index:113;max-width:80vw;background:#101824;color:#ffe18a;border:1px solid #a78943;border-radius:5px;padding:8px 12px;pointer-events:none;text-align:center}
 #saveFeedback:empty{opacity:0}
-@media(pointer:coarse){#saveToggle{display:block}#entry.saveopen{display:flex;left:5px;right:auto;bottom:55px;gap:4px;background:#091320;flex-wrap:wrap;max-width:90vw}}
+#touchSearch{display:none;position:fixed;right:12px;bottom:52px;z-index:25;background:#142334;color:white;border:1px solid #72accc;padding:8px;max-width:35vw}
+body.touchControls.helpSearch #touchSearch{display:block}
+#achCategories{display:none;position:fixed;left:12px;bottom:52px;z-index:25;gap:4px}
+body.touchControls.achievements #achCategories{display:flex}
+@media(pointer:coarse){#saveToggle{display:block}#entry.saveopen{display:flex;left:5px;right:auto;top:38px;bottom:auto;gap:4px;background:#091320;flex-wrap:wrap;max-width:90vw}}
 body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{display:flex}
+body:not(.saveMenu) #saveToggle,body:not(.saveMenu) #entry.saveopen{display:none}
+body.touchmenu #entry:not(.saveopen){bottom:53px}
 </style>
 </head>
 <body>
@@ -196,9 +206,9 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
   <div id="btns">
     <button data-act="INTERACT">交互</button>
     <button data-act="SWING">蓄力/挥击</button>
-    <button data-act="DODGE">挣脱/闪避</button>
+    <button data-act="DODGE">挣脱/闪避</button><button id="lockerRhythm" data-vk="32" style="display:none">节律校准</button>
     <button data-act="MENU_CONFIRM">确认</button>
-    <button data-act="THROW">投掷</button>
+    <button data-act="THROW">投掷</button><button data-act="CANCEL_CHARGE">取消投掷</button>
   </div>
 
   <div id="btns2">
@@ -206,7 +216,7 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
     <button data-act="FLASHLIGHT">手电</button>
     <button data-act="CRANK">摇电</button>
     <button data-act="PAUSE">菜单</button>
-    <button id="roomGuideToggle" data-vk="88" style="display:none">房间引导</button><button data-vk="74">背包</button><button data-vk="84">补给</button><button data-vk="81">相位</button><button data-act="ABILITY">角色能力</button><button data-act="SPRINT">冲刺</button>
+    <button id="roomGuideToggle" data-vk="88" style="display:none">房间引导</button><button data-vk="74">背包</button><button data-vk="84">补给</button><button data-act="PHASE_TELE">相位</button><button data-act="ABILITY">角色能力</button><button data-act="ULTIMATE">终极技能</button><button data-vk="67">激活诱饵</button><button data-act="SPRINT">冲刺</button><button id="practiceShortcut" data-vk="66" style="display:none">自由练习</button>
   </div>
 </div>
 
@@ -221,7 +231,7 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
 <button id="saveToggle" type="button">存档</button>
 <div id="entry">
 <select id="saveSlotChoice" aria-label="存档槽"><option value="-1">当前槽</option><option value="0">槽0</option><option value="1">槽1</option><option value="2">槽2</option></select>
-  <a class="primary" href="https://github.com/sakurapipi/CANITY/releases/latest">下载完整版 (Windows)</a>
+  <a class="primary" href="https://github.com/sakurapipi/CANITY/releases/latest" target="_blank" rel="noopener noreferrer">下载完整版 (Windows)</a>
   <a href="javascript:void(0)" id="savExport">导出存档</a>
   <a href="javascript:void(0)" id="savImport">导入存档</a>
   <input type="file" id="savFile" accept=".sav,application/octet-stream"
@@ -231,6 +241,9 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
 <div id="saveFeedback" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="screenTools"><button id="fullscreenBtn" type="button">全屏 / 窗口</button><button id="mapClose" data-act="MAP" type="button" style="display:none">收起地图</button></div>
 <div id="treeZoom" aria-label="技能树缩放"><button data-tree-zoom="1">+</button><button data-tree-zoom="-1">−</button></div>
+<input id="touchSearch" type="search" maxlength="38" placeholder="搜索技能 / Search skills" aria-label="搜索技能 / Search skills">
+<div id="achCategories" aria-label="成就分类 / Achievement categories"><button data-ach-step="-1" type="button">上一类</button><button data-ach-step="1" type="button">下一类</button></div>
+<div id="accessibleMenu" role="status" aria-live="polite"></div>
 <div id="menuNav" aria-label="菜单导航">
 <button data-menu-key="27">返回</button><button data-menu-key="37">←</button><button data-menu-key="38">↑</button><button data-menu-key="40">↓</button><button data-menu-key="39">→</button><button data-menu-key="13">确认</button>
 </div>
@@ -262,6 +275,24 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
   // 导入的是坏档时，游戏自己的"坏档不覆盖"逻辑会回退 .bak。
   // ==================================================================
   (function () {
+    var sessionSaves=Object.create(null);
+    try {
+      for(var slot=0;slot<3;slot++){
+        var key='canity:canity'+slot+'.sav';
+        sessionSaves[key]=localStorage.getItem(key);
+      }
+    }catch(ignored){}
+    Module._saveMayWrite=function(key){
+      if(Module._saveImportPending)return false;
+      var match=/^(canity:canity[0-2]\.sav)(?:$|\.)/.exec(key);
+      if(!match)return true;
+      if(localStorage.getItem(match[1])===sessionSaves[match[1]])return true;
+      showExportFeedback('其他页面已更新此存档，请重新载入 / Save changed in another tab. Reload before saving.');
+      return false;
+    };
+    Module._saveDidWrite=function(key){
+      if(Object.prototype.hasOwnProperty.call(sessionSaves,key))sessionSaves[key]=localStorage.getItem(key);
+    };
     function saveKeys(){
       var select=document.getElementById('saveSlotChoice'),chosen=select?Number(select.value):-1;
       var slot=chosen>=0?chosen:(Module._CanityWebSaveSlot?Module._CanityWebSaveSlot():0);
@@ -324,6 +355,7 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
         }
         localStorage.setItem(KEY, bytesToB64(arr));
         localStorage.setItem(TS, String(Date.now()));
+        Module._saveDidWrite(KEY);
         return had ? 1 : 0;
       } catch (e) {
         return -2;
@@ -339,11 +371,6 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
     var iBtn = document.getElementById('savImport');
     var file = document.getElementById('savFile');
 
-    function toast(msg) {
-      var el = document.getElementById('status');
-      if (el) { el.textContent = msg; el.style.color = '#e8c040'; }
-    }
-
     var exportFeedbackTimer;
     function showExportFeedback(msg) {
       var el = document.getElementById('saveFeedback');
@@ -354,7 +381,9 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
     }
 
     if (eBtn) eBtn.addEventListener('click', function () {
-      var b = exportBytes();
+      var b;
+      try { b=exportBytes(); }
+      catch(error){showExportFeedback('无法读取浏览器存档 / Browser storage unavailable');return;}
       if (!b) { showExportFeedback('还没有存档可导出'); return; }
       var blob = new Blob([b], { type: 'application/octet-stream' });
       var a = document.createElement('a');
@@ -362,7 +391,8 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
       a.download = 'canity'+saveKeys().slot+'.sav';
       document.body.appendChild(a);
       a.click();
-      setTimeout(function () { document.body.removeChild(a); }, 200);
+      var url=a.href;
+      setTimeout(function () { a.remove(); URL.revokeObjectURL(url); }, 1000);
       showExportFeedback('已导出当前选择的存档');
     });
 
@@ -370,18 +400,21 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
       iBtn.addEventListener('click', function () { file.click(); });
       file.addEventListener('change', function () {
         var f = file.files && file.files[0];
+        file.value='';
         if (!f) return;
         var rd = new FileReader();
         rd.onload = function () {
           var arr = new Uint8Array(rd.result);
           var r = importBytes(arr);
-          if (r === -1) { toast('存档无效 / Invalid save'); return; }
-          if (r === -3) { toast('存档已保护 / Save is protected'); return; }
-          if (r === -4) { toast('请等游戏加载完成 / Wait for the game to load'); return; }
-          if (r === -2) { toast('浏览器拒绝写入（存储已满或隐私模式）'); return; }
-          toast('存档已导入，正在重新载入…');
-          setTimeout(function () { location.reload(); }, 600);
+          if (r === -1) { showExportFeedback('存档无效 / Invalid save'); return; }
+          if (r === -3) { showExportFeedback('存档已保护 / Save is protected'); return; }
+          if (r === -4) { showExportFeedback('请等游戏加载完成 / Wait for the game to load'); return; }
+          if (r === -2) { showExportFeedback('浏览器拒绝写入 / Browser storage write failed'); return; }
+          Module._saveImportPending=true;
+          if(Module._CanityWebVisibility)Module._CanityWebVisibility(1);
+          location.reload();
         };
+        rd.onerror=function(){showExportFeedback('无法读取文件 / Cannot read the selected file');};
         rd.readAsArrayBuffer(f);
       });
     }
@@ -395,9 +428,6 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
   // 所以：手机竖屏时盖一层提示，点一下尝试全屏 + 锁定横屏。
   // ==================================================================
   (function () {
-    var forced = (location.search || '').indexOf('touch=1') >= 0;
-    var isTouch = forced || Module._usingTouch;
-    if (!isTouch) return;
     var box = document.getElementById('rotate');
     var btn = document.getElementById('rotBtn');
     if (!box) return;
@@ -406,9 +436,12 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
       return window.innerHeight > window.innerWidth * 1.02;
     }
     function update() {
-      if (portrait()) box.classList.add('on');
-      else box.classList.remove('on');
+      var show=Module._usingTouch && portrait();
+      var wasShown=box.classList.contains('on');
+      box.classList.toggle('on',show);
+      if(show && !wasShown && Module._CanityWebVisibility)Module._CanityWebVisibility(1);
     }
+    Module._updateRotate=update;
     update();
     window.addEventListener('resize', update, false);
     window.addEventListener('orientationchange', function () {
@@ -664,7 +697,7 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
         if(e)e.preventDefault();if(heldVk<0)return;
         var vk=heldVk;heldVk=-1;
         key(vk,0);
-        if(b.getAttribute('data-act')==='SWING' || b.getAttribute('data-act')==='DODGE'){
+        if(b.getAttribute('data-act')==='THROW' || b.getAttribute('data-act')==='CANCEL_CHARGE' || b.getAttribute('data-act')==='SWING' || b.getAttribute('data-act')==='DODGE'){
           clearTimeout(Module['_kt'+vk]);Module._held[vk]=0;Module._keys[vk]=0;
         }
       }
@@ -750,7 +783,7 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
       if(Module._keys)Module._keys.fill(0);
       if(Module._keyPulses)Module._keyPulses.fill(0);
       Module._mouseDX=0;Module._mouseDY=0;Module._touchLook=false;
-      Module._menuQueue.length=0;active=null;
+      Module._menuQueue.length=0;active=null;Module._pointerRouting=false;
       if(Module._CanityWebPointer)Module._CanityWebPointer(3,0,0);
       if(Module._resetTouchInput)Module._resetTouchInput(hard===true);
     }
@@ -769,15 +802,19 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
     });
     // Shared C pointer state delays purchases until release, so dragging never buys.
     function point(e){return Module._toRender?Module._toRender(e):null;}
-    function route(phase,e){var p=point(e);if(p && Module._CanityWebPointer)Module._CanityWebPointer(phase,p.x|0,p.y|0);}
+    function route(phase,e){
+      var p=point(e);
+      if(p && Module._CanityWebPointer)Module._CanityWebPointer(phase,p.x|0,p.y|0);
+      else if(phase===2 && Module._CanityWebPointer)Module._CanityWebPointer(3,0,0);
+    }
     cv.addEventListener('pointerdown',function(e){
-      if(e.pointerType==='mouse' || !interactive() || active!==null)return;
-      e.preventDefault();active=e.pointerId;route(0,e);
+      if(!interactive() || active!==null || e.button!==0)return;
+      e.preventDefault();active=e.pointerId;Module._pointerRouting=true;route(0,e);
       try{cv.setPointerCapture(e.pointerId);}catch(ignored){}
     },{passive:false});
     cv.addEventListener('pointermove',function(e){if(e.pointerId===active){e.preventDefault();route(1,e);}},{passive:false});
-    cv.addEventListener('pointerup',function(e){if(e.pointerId===active){e.preventDefault();route(2,e);active=null;}},{passive:false});
-    cv.addEventListener('pointercancel',function(e){if(e.pointerId===active){active=null;if(Module._CanityWebPointer)Module._CanityWebPointer(3,0,0);}});
+    cv.addEventListener('pointerup',function(e){if(e.pointerId===active){e.preventDefault();route(2,e);active=null;Module._pointerRouting=false;}},{passive:false});
+    cv.addEventListener('pointercancel',function(e){if(e.pointerId===active){active=null;Module._pointerRouting=false;if(Module._CanityWebPointer)Module._CanityWebPointer(3,0,0);}});
     if(!window.PointerEvent){
       cv.addEventListener('touchstart',function(e){if(!interactive() || active!==null || !e.changedTouches.length)return;e.preventDefault();active=e.changedTouches[0].identifier;route(0,e.changedTouches[0]);},{passive:false});
       cv.addEventListener('touchmove',function(e){if(active===null)return;for(var i=0;i<e.touches.length;i++)if(e.touches[i].identifier===active){e.preventDefault();route(1,e.touches[i]);}},{passive:false});
@@ -799,29 +836,42 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
     window.addEventListener('pointerdown',function(e){
       if(e.pointerType!=='mouse' && e.pointerType!=='touch')return;
       var touch=e.pointerType==='touch';
-      if(Module._usingTouch!==touch){clearInput(true);Module._usingTouch=touch;document.getElementById('touch').classList.toggle('on',touch);document.body.classList.toggle('touchControls',touch);}
+      if(Module._usingTouch!==touch){clearInput(true);Module._usingTouch=touch;document.getElementById('touch').classList.toggle('on',touch);document.body.classList.toggle('touchControls',touch);if(Module._updateRotate)Module._updateRotate();}
     },true);
     var fullscreen=document.getElementById('fullscreenBtn');
     function fullElement(){return document.fullscreenElement || document.webkitFullscreenElement || document.webkitCurrentFullScreenElement;}
-    function fullLabel(){fullscreen.textContent=fullElement()?'退出全屏':'进入全屏';}
+    var fullscreenError=false;
+    function fullLabel(){
+      var zh=!Module._CanityWebLanguage || Module._CanityWebLanguage();
+      var on=!!fullElement();
+      fullscreen.textContent=fullscreenError?(zh?'全屏不可用':'Fullscreen unavailable'):
+        on?(zh?'退出全屏':'Exit fullscreen'):(zh?'进入全屏':'Enter fullscreen');
+      fullscreen.setAttribute('aria-pressed',String(on));
+      if(Module._CanityWebFullscreenState)Module._CanityWebFullscreenState(on?1:0);
+    }
+    Module._refreshFullscreenLabel=fullLabel;
     fullLabel();
     function done(){
       clearInput();fullLabel();if(Module._measure)Module._measure();
       // In a live run, clicking fullscreen must not strand controls on its button.
       if(document.activeElement===fullscreen && Module._CanityUiFlags && (Module._CanityUiFlags()&1))cv.focus();
     }
-    fullscreen.addEventListener('click',function(){
+    Module._setFullscreen=function(want){
+      fullscreenError=false;
+      if(want===!!fullElement()){done();return;}
       var doc=document,host=document.documentElement;
       try {
         var action=fullElement()?(doc.exitFullscreen || doc.webkitExitFullscreen):(host.requestFullscreen || host.webkitRequestFullscreen);
         var receiver=fullElement()?doc:host;
-        if(!action){fullscreen.textContent='请用浏览器全屏';return;}
+        if(!action){fullscreenError=true;done();return;}
         var result=action.call(receiver);
-        if(result && result.then)result.then(done,function(){fullscreen.textContent='不支持全屏，可窗口游玩';done();});else done();
-      }catch(ignored){fullscreen.textContent='窗口模式';done();}
-    });
+        if(result && result.then)result.then(done,function(){fullscreenError=true;done();});else done();
+      }catch(ignored){fullscreenError=true;done();}
+    };
+    fullscreen.addEventListener('click',function(){Module._setFullscreen(!fullElement());});
     document.addEventListener('keydown',function(e){if(e.key==='Escape' && fullElement()){try{var f=document.exitFullscreen || document.webkitExitFullscreen;var p=f && f.call(document);if(p && p.catch)p.catch(function(){});}catch(ignored){} }});
     document.addEventListener('fullscreenchange',done);document.addEventListener('webkitfullscreenchange',done);
+    document.addEventListener('fullscreenerror',function(){fullscreenError=true;done();});
     document.querySelectorAll('[data-tree-zoom]').forEach(function(b){b.addEventListener(window.PointerEvent?'pointerdown':'touchstart',function(e){e.preventDefault();e.stopPropagation();if(Module._CanityWebZoom)Module._CanityWebZoom(Number(b.getAttribute('data-tree-zoom')));});});
     var previous=-1;
     setInterval(function(){
@@ -858,18 +908,67 @@ body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{
 {{{ SCRIPT }}}
 <script>
 (function(){
-  var coarse=!!Module._usingTouch;
+  var search=document.getElementById('touchSearch');
+  var previousLanguage=-1, lastMenu='';
+  var english={
+    '交互':'Interact','蓄力/挥击':'Wrench','挣脱/闪避':'Dodge','节律校准':'Rhythm',
+    '确认':'Confirm','投掷':'Throw','取消投掷':'Cancel throw','地图':'Map','手电':'Light',
+    '摇电':'Crank','菜单':'Pause','房间引导':'Room guide','背包':'Inventory','补给':'Supplies',
+    '相位':'Phase','角色能力':'Ability','终极技能':'Ultimate','激活诱饵':'Arm decoy',
+    '冲刺':'Sprint','自由练习':'Practice arena','退出':'Exit','返回':'Back','收起地图':'Close map',
+    '存档':'Saves','导出存档':'Export save','导入存档':'Import save',
+    '下载完整版 (Windows)':'Download for Windows','上一类':'Previous category','下一类':'Next category'
+  };
+  var controls=Array.from(document.querySelectorAll('button,#entry a')).map(function(el){return [el,el.textContent.trim()];});
+  var mapClose=document.getElementById('mapClose');
+  mapClose.addEventListener('click',function(e){
+    if(e.detail===0 && Module._CanityWebMapClose)Module._CanityWebMapClose();
+  });
+  function searchChanged(){
+    if(Module._CanityWebHelpClear)Module._CanityWebHelpClear();
+    if(Module._HelpBookText)for(var ch of search.value)Module._HelpBookText(ch.codePointAt(0));
+  }
+  search.addEventListener('input',function(event){if(!event.isComposing)searchChanged();});
+  search.addEventListener('compositionend',searchChanged);
+  ['keydown','keyup','compositionend'].forEach(function(type){
+    search.addEventListener(type,function(event){event.stopPropagation();});
+  });
+  document.querySelectorAll('[data-ach-step]').forEach(function(button){
+    button.addEventListener('click',function(){
+      if(Module._CanityWebAchievementCategory)Module._CanityWebAchievementCategory(Number(button.dataset.achStep));
+    });
+  });
   // Install on hybrid devices too; the overlay is enabled by the actual pointer type.
   document.querySelectorAll('[data-vk]').forEach(function(button){
     var code=Number(button.dataset.vk);
-    function send(down){if(Module._key)Module._key(code,down);else if(Module._keys)Module._keys[code]=down?1:0;}
+    function send(down){if(down && button.closest('#rhythmTouch') && !(Module._CanityUiFlags && Module._CanityUiFlags()&2))return;if(Module._key)Module._key(code,down);else if(Module._keys)Module._keys[code]=down?1:0;}
     button.addEventListener('pointerdown',function(e){e.preventDefault();button.setPointerCapture(e.pointerId);send(1);});
     ['pointerup','pointercancel','lostpointercapture'].forEach(function(type){button.addEventListener(type,function(e){e.preventDefault();send(0);});});
   });
   setInterval(function(){
     if(!Module._CanityUiFlags)return;
     var flags=Module._CanityUiFlags();document.body.classList.toggle('calibrating',!!(flags&2));document.body.classList.toggle('touchmenu',!(flags&1) && !(flags&2));
-    var wrench=document.querySelector('[data-act="SWING"]');if(wrench && Module._CanityWebInputState){var charge=Module._CanityWebInputState(1);wrench.textContent=charge>0?'预备 '+Math.min(100,Math.floor(charge/10))+'%':'蓄力/挥击';}
+    document.body.classList.toggle('saveMenu',!!(flags&32));
+    document.body.classList.toggle('trainingTouch',!!(flags&256));
+    document.body.classList.toggle('treeTouch',!!(flags&8));
+    document.getElementById('practiceShortcut').style.display=flags&256?'inline-block':'none';
+    document.body.classList.toggle('helpSearch',!!(flags&64));
+    document.body.classList.toggle('achievements',!!(flags&128));
+    if(!(flags&64))search.value='';
+    document.getElementById('lockerRhythm').style.display=(flags&7)===5?'inline-block':'none';
+    if(!(flags&32))document.getElementById('entry').classList.remove('saveopen');
+    var zh=!Module._CanityWebLanguage || Module._CanityWebLanguage();
+    if(zh!==previousLanguage){
+      previousLanguage=zh;document.documentElement.lang=zh?'zh':'en';
+      controls.forEach(function(pair){if(english[pair[1]])pair[0].textContent=zh?pair[1]:english[pair[1]];});
+      if(Module._refreshFullscreenLabel)Module._refreshFullscreenLabel();
+    }
+    var wrench=document.querySelector('[data-act="SWING"]');
+    if(wrench && Module._CanityWebInputState){
+      var charge=Module._CanityWebInputState(1);
+      wrench.textContent=charge>0?(zh?'预备 ':'Charge ')+Math.min(100,Math.floor(charge/10))+'%':zh?'蓄力/挥击':'Wrench';
+    }
+    if(Module._CanityWebAnnounceMenu)Module._CanityWebAnnounceMenu();
     if(Module._CanityUiAccent)document.documentElement.style.setProperty('--canity-accent','#'+(Module._CanityUiAccent()>>>0).toString(16).padStart(6,'0'));
     var shop=document.querySelector('[data-vk="84"]');if(shop){shop.disabled=!(flags&4);shop.style.opacity=flags&4?'1':'.3';}
   },200);

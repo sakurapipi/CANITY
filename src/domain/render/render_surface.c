@@ -200,7 +200,9 @@ void InitPixels(void) {
        原来 90 万，1080p 全屏实测「渲染 29ms + 呈现 11ms」只有 25fps，
        这就是全屏卡顿的根因。28 万（约 640x360）实测 14ms，60fps 稳。 */
     {
-        const long budget = pixelBudget;
+        const long budget=pixelBudget*(long)renderScales[renderScaleIndex]*
+            (long)renderScales[renderScaleIndex]/10000;
+
         long area = (long)renderW * (long)renderH;
         if (area > budget) {
             float f = sqrtf((float)budget / (float)area);

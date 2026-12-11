@@ -9,6 +9,7 @@
  * 公共绘制原语与帧合成；技能树、通知、HUD、页面分别由 domain/ui 拥有。
  */
 #include "common.h"
+#include "tactical_tools.h"
 #include "monster_rules.h"
 #include "hush.h"
 #include "room_theme.h"
@@ -491,7 +492,10 @@ MenuGeo GetPopupGeo(void) {
         g.rowH = contentH;
         return g;
     }
-    return MakeGeo(it->name, it->count, UIS(42), UIS(26), UIS(460), UIS(34), -1);
+    MenuGeo g=MakeGeo(it->name,it->count,UIS(42),UIS(26),UIS(460),UIS(34),-1);
+    if(popupSelection>=g.maxVisibleRows && g.maxVisibleRows>0)
+        g.scrollOffset=popupSelection-g.maxVisibleRows+1;
+    return g;
 }
 
 /* 滑块轨道（窗口坐标） */
@@ -959,7 +963,9 @@ static void DrawRebindOverlay(void) {
     int pad = UIS(26), titlePx = UIS(34);
     int panelW = UIS(520);
     if (panelW > winW - 80) panelW = winW - 80;
-    int textW = TextWidthWin(actionNames[rebindingAct]);
+    const char* action=rebindingAct==ACT_MAP?Tr("TOGGLE MAP","切换地图"):
+                       rebindingAct==ACT_PHASE_TELE?Tr("PHASE TELEPORT","相位传送"):Transl(actionNames[rebindingAct]);
+    int textW=TextWidthWin(action);
     if (panelW < textW + UIS(60)) panelW = textW + UIS(60);
     int panelH = pad * 2 + titlePx + UIS(24) + TextHeightWin() * 3 + UIS(24);
 
@@ -971,7 +977,7 @@ static void DrawRebindOverlay(void) {
     BlendRectWin(left, top, right, bottom, 0x0004080c, 1.0f);
     FrameRectWin(left, top, right, bottom, UI_EDGE, 0.95f, UIS(2));
     DrawTitleWin(Transl("REBIND"), top + pad, 0x00E65A5Au);
-    DrawTextCenterWin(winW / 2, top + pad + titlePx + UIS(24), Transl(actionNames[rebindingAct]), UI_ACCENT);
+    DrawTextCenterWin(winW / 2, top + pad + titlePx + UIS(24), action, UI_ACCENT);
     if (rebindConflict >= 0 && rebindConflict < ACT_COUNT) {
         /* 冲突确认：告诉玩家会顶掉哪个动作的绑定，再按一次才生效 */
         char cbuf[96];
@@ -980,7 +986,10 @@ static void DrawRebindOverlay(void) {
         DrawTextCenterWin(winW / 2, bottom - pad - TextHeightWin(), Tr("PRESS AGAIN TO REPLACE", "再按一次替换"), 0x008C8C8Cu);
     } else {
         DrawTextCenterWin(winW / 2, bottom - pad - TextHeightWin() * 2, Tr("PRESS ANY KEY", "按任意键"), 0x008C8C8Cu);
-        DrawTextCenterWin(winW / 2, bottom - pad - TextHeightWin(), Tr("ESC TO CANCEL", "ESC 取消"), 0x006E6E6Eu);
+        const char *cancel=Tr("ESC TO CANCEL","ESC 取消");
+        if(rebindingAct==ACT_MENU_CANCEL || rebindingAct==ACT_PAUSE)
+            cancel=Tr("ESC TO BIND  /  BACKSPACE TO CANCEL","ESC 用作绑定 / 退格键取消");
+        DrawTextCenterWin(winW / 2, bottom - pad - TextHeightWin(), cancel, 0x006E6E6Eu);
     }
 }
 
@@ -990,16 +999,23 @@ static void DrawRebindOverlay(void) {
    鼠标键也能绑（WM_L/R/MBUTTONDOWN 走这里）。 */
 int RebindConsumeKey(int vk) {
     if (rebindingAct < 0 || rebindingAct >= ACT_COUNT) return 0;
-    if (vk == VK_ESCAPE) {
+    if (vk==VK_BACK || (vk==VK_ESCAPE && rebindingAct!=ACT_PAUSE && rebindingAct!=ACT_MENU_CANCEL)) {
         rebindingAct = -1;
         rebindConflict = -1;
         uiDirty = 1;
         return 1;
     }
+    if(!strcmp(VkName(vk),"?")){
+        UiShowActionError(Tr("This key cannot be bound.","此按键无法绑定。"));
+        return 1;
+    }
     /* 冲突检测：这个键已经绑在别的动作上了吗？ */
     int conflict = -1;
     for (int a = 0; a < ACT_COUNT; a++) {
-        if (a != rebindingAct && g_bindings[a] == vk) { conflict = a; break; }
+        int sharedEscape=vk==VK_ESCAPE &&
+            ((a==ACT_PAUSE && rebindingAct==ACT_MENU_CANCEL) ||
+             (a==ACT_MENU_CANCEL && rebindingAct==ACT_PAUSE));
+        if (!sharedEscape && a != rebindingAct && g_bindings[a] == vk) { conflict = a; break; }
     }
     if (conflict >= 0 && rebindConflict != conflict) {
         /* 第一次按：只确认，不抢键。同一个键再按一次才执行替换。 */
@@ -1011,6 +1027,10 @@ int RebindConsumeKey(int vk) {
     if (conflict >= 0) g_bindings[conflict] = 0;
     rebindConflict = -1;
     g_bindings[rebindingAct] = vk;
+    for(int slot=0;slot<4;slot++)if(tactical.key[slot]==vk && vk){
+        tactical.key[slot]=0;
+        UiShowActionError(Tr("Item shortcut cleared to use the new binding.","已清除道具快捷键，以使用新的按键绑定。"));
+    }
     rebindingAct = -1;
     uiDirty = 1;
     return 1;
@@ -1026,13 +1046,18 @@ void DrawPopupText(void) {
     if (it->kind == SET_SLIDER) {
         char val[32];
         int isGamma = (it->fvalue == &gammaValue);
-        if (isGamma) sprintf(val, "%.2f", *it->fvalue);
-        else sprintf(val, "%.1fx", *it->fvalue);
+        if (it->fvalue==&volumeF || it->fvalue==&musicVolumeF)
+            sprintf(val,"%.0f%%",100.0 * *it->fvalue);
+        else if (isGamma) sprintf(val, "%.2f", *it->fvalue);
+        else sprintf(val, "%.2fx", *it->fvalue);
         DrawTextCenterWin(winW / 2, p.firstY, val, 0x00A0FFA0u);
 
         RECT t = SliderTrackRect(p);
         char l[32], r[32];
-        if (isGamma) {
+        if (it->fvalue==&volumeF || it->fvalue==&musicVolumeF) {
+            sprintf(l,"%.0f%%",100.0*it->fmin);
+            sprintf(r,"%.0f%%",100.0*it->fmax);
+        } else if (isGamma) {
             sprintf(l, "%.2f", it->fmin);
             sprintf(r, "%.2f", it->fmax);
         } else {
@@ -1042,10 +1067,13 @@ void DrawPopupText(void) {
         DrawTextWin(t.left, t.bottom + UIS(10), l, 0x008C8C8Cu);
         DrawTextWin(t.right - TextWidthWin(r), t.bottom + UIS(10), r, 0x008C8C8Cu);
 
-        const char* hint = Tr("DRAG OR A/D   ENTER OK","拖动或按A/D调整，回车确认");
-        DrawTextCenterWin(winW / 2, p.panel.bottom - UIS(38), hint, 0x006E6E6Eu);
+        char hint[128];
+        snprintf(hint,sizeof hint,Tr("DRAG OR USE ARROWS / %s SAVE / %s CANCEL","拖动或用方向键调整 / %s 保存 / %s 取消"),
+                 VkName(g_bindings[ACT_MENU_CONFIRM]),VkName(g_bindings[ACT_MENU_CANCEL]));
+        UiDossierText(hint,p.panel.left+UIS(12),p.panel.bottom-UIS(38),
+                      p.panel.right-p.panel.left-UIS(24),p.panel.bottom,UI_INK_DIM);
     } else {
-        for (int i = 0; i < p.count; i++) {
+        for (int i=p.scrollOffset;i<p.count && i<p.scrollOffset+p.maxVisibleRows;i++) {
             unsigned int c = (i == popupSelection) ? 0x00A0FFA0u : 0x00A0A0A0u;
             DrawTextInRow(Transl(settings[popupItem].options[i]), RowRect(p, i), c);
         }
@@ -1206,7 +1234,17 @@ static void DrawRunReplacement(void){
         RECT r;RunReplacementButtonRect(i,&r);UiRow(r.left,r.top,r.right,r.bottom,LoopRunReplacementChoice()==i?UI_ROW_SEL:UI_ROW_NORMAL,1);
         const char* label=retired?(i?Tr("CONTINUE [Y]","确认迁移 [Y]"):Tr("EXIT [ESC]","退出 [ESC]")):
             i?Tr("REPLACE [Y]","覆盖进度 [Y]"):Tr("KEEP PROGRESS [ESC]","保留进度 [ESC]");
-        DrawTextMediumLiteralWin(r.left+UIS(10),r.top+UIS(10),label,i?UI_DANGER:UI_OK);
+        int color=i?UI_DANGER:UI_OK;
+        int padding=UIS(8),limit=r.right-r.left-2*padding;
+        int width=TextMediumLiteralWidth(label);
+        if(width<=limit) DrawTextMediumLiteralWin(r.left+(r.right-r.left-width)/2,r.top+UIS(10),label,color);
+        else {
+            char fitted[64];
+            snprintf(fitted,sizeof fitted,"%s",label);
+            ClampRowText(fitted,limit);
+            width=TextSmallLiteralWidth(fitted);
+            if(width<=limit) DrawTextSmallLiteralWin(r.left+(r.right-r.left-width)/2,r.top+UIS(10),fitted,color);
+        }
     }
 }
 
@@ -1448,37 +1486,11 @@ static void PresentComposedFrame(void) {
         PlatWindowSize(&cw, &ch);
         if (cw <= 0 || ch <= 0) return;
 
-        PlatPresentRect pr;
-        memset(&pr, 0, sizeof(pr));
-        pr.cw = cw;
-        pr.ch = ch;
-
-        /* 目标比例 = 渲染缓冲的宽高比；不匹配时留黑边，绝不拉伸变形 */
-        {
-            double wantR = (double)renderW / (double)renderH;
-            double haveR = (double)cw / (double)ch;
-            if (haveR > wantR) {
-                pr.dh = ch;
-                pr.dw = (int)((double)ch * wantR + 0.5);
-            } else {
-                pr.dw = cw;
-                pr.dh = (int)((double)cw / wantR + 0.5);
-            }
-            if (pr.dw < 1) pr.dw = 1;
-            if (pr.dh < 1) pr.dh = 1;
-            /* 兜底：等比算出来不到窗口 70% 说明分辨率正在切换，宁可拉满 */
-            if (pr.dw < cw * 7 / 10 || pr.dh < ch * 7 / 10) {
-                pr.dw = cw;
-                pr.dh = ch;
-            }
-            pr.dx = (cw - pr.dw) / 2;
-            pr.dy = (ch - pr.dh) / 2;
-        }
+        PlatPresentRect pr=PresentRectForClient(cw,ch);
 
         /* 拾取/事件提示：最顶层，但必须**在呈现之前**画进像素缓冲 */
         if (!exitChoiceOpen && !ProtocolCinematicActive() && currentState != STATE_GAMEOVER) DrawPickupToast();
 
-        pr.fullBleed = (pr.dx == 0 && pr.dy == 0 && pr.dw == cw && pr.dh == ch);
         PlatPresentFrame(&pr, pixels, renderW, renderH);
     }
 }

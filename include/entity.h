@@ -58,6 +58,8 @@ int  LeechNearestDist2(void);      /* 最近偷电怪的距离平方，-1 = 没�
 
 /* ---- 状态效果 ---- */
 float FxStrength(int kind);
+StatusFx FxSnapshot(int kind,int hunterSource);
+void ApplyHunterSlow(float strength,float duration);
 void ApplyFx(int kind, float strength, float duration);
 int UpdateFx(float dt);          /* 返回 1 = 某个效果强度变了，调用方要重算 FOV */
 void ClearFx(void);
@@ -104,6 +106,8 @@ int  CatchCountThisRun(void);
 void CatchCountBumpRun(void);
 
 void CatchCountResetRun(void);
+int CatchCountThisFloor(void);
+void CatchCountRestore(int run, int floor);
 
 void CatchCountResetFloor(void);
 

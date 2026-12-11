@@ -108,7 +108,7 @@ const char* actionNames[ACT_COUNT] = {
     /* v2.7：这两项以前漏了，数组声明长度是 ACT_COUNT，缺的自动补 NULL，
        而 DrawRebindOverlay 会拿 actionNames[...] 去 strlen → 崩。
        今天它们还没进设置表所以摸不到，谁加一行改绑就立刻炸。 */
-    "Attack (wrench)", "Character Ability", "Drop Gold"
+    "Attack (wrench)", "Character Ability", "Drop Gold", "Phase: Teleport"
 };
 /* 编译期守卫：表项数量必须与动作数一致，漏一个改绑框就会画到 NULL */
 /* 注意：sizeof(array)/sizeof(elem) 拿到的是**声明长度**（缺省元素补 0），
@@ -173,13 +173,14 @@ void PollInput(void) {
 
     if (!PlatFocused()) {
         SuspendInput();
+        GamepadPoll();
         return;
     }
     for (int a = 0; a < ACT_COUNT; a++) {
         int vk = g_bindings[a];
         if (vk <= 0 || vk > 255) continue;
-        if (vk == VK_LBUTTON || vk == VK_RBUTTON) continue;   /* 鼠标键由 Windows 消息驱动 */
         int down = PlatKeyDown(vk);
+        if(vk>='0' && vk<='9')down=down || PlatKeyDown(VK_NUMPAD0+vk-'0');
         /* The exit modal already consumes native/browser key-down messages.
            Do not replay that same physical edge through its gamepad queue. */
         if (down && !prevDown[vk] && !(currentState==STATE_PLAYING && exitChoiceOpen))
@@ -222,14 +223,12 @@ int IsActionPressed(ActionId act) {
     if ((unsigned)act >= (unsigned)ACT_COUNT) return 0;
     int vk = g_bindings[act];
     if (vk <= 0 || vk >= 256) return 0;
-    if (vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON) {
-        /* 鼠标边缘触发简化：这里只返回按下状态，Update 里用前一帧对比实现边缘 */
-        return PlatKeyDown(vk);
-    }
     return keyPressed[vk];
 }
 
 const char* VkName(int vk) {
+    static const char *functionKeys[]={"F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12"};
+    if(vk>=VK_F1 && vk<=VK_F12)return functionKeys[vk-VK_F1];
     for (int k = 0; k < OPT_KEY_COUNT; k++)
         if (optKeyVKs[k] == vk) return optKeys[k];
     /* v1.8：功能键不在选项表里时给个可读名字 —— 返回 NULL 会让
@@ -244,6 +243,24 @@ const char* VkName(int vk) {
     case VK_RETURN:  return "Enter";
     case VK_ESCAPE:  return "Esc";
     case VK_TAB:     return "Tab";
+    case VK_HOME:    return "Home";
+    case 0x23:      return "End";
+    case VK_PRIOR:   return "Page Up";
+    case VK_NEXT:    return "Page Down";
+    case 0x2D:      return "Insert";
+    case VK_DELETE:  return "Delete";
+    case 0xBD:      return "-";
+    case 0xBB:      return "=";
+    case 0xBA:      return ";";
+    case 0xBC:      return ",";
+    case 0xBE:      return ".";
+    case 0xBF:      return "/";
+    case 0xC0:      return "`";
+    case 0xDB:      return "[";
+    case 0xDC:      return "\\";
+    case 0xDD:      return "]";
+    case 0xDE:      return "'";
+
     case 0:          return "None";
     default:         return "?";
     }
@@ -255,6 +272,15 @@ int BindActionOfItem(const SettingItem* it) {
     return -1;
 }
 
+
+int LoopGameplayKeyBound(int vk) {
+    if(vk<=0)return 0;
+    for(int act=0;act<ACT_COUNT;act++) {
+        if(act>=ACT_MENU_UP && act<=ACT_MENU_CANCEL)continue;
+        if(g_bindings[act]==vk)return 1;
+    }
+    return 0;
+}
 
 int LoopIsMouseButton(int vk) {
     return vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON;

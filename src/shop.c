@@ -11,6 +11,7 @@
 #include "shop.h"
 #include "protocol.h"
 #include "loop_api.h"
+#include "loop_private.h"
 #include "player_api.h"
 #include "world_api.h"
 #include "present_api.h"
@@ -136,6 +137,35 @@ int attachOwned[ATTACH_COUNT];
 static int shopRollLevel = -1;
 static int safeHealLevel = -1;
 
+void ShopCaptureStock(ShopStockSnapshot *stock) {
+    stock->floor=shopRollLevel;
+    stock->discountRow=shopDiscountRow;
+    stock->discount=shopDiscountPct;
+    memcpy(stock->offers,shopOffer,sizeof stock->offers);
+    memcpy(stock->cooldown,shopCooldown,sizeof stock->cooldown);
+}
+
+void ShopRestoreStock(const ShopStockSnapshot *stock,int floor) {
+    shopRollLevel=-1;
+    memset(shopCooldown,0,sizeof shopCooldown);
+    if(stock->floor!=floor || floor<1)return;
+    for(int row=0;row<SHOP_OFFERS;row++){
+        int kind=stock->offers[row];
+        if((kind<0 || kind>=SHOP_ITEM_KINDS) && !ToolDefinition(kind-TOOL_SHOP_FIRST))return;
+    }
+    shopRollLevel=floor;
+    shopDiscountRow=stock->discountRow>=0 && stock->discountRow<SHOP_OFFERS?
+                    stock->discountRow:-1;
+    shopDiscountPct=stock->discount==.25f || stock->discount==.40f?stock->discount:0;
+    for(int row=0;row<SHOP_OFFERS;row++){
+        int kind=shopOffer[row]=stock->offers[row];
+        const ToolDef *tool=ToolDefinition(kind-TOOL_SHOP_FIRST);
+        shopPrice[row]=tool?tool->price:kItemPrice[kind];
+        if(isfinite(stock->cooldown[row]))
+            shopCooldown[row]=fmaxf(0,fminf(stock->cooldown[row],kRowCd[row]));
+    }
+}
+
 /* v2.2：开局/换局清一次。原来这两个 static 永不重置，
    上一局在某层休息过，之后任何一局走到同一层都是「已休息」。 */
 
@@ -220,7 +250,11 @@ void ShopOpen(int level) {
             if(k!=2 || !n)for(int j=0;j<8;j++)if(!used[j])candidates[n++]=j;
             int kind=candidates[DailyCandidateLootRandom()%n];shopOffer[k]=kind;if(kind<8)used[kind]=1;
         }
-        if(DailyCandidateLootRandom()%100<2)shopOffer[3]=8;
+        if(DailyCandidateLootRandom()%100<2){
+            shopOffer[3]=8;
+            if(shopDiscountRow==3)shopDiscountRow=DailyCandidateLootRandom()%3;
+        }
+        for(int k=0;k<SHOP_COOLDOWN_ROWS;k++)shopCooldown[k]=0;
         for(int k=0;k<SHOP_OFFERS;k++){int kind=shopOffer[k];const ToolDef* t=ToolDefinition(kind-TOOL_SHOP_FIRST);shopPrice[k]=t?t->price:kItemPrice[kind];}
 
     }
@@ -424,12 +458,14 @@ void ShopMoveSel(int delta) {
 
 
 void ShopPrevPage(void) {
+    LoopClearPurchaseConfirmations();
     shopPage=ShopPageAtTab((ShopTabOfPage(shopPage)+SAFEHOUSE_PAGES-1)%SAFEHOUSE_PAGES);
     shopRow=0; uiDirty=1;
 }
 
 
 void ShopTreeMove(int dx, int dy) {
+    LoopClearPurchaseConfirmations();
     shopNodeSel = BenchNavNearest(shopNodeSel, dx, dy);
     BenchFocusNode(shopNodeSel);
     uiDirty = 1;
@@ -437,6 +473,7 @@ void ShopTreeMove(int dx, int dy) {
 
 
 void ShopNextPage(void) {
+    LoopClearPurchaseConfirmations();
     shopPage=ShopPageAtTab((ShopTabOfPage(shopPage)+1)%SAFEHOUSE_PAGES);
     shopRow=0; uiDirty=1;
 }
@@ -484,7 +521,8 @@ void ShopActivate(void) {
         }
     if (shopRow > RUN_UPG_COUNT) return;      /* 理论到不了：LEAVE 已在上面的 ShopLeaveRow 拦掉 */
         int r = RunUpgTryBuy(shopRow);
-        if (r == 0)            { pickupMsg = Tr("UPGRADED", "已强化"); SaveGame(); }
+        if (r == 0)            { pickupMsg = Tr("UPGRADED", "已强化"); }
+        else if (r == 5) { pickupMsg = Tr("SAVE FAILED - PURCHASE REVERSED","保存失败，已撤销购买"); }
         else if (r == 2)       { pickupMsg = Tr("MAX LEVEL", "已满级"); }
         else if (r == 4)       { pickupMsg = Tr("NOT ENOUGH", "金币不够"); }
         pickupMsgTimer = 1.4f;
@@ -507,6 +545,8 @@ void ShopActivate(void) {
                         : Tr("NEED PREVIOUS NODE", "需要先买上一层");
         } else if (r == 4) {
             pickupMsg = Tr("NOT ENOUGH GOLD", "金币不够");
+        } else if (r == 6) {
+            pickupMsg = Tr("SAVE FAILED - PURCHASE REVERSED","保存失败，已撤销购买");
         } else if (r == 5) {
             pickupMsg = Tr("LOCKED BY THE OTHER CAPSTONE", "已被另一个顶点锁死");
         }
@@ -565,7 +605,7 @@ void ShopActivate(void) {
             static char cmsg[64];
             snprintf(cmsg, sizeof(cmsg),
                      Tr("RESTOCKING  %ds", "补货中  %d 秒"),
-                     (int)(ShopCooldownOf(idx) + 0.5f));
+                     (int)ceilf(ShopCooldownOf(idx)));
             pickupMsg = cmsg;
             pickupMsgTimer = 1.2f;
             uiDirty = 1;
@@ -665,6 +705,7 @@ void ShopSetSafeLv(int heal, int charge, int stamina) {
 /* v6 **离开安全屋** —— 原来 LEAVE 行画着 "LEAVE (ESC)" 但回车直接 return，
    玩家选中它按回车毫无反馈。这里和 ESC 走同一条路径。 */
 void ShopLeave(void) {
+    LoopClearPurchaseConfirmations();
 
               /* 2026-11-05：**必须一起置位** */
     currentState = STATE_PLAYING;
@@ -778,7 +819,8 @@ float ShopServiceGain(int row) {
 int ShopServiceCanUse(int row) {
     if(row>=0 && row<3)return ShopServiceGain(row)>.01f && WalletCanPayRun(ShopServicePrice(row));
     if(row==4)return calibCooldown<=0 && MusicCanCalibrate();
-    if(row==3)return SkillShortcutAvailable() && !shortcutUsed && !bossLevel;
+    if(row==3)return SkillShortcutAvailable() && !shortcutUsed && !bossLevel &&
+        !dailyMode && !campaignMode && (isEndlessRun || currentLevel<WIN_LEVEL);
     return 0;
 }
 
@@ -799,9 +841,11 @@ const char* ShopServiceStatus(int row) {
     }
     if(row<3 && ShopServiceGain(row)<=.01f)return Tr("RESOURCE FULL / NO RECOVERY NEEDED","资源已满 / 暂不需要恢复");
     if(row==3) {
+        if(dailyMode || campaignMode)return Tr("UNAVAILABLE IN THIS MODE","当前模式不可使用");
         if(!SkillShortcutAvailable())return Tr("UNLOCK SHORTCUT IN META TREE","需在局外解锁捷径技能");
         if(shortcutUsed)return Tr("USED / RESETS NEXT RUN","本局已用 / 下局重置");
-        if(bossLevel)return Tr("UNAVAILABLE ON BOSS FLOORS","首领层不可使用");
+        if(bossLevel || (!isEndlessRun && currentLevel>=WIN_LEVEL))
+            return Tr("UNAVAILABLE ON THE FINAL FLOOR","终层不可使用");
     }
     if(!WalletCanPayRun(ShopServicePrice(row)))return Tr("INSUFFICIENT RUN GOLD","局内金币不足");
     return Tr("READY / CLICK OR ENTER TO USE","可用 / 点击或回车使用");

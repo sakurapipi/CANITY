@@ -81,7 +81,7 @@ static const char* kGoalZh[DQ_COUNT] = {
 
 static const char* kModEn[DM_COUNT] = {
     "", "Monsters 15% faster", "Battery drains 30% faster",
-    "Gold +50%, but threat tier +2", "All noise -40%",
+    "Gold +50%, gold tier +2", "All noise -40%",
     "Second hunter arrives 10s earlier", "Crates give +80% gold, 30% fewer",
     "Battery cap -25%"
 };
@@ -341,6 +341,7 @@ void DailyObserve(int goal, int value) {
     }
 }
 
+static float s_dailyRewardRetryAt;
 void DailyMarkDone(void) {
     /* ==================================================================
      * **同一天只发一次奖励**（无限金币的闸门）
@@ -365,7 +366,9 @@ void DailyMarkDone(void) {
        但**领不到第二份钱**。 */
     if (s_daily.seed <= s_daily.lastCompleted) return; /* A local calendar rollback cannot reopen a paid day. */
 
-    s_daily.streak++;
+    int previousStreak=s_daily.streak;
+    unsigned int previousDate=s_daily.lastCompleted;
+    if(s_daily.streak<INT_MAX)s_daily.streak++;
     s_daily.lastCompleted = s_daily.seed;
 
     int reward = 400;
@@ -375,6 +378,7 @@ void DailyMarkDone(void) {
     /* A failed award must not count as spending or change the historic peak. */
     {
         WalletBankCredit credit = WalletGrantBankCredit(reward);
+        if(BankSettlementStaging())return;
         SaveGame();
 
         if (g_saveState == 1) {                 /* 1 = 写盘成功 */
@@ -386,6 +390,10 @@ void DailyMarkDone(void) {
             PlaySfx(SFX_POWER, 1.0f);
         } else {
             WalletRollbackBankCredit(credit);
+            s_daily.done=0;
+            s_daily.streak=previousStreak;
+            s_daily.lastCompleted=previousDate;
+            s_dailyRewardRetryAt=runTime+1.0f;
             pickupMsg = (g_lang == LANG_ZH) ? "存档失败：今日奖励未发放"
                                             : "SAVE FAILED: DAILY REWARD NOT PAID";
             pickupMsgTimer = 3.0f;
@@ -402,7 +410,11 @@ void DailyTick(void) {
     if (!s_ready) { DailyGenerate(); return; }
 
     unsigned int today = DailySeedToday();
-    if (today == s_daily.seed) return;
+    if (today == s_daily.seed) {
+        if(DailyCanProgress() && !s_daily.done && s_daily.progress>=s_daily.goalParam &&
+           runTime>=s_dailyRewardRetryAt) DailyMarkDone();
+        return;
+    }
 
     /* 跨天：重新生成，并把当前运行时值当作新基线，
        这样昨天的进度不会被重复计到今天的任务上。 */

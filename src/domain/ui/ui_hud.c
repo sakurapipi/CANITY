@@ -40,6 +40,7 @@
 #include "weapons.h"
 #include "shop.h"
 #include "bench.h"
+#include "run_economy.h"
 #include "lockbox.h"   /* v3.0 锁盘 */   /* v2.7 改造树 */
 #include "ui_theme.h"
 #include "sprites.h"
@@ -173,8 +174,14 @@ static void DrawHudRunHeader(int effDetail) {
                SANITY / FUSES / 状态条全都不画了 —— 实测截图为证）。 */
             static const char* roman[4]={"I","II","III","IV"};
             snprintf(tbuf,sizeof(tbuf),Tr("THREAT %s %.1f","威胁 %s %.1f"),roman[CurrentRunThreatTier()],(double)tv);
-            DrawTextWin(tx0,UIS(18),tbuf,ThreatTierColor(CurrentRunThreatTier()));
-            goldRowEnd=tx0+TextWidthWin(tbuf)+UIS(14);
+            int threatWidth=TextWidthWin(tbuf);
+            if(tx0+threatWidth>winW-UIS(12)) {
+                DrawTextWin(UIS(20),UIS(43),tbuf,ThreatTierColor(CurrentRunThreatTier()));
+                goldRowEnd=winW;
+            } else {
+                DrawTextWin(tx0,UIS(18),tbuf,ThreatTierColor(CurrentRunThreatTier()));
+                goldRowEnd=tx0+threatWidth+UIS(14);
+            }
 
         }
     }
@@ -264,7 +271,7 @@ static void DrawHudVitalsAndStatus(int effDetail) {
        那块半透明黑边界很硬，在左上角看起来像一块阴影/渲染错误。
        对比度已由文字颜色本身解决（都提到 4.8:1 以上），不再需要底衬。 */
     int hudY1 = UIS(18) + hudTH + UIS(4);
-    sprintf(buf, Tr("SANITY: %.0f%%", "理智值：%.0f%%"), sanity);
+    sprintf(buf, Tr("SANITY: %.0f%%", "理智值：%.0f%%"),100.0*sanity/fmaxf(1.0f,SanityMax()));
     DrawTextWin(UIS(20), hudY1, buf, (sanity < 30.0f) ? 0x00FF3C3Cu : 0x0000FFFFu);
     int hudY2 = hudY1 + hudTH + UIS(4);
 
@@ -686,6 +693,11 @@ static void DrawHudSafeHints(void) {
        会被藏身遮罩和小游戏面板盖住 —— 而且玩家人在垃圾桶里也点不了商店。
        所以藏身时直接不画；出柜子再照常显示。 */
     if (hiddenIn >= 0) return;
+    if (playerInSafe && currentState==STATE_PLAYING && PlayerInsidePoweredExitSafety()) {
+        if(!PlayerAtExit())DrawTextSmallLiteralWin(UIS(20),UIS(424),
+            Tr("STEP INTO THE LIGHT","走进光柱"),UI_ACCENT);
+        return;
+    }
     if (playerInSafe && currentState == STATE_PLAYING) {
         const char* hint = NULL;
         unsigned int hcol = 0x00E8E060u;
@@ -698,7 +710,7 @@ static void DrawHudSafeHints(void) {
             hint = cool;
             hcol = 0x00C08040u;
         } else {
-            hint = Tr("SPACE: START CALIBRATION", "空格：开始校准");
+            hint = Tr("FIND COVER TO CALIBRATE","在藏身点里校准");
         }
         /* v2.6：安全区里的操作提醒放到**左下角**（RUN 条下面）——
            原来挂在屏幕中间，直接压在校准条上。 */
@@ -714,7 +726,7 @@ static void DrawHudSafeHints(void) {
 
             const char* shopHint = (breakerOpen && !PlayerAtExit())
                 ? Tr("STEP INTO THE LIGHT", "走进光柱")
-                : Tr("T: SHOP    SPACE: CALIBRATE", "T：商店    空格：校准");
+                : Tr("FIND COVER FOR SUPPLIES","进入藏身点后打开补给");
             int sx = UIS(20);
             int sy = UIS(424);
             int sw = TextWidthWin(shopHint);
@@ -730,7 +742,7 @@ static void DrawHudSafeHints(void) {
             /* v2.6：限宽 —— 右侧还有道具栏，长句会横着压过去 */
             int maxW = winW - UIS(180) * 2;
             if (maxW < UIS(200)) maxW = winW - UIS(80);
-            if (tw3 > maxW) { hint = Tr("SPACE: CALIBRATE", "空格：校准"); tw3 = TextWidthWin(hint); }
+            if (tw3 > maxW) { hint = Tr("CALIBRATE IN COVER", "在藏身点校准"); tw3 = TextWidthWin(hint); }
             int hx = (winW - tw3) / 2;
             /* v2.6：固定在**校准条正上方**那一条带里 */
             int hy = UIS(146) - TextHeightWin() - UIS(8);   /* v2.9：贴着条顶往上排 */
@@ -810,8 +822,10 @@ static void DrawHudCoverAndThreat(void) {
                    "BRESE 272 HIDE"。靠条件让位不可靠（钱袋判定和藏身
                    判定不是同一帧状态），所以直接给它们各自的行。
                    底→上：150 钱袋 / 182 长按搜索 / 214 藏身-修理。 */
+                char label[64];
+                snprintf(label,sizeof label,Tr("PRESS %s - HIDE","按 %s 躲进去"),VkName(g_bindings[ACT_INTERACT]));
                 DrawTextWin(UIS(20), winH - UIS(214),
-                            Tr("PRESS E  -  HIDE", "按 E 躲进去"), 0x0090D0F0u);
+                            g_bindings[ACT_INTERACT] ? label : Tr("HIDE KEY UNBOUND","躲藏键未绑定"), 0x0090D0F0u);
             }
         }
 
@@ -955,7 +969,11 @@ static void DrawHudPerception(void) {
                 /* v3.0：挪到**顶部固定带**并加底色 ——
                    原来画在 winH/2+100，被场景/其他覆盖层吃掉，
                    验证报告实测像素差 0/2048（完全没画出来）。 */
-                sprintf(ibuf, "%s %.1f", Tr("DIST", "距离"), (double)dm);
+                float front=dx*dirX+dy*dirY,lateral=dx*(-dirY)+dy*dirX;
+                const char *bearing=fabsf(front)>=fabsf(lateral)?
+                    (front>=0?Tr("AHEAD","前方"):Tr("BEHIND","后方")):
+                    (lateral>=0?Tr("RIGHT","右侧"):Tr("LEFT","左侧"));
+                snprintf(ibuf,sizeof ibuf,Tr("%s / %.1f CELLS","%s / %.1f 格"),bearing,(double)dm);
                 {
                     int tw4 = TextWidthWin(ibuf);
                     int tx4 = (winW - tw4) / 2;
@@ -1104,7 +1122,9 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
             float t = timer.secondsLeft;
             static char wbuf[64];
             int atFloor = !timer.canShorten;
-            if (atFloor)
+            if(!qteHint)
+                snprintf(wbuf,sizeof wbuf,"%.1fs",(double)t);
+            else if (atFloor)
                 snprintf(wbuf, sizeof(wbuf), "%s  %.1fs",
                          (g_lang == LANG_ZH) ? "只能等" : "WAIT", (double)t);
             else
@@ -1184,7 +1204,7 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
         int by = py + UIS(30);
         BlendRectWin(bx, by, bx + barW, by + barH, 0x00202020, 0.8f);
         if (holdingNow) {
-            float f = holdTimer / SEARCH_TIME;
+            float f=holdTimer/HeldInteractionSeconds(hoverKind);
             if (f > 1.0f) f = 1.0f;
             BlendRectWin(bx, by, bx + (int)(barW * f), by + barH, 0x00C8E8C8, 0.95f);
         }
@@ -1259,7 +1279,7 @@ static void DrawHudChargeHints(const HudBarLayout* layout) {
             const char* nm = (runUltimate < INRUN_COUNT)
                 ? inRunDefs[runUltimate].name : "?";
             char ub[64];
-            if (!ultUsed) sprintf(ub, "Q: %s", nm);
+            if (!ultUsed) snprintf(ub,sizeof ub,"%s: %s",VkName(g_bindings[ACT_SWING]),nm);
             else          sprintf(ub, "%s USED", nm);
             UiTrimSmallText(ub,winW/3);
             int uw = TextSmallLiteralWidth(ub);
@@ -1350,7 +1370,7 @@ static void DrawHudCalibrationHints(const HudBarLayout* layout) {
        LIGHT 标签和 ON/OFF 状态照常显示，只在手电条下面压一条 4px 的
        黄色进度线。位置取 y1 与 y2（RUN 行）之间的空隙，不会碰到任何东西。 */
     if (cranking) {
-        float cc = crankTimer / 2.4f;
+        float cc = crankTimer/(2.4f*RunCrankTimeMul()*SkillCrankTimeMul()*BenchCrankTimeMul());
         if (cc > 1.0f) cc = 1.0f;
         int lineY = y1 + barH + UIS(2);
         int lineH = UIS(4);

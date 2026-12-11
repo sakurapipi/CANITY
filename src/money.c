@@ -6,6 +6,7 @@
  * 一个功能 = 一个文件 + 只走公开接口。
  */
 #include "common.h"
+#include "entity.h"
 #include "wallet.h"
 #include "loop_api.h"
 #include "player_api.h"
@@ -52,14 +53,17 @@ int   MoneyBagAmount(int i) { return (i >= 0 && i < MAX_MONEYBAG && moneyBags[i]
 /* 给拾荒者用：吃掉某个钱袋 / 在指定位置放一个 */
 void MoneyBagTake(int idx) {
     if (idx < 0 || idx >= MAX_MONEYBAG) return;
-    SuspicionClearNear(moneyBags[idx].x, moneyBags[idx].y, 1.0f);
+    SuspicionClearSourceAt(moneyBags[idx].x,moneyBags[idx].y,SUSP_GOLD);
     moneyBags[idx].active = 0;
 }
 void MoneyBagDropAt(float x, float y, int amount) {
     if (amount <= 0) return;
     int slot = -1;
     for (int i = 0; i < MAX_MONEYBAG; i++) if (!moneyBags[i].active) { slot = i; break; }
-    if (slot < 0) {slot=0;amount=amount>INT_MAX-moneyBags[slot].amount?INT_MAX:amount+moneyBags[slot].amount;}
+    if (slot<0) {
+        slot=0;amount=amount>INT_MAX-moneyBags[slot].amount?INT_MAX:amount+moneyBags[slot].amount;
+        MoneyBagTake(slot);
+    }
     moneyBags[slot].x = x; moneyBags[slot].y = y;
     moneyBags[slot].amount = amount;
     moneyBags[slot].life = 45.0f;
@@ -79,17 +83,21 @@ void MoneyBagsResetForNewFloor(void) {
 /* ===== v2.4.91 **脚下有没有钱袋** =====
    给 HUD 用：返回玩家附近（1.6 格内）最近那个钱袋的金额，
    没有就返回 0。UI 靠这个决定要不要显示「按 E 拾取」。 */
-int MoneyBagNearestToPlayer(void) {
-    int best = 0;
-    float bestD = 1.6f * 1.6f;
+static int NearestReachableBag(void) {
+    int best=-1;
+    float bestD=1.5f*1.5f;
     for (int i = 0; i < MAX_MONEYBAG; i++) {
         if (!moneyBags[i].active) continue;
         float dx = posX - moneyBags[i].x;
         float dy = posY - moneyBags[i].y;
         float d2 = dx * dx + dy * dy;
-        if (d2 < bestD) { bestD = d2; best = moneyBags[i].amount; }
+        if (d2<bestD && HasLOS(posX,posY,moneyBags[i].x,moneyBags[i].y)) {bestD=d2;best=i;}
     }
     return best;
+}
+int MoneyBagNearestToPlayer(void) {
+    int index=NearestReachableBag();
+    return index<0?0:moneyBags[index].amount;
 }
 
 void MoneyTick(float dt) {
@@ -121,7 +129,7 @@ void MoneyTick(float dt) {
                         if (slot >= 0) {
                             float bx = posX + dirX * 1.5f;
                             float by = posY + dirY * 1.5f;
-                            if (Blocked(bx, by)) { bx = posX; by = posY; }
+                            if (Blocked(bx,by) || !HasLOS(posX,posY,bx,by)) {bx=posX;by=posY;}
                             moneyBags[slot].x = bx;
                             moneyBags[slot].y = by;
                             moneyBags[slot].amount = amt;
@@ -152,16 +160,24 @@ void MoneyTick(float dt) {
     for (int mi = 0; mi < MAX_MONEYBAG; mi++) {
         if (!moneyBags[mi].active) continue;
         moneyBags[mi].life -= dt;
-        if (moneyBags[mi].life <= 0.0f) { moneyBags[mi].active = 0; continue; }
-        float bdx = posX - moneyBags[mi].x, bdy = posY - moneyBags[mi].y;
-        if (bdx * bdx + bdy * bdy < 2.25f && keyPressed['E']) {
-            keyPressed['E'] = 0;
-            WalletAddRun(moneyBags[mi].amount);
-            SuspicionClearNear(moneyBags[mi].x, moneyBags[mi].y, 1.0f);
-            moneyBags[mi].active = 0;
-            PlaySfx(SFX_POWER, 0.7f);
-            pickupMsg = (g_lang == LANG_ZH) ? "钱袋已收回" : "BAG RECOVERED";
-            pickupMsgTimer = 1.2f;
+        if (moneyBags[mi].life<=0)MoneyBagTake(mi);
+    }
+    int vk=g_bindings[ACT_INTERACT];
+    if(vk>0 && vk<256 && keyPressed[vk]) {
+        int index=NearestReachableBag();
+        if(index>=0) {
+            keyPressed[vk]=0;
+            int amount=moneyBags[index].amount;
+            int before=WalletRun();
+            WalletAddRun(amount);
+            int credited=WalletRun()-before;
+            if(credited>=amount)MoneyBagTake(index);
+            else moneyBags[index].amount-=credited;
+            if(credited>0) {
+                PlaySfx(SFX_POWER,.7f);
+                pickupMsg=Tr("BAG RECOVERED","钱袋已收回");
+                pickupMsgTimer=1.2f;
+            }
         }
     }
 

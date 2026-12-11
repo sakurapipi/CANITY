@@ -71,12 +71,11 @@ EM_JS(void,js_music_init,(void),{
         if(!m.loading[scene]){
             function decode(url){return fetch(url).then(function(r){if(!r.ok)throw new Error('music unavailable');return r.arrayBuffer();}).then(function(b){return ctx.decodeAudioData(b);});}
             var queued=(m.decodeQueue || Promise.resolve()).catch(function(){}).then(function(){
-                if(generation!==m.serial)throw new Error('superseded scene');
                 return decode(path);
             });
             m.decodeQueue=queued.catch(function(){});
             m.loading[scene]=queued.catch(function(e){
-                if(generation===m.serial && !m.paths[scene] && path.endsWith('.mp3'))return decode('music/'+names[scene]+'.wav');
+                if(!m.paths[scene] && path.endsWith('.mp3'))return decode('music/'+names[scene]+'.wav');
                 throw e;
             }).then(function(buffer){
                 /* Keep the active scene; avoid retaining the whole decoded album. */
@@ -86,6 +85,15 @@ EM_JS(void,js_music_init,(void),{
         }
         m.loading[scene].then(start).catch(fallback);
     };
+    if(!Module._musicOnlineHandler){
+        Module._musicOnlineHandler=true;
+        window.addEventListener('online',function(){
+            var m=Module._musicBus;
+            if(!m || m.builtin || m.paused || m.buffers[m.scene])return;
+            var offset=m.offset+(m.source?Math.max(0,Module._actx.currentTime-m.startedAt):0);
+            Module._musicPlay(m.scene,offset);
+        });
+    }
     Module._musicPlay(0,0);
 });
 EM_JS(void,js_music_scene,(int scene),{if(Module._musicPlay)Module._musicPlay(scene,0);});

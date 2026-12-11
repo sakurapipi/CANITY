@@ -1,4 +1,5 @@
 #include "common.h"
+#include "ui_archive.h"
 #include "protocol.h"
 #include "story_layout.h"
 #include "state.h"
@@ -63,13 +64,23 @@ int ProtocolDecoration(int index,StoryDecoration *out) {
     return ProtocolPeacefulStory() && StoryDecorationAt(LayoutFloor(),protocolRun.story,index,out);
 }
 
-static struct {
-    float time,contact,x,y;
-    int captured,warned;
-} trial;
+static StoryTrial trial;
 
 void ProtocolResetTrial(void) { memset(&trial,0,sizeof trial); }
 static int MissionEvidence(void) { return (protocolRun.flags&RELAY)!=0; }
+
+StoryTrial ProtocolCaptureTrial(void) {return trial;}
+
+void ProtocolRestoreTrial(const StoryTrial *saved) {
+    ProtocolResetTrial();
+    if(!ProtocolPeacefulStory() || !MissionEvidence() ||
+       !(saved->time>0 && saved->time<=9 && saved->contact>=0 && saved->contact<=1 &&
+         saved->x>=0 && saved->x<MAP_WIDTH && saved->y>=0 && saved->y<MAP_HEIGHT))
+        return;
+    trial=*saved;
+    trial.captured=!!saved->captured;
+    trial.warned=!!saved->warned;
+}
 static const char *MissionEvidenceHint(void) {
     static const char *const text[][2]={
         {"Read the B-17 switch log","读取B-17切换记录"},
@@ -233,8 +244,10 @@ static void TickMissionTrial(float dt) {
             trial.warned=1;
             PlaySfx(SFX_POWER,.85f);
         }
-        if (trial.time<=6 && trial.time>4 && hiddenIn<0 && Dist2(x,y,posX,posY)<=1.44f &&
-            (x-posX)*dirX+(y-posY)*dirY>.28f && HasLOS(posX,posY,x,y)) {
+        float dx=x-posX,dy=y-posY,distance2=dx*dx+dy*dy;
+        float forward=dx*dirX+dy*dirY;
+        if (trial.time<=6 && trial.time>4 && hiddenIn<0 && distance2<=1.44f &&
+            (distance2<.0001f || forward>.28f*sqrtf(distance2)) && HasLOS(posX,posY,x,y)) {
             if (ProtocolAbilityRemaining()>0) {
                 float loss=ProtocolContactLoss(6,6);
                 if (loss<6) {
@@ -384,23 +397,28 @@ void ProtocolCinematicDraw(void) {
         FrameRectWin(cx-w/2,cy-h/2,cx+w/2,cy+h/2,0x80b8b0,.7f-depth*.07f,2);
     }
     DrawTextCenterWin(cx,winH/10,"C A N I T Y",0xadd7cb);
+    const int left=winW/10,width=winW-2*left;
+    const int subtitleY=winH*68/100,subtitleEnd=winH*83/100;
+    char subtitle[256];
     if (filmKind==2) {
-        DrawTextCenterWin(cx,winH*7/10,LangTr("B-17 closed. The evacuation log had no blank lines.","B-17已关闭，疏散名册上没有空着的名字。"),0xf0eae1);
+        snprintf(subtitle,sizeof subtitle,"%s",LangTr("B-17 closed. The evacuation log had no blank lines.","B-17已关闭，疏散名册上没有空着的名字。"));
     } else if (filmKind==1) {
         char chapter[112];
         snprintf(chapter,sizeof chapter,"F%02d   %s",protocolRun.story,ProtocolFloorName());
-        DrawTextCenterWin(cx,winH*7/10,chapter,0xf0eae1);
-        DrawTextCenterWin(cx,winH*76/100,LangTr("The next chapter begins here.","已抵达下一章入口。"),0xa6bdbe);
+        snprintf(subtitle,sizeof subtitle,"%s\n%s",chapter,
+                 LangTr("The next chapter begins here.","已抵达下一章入口。"));
     } else {
-        DrawTextCenterWin(cx,winH*7/10,film>6?ProtocolRoleName(protocolRun.role):ProtocolFloorName(),0xf0eae1);
-        DrawTextCenterWin(cx,winH*76/100,LangTr("Story prologue · Three chapters","剧情序章 · 共三章"),0xa6bdbe);
+        snprintf(subtitle,sizeof subtitle,"%s\n%s",
+            film>6?ProtocolRoleName(protocolRun.role):ProtocolFloorName(),
+            LangTr("Story prologue · Three chapters","剧情序章 · 共三章"));
     }
+    UiDossierText(subtitle,left,subtitleY,width,subtitleEnd,0xf0eae1);
 #ifdef CANITY_WEB
     const char *skip=LangTr("Press Enter or tap to skip","按回车或轻触跳过");
 #else
     const char *skip=LangTr("Press Enter to skip","按回车跳过");
 #endif
-    DrawTextCenterWin(cx,winH*84/100,skip,0xa6bdbe);
+    UiDossierText(skip,left,winH*84/100,width,winH,0xa6bdbe);
 }
 int ProtocolProp(int id,float *x,float *y) {
     if (!ProtocolPeacefulStory() || id<0 || id>=PROTOCOL_DEVICE_COUNT) return 0;

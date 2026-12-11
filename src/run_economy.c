@@ -13,7 +13,7 @@
 #include "skills.h"
 #include "relics.h"
 #include "room_theme.h"
-typedef struct {float engaged,quiet;int armed;float contactCooldown;} PursuitCredit;
+#include "daily.h"
 static PursuitCredit credit[MON_HUNTER_MAX+LIGHTBEAST_MAX];
 static int ledgerFloor=0,rhythmPaid=0;
 static unsigned paidMask=0;
@@ -43,6 +43,9 @@ void RunEconomyTick(float dt){
         }
     }
 }
+int RunEconomyRhythmRemaining(void){
+    return trainingMode?0:(ledgerFloor==currentLevel?90-rhythmPaid:90);
+}
 int RunEconomyRhythmGold(int hits,int bestCombo){
     if(trainingMode || hits<8)return 0;
     BindFloor();
@@ -57,10 +60,27 @@ int RunEconomyRhythmGold(int hits,int bestCombo){
 void RunEconomyCapture(int* floor,unsigned* mask,int* gold){*floor=ledgerFloor;*mask=paidMask;*gold=rhythmPaid;}
 void RunEconomyRestore(int floor,unsigned mask,int gold){ledgerFloor=floor;paidMask=mask&(31u|0x80000000u);rhythmPaid=gold<0?0:gold>90?90:gold;memset(credit,0,sizeof(credit));}
 
+void RunEconomyCapturePursuit(PursuitCredit out[MON_HUNTER_MAX+LIGHTBEAST_MAX]) {
+    if(ledgerFloor==currentLevel)memcpy(out,credit,sizeof credit);
+}
+
+void RunEconomyRestorePursuit(const PursuitCredit saved[MON_HUNTER_MAX+LIGHTBEAST_MAX]) {
+    if(ledgerFloor!=currentLevel)return;
+    for(int i=0;i<MON_HUNTER_MAX+LIGHTBEAST_MAX;i++) {
+        PursuitCredit item=saved[i];
+        if(!(item.engaged>=0 && isfinite(item.engaged) && item.quiet>=0 && item.quiet<=6 &&
+             (item.armed==0 || item.armed==1) && item.contactCooldown>=0 &&
+             isfinite(item.contactCooldown))) continue;
+        credit[i]=item;
+    }
+}
+
 void RunEconomyFloorGold(void){
     if(trainingMode)return;
     BindFloor();if(paidMask&0x80000000u)return;
-    int reward=(int)(GoldExitAt(currentLevel)*BenchExitGoldMul()*RelicShardMul()*modShardMul*RoomThemeLootMul()*SkillGoldMul()+.5f);
+    float floorGold=modShardMul/(dailyMode?fmaxf(.01f,DailyGoldMul()):1);
+    int reward=(int)(GoldExitAt(currentLevel)*BenchExitGoldMul()*RelicShardMul()*floorGold*
+                     RoomThemeLootMul()*SkillGoldMul()*(RunFuseLess()?.9f:1)+.5f);
     reward+=containerCount*GOLD_NEWROOM;
     reward+=EventGoldCredit(EVENT_EXIT,reward,0);
     if(reward>0){WalletAddRun(reward);totalGoldEarned+=reward;}

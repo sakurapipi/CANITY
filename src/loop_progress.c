@@ -82,7 +82,7 @@ void LoopCheckAchievements(void) {
       s.throwHitCount = throwHitCountRun; }
     {  s.bestiarySeenMask = bestiarySeen; }
     {  s.skillNodesLit = SkillNodesLit(); }
-    {  s.maxThreatThisRun = (int)ThreatValue(); }
+    {  s.maxThreatThisRun = (int)floorf(ThreatValue()+.00001f); }
     {  s.echoCellsTotal = echoCellsTotalRun; }
 
     /* flags：特殊条件（0 未用）

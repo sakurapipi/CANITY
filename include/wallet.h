@@ -9,6 +9,7 @@
  */
 #ifndef CANITY_WALLET_H
 #define CANITY_WALLET_H
+#include "plan20_ledger.h"
 
 /* 查询 */
 int WalletRun(void);
@@ -21,6 +22,9 @@ int WalletCanPayBank(int n);
 
 /* 花钱：返回 1 = 成功，0 = 钱不够（不会扣成负数） */
 int WalletSpendRun(int n);
+typedef struct {int balance;P20LedgerState ledger;} WalletRunSnapshot;
+WalletRunSnapshot WalletCaptureRun(void);
+void WalletRestoreRun(WalletRunSnapshot snapshot);
 int WalletSpendBank(int n);
 
 /* 收钱 */
@@ -40,6 +44,10 @@ int WalletWithdraw(int n);
 
 /* 结算：survived=1 撤离 / 0 死亡；profit = 本局净赚 */
 void WalletSettle(int survived, int profit);
+void WalletApplySettlement(int survived, int gain);
+int BankSettlementStaging(void);
+int BankSettlementPending(void);
+int BankRetrySettlement(void);
 int WalletPreviewSettle(int survived, int profit);
 
 

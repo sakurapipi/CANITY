@@ -128,6 +128,7 @@ typedef struct {
 void InitAchievements(void);
 void AchCheck(const AchSnap* s);
 void AchCheckBankAfterSettlement(void);
+void AchCheckSkillNodes(int count);
 
 /* 手动解锁（特殊成就用） */
 void AchUnlock(int idx);

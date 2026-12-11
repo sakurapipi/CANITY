@@ -162,6 +162,8 @@ const char* TutorialObjective(void) {
     return LangTr(en[step],zh[step]);
 }
 
+int TutorialRewardReady(void){return rewardResult!=0;}
+
 const char* TutorialHint(void) {
     static char hint[240];
     switch(tutorialStep) {
@@ -172,9 +174,9 @@ const char* TutorialHint(void) {
     case TUT_MAP:snprintf(hint,sizeof(hint),LangTr("Open the map with %s, then close it to continue.","使用 %s 打开地图，再关闭。锁箱在北侧，藏身点在南侧。"),VkName(g_bindings[ACT_MAP]));return hint;
     case TUT_SEARCH:snprintf(hint,sizeof(hint),LangTr("Hold %s at the marked supply box to collect its fuse.","到标记的补给箱前，按住 %s 取走保险丝。"),VkName(g_bindings[ACT_INTERACT]));return hint;
     case TUT_CRANK:snprintf(hint,sizeof(hint),LangTr("Hold %s until the battery bar rises. Cranking makes noise.","按住 %s 直到电量上升。手摇会制造声音。"),VkName(g_bindings[ACT_CRANK]));return hint;
-    case TUT_SELECT:return LangTr("Select a DIFFERENT carried item using 1/2/3 or the wheel.","按1/2/3或滚动滚轮，切换为另一种持有的道具。");
+    case TUT_SELECT:snprintf(hint,sizeof hint,LangTr("Select a different item with %s, %s, %s, or the wheel.","按 %s、%s、%s 或滚动滚轮，切换为另一种道具。"),VkName(g_bindings[ACT_SELECT_1]),VkName(g_bindings[ACT_SELECT_2]),VkName(g_bindings[ACT_SELECT_3]));return hint;
     case TUT_THROW:snprintf(hint,sizeof(hint),LangTr("Select a stone. Hold %s, aim down the corridor, then release.","选择投石，按住 %s 蓄力，朝走廊瞄准后松开。左键可以取消投掷。"),VkName(g_bindings[ACT_THROW]));return hint;
-    case TUT_BEACON:return LangTr("Select a PHASE BEACON, throw it to place an anchor, walk away, then Q to return.","滚轮选择相位信标，投出并等它落地。离开锚点后按Q返回。");
+    case TUT_BEACON:snprintf(hint,sizeof hint,LangTr("Throw a phase beacon, walk away, then press %s to return.","投出相位信标，离开锚点，再按 %s 返回。"),VkName(g_bindings[ACT_PHASE_TELE]));return hint;
     case TUT_DECOY:return LangTr("Select and throw a DECOY, then press C to arm it.","滚轮选择诱饵玩偶并投出，等落地后按C激活；用来引开听声鬼。");
     case TUT_KNOCK:return LangTr("Get close to the marked dummy and hit it with a wrench swing.","靠近标记的训练靶，蓄力挥击并命中。");
     case TUT_HIDE:snprintf(hint,sizeof(hint),LangTr("At (18,22), use %s to enter a hiding place. Use it again to leave.","到（18,22）的藏身点，按 %s 进入；之后再按一次离开。"),VkName(g_bindings[ACT_INTERACT]));return hint;

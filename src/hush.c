@@ -47,7 +47,7 @@ void HushTick(float dt) {
         runtimeMask|=BREATHER_USED;
         PlaySfx(SFX_PICKUP,.25f);
     }
-    if(SkillOwned(SK_HIDE_RECOVERY) && hiddenTime>=3 && !(runtimeMask&STAMINA_USED)){stamina=fminf(StaminaMax(),stamina+20);runtimeMask|=STAMINA_USED;}
+    if(SkillOwned(SK_HIDE_RECOVERY) && hiddenTime>=3 && !(runtimeMask&STAMINA_USED) && stamina<StaminaMax()){stamina=fminf(StaminaMax(),stamina+20);runtimeMask|=STAMINA_USED;}
     if(SkillOwned(SK_EXIT_MEMORY) && breakerOpen && !(runtimeMask&EXIT_MAPPED)){
         for(int y=(int)exitY-2;y<=(int)exitY+2;y++)for(int x=(int)exitX-2;x<=(int)exitX+2;x++)if(x>0 && y>0 && x<MAP_WIDTH-1 && y<MAP_HEIGHT-1)explored[y][x]=1;
         runtimeMask|=EXIT_MAPPED;

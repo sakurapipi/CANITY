@@ -260,6 +260,8 @@ static void InitializeRunScene(void) {
     leechHintTimer = 0.0f;
     ResetLeeches();
     RunSkillsReset();
+    ultUsed=0;ultTimer=0;ultKind=-1;
+    stamina=fminf(stamina,StaminaMax());
 
     /* 重置成就追踪变量 */
     knockCountRun=throwHitCountRun=echoCellsTotalRun=0;
@@ -312,6 +314,7 @@ void StartGame(void) {
     /* Per-run builds reset in InitializeRunEconomy, including practice. */
     playDeadUsed = 0;   /* v3.0 假死每局重置 */
     /* v3.0：这几个也必须在开局清零，否则上一局用过之后新局直接失效 */
+    hideRepairCount=0;
     CalibResetRun();
     pawnCd=0;retaliateT=0;ghostStillT=0;
     PlayerResetSprintGrace();

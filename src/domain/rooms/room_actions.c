@@ -32,6 +32,14 @@ int RoomThemeGoldCost(int kind,int gold) {
     int minimum=kind==HATCH_STORAGE?40:80;
     return cost<minimum?minimum:cost;
 }
+static int openingTarget[MAX_HATCHES];
+
+static int FleshOffering(int item) {
+    return item>=0 && item<ITEM_SLOT_COUNT &&
+        item!=TOOL_FIRST_ITEM+TOOL_REVEAL && item!=TOOL_FIRST_ITEM+TOOL_TRACE &&
+        InventoryCount(item)>0;
+}
+
 static int SwapCandidate(int index) {
     if(index<0 || index>=MON_HUNTER_MAX)return 0;
     Monster* actor=&monHunters[index];
@@ -51,6 +59,13 @@ int RoomThemeSwapTarget(void) {
     }
     return best;
 }
+void RoomThemeLatchTarget(int idx) {
+    if(idx<0 || idx>=hatchCount)return;
+    openingTarget[idx]=-1;
+    if(hatches[idx].kind==HATCH_BRICK)openingTarget[idx]=RoomThemeSwapTarget();
+    if(hatches[idx].kind==HATCH_FLESH && FleshOffering(throwSelected))openingTarget[idx]=throwSelected;
+}
+
 static void SetControl(int theme,int side,int value) {
     for(int i=0;i<roomPropCount;i++)if(roomProps[i].active &&
        roomProps[i].kind==ROOMPROP_CONTROL_FIRST+theme*2+side)roomProps[i].searched=value;
@@ -102,7 +117,7 @@ int RoomThemeCanActivate(int idx,char* reason,int cap) {
     switch(kind) {
     case HATCH_BOILER:
         if(battery>=20)return 1;
-        snprintf(need,sizeof(need),Tr("NEED 20 BATTERY; HAVE %.0f", "需要20电量，当前%.0f"),battery);break;
+        snprintf(need,sizeof(need),Tr("NEED 20 BATTERY; HAVE %.2f", "需要20电量，当前%.2f"),battery);break;
     case HATCH_STORAGE:case HATCH_HELL:
         if(kind==HATCH_STORAGE) {
             int eligible=0;
@@ -117,18 +132,24 @@ int RoomThemeCanActivate(int idx,char* reason,int cap) {
         }
     case HATCH_POWER:
         if(battery>=25)return 1;
-        snprintf(need,sizeof(need),Tr("NEED 25 BATTERY; HAVE %.0f", "需要25电量，当前%.0f"),battery);break;
+        snprintf(need,sizeof(need),Tr("NEED 25 BATTERY; HAVE %.2f", "需要25电量，当前%.2f"),battery);break;
     case HATCH_WARD:
         if(current && !roomTheme.choice)return Missing(reason,cap,Tr("SELECT LEFT: BATTERY TO SANITY / RIGHT: SANITY TO BATTERY", "左侧选电量换理智，右侧选理智换电量"));
         if((!current || roomTheme.choice==1) && battery>=20 && sanity<SanityMax()-1)return 1;
         if((!current || roomTheme.choice==2) && sanity>=25 && battery<BatteryMax()-1)return 1;
         return Missing(reason,cap,Tr("SELECTED EXCHANGE NEEDS RESOURCES AND RECOVERY SPACE", "所选转换需要足够资源和恢复空间"));
     case HATCH_BRICK:
-        if(stamina>=40 && RoomThemeSwapTarget()>=0)return 1;
+        if(stamina>=40){
+            if(hatch->state==HATCH_OPENING){
+                if(SwapCandidate(openingTarget[idx]))return 1;
+                return Missing(reason,cap,Tr("SWAP TARGET LOST. TRY AGAIN.","换位目标已离开范围，请重试。"));
+            }
+            if(RoomThemeSwapTarget()>=0)return 1;
+        }
         return Missing(reason,cap,Tr("NEED 40 STAMINA AND A SAFE TARGET 6-28 CELLS AWAY", "需要40体力和六至二十八格内的安全换位目标"));
     case HATCH_FLESH:
-        for (int item=0;item<ITEM_SLOT_COUNT;item++) if (InventoryCount(item)>0) return 1;
-        return Missing(reason,cap,Tr("NEED ONE THROWABLE; PAID ONLY ON ACTIVATION", "需要一个投掷物，启动时才会消耗"));
+        if(FleshOffering(hatch->state==HATCH_OPENING?openingTarget[idx]:throwSelected))return 1;
+        return Missing(reason,cap,Tr("SELECT A THROWABLE TO OFFER","请选择要献出的投掷物"));
     default:return 0;
     }
     return Missing(reason,cap,need);
@@ -159,7 +180,7 @@ int RoomThemeActivate(int idx) {
         RoomThemeStartEvent(3,4);break;
     }
     case HATCH_BRICK: {
-        int best=RoomThemeSwapTarget();if(best<0)return 0;
+        int best=openingTarget[idx];if(!SwapCandidate(best))return 0;
         Monster* actor=&monHunters[best];float oldX=posX,oldY=posY;
         posX=actor->x;posY=actor->y;actor->x=oldX;actor->y=oldY;
         actor->stun=fmaxf(actor->stun,5.0f);actor->pathLen=actor->pathIdx=0;actor->repath=0;
@@ -169,7 +190,7 @@ int RoomThemeActivate(int idx) {
         if(!WalletSpendRun(RoomThemeGoldCost(hatch->kind,carryGold)))return 0;
         RoomThemeSetMadness(1);MakeNoise(hatch->x,hatch->y,24);break;
     case HATCH_FLESH:
-        for (int item=0;item<ITEM_SLOT_COUNT;item++) if (InventoryConsume(item)) break;
+        if(!FleshOffering(openingTarget[idx]) || !InventoryConsume(openingTarget[idx]))return 0;
         MonsterStunAll(20);RoomThemeStartEvent(6,20);break;
     default:return 0;
     }

@@ -123,7 +123,7 @@ float EvolutionWebSlow(float x, float y) {
     for (int i = 0; i < 2; i++) {
         EvoZone *z = &evolution.zones[i];
         if (z->ttl > 0 && Dist2(x, y, z->x, z->y) < z->radius * z->radius)
-            mul = evolution.zones[1].ttl > 0 ? .85f : .9f;
+            mul=fminf(mul,z->radius>.65f?.85f:.90f);
     }
     return mul;
 }

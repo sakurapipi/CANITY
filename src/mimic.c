@@ -101,6 +101,7 @@ void MimicTrySpawn(int level, int containerTotal) {
     m->y            = containers[pick].y;
     m->timer        = 0.0f;
     m->noiseT       = 0.0f;
+    m->hideTime     = 0.0f;
     m->breathPh     = (float)(DailyCandidateSimRandom() % 100) * 0.0628f;
     m->stun         = 0.0f;
     m->containerIdx = pick;
@@ -130,6 +131,8 @@ static void MimicReveal(Mimic* m, int bitten) {
     BestiaryMarkSeen(BST_ID_MIMIC);
     BestiaryNoteFloor(BST_ID_MIMIC, currentLevel);
     m->state = MIM_ANGRY;
+    if(m->containerIdx>=0 && m->containerIdx<containerCount)
+        containers[m->containerIdx].active=0;
     m->timer = 0.0f;
     m->noiseT = MIM_NOISE_T;      /* 现形后 2 秒发第一声 */
     PlaySfx(SFX_GLASS, 0.85f);
@@ -225,7 +228,7 @@ int MimicWrenchSweep(float px, float py, float facing, float range) {
 
         float dx = m->x - px, dy = m->y - py;
         float d2 = dx * dx + dy * dy;
-        if (d2 > range * range) continue;
+        if (d2 > range * range || !HasLOS(px,py,m->x,m->y)) continue;
 
         /* 朝向检查：只打身前半圆 */
         if (range > 0.01f) {
@@ -236,12 +239,13 @@ int MimicWrenchSweep(float px, float py, float facing, float range) {
         if (m->state == MIM_DISGUISED) {
             MimicReveal(m, 0);             /* 不挨咬 */
         } else {
-            m->stun = MIM_WRENCH_STUN;     /* 硬直，方便玩家搜空壳 */
-            /* 击退 2 格 */
-            float len = sqrtf(d2);
-            if (len < 0.01f) len = 0.01f;
-            m->x += dx / len * MIM_WRENCH_KNOCK;
-            m->y += dy / len * MIM_WRENCH_KNOCK;
+            m->stun=fmaxf(m->stun,MIM_WRENCH_STUN+ProtocolWrenchStunBonus());
+            float len=fmaxf(.01f,sqrtf(d2));
+            for(int step=4;step>=1;step--) {
+                float push=MIM_WRENCH_KNOCK*step/(4*len);
+                float nx=m->x+dx*push,ny=m->y+dy*push;
+                if(!Blocked(nx,ny) && HasLOS(m->x,m->y,nx,ny)) {m->x=nx;m->y=ny;break;}
+            }
         }
         hitAny = 1;
     }
@@ -255,8 +259,8 @@ void MimicOnGlue(float x, float y) {
         Mimic* m = &mimics[i];
         if (m->state != MIM_ANGRY) continue;
         float dx = m->x - x, dy = m->y - y;
-        if (dx * dx + dy * dy > 2.2f * 2.2f) continue;
-        m->stun = 2.0f;
+        if (dx*dx+dy*dy>2.2f*2.2f || !HasLOS(x,y,m->x,m->y))continue;
+        m->stun=fmaxf(m->stun,2.0f);
         uiDirty = 1;
     }
 }
@@ -321,7 +325,9 @@ void MimicTick(float dt) {
 
         if (m->state == MIM_ANGRY) {
             if(m->timer>=(MonsterTierAtLeast(2)?8.4f:MIM_CHASE_TIME)){MimicVanish(m,1);continue;}
-            if(EvolutionMimicUpdate(i,dt))continue;
+            m->hideTime=hiddenIn>=0?m->hideTime+dt:0;
+            if(m->hideTime>=3.0f){MimicVanish(m,1);continue;}
+            if(m->stun>0 || EvolutionMimicUpdate(i,dt))continue;
             /* 抓中判定 */
             float dx = posX - m->x, dy = posY - m->y;
             float d2 = dx * dx + dy * dy;
@@ -331,18 +337,14 @@ void MimicTick(float dt) {
                 /* 强制脱手全部投掷物 */
                 { 
                   bottles = 0; flares = 0; smokeBombs = 0; gluePots = 0;
-                  echoBolts = 0; decoys = 0; }
+                  echoBolts = 0; decoys = 0; phaseBeacons=0; }
                 PlaySfx(SFX_GLASS, 1.0f);
                 MimicVanish(m,0);
                 continue;
             }
 
             /* 甩掉：藏身点里 3 秒 */
-            if (hiddenIn >= 0) {
-                m->noiseT += dt;
-                if (m->timer > 3.0f) { MimicVanish(m,1); continue; }
-                continue;
-            }
+            if (hiddenIn>=0)continue;
 
             /* 甩掉：拉开 3.5 格 */
             if (d2 > MIM_LOSE_DIST * MIM_LOSE_DIST) { MimicVanish(m,1); continue; }
@@ -354,7 +356,7 @@ void MimicTick(float dt) {
             if (m->stun <= 0.0f && d2 > 0.01f) {
                 float sp = playerMoveSpeedNow;
                 if (sp < 1.6f) sp = 1.6f;              /* 走路基准 */
-                sp=fminf(MonsterMovementCap(),sp*MIM_SPEED_MUL*MonsterThreatScale(SPAWN_MIMIC));
+                sp=fminf(MonsterMovementCap(),sp*MIM_SPEED_MUL*MonsterThreatScale(SPAWN_MIMIC)*modSpeedMul);
                 float len = sqrtf(d2);
                 const float nx = m->x + dx / len * sp * dt;
                 const float ny = m->y + dy / len * sp * dt;

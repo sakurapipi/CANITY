@@ -48,6 +48,7 @@
 #include "player_api.h"
 #include "world_api.h"
 #include "present_api.h"
+#include "tutorial.h"
 #include "skills.h"
 #include "bestiary.h"
 #include "score.h"
@@ -89,14 +90,12 @@ void DrawTutorialPanel(void) {
         !isMapOpen && !ProtocolCinematicActive() && ProtocolShowGuide()) {
         if (ProtocolPeacefulStory()) {
             int boxW=winW*48/100, x=winW-boxW-UIS(12), top=UIS(13);
-            int pad=UIS(7), height=2*FONT_H+3*pad;
-            char objective[160];
-            snprintf(objective,sizeof objective,"%s",ProtocolObjective());
-            UiTrimSmallText(objective,boxW-2*pad);
+            int pad=UIS(7),height=5*TextMediumLiteralHeight()+4*pad;
+            const char *objective=ProtocolObjective();
             BlendRectWin(x,top,x+boxW,top+height,UI_BG_PANEL,.94f);
             FrameRectWin(x,top,x+boxW,top+height,UI_EDGE,.85f,1);
             DrawTextSmallLiteralWin(x+pad,top+pad,Tr("CURRENT OBJECTIVE","当前目标"),UI_ACCENT);
-            DrawTextSmallLiteralWin(x+pad,top+2*pad+FONT_H,objective,UI_INK);
+            UiDossierText(objective,x+pad,top+2*pad+TextMediumLiteralHeight(),boxW-2*pad,top+height-pad,UI_INK);
         }
     }
     if(!trainingMode || currentState!=STATE_PLAYING || calibActive || lockActive || (isMapOpen && mapFullScreen))return;
@@ -104,7 +103,17 @@ void DrawTutorialPanel(void) {
         int x=winW/2,y=winH/3;
         BlendRectWin(winW/5,y-UIS(16),winW*4/5,y+UIS(100),UI_BG_PANEL,.97f);
         DrawTextCenterWin(x,y,Tr("BASIC COURSE COMPLETE","基础课程完成"),UI_ACCENT);
-        DrawTextCenterWin(x,y+UIS(40),Tr("Enter: practice arena / Esc: main menu","回车进入训练场 / Esc 返回主菜单"),UI_INK);
+        if(TutorialRewardReady()) {
+            char controls[120];
+            snprintf(controls,sizeof controls,Tr("%s: practice arena / %s: main menu","%s 进入训练场 / %s 返回主菜单"),
+                VkName(g_bindings[ACT_MENU_CONFIRM]),VkName(g_bindings[ACT_MENU_CANCEL]));
+            DrawTextCenterWin(x,y+UIS(40),controls,UI_INK);
+        } else {
+            char status[240];
+            snprintf(status,sizeof status,"%s",TutorialHint());
+            UiTrimSmallText(status,winW*3/5-UIS(20));
+            DrawTextSmallLiteralWin(x-TextSmallLiteralWidth(status)/2,y+UIS(47),status,UI_INK);
+        }
         return;
     }
     if (!guideMode) {
@@ -118,32 +127,22 @@ void DrawTutorialPanel(void) {
         DrawTextSmallLiteralWin(x,UIS(17),sign,UI_INK);
         return;
     }
-    int w=winW*43/100;if(w>UIS(400))w=UIS(400);
+    int w=winW*48/100;if(w>UIS(500))w=UIS(500);
     int x=winW-w-UIS(12),top=UIS(16),pad=UIS(9),line=UIS(27),y=top+pad;
-    BlendRectWin(x,top,x+w,top+UIS(170),UI_BG_PANEL,.96f);FrameRectWin(x,top,x+w,top+UIS(170),UI_EDGE_HOT,1,1);
+    int bottom=top+UIS(205);
+    BlendRectWin(x,top,x+w,bottom,UI_BG_PANEL,.96f);FrameRectWin(x,top,x+w,bottom,UI_EDGE_HOT,1,1);
     char text[256];snprintf(text,sizeof(text),Tr("COURSE %d/%d","课程 %d/%d"),TutorialStepNumber(),TutorialStepTotal());
     DrawTextSmallLiteralWin(x+pad,y,text,UI_ACCENT);y+=UIS(20);
     snprintf(text,sizeof(text),"%s",TutorialObjective());
     while(text[0] && TextMediumLiteralWidth(text)>w-pad*2){size_t n=strlen(text)-1;while(n && ((unsigned char)text[n]&0xC0)==0x80)n--;text[n]=0;}
     DrawTextMediumLiteralWin(x+pad,y,text,UI_INK_TITLE);y+=line;
-    const char* hint=TutorialHint();
-    for(int row=0;*hint && row<3;row++){
-        int bytes=0,fit=0;
-        while(hint[bytes] && bytes<230){unsigned char c=(unsigned char)hint[bytes];int n=c<128?1:c<224?2:c<240?3:4;
-            if(bytes+n>=250)break;
-            memcpy(text+bytes,hint+bytes,(size_t)n);bytes+=n;text[bytes]=0;
-            if(TextMediumLiteralWidth(text)>w-pad*2)break;
-            fit=bytes;
-        }
-        if(!fit)break;
-        memcpy(text,hint,(size_t)fit);text[fit]=0;DrawTextMediumLiteralWin(x+pad,y,text,UI_INK);hint+=fit;y+=line;
-    }
+    UiDossierText(TutorialHint(),x+pad,y,w-2*pad,bottom-UIS(26),UI_INK);
     float tx,ty;TutorialTarget(&tx,&ty);
     DrawLessonMarker(tx,ty);
     const char *assist = TutorialNeedsHelp()
         ? Tr("STUCK? B: FREE PRACTICE", "卡住了？按 B 自由练习")
         : Tr("B: PRACTICE ARENA","B：进入训练场");
-    DrawTextSmallLiteralWin(x+pad,top+UIS(150),assist,UI_INFO);
+    DrawTextSmallLiteralWin(x+pad,bottom-UIS(20),assist,UI_INFO);
 }
 
 void DrawSaveStatusBanner(void) {
@@ -154,7 +153,8 @@ void DrawSaveStatusBanner(void) {
        第一眼让人以为存档废了。
        现在只在游戏中（PLAYING/PAUSED）提示，且**不显示路径和错误码**。 */
     if (currentState != STATE_PLAYING && currentState != STATE_PAUSED &&
-        currentState != STATE_MAIN_MENU) return;
+        currentState != STATE_MAIN_MENU && currentState != STATE_SETTINGS &&
+        currentState != STATE_GAMEOVER) return;
     int th = TextHeightWin();
     int h = th + th / 2;
     /* v3.0 **BUG 修复**：原来 msg 指向字符串字面量，直接传给 ClampRowText，
@@ -163,7 +163,11 @@ void DrawSaveStatusBanner(void) {
        只要文字超宽需要截断就会命中，窗口一窄必崩。
        现在用可写缓冲区。 */
     static char msg[160];
-    const char *notice=g_saveError==SAVE_ERR_FUTURE_BLOB?
+    const char *notice=currentState==STATE_GAMEOVER && BankSettlementPending()?
+        Tr("SETTLEMENT NOT SAVED / PRESS ENTER TO RETRY","结算尚未保存，按 Enter 重试"):
+        g_saveError==SAVE_ERR_SLOT_CHOICE?
+        Tr("SLOT SELECTION SAVED FOR THIS SESSION ONLY","存档槽切换仅在本次运行有效"):
+        g_saveError==SAVE_ERR_FUTURE_BLOB?
         Tr("NEWER SAVE VERSION / USE A NEWER GAME","存档来自更新版本，请升级游戏"):
         g_saveError==SAVE_ERR_SCHEMA?
         Tr("SAVE NEEDS A NEWER VERSION / READ-ONLY","存档需要更新版本，已设为只读"):
@@ -297,14 +301,15 @@ void DrawPickupToast(void) {
     const char *radio=ProtocolRadioLine();
     if (radio && currentState==STATE_PLAYING && !calibActive && !isMapOpen && !TacticalPanelOpen()) {
         int w=winW*58/100;
-        int x=(winW-w)/2,y=winH*63/100;
+        int x=(winW-w)/2,y=winH*44/100;
         BlendRectWin(x,y,x+w,y+UIS(40),UI_BG_PANEL,.97f);
         FrameRectWin(x,y,x+w,y+UIS(40),UI_EDGE,.85f,1);
         UiDossierText(radio,x+UIS(8),y+UIS(4),w-UIS(16),y+UIS(40),UI_GOLD);
         return;
     }
     if(toast.message[0] && PlatNow()<toast.until &&
-       (currentState==STATE_PLAYING || currentState==STATE_SAFEHOUSE)){
+       (currentState==STATE_PLAYING || currentState==STATE_SAFEHOUSE || currentState==STATE_SETTINGS ||
+        currentState==STATE_PAUSED || currentState==STATE_BANK)){
         int width=DrawTextSmallWidth(toast.message),x=(winW-width)/2,y=UIS(90);
         BlendRectWin(x-UIS(8),y-UIS(4),x+width+UIS(8),y+FONT_H+UIS(7),UI_BG_PANEL,.95f);
         DrawTextSmallWin(x,y,toast.message,0x00FF7060u);return;

@@ -42,7 +42,7 @@ int EvolutionLightUpdate(Monster *actor, int *has, int source, float *tx, float 
         }
     }
 
-    if (hiddenIn >= 0 || playerInSafe) {
+    if ((hiddenIn >= 0 || playerInSafe) && source<2) {
         a->phase = 0;
         a->aux = 0;
         a->timer = 0;

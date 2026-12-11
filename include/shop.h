@@ -121,4 +121,12 @@ int ShopCanOpen(void);
 int ShopServiceUses(int row);
 void ShopCaptureServices(int counts[3]);
 void ShopRestoreServices(const int counts[3]);
+typedef struct {
+    int floor, discountRow;
+    float discount;
+    int offers[SHOP_OFFERS];
+    float cooldown[SHOP_OFFERS];
+} ShopStockSnapshot;
+void ShopCaptureStock(ShopStockSnapshot *stock);
+void ShopRestoreStock(const ShopStockSnapshot *stock, int floor);
 #endif

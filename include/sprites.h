@@ -168,7 +168,7 @@ void DrawSprite(int id, int x, int y, int w, int h,
                 float light, float alpha, int zTest, float zDist);
 
 /* Render-only deformation. Collision, world location and AI remain untouched. */
-typedef struct { float time, stride, activity; int mirror; } SpritePose;
+typedef struct { float time, stride, activity; int mirror; float signal; } SpritePose;
 void DrawSpriteCreature(int id,int x,int y,int w,int h,float light,float alpha,
                         int zTest,float zDist,unsigned int tint,float tintMix,const SpritePose* pose);
 

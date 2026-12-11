@@ -17,6 +17,7 @@ float CalibLastGain(int lane,int batteryGain);
 void CalibStart(void);
 void CalibLock(void);
 void CalibTick(float dt);
+void CalibSuspendClock(void);
 void CalibHandleInput(int inSafe);
 void CalibResetRun(void);
 int CalibNoteCount(void);

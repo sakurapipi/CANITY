@@ -32,6 +32,8 @@ extern int lockActive;
 extern int lockIgnoreVK;   /* 打开锁盘的那次按键：松开前不当作「任意键退出」 */
 
 void LockTick(float dt);         /* 每帧推进（按住类锁需要时间轴） */
+int LockUsesHold(void);
+void LockHoldCancel(void);
 void LockHoldBegin(void);        /* 左键按下 */
 void LockHoldEnd(void);          /* 左键松开（过载在这里判定） */
 

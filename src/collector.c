@@ -426,7 +426,8 @@ static void UpdateCollectorMotion(float dt) {
     {
         float dx = posX - collector.x, dy = posY - collector.y;
         float d = sqrtf(dx * dx + dy * dy);
-        if (hiddenIn<0 && !CollectorProtectedPlayer() && d < COLLECTOR_TOUCH) {
+        if (hiddenIn<0 && !CollectorProtectedPlayer() && d<COLLECTOR_TOUCH &&
+            HasLOS(collector.x,collector.y,posX,posY)) {
 
             int pct = COLLECTOR_STEAL_BASE + (runEncounters>0?runEncounters-1:0)*10;
             if (pct > COLLECTOR_STEAL_MAX) pct = COLLECTOR_STEAL_MAX;

@@ -73,6 +73,7 @@ typedef struct {
     int   state;
     float x, y;
     float timer;          /* 当前状态已持续秒数 */
+    float hideTime;
     float noiseT;         /* 距下一次噪音的秒数 */
     float breathPh;       /* 呼吸相位（三个破绽之一） */
     float stun;           /* 被扳手敲中后的硬直 */

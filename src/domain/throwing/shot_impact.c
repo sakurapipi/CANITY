@@ -123,7 +123,7 @@ static void ShotImpact(int i, float x, float y) {
                 if (gx < 0 || gx >= MAP_WIDTH) continue;
                 ddx = gx - cx0; ddy = gy - cy0;
                 if (ddx * ddx + ddy * ddy > rad * rad) continue;
-                explored[gy][gx] = 1;
+                if(!explored[gy][gx]){explored[gy][gx]=1;echoCellsTotalRun++;}
             }
         }
         {
@@ -216,6 +216,7 @@ int ShotHitsActor(Shot *projectile, const ShotSpec *spec) {
         Monster *actor=StoneTarget(slot);
         if (!actor->active || (projectile->ignoreTargetTime>0 && projectile->ignoreTarget==slot) ||
             !NearActor(projectile->x,projectile->y,actor->x,actor->y,radius)) continue;
+        if(!trainingMode && spec->effect==FX_TACTICAL)++throwHitCountRun;
         if (spec->effect==FX_GLUE) {
             actor->stun=fmaxf(actor->stun,2.f);
             actor->glued=1;
@@ -248,7 +249,10 @@ int ShotHitsActor(Shot *projectile, const ShotSpec *spec) {
         if (projectile->pierce) {projectile->pierce=0;return 0;}
         return 1;
     }
-    return OtherActorNear(projectile->x,projectile->y,radius);
+    int hit=OtherActorNear(projectile->x,projectile->y,radius);
+    if(hit && !trainingMode && (spec->effect==FX_GLUE || spec->effect==FX_TACTICAL))
+        ++throwHitCountRun;
+    return hit;
 }
 
 void FinishShot(int index) {

@@ -68,7 +68,7 @@ void FlareHealTick(float dt) {
     if (want > cap) want = cap;
     float room = FLARE_HEAL_FLOOR_BUDGET - s_floorFlareHealed;
     if (want > room) want = room;
-    sanity += want;
-    if (sanity > SanityMax()) sanity = SanityMax();
-    s_floorFlareHealed += want;
+    float before=sanity;
+    sanity=fminf(SanityMax(),before+want);
+    s_floorFlareHealed+=fmaxf(0,sanity-before);
 }

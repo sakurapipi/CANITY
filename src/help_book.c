@@ -13,6 +13,7 @@
 #include "loop_api.h"
 #include "state.h"
 static int category=0,selection=0;
+static int detailOffset,detailMore;
 static char search[64];
 typedef struct {
     const char *titleEn, *titleZh, *bodyEn, *bodyZh, *tipEn, *tipZh;
@@ -104,17 +105,44 @@ static HelpLayout Layout(void) {
     if(l.first<0) l.first=0;
     return l;
 }
+int HelpBookSearching(void) { return category==2; }
+
+void HelpBookClearSearch(void) {
+    search[0]=0;
+    selection=0;
+    uiDirty=1;
+}
+
+static void SyncSkillSearch(void) {
+    if(!search[0]){selection=0;return;}
+    int found=SkillFindByName(search);
+    for(int i=0;i<SKILL_PLAYER_COUNT;i++)if(PlayerId(i)==found){selection=i;return;}
+}
+
+void HelpBookWheel(int direction,int x){
+    if(x>=Layout().split && category==1){
+        if(direction>0 && detailMore)detailOffset++;
+        else if(direction<0 && detailOffset>0)detailOffset--;
+        uiDirty=1;
+    }else HelpBookKey(direction>0?VK_DOWN:VK_UP);
+}
+
 void HelpBookKey(int key) {
+    if(category==1 && (key==VK_PRIOR || key==VK_NEXT)){
+        HelpBookWheel(key==VK_NEXT?1:-1,Layout().split);
+        return;
+    }
+    detailOffset=0;
     if(key>='1' && key<='5'){category=key-'1';selection=0;search[0]=0;}
     else if(key==VK_ESCAPE){currentState=prevState==STATE_PAUSED?STATE_PAUSED:STATE_MAIN_MENU;uiDirty=1;return;}
     if(key==VK_TAB || key==VK_RIGHT || key==VK_LEFT) {
         category=(category+(key==VK_LEFT?4:1))%5;selection=0;search[0]=0;
     } else if(key==VK_UP || key==VK_DOWN)selection=(selection+Count()+(key==VK_UP?-1:1))%Count();
-    else if(category==2 && key==VK_BACK) {size_t n=strlen(search);if(n){n--;while(n>0 && ((unsigned char)search[n]&0xC0)==0x80)n--;search[n]=0;}}
+    else if(category==2 && key==VK_BACK) {size_t n=strlen(search);if(n){n--;while(n>0 && ((unsigned char)search[n]&0xC0)==0x80)n--;search[n]=0;SyncSkillSearch();}}
     uiDirty=1;
 }
 void HelpBookText(unsigned codepoint) {
-    if(currentState!=STATE_HELP || category!=2 || codepoint<32 || codepoint>0x10FFFF || (codepoint>=0xD800 && codepoint<=0xDFFF))return;
+    if(currentState!=STATE_HELP || category!=2 || codepoint<32 || (codepoint>='1' && codepoint<='5') || codepoint>0x10FFFF || (codepoint>=0xD800 && codepoint<=0xDFFF))return;
     if(codepoint>='a' && codepoint<='z')codepoint-=32;
     char text[4];int n=0;
     if(codepoint<128)text[n++]=(char)codepoint;
@@ -123,8 +151,7 @@ void HelpBookText(unsigned codepoint) {
     else {text[n++]=(char)(0xF0|(codepoint>>18));text[n++]=(char)(0x80|((codepoint>>12)&63));text[n++]=(char)(0x80|((codepoint>>6)&63));text[n++]=(char)(0x80|(codepoint&63));}
     size_t used=strlen(search);if(used+n>=sizeof(search))return;
     memcpy(search+used,text,(size_t)n);search[used+n]=0;
-    int found=SkillFindByName(search);
-    for(int i=0;i<SKILL_PLAYER_COUNT;i++)if(PlayerId(i)==found){selection=i;break;}
+    SyncSkillSearch();
     uiDirty=1;
 }
 static int HelpHeading(const char *text,int x,int y,unsigned color) {
@@ -135,6 +162,10 @@ static int HelpHeading(const char *text,int x,int y,unsigned color) {
 static void DrawHelpDetail(HelpLayout l) {
     int rx=l.split+UIS(22), w=l.right-rx-UIS(20), y=l.top+UIS(20);
     int bottom=l.bottom-UIS(14);
+    if(category==2 && search[0] && SkillFindByName(search)<0){
+        DrawTextSmallLiteralWin(rx,y,Tr("NO MATCHING SKILL","未找到匹配技能"),UI_INK_DIM);
+        return;
+    }
     char label[128];
     snprintf(label,sizeof(label),"%s",EntryTitle(selection));
     UiTrimSmallText(label,w);
@@ -144,8 +175,12 @@ static void DrawHelpDetail(HelpLayout l) {
     y+=UIS(13);
     if (category==2) {
         int id=PlayerId(selection);
-        y=HelpHeading(Tr("EFFECT","技能效果"),rx,y,UI_ACCENT);
-        y=UiDossierText(SkillDisplayDescription(id),rx,y,w,bottom,UI_INK);
+        if(search[0] && SkillFindByName(search)<0)
+            y=HelpHeading(Tr("NO MATCHING SKILLS","没有匹配的技能"),rx,y,UI_WARN);
+        else {
+            y=HelpHeading(Tr("EFFECT","技能效果"),rx,y,UI_ACCENT);
+            y=UiDossierText(SkillDisplayDescription(id),rx,y,w,bottom,UI_INK);
+        }
         if (search[0] && y+UIS(38)<bottom) {
             snprintf(label,sizeof(label),Tr("SEARCH: %s","搜索：%s"),search);
             UiTrimSmallText(label,w);
@@ -177,6 +212,15 @@ static void DrawHelpDetail(HelpLayout l) {
         return;
     }
     const HelpLesson *lesson=category?&fieldGuide[selection]:&controls[selection];
+    if(category==1){
+        char full[1024];
+        snprintf(full,sizeof full,"%s\n\n%s\n%s",Tr(lesson->bodyEn,lesson->bodyZh),
+            Tr("IN PRACTICE","实战提示"),Tr(lesson->tipEn,lesson->tipZh));
+        UiDossierScrolled(full,rx,y,w,bottom-UIS(22),UI_INK,detailOffset,&detailMore);
+        if(detailOffset || detailMore)DrawTextSmallLiteralWin(rx,bottom-UIS(15),
+            Tr("WHEEL / PGUP / PGDN TO READ MORE","滚轮 / 翻页键阅读更多"),UI_INFO);
+        return;
+    }
     y=UiDossierText(Tr(lesson->bodyEn,lesson->bodyZh),rx,y,w,bottom,UI_INK)+UIS(12);
     if (category==0 && y+UIS(56)<bottom) {
         static const int actions[5][2]={{ACT_MOVE_FWD,ACT_SPRINT},{ACT_FLASHLIGHT,ACT_CRANK},
@@ -241,6 +285,6 @@ void HelpBookClick(int x,int y) {
         HelpBookKey('1'+tab);
     } else if(x>=l.left && x<l.split && y>=l.rowY && y<l.bottom) {
         int index=(y-l.rowY)/l.rowH;
-        if (index<l.rows && l.first+index<Count()) {selection=l.first+index;uiDirty=1;}
+        if (index<l.rows && l.first+index<Count()) {selection=l.first+index;detailOffset=0;uiDirty=1;}
     }
 }

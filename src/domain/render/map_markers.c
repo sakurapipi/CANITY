@@ -2,6 +2,7 @@
 #include "skills.h"
 /* One semantic marker per entity, cell-bounded glyphs and no blinking resources. */
 #include "map_markers.h"
+#include "lang.h"
 #include "common.h"
 #include "render.h"
 #include "map_rooms.h"
@@ -37,24 +38,24 @@ void MapStatusTextMode(char* out,unsigned capacity,int fullScreen,int compact) {
     if(!out || !capacity)return;
     const char* key=VkName(g_bindings[ACT_MAP]);
     if(fullScreen) {
-        snprintf(out,capacity,"MAP FREE  %s: CLOSE",key);
+        snprintf(out,capacity,Tr("MAP FREE  %s: CLOSE","地图不耗电  %s：关闭"),key);
         if(compact)
-            snprintf(out,capacity,"FREE %s: CLOSE",key);
+            snprintf(out,capacity,Tr("FREE %s: CLOSE","不耗电  %s：关闭"),key);
     } else if(ProtocolPeacefulStory()) {
-        snprintf(out,capacity,"MAP FREE   HOLD TAB   %s: FULL",key);
+        snprintf(out,capacity,Tr("MAP FREE   HOLD TAB   %s: FULL","地图不耗电  按住 TAB  %s：全屏"),key);
         if(compact)
-            snprintf(out,capacity,"FREE %s: FULL",key);
+            snprintf(out,capacity,Tr("FREE %s: FULL","不耗电  %s：全屏"),key);
     } else {
         const float freeSeconds=RoomThemeFreeMapRemaining();
         if(freeSeconds>0) {
-            snprintf(out,capacity,"MAP FREE %.1fs / GRID LINK",(double)freeSeconds);
+            snprintf(out,capacity,Tr("MAP FREE %.1fs / GRID LINK","电网连接：地图免耗电 %.1f 秒"),(double)freeSeconds);
             if(compact)
-                snprintf(out,capacity,"MAP FREE %.1fs",(double)freeSeconds);
+                snprintf(out,capacity,Tr("MAP FREE %.1fs","地图免耗电 %.1f 秒"),(double)freeSeconds);
         } else {
             const int drain=(int)(RunUpgMapDrainPct()+0.5f);
-            snprintf(out,capacity,"MAP  -%d/S   HOLD TAB   %s: FULL",drain,key);
+            snprintf(out,capacity,Tr("MAP  -%d/S   HOLD TAB   %s: FULL","地图每秒耗电 %d  按住 TAB  %s：全屏"),drain,key);
             if(compact)
-                snprintf(out,capacity,"-%d/S  %s: FULL",drain,key);
+                snprintf(out,capacity,Tr("-%d/S  %s: FULL","每秒耗电 %d  %s：全屏"),drain,key);
         }
     }
 }

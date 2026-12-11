@@ -66,6 +66,8 @@
 #include "ui.h"
 #include "audio.h"
 #include "save.h"
+#include "tutorial.h"
+#include "ui_pages.h"
 #include "skills.h"
 #include "content_db.h"
 #include "bestiary.h"
@@ -93,10 +95,22 @@ static void CancelPointerDrag(void) {
     sliderDragging = 0;
 }
 
+static int benchClickNode=-1,benchClickButton;
+static DWORD hubRefundAt,shopRefundAt;
+static int shopRefundNode=-1;
+
+void LoopClearPurchaseConfirmations(void){
+    benchClickNode=-1;
+    hubRefundAt=shopRefundAt=0;
+    shopRefundNode=-1;
+}
+
 void LoopCancelTransientInput(void) {
+    LoopClearPurchaseConfirmations();
     Plan20CancelRescueQuote();
     CancelPointerDrag();
     ReleaseHeldMap();
+    crankTimer=0;
     isCharging = 0;
     mouseCharge = 0.0f;
     holdingNow = 0;
@@ -110,6 +124,29 @@ void LoopCancelTransientInput(void) {
 
 static int bankPointerSlider=-1;
 static int bankSelectedSlider=0;
+static int savedBankCarry,savedBankRisk,bankEditing;
+
+void LoopBeginBankEdit(void) {
+    savedBankCarry=bankCarryPct;
+    savedBankRisk=bankRiskPlan;
+    bankEditing=1;
+    bankSelectedSlider=0;
+}
+
+void LoopBankSavedPreferences(int *carry,int *risk) {
+    *carry=bankEditing?savedBankCarry:bankCarryPct;
+    *risk=bankEditing?savedBankRisk:bankRiskPlan;
+}
+
+static void CommitBankEdit(void) {
+    bankEditing=0;
+    SaveGame();
+    if(g_saveState==1 || !g_saveError)LoopBeginBankEdit();
+    else {
+        bankEditing=1;
+        UiShowActionError(Tr("Save failed. Confirm again to retry.","保存失败。再次确认可重试。"));
+    }
+}
 int BankSelectedControl(void) { return bankSelectedSlider; }
 void CanityMouseRelease(void) {
     if(bankPointerSlider>=0) { bankPointerSlider=-1;
@@ -154,7 +191,8 @@ if (currentState == STATE_HUB) {
 
             if (it->kind == SET_SLIDER) {
                 RECT t = SliderTrackRect(p);
-                if (my >= t.top - UIS(16) && my <= t.bottom + UIS(16)) {
+                if (mx>=t.left-UIS(16) && mx<=t.right+UIS(16) &&
+                    my>=t.top-UIS(16) && my<=t.bottom+UIS(16)) {
                     *it->fvalue = SliderXToValue(p, mx, it->fmin, it->fmax, it->fstep);
                     sliderDragging = 1;
                     PlatSetCapture(1);           /* 拖出窗口也能继续拖 */
@@ -162,9 +200,7 @@ if (currentState == STATE_HUB) {
                     return;
                 }
                 if (mx < p.panel.left || mx > p.panel.right || my < p.panel.top || my > p.panel.bottom) {
-                    settingsPopupOpen = 0;
-                    sliderDragging = 0;
-                    uiDirty = 1;
+                    SettingsCloseSlider(0);
                 }
                 return;
             }
@@ -207,7 +243,7 @@ if (currentState == STATE_HUB) {
         return;
     }
 
-    if (currentState == STATE_GAMEOVER) { ActivateMenuItem(); return; }
+    if (currentState == STATE_GAMEOVER) { CanityMouseClick(mx,my); return; }
 
     MenuGeo g = GetMenuGeo();
     for (int i = g.scrollOffset; i < g.count && i < g.scrollOffset + g.maxVisibleRows; i++) {
@@ -281,10 +317,22 @@ void CanityMenuAction(void) {
         {  ShopLeave(); }
         uiDirty = 1;
         break;
+    case STATE_BANK:
+        if(bankEditing){
+            bankCarryPct=savedBankCarry;
+            bankRiskPlan=savedBankRisk;
+            bankEditing=0;
+        }
+        currentState=STATE_MAIN_MENU;
+        menuSelection=0;
+        ForceCursor(1);
+        uiDirty=1;
+        break;
     case STATE_HUB:
+        LoopClearPurchaseConfirmations();
+        /* fall through */
     case STATE_ACHIEVEMENTS:
     case STATE_BESTIARY:
-    case STATE_BANK:
     case STATE_SETTINGS:
     case STATE_HELP:
         SaveGame();
@@ -319,7 +367,25 @@ void CanityToggleFlashlight(void) {
 void CanityMouseWheel(int delta, int mx, int my) {
     Plan20CancelRescueQuote();
     if (delta == 0) return;
-    if (currentState == STATE_HELP) { HelpBookKey(delta>0?VK_UP:VK_DOWN); return; }
+    if (currentState == STATE_HELP) { HelpBookWheel(delta>0?-1:1,mx); return; }
+    if(currentState==STATE_SETTINGS){
+        int n=SettingsRowCount();
+        if(settingsPopupOpen){
+            const SettingItem *item=&settings[popupItem];
+            if(item->kind==SET_LIST)popupSelection=(popupSelection+item->count+(delta>0?-1:1))%item->count;
+        } else {
+            int step=delta/120;
+            if(!step)step=delta>0?1:-1;
+            MenuGeo g=GetMenuGeo();
+            settingsSelection-=step;
+            if(settingsSelection<0)settingsSelection=0;
+            if(settingsSelection>=n)settingsSelection=n-1;
+            if(settingsSelection<g.scrollOffset)menuScrollOffsets[STATE_SETTINGS]=settingsSelection;
+            else if(settingsSelection>=g.scrollOffset+g.maxVisibleRows)
+                menuScrollOffsets[STATE_SETTINGS]=settingsSelection-g.maxVisibleRows+1;
+        }
+        uiDirty=1;return;
+    }
 
     if(currentState==STATE_BESTIARY){
         if(UiArchiveTab()!=ARCHIVE_MONSTERS && UiArchiveInDetail(mx))
@@ -378,9 +444,10 @@ void CanityKeyUp(int vk) {
 }
 static int pointerActive=0,pointerDragged=0,pointerX=0,pointerY=0;
 static GameState pointerState;
-static int pointerPage=0;
+static int pointerPage=0,pointerBank=-1,pointerLockHold;
 void CanityPointerCancel(void) {
-    pointerActive=0;pointerDragged=0;
+    pointerActive=0;pointerDragged=0;pointerBank=-1;
+    if(pointerLockHold){LockHoldCancel();pointerLockHold=0;}
     if(SkillIsDragging())SkillDragEnd();
     if(treeDragging)BenchDragEnd();
 }
@@ -388,10 +455,20 @@ void CanityPointerDown(int x,int y) {
     Plan20CancelRescueQuote();
     CanityPointerCancel();pointerActive=1;pointerX=x;pointerY=y;
     pointerState=currentState;pointerPage=shopPage;
+    if(currentState==STATE_BANK) {
+        pointerBank=BankSliderAt(x,y);
+        if(pointerBank>=0){bankSelectedSlider=pointerBank;BankSetSliderFromPointer(pointerBank,x);}
+    }
+    if(LockUsesHold()){
+        LockClick(x,y);
+        pointerLockHold=1;
+    }
 }
 void CanityPointerMove(int x,int y) {
     if(!pointerActive){CanityMouseMove(x,y);return;}
     if(currentState!=pointerState || (currentState==STATE_SAFEHOUSE && shopPage!=pointerPage)){CanityPointerCancel();return;}
+    if(pointerBank>=0){BankSetSliderFromPointer(pointerBank,x);return;}
+    if(pointerLockHold){g_mousePos.x=x;g_mousePos.y=y;return;}
     if(currentState==STATE_BESTIARY && UiArchiveTab()==ARCHIVE_EVENTS){
         int threshold=UIS(20),dy=y-pointerY;
         if(dy>=threshold || dy<=-threshold){
@@ -408,12 +485,16 @@ void CanityPointerMove(int x,int y) {
             pointerDragged=1;
         }
         if(currentState==STATE_HUB)SkillDragMove(x,y);else BenchDragMove(x,y);
-    }else CanityMouseMove(x,y);
+    }else {
+        if(!tree && abs(x-pointerX)+abs(y-pointerY)>UIS(6))pointerDragged=1;
+        CanityMouseMove(x,y);
+    }
 }
 void CanityPointerUp(int x,int y) {
     if(!pointerActive)return;
     CanityPointerMove(x,y);
-    int click=pointerActive && !pointerDragged;
+    int click=pointerActive && !pointerDragged && pointerBank<0 && !pointerLockHold;
+    if(pointerLockHold){pointerLockHold=0;LockHoldEnd();}
     CanityPointerCancel();if(click)CanityMouseClick(x,y);
 }
 void CanityTreeZoom(int direction) {
@@ -428,6 +509,16 @@ void CanityMouseMove(int mx, int my) {
     /* 入参已是渲染(=逻辑)空间，见 HitTestMenu 的契约 */
     g_mousePos.x = mx;
     g_mousePos.y = my;
+#ifdef CANITY_WEB
+    if(currentState==STATE_SETTINGS && settingsPopupOpen && sliderDragging) {
+        if(PlatKeyDown(VK_LBUTTON)){
+            const SettingItem *item=&settings[popupItem];
+            *item->fvalue=SliderXToValue(GetPopupGeo(),mx,item->fmin,item->fmax,item->fstep);
+            uiDirty=1;
+        }else sliderDragging=0;
+        return;
+    }
+#endif
     if(currentState==STATE_BANK && bankPointerSlider>=0) {
         if(PlatKeyDown(VK_LBUTTON))BankSetSliderFromPointer(bankPointerSlider,mx);
         else CanityMouseRelease();
@@ -440,7 +531,7 @@ void CanityMouseMove(int mx, int my) {
             if(mx>=x0 && mx<=x1 && my>=y0 && my<=y1)safehouseHoverTab=tab;
         }
         int row=SafehouseCardAt(mx,my);
-        if(row>=0) {shopRow=row;uiDirty=1;}
+        if(row!=safehouseHoverRow){safehouseHoverRow=row;uiDirty=1;}
         return;
     }
     if (currentState != STATE_PLAYING) {
@@ -449,7 +540,6 @@ void CanityMouseMove(int mx, int my) {
     }
 }
 
-static int benchClickNode = -1, benchClickButton;
 static double benchClickTime = -1;
 
 static void BenchClick(int node, int button) {
@@ -466,6 +556,12 @@ static void BenchClick(int node, int button) {
 }
 
 void CanityMouseClick(int mx, int my) {
+    if(calibActive)return;
+    if(currentState==STATE_SAFEHOUSE && shopPage!=SHP_TREE)LoopClearPurchaseConfirmations();
+    if(lockActive){LockClick(mx,my);return;}
+#ifdef CANITY_WEB
+    if(currentState==STATE_SETTINGS){ClickMenu(mx,my);return;}
+#endif
     if(ProtocolCinematicSkip()) return;
     if (currentState != STATE_SAFEHOUSE || shopPage != SHP_TREE) benchClickNode = -1;
     if(TacticalInputClick(mx,my))return;
@@ -488,7 +584,11 @@ void CanityMouseClick(int mx, int my) {
     if(LoopRunReplacementPending()){
         for(int i=0;i<2;i++){RECT r;RunReplacementButtonRect(i,&r);if(mx>=r.left && mx<r.right && my>=r.top && my<r.bottom){LoopResolveRunReplacement(i);return;}}return;
     }
-    if(currentState==STATE_GAMEOVER){ActivateMenuItem();return;}
+    if(currentState==STATE_GAMEOVER){
+        RECT r=RowRect(GetMenuGeo(),0);
+        if(mx>=r.left && mx<r.right && my>=r.top && my<r.bottom)ActivateMenuItem();
+        return;
+    }
     if(currentState==STATE_SKILL_PICK){int i=SkillPickAt(mx,my);if(i>=0){skillPickSel=i;CloseSkillPick();}return;}
     if(currentState==STATE_HELP){HelpBookClick(mx,my);return;}
     if(currentState==STATE_SAFEHOUSE && shopPage==SHP_SHOP){RECT r;ShopRefreshButtonRect(&r);
@@ -498,9 +598,13 @@ void CanityMouseClick(int mx, int my) {
     g_mousePos.y = my;
 
     if (currentState == STATE_ACHIEVEMENTS) {
-        MenuGeo geo = GetMenuGeo();
-        for (int row = geo.scrollOffset; row < geo.count && row < geo.scrollOffset + geo.maxVisibleRows; row++) {
-            RECT rect = RowRect(geo, row);
+        MenuGeo geo=GetMenuGeo();
+        AchGeo layout;
+        AchCompute(&layout);
+        for(int row=geo.scrollOffset;row<geo.count && row<geo.scrollOffset+geo.maxVisibleRows;row++){
+            int top=layout.firstY+(row-geo.scrollOffset)*layout.rowH;
+            RECT rect={layout.panel.left+layout.padX,top,layout.panel.right-layout.padX,
+                top+layout.rowH-UIS(2)};
             if (mx < rect.left || mx >= rect.right || my < rect.top || my >= rect.bottom) continue;
             achSelection = row;
             if (row == AchVisibleCount()) {
@@ -558,6 +662,7 @@ void CanityMouseClick(int mx, int my) {
     if (currentState == STATE_HUB) {
 
         if (HubBackButtonAt(mx, my)) {
+            LoopClearPurchaseConfirmations();
             SaveGame();
             currentState = STATE_MAIN_MENU;
             menuSelection = 0;
@@ -582,7 +687,7 @@ void CanityMouseClick(int mx, int my) {
         for (int tab = 0; tab < SAFEHOUSE_PAGES; tab++) {
             int x0,y0,x1,y1; PageTabRect(tab,&x0,&y0,&x1,&y1);
             if (mx>=x0 && mx<=x1 && my>=y0 && my<=y1) {
-                benchClickNode=-1;shopPage=ShopPageAtTab(tab); shopRow=0; uiDirty=1; return;
+                LoopClearPurchaseConfirmations();shopPage=ShopPageAtTab(tab); shopRow=0; uiDirty=1; return;
             }
         }
         int id = BenchNodeAt(mx,my);
@@ -660,6 +765,9 @@ static MenuKeyInput MenuKeyRead(int vk, int repeat) {
                           ((vk == (int)g_bindings[ACT_MENU_CONFIRM]) || vk == VK_SPACE);
         int menuCancel  = !keyRepeat && (vk == (int)g_bindings[ACT_MENU_CANCEL]);
 
+    if(vk==(int)g_bindings[ACT_MENU_CONFIRM] || vk==(int)g_bindings[ACT_MENU_CANCEL] ||
+       (vk==VK_SPACE && menuConfirm))
+        menuUp=menuDown=menuLeft=menuRight=0;
     MenuKeyInput input = { vk, repeat, menuUp, menuDown, menuLeft, menuRight, menuConfirm, menuCancel };
     return input;
 }
@@ -742,12 +850,7 @@ static void KeyHandleSettings(const MenuKeyInput* key) {
                     if (v < it->fmin) v = it->fmin;
                     if (v > it->fmax) v = it->fmax;
                     if (v != *it->fvalue) { *it->fvalue = v; uiDirty = 1; }
-                    if (menuConfirm || menuCancel) {
-                        settingsPopupOpen = 0;
-                        sliderDragging = 0;
-                        SaveGame();   /* 滑块值确认后立刻落盘 */
-                        uiDirty = 1;
-                    }
+                    if(menuCancel || menuConfirm)SettingsCloseSlider(!menuCancel);
                 } else {
                     int n = it->count;
                     if (menuUp) { popupSelection = (popupSelection + n - 1) % n; uiDirty = 1; }
@@ -794,10 +897,7 @@ static void KeyHandleGameOver(const MenuKeyInput* key) {
         ActivateMenuItem();
         return;
     }
-    const int menuConfirm = key->confirm;
-
-            if (menuConfirm) ActivateMenuItem();
-
+    if (key->confirm || key->cancel) ActivateMenuItem();
 }
 
 static void KeyHandleHelp(const MenuKeyInput* key) {if(!key->repeat)HelpBookKey(key->vk);}
@@ -900,6 +1000,7 @@ static void KeyHandleHub(const MenuKeyInput* key) {
                结果在银行页按 ESC 完全没反应，退不出去。
                现在把 ESC 提到最前面，任何页都先判它。 */
             if (menuCancel) {
+                LoopClearPurchaseConfirmations();
                 SaveGame();
                 currentState = STATE_MAIN_MENU;
                 menuSelection = 0;
@@ -962,7 +1063,7 @@ static void KeyHandleBank(const MenuKeyInput* key) {
     if(key->down)bankSelectedSlider=1;
     if(key->left)BankAdjustSlider(bankSelectedSlider,-1);
     if(key->right)BankAdjustSlider(bankSelectedSlider,1);
-    if(key->confirm)SaveGame();
+    if(key->confirm)CommitBankEdit();
     uiDirty=1;
 }
 
@@ -996,7 +1097,7 @@ static void KeyHandleAchievements(const MenuKeyInput* key) {
             if (menuUp) { achSelection = (achSelection + n - 1) % n; uiDirty = 1; }
             if (menuDown) { achSelection = (achSelection + 1) % n; uiDirty = 1; }
             MenuGeo ag = GetMenuGeo();
-            if (achSelection < ag.scrollOffset) menuScrollOffsets[STATE_ACHIEVEMENTS] = ag.scrollOffset;
+            if (achSelection < ag.scrollOffset) menuScrollOffsets[STATE_ACHIEVEMENTS] = achSelection;
             else if (achSelection >= ag.scrollOffset + ag.maxVisibleRows) menuScrollOffsets[STATE_ACHIEVEMENTS] = achSelection - ag.maxVisibleRows + 1;
             if (menuCancel || (menuConfirm && achSelection >= AchVisibleCount())) {
                 currentState = STATE_MAIN_MENU;
@@ -1076,7 +1177,7 @@ static void KeyHandlePlaying(const MenuKeyInput* key) {
                 MapCursorRefresh();
                 #endif
             }
-            if (vk == (int)g_bindings[ACT_FLASHLIGHT]) {
+            if (!key->repeat && vk == (int)g_bindings[ACT_FLASHLIGHT]) {
                 /* ==========================================================
                  * 2026-11-05 修：**两个规则抢手电，而且优先级判反了**
                  * ----------------------------------------------------------
@@ -1142,36 +1243,45 @@ static int KeyHandleGlobalShortcut(int vk, int repeat) {
          * 破坏性操作要二次确认，但不用弹窗（弹窗会打断键盘流）。
          * ================================================================ */
         if(currentState==STATE_SAFEHOUSE && shopPage==SHP_TREE && vk=='R') {
-            static DWORD lastReset=0; DWORD now=PlatTicksMs();
+            DWORD now=PlatTicksMs();
             if(repeat) return 1;
-            if(lastReset && now-lastReset<2000) { if (shopNodeSel>=BENCH_COUNT) {
+            if(shopRefundAt && now-shopRefundAt<2000 && shopRefundNode==shopNodeSel) { if (shopNodeSel>=BENCH_COUNT) {
                 int refunded=ProtocolRefund();
-                lastReset=0;pickupMsgTimer=2;uiDirty=1;
-                pickupMsg=refunded?Tr("ROLE NODES REFUNDED","角色节点已退款"):
+                LoopClearPurchaseConfirmations();pickupMsgTimer=2;uiDirty=1;
+                pickupMsg=refunded>0?Tr("ROLE NODES REFUNDED","角色节点已退款"):
+                    refunded==-1?Tr("SAVE FAILED - ROLE NODES KEPT","保存失败，角色节点保持原状"):
+                    refunded==-2?Tr("NO ROLE NODES TO REFUND","没有可退回的角色节点"):
                     Tr("REFUND AVAILABLE NEXT FLOOR AFTER USING AN ABILITY","本层已使用能力，下层才能退回角色节点");
                 return 1;
-            } BenchRefundRun();lastReset=0;pickupMsg=Tr("MODS RESET - GOLD REFUNDED","改造已重置，金币已退还"); }
-            else {lastReset=now;pickupMsg=Tr("PRESS R AGAIN TO RESET MODS","再按 R 重置本局改造");}
+            }
+            int refunded=BenchRefundRun();
+            LoopClearPurchaseConfirmations();
+            pickupMsg=refunded>0?Tr("MODS RESET - GOLD REFUNDED","改造已重置，金币已退还"):
+                refunded<0?Tr("SAVE FAILED - MODS KEPT","保存失败，改造保持原状"):
+                Tr("NO MODS TO REFUND","没有可退回的改造");
+            }
+            else {shopRefundAt=now;shopRefundNode=shopNodeSel;pickupMsg=Tr("PRESS R AGAIN TO RESET MODS","再按 R 重置本局改造");}
             pickupMsgTimer=2.0f;uiDirty=1;return 1;
         }
         if(currentState==STATE_SAFEHOUSE && shopPage==SHP_SHOP && vk=='R') { if(!(repeat)) ShopRefresh(); return 1; }
         if (currentState == STATE_HUB && vk == 'R') {
             if (repeat) return 1;
-            static DWORD lastR = 0;
             DWORD now = PlatTicksMs();
-            if (lastR != 0 && (now - lastR) < 2000) {
+            if (hubRefundAt != 0 && (now - hubRefundAt) < 2000) {
 
-                SkillResetAll();
-                pickupMsg = Tr("SKILLS RESET - GOLD REFUNDED", "技能已重置，金币已退还");
+                int refund=SkillResetAll();
+                pickupMsg=refund>0?Tr("SKILLS RESET - GOLD REFUNDED","技能已重置，金币已退还"):
+                    refund<0?Tr("SAVE FAILED - SKILLS KEPT","保存失败，技能保持原状"):
+                    Tr("NO SKILLS TO REFUND","没有可退回的技能");
                 pickupMsgTimer = 2.5f;
-                lastR = 0;
+                hubRefundAt = 0;
                 uiDirty = 1;
             } else {
 
                 pickupMsg = Tr("PRESS R AGAIN TO RESET ALL SKILLS",
                                "再按一次 R 重置全部技能");
                 pickupMsgTimer = 2.0f;
-                lastR = now;
+                hubRefundAt = now;
                 uiDirty = 1;
             }
             return 1;
@@ -1181,8 +1291,12 @@ static int KeyHandleGlobalShortcut(int vk, int repeat) {
             (vk == VK_RETURN && PlatKeyDown(VK_MENU))) {
             /* v1.24：F11 改成**真全屏切换**（无边框铺满整块屏），
                原来只是最大化窗口 —— 还留着标题栏和边框，看起来像窗口化。 */
+            if(repeat)return 1;
             if (PlatMinimized()) PlatRestoreWindow();
             isFullscreen = isFullscreen ? 0 : 1;
+#ifdef CANITY_WEB
+            WebSetFullscreen(isFullscreen);
+#endif
             ApplyDisplayMode();
             uiDirty = 1;
             return 1;
@@ -1228,7 +1342,7 @@ static int KeyPrepareInput(int* code, int repeat) {
            这里每次都把 keys['A'] 设回 1，而 PollInput 每帧清零一次 ——
            两条路径打架，结果就是玩家被推着走。
            菜单导航靠的是下面那些 vk 比较，不需要 keys[]。 */
-        if (vk < 256) {
+        if (vk < 256 && !repeat) {
             if (currentState == STATE_PLAYING) {
                 keys[vk] = 1;
                 keyPressed[vk] = 1;   /* 边沿，供 QTE 消费 */
@@ -1245,7 +1359,7 @@ static int KeyPrepareInput(int* code, int repeat) {
          * 这里和「切投掷槽位」一样，在消息里立即处理，
          * 不依赖 Update 走到哪一行。
          * ================================================================ */
-        if (currentState == STATE_PLAYING && vk == 'T' && !repeat) {
+        if (currentState == STATE_PLAYING && vk == 'T' && !LoopGameplayKeyBound(vk) && !repeat) {
             if(!ShopCanOpen()){pickupMsg=Tr("HIDE BEFORE OPENING SUPPLIES","进入藏身点后才能打开局内商店");pickupMsgTimer=1.6f;return 1;}
             /* v7 第 ㊿ 轮：**改回切状态**
                崩溃的真正原因是 ShopPriceAt() 无限递归（已修），
@@ -1326,7 +1440,28 @@ static int DispatchKey(int vk, int repeat, int menuAction) {
     }
     /* Reject invalid public/platform input before locks, rebinding or indexing. */
     if (vk <= 0 || vk >= 256) return 0;
-    if(exitChoiceOpen && currentState==STATE_PLAYING){if(!repeat)RunExitChoiceKey(vk);return 0;}
+    if(exitChoiceOpen && currentState==STATE_PLAYING){
+        if(repeat)return 0;
+        if(vk>=VK_NUMPAD0 && vk<=VK_NUMPAD9)vk='0'+vk-VK_NUMPAD0;
+        if(menuAction==ACT_MENU_CANCEL)vk=VK_ESCAPE;
+        else if(menuAction==ACT_MENU_CONFIRM)vk=VK_RETURN;
+        else if(menuAction==ACT_MENU_UP || menuAction==ACT_MENU_DOWN ||
+                menuAction==ACT_MENU_LEFT || menuAction==ACT_MENU_RIGHT)vk=VK_TAB;
+        else if(vk!='1' && vk!='2') {
+            MenuKeyInput key=MenuKeyRead(vk,0);
+            if(key.cancel)vk=VK_ESCAPE;
+            else if(key.confirm)vk=VK_RETURN;
+            else if(key.up || key.down || key.left || key.right)vk=VK_TAB;
+        }
+        RunExitChoiceKey(vk);
+        return 0;
+    }
+    if(currentState==STATE_PLAYING && guideMode && tutorialDone) {
+        MenuKeyInput key=MenuKeyRead(vk,repeat);
+        if(menuAction==ACT_MENU_CANCEL || key.cancel)keyPressed[g_bindings[ACT_MENU_CANCEL]]=1;
+        else if(menuAction==ACT_MENU_CONFIRM || key.confirm)keyPressed[g_bindings[ACT_MENU_CONFIRM]]=1;
+        return 0;
+    }
     if(calibActive && (currentState==STATE_PLAYING || currentState==STATE_SAFEHOUSE)) {
         if(!repeat)CalibInputKey(vk);
         return 0;
@@ -1345,7 +1480,7 @@ static int DispatchKey(int vk, int repeat, int menuAction) {
     if(TacticalInputKey(vk,repeat) || UiArchiveTierKey(vk))return 0;
     if(currentState==STATE_HELP) {
         if(!repeat) {
-            if(menuAction>=0) { HelpBookKey(vk); return 0; }
+            if(menuAction>=0 || HelpBookSearching()) { HelpBookKey(vk); return 0; }
             if(vk==(int)g_bindings[ACT_MENU_UP] || vk=='W')vk=VK_UP;
             else if(vk==(int)g_bindings[ACT_MENU_DOWN] || vk=='S')vk=VK_DOWN;
             else if(vk==(int)g_bindings[ACT_MENU_LEFT] || vk=='A')vk=VK_LEFT;
@@ -1354,7 +1489,7 @@ static int DispatchKey(int vk, int repeat, int menuAction) {
         }
         return 0;
     }
-    if(currentState==STATE_PLAYING && vk=='B' && !repeat && (!trainingMode || guideMode) && !lockActive && !calibActive) {
+    if(currentState==STATE_PLAYING && vk=='B' && !LoopGameplayKeyBound(vk) && !repeat && (!trainingMode || guideMode) && !lockActive && !calibActive) {
         if(!trainingMode){SaveGame();if(g_saveState==2){
             pickupMsg=Tr("COULD NOT SAVE: GUIDE NOT OPENED. CHECK SAVE LOCATION.","无法保存：未进入引导层，请检查存档位置。");
             pickupMsgTimer=4;UiShowActionError(pickupMsg);PlaySfx(SFX_CRANK,.45f);uiDirty=1;return 0;
@@ -1363,7 +1498,7 @@ static int DispatchKey(int vk, int repeat, int menuAction) {
         LoopQueueStart(START_TRAINING,0);StartGame();return 0;
     }
     if(currentState==STATE_SAFEHOUSE && vk==VK_F5) {if(!repeat)ShopRefresh();return 0;}
-    if (menuAction<0 && KeyHandleGlobalShortcut(vk, repeat)) return 0;
+    if (menuAction<0 && rebindingAct<0 && KeyHandleGlobalShortcut(vk, repeat)) return 0;
     if (KeyHandleLock(vk)) return 0;
     if (vk==P20_RESCUE_KEY && currentState==STATE_PLAYING) {
         if((!RescueShortcutNeedsShift() || keys[VK_SHIFT]) && Plan20RescuePress(PlatTicksMs(),repeat))return 0;
@@ -1397,7 +1532,8 @@ int CanityKeyDown(int vk, int repeat) { return DispatchKey(vk,repeat,-1); }
 void CanityGamepadMenuAction(ActionId action) {
     /* Use canonical modal keys; never run a rebound number/letter's shortcut. */
     static const int canonical[]={VK_UP,VK_DOWN,VK_LEFT,VK_RIGHT,VK_RETURN,VK_ESCAPE};
-    if(currentState==STATE_PLAYING || action<ACT_MENU_UP || action>ACT_MENU_CANCEL)return;
+    if((currentState==STATE_PLAYING && !exitChoiceOpen && !ProtocolCinematicActive() && !tutorialDone) ||
+       action<ACT_MENU_UP || action>ACT_MENU_CANCEL)return;
     DispatchKey(canonical[action-ACT_MENU_UP],0,action);
 }
 
@@ -1420,6 +1556,7 @@ static LRESULT WindowMouseMove(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lPara
         RunExitChoicePointer();
         return 0;
     }
+    if(calibActive)return 0;
     if(currentState==STATE_BANK || (currentState==STATE_SAFEHOUSE && shopPage!=SHP_TREE)) {
         int x=(short)LOWORD(lParam),y=(short)HIWORD(lParam);MouseToLogical(&x,&y);CanityMouseMove(x,y);return 0;
     }
@@ -1550,7 +1687,7 @@ static LRESULT WindowMouseMove(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lPara
 static LRESULT WindowMouseWheel(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
     (void)hwnd; (void)uMsg; (void)wParam; (void)lParam;
 
-    if(currentState==STATE_BESTIARY || currentState==STATE_HELP || currentState==STATE_HUB ||
+    if(currentState==STATE_SETTINGS || currentState==STATE_BESTIARY || currentState==STATE_HELP || currentState==STATE_HUB ||
        currentState==STATE_PLAYING || (currentState==STATE_SAFEHOUSE && shopPage==SHP_TREE)){
         POINT point={(short)LOWORD(lParam),(short)HIWORD(lParam)};
         ScreenToClient(g_hwnd,&point);
@@ -1726,8 +1863,20 @@ static LRESULT WindowSizeChanged(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lPa
 LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
     switch (uMsg) {
         case WM_CHAR: if(currentState==STATE_HELP){HelpBookText((unsigned)wParam);return 0;}break;
+        case WM_CLOSE:
+            if(BankSettlementPending()) {
+                if(BankRetrySettlement()){DestroyWindow(hwnd);return 0;}
+            } else {
+                SaveGame();
+                if(g_saveState==1){DestroyWindow(hwnd);return 0;}
+            }
+            if(currentState==STATE_PLAYING)PauseGame();
+            UiShowActionError(Tr("Save failed. Close again to retry.",
+                                 "保存失败。再次关闭窗口可重试。"));
+            uiDirty=1;
+            return 0;
+
         case WM_DESTROY:
-            SaveGame();
             PostQuitMessage(0);
             return 0;
 
@@ -1801,9 +1950,8 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
             return 0;
 
         case WM_MBUTTONDOWN:
-            if (currentState == STATE_SETTINGS && rebindingAct >= 0) {
-                RebindConsumeKey(VK_MBUTTON);
-            }
+            if (currentState == STATE_SETTINGS && rebindingAct >= 0) RebindConsumeKey(VK_MBUTTON);
+            else if(currentState!=STATE_PLAYING)CanityKeyDown(VK_MBUTTON,0);
             return 0;
 
         case WM_LBUTTONUP:
@@ -1831,7 +1979,6 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
             BenchDragEnd();   /* v2.9：结束画布拖拽 */
             if (sliderDragging) {
                 PlatSetCapture(0);
-                SaveGame();   /* 拖动滑块松手就落盘 */
             }
             sliderDragging = 0;
             return 0;
@@ -1840,9 +1987,20 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
             CancelPointerDrag();
             return 0;
 
-        case WM_KEYDOWN:
-            /* 2026-11-06：处理逻辑抽到 CanityKeyDown —— 网页端也走同一条路 */
-            return CanityKeyDown((int)wParam, (lParam & (1L << 30)) ? 1 : 0);
+        case WM_KEYDOWN: {
+            int vk=(int)wParam;
+            if(currentState==STATE_SETTINGS && rebindingAct>=0){
+                if(vk==VK_SHIFT) {
+                    UINT scan=(UINT)(lParam>>16)&0xff;
+                    UINT mapped=MapVirtualKeyW(scan,MAPVK_VSC_TO_VK_EX);
+                    if(mapped==VK_LSHIFT || mapped==VK_RSHIFT)vk=(int)mapped;
+                } else if(vk==VK_CONTROL || vk==VK_MENU) {
+                    int extended=(lParam&(1L<<24))!=0;
+                    vk=(vk==VK_CONTROL?VK_LCONTROL:VK_LMENU)+extended;
+                }
+            }
+            return CanityKeyDown(vk,(lParam&(1L<<30))!=0);
+        }
 
         case WM_KEYUP:
             /* 锁盘打开键松开后，才允许它重新作为「任意键退出」 */

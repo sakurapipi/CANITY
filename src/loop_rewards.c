@@ -3,6 +3,7 @@
 #include "event_runtime.h"
 #include "wallet.h"
 #include "daily.h"
+#include "mimic.h"
 #include "achievements.h"
 #include "daily_candidate.h"
 #include "upgrade_run.h"
@@ -15,6 +16,7 @@
 #include "world_api.h"
 #include "present_api.h"
 #include "entity.h"
+#include "warden.h"
 #include "state.h"
 #include "render.h"
 #include "skills.h"
@@ -89,18 +91,13 @@ int RewardCandidateUsable(int id) {
     case IR_BATTERYPACK: case IR_FIELDREPAIR: return battery<(float)BatteryMax();
     case IR_MEDKIT: case IR_NERVESHOT: return sanity<SanityMax();
     case IR_BOTTLE: return bottles<BottleCap();
-    case IR_FLARE: return flares<INT_MAX;
+    case IR_FLARE: return flares<BottleCap();
     case IR_LUCKYFUSE: return !breakerOpen && fusesHeld<fusesNeeded;
     case IR_SHARDBAG: return WalletRun()<INT_MAX;
     case IR_PACKRAT: return bottles<BottleCap() || WalletRun()<INT_MAX;
     case IR_OILCAN: return battery<(float)BatteryMax() || stamina<StaminaMax();
     case IR_TOOLCOOLING: return RunUpgWrenchCooldown()>5.00001f;
-    case IR_TIMESTOP: return RewardStunTargets(8.0f,0);
-    case IR_STATICFIELD:
-        if(RewardStunTargets(6.0f,0))return 1;
-        for(int i=0;i<LEECH_MAX;i++) if(leeches[i].active && leeches[i].repelTimer<6.0f)return 1;
-        return 0;
-    case IR_MISDIRECT: return Hunter0()->active;
+    case IR_LIGHTFUSE: return !breakerOpen && fusesNeeded>2;
     default: return 1;
     }
 }
@@ -237,12 +234,17 @@ static void ApplyInstantSkill(int id) {
     case IR_BOTTLE:
         if (bottles < BottleCap()) bottles++;
         break;
-    case IR_FLARE: if(flares<INT_MAX)flares++; break;
+    case IR_FLARE: if(flares<BottleCap())flares++; break;
     case IR_MEDKIT:
-        sanity += 25.0f;
+        sanity += 25.0f*RunSanityGainMul();
         if (sanity > SanityMax()) sanity = SanityMax();
         break;
-    case IR_SHARDBAG: WalletAddRun(40); break;
+    case IR_SHARDBAG: {
+        int before=WalletRun();WalletAddRun(40);
+        int gained=WalletRun()-before;
+        totalGoldEarned+=gained<=INT_MAX-totalGoldEarned?gained:INT_MAX-totalGoldEarned;
+        break;
+    }
     /* v2.0 新增 */
     case IR_FIELDREPAIR:
         battery += 35.0f;
@@ -250,13 +252,19 @@ static void ApplyInstantSkill(int id) {
         sanity -= 5.0f; if (sanity < 0.0f) sanity = 0.0f;
         break;
     case IR_NERVESHOT:
-        sanity += 15.0f; if (sanity > SanityMax()) sanity = SanityMax();
+        sanity += 15.0f*RunSanityGainMul(); if (sanity > SanityMax()) sanity = SanityMax();
         battery -= 10.0f; if (battery < 0.0f) battery = 0.0f;
         break;
-    case IR_PACKRAT:
+    case IR_PACKRAT: {
         if (bottles < BottleCap()) bottles++;
         if (bottles < BottleCap()) bottles++;
-        WalletAddRun(30);
+        int before=WalletRun();WalletAddRun(30);
+        int gained=WalletRun()-before;
+        totalGoldEarned+=gained<=INT_MAX-totalGoldEarned?gained:INT_MAX-totalGoldEarned;
+        break;
+    }
+    case IR_LIGHTFUSE:
+        if(!breakerOpen && fusesNeeded>2)fusesNeeded--;
         break;
     case IR_OILCAN:
         battery += 25.0f;
@@ -302,6 +310,24 @@ static void ApplyInstantSkill(int id) {
     }
 }
 
+int RewardTriggerUltimate(void) {
+    if(ultUsed || runUltimate<0 || runUltimate>=INRUN_COUNT)return 0;
+    int id=runUltimate;
+    if(id==IR_STATICFIELD && sanity<=8.0f){
+        pickupMsg=Tr("NEED MORE THAN 8 SANITY","需要超过 8 点理智");
+        pickupMsgTimer=2.0f;return 0;
+    }
+    if(((id==IR_STATICFIELD || id==IR_TIMESTOP) && !RewardStunTargets(id==IR_TIMESTOP?8.0f:6.0f,0)) ||
+       (id==IR_MISDIRECT && !Hunter0()->active)){
+        pickupMsg=Tr("NO ACTIVE TARGET","暂无可用目标");
+        pickupMsgTimer=2.0f;return 0;
+    }
+    ApplyInstantSkill(id);
+    ultUsed=1;ultKind=id;uiDirty=1;
+    PlaySfx(SFX_POWER,.8f);
+    return 1;
+}
+
 void CloseSkillPick(void) {
     if(currentState!=STATE_SKILL_PICK || skillPickSel<0 || skillPickSel>=INRUN_CHOICES || skillPickOptions[skillPickSel]<0)return;
     int id = skillPickOptions[skillPickSel];
@@ -326,7 +352,7 @@ void CloseSkillPick(void) {
             PlaySfx(SFX_POWER, 0.9f);
         } else {
             RunSkillTake(id);
-            ApplyInstantSkill(id);
+            if(inRunDefs[id].kind!=IRK_ULTIMATE)ApplyInstantSkill(id);
         }
     }
     int wasRelic=pickMode;
@@ -414,30 +440,28 @@ static void ExtractCurrentRun(void) {
     EventClearFloor();
     exitChoiceOpen=0;exitChoiceConfirm=0;
     lastExtractDepthMul=ExtractDepthMul(currentLevel);runInProgress=0;
-    dailyEscapeCount++;DailyObserve(DQ_ESCAPE,dailyEscapeCount);
     gameWon=1;gameCleared=1;
     ScoreInput score={currentLevel,1,isEndlessRun,runSearched,bottlesKilled,runTime,modsSeenCount};
     ComputeScore(&score,&lastScore);
-    lastScore.score+=eventBonus;
-    LoopCheckAchievements();BankSettle(1);hasSave=0;
+    lastScore.score+=eventBonus+mimicsEscapedThisRun*MIM_SCORE_BONUS;
+    if(isEndlessRun && lastScore.score>bestEndlessScore)bestEndlessScore=lastScore.score;
+    if(!isEndlessRun && lastScore.score>bestMainScore)bestMainScore=lastScore.score;
+    if(currentLevel>bestLevel)bestLevel=currentLevel;
     /* A confirmed early extraction completes this floor as surely as
        advancing. Credit the daily after settlement, so a newly earned
        bank reward cannot change this extraction's historical-peak factor. */
-    if(DailyCanProgress() && DailyGoalId()==DQ_NOHIT) {
-        if(floorTookDamage)floorsNoSanityLoss=0;
-        else floorsNoSanityLoss++;
-        int previousProgress=DailyCurrent();
-        DailyObserve(DQ_NOHIT,floorsNoSanityLoss);
-        AchCheckBankAfterSettlement();
-        /* Objective completion saves its reward; newly credited partial
-           progress otherwise needs a profile write after bank settlement. */
-        if(!DailyDone() && DailyCurrent()>previousProgress)SaveGame();
-    }
+    if(floorTookDamage)floorsNoSanityLoss=0;
+    else floorsNoSanityLoss++;
+    if(WardenActive() && !WardenCaughtOnFloor())wardenCleanFloors++;
+    else wardenCleanFloors=0;
+    BankSettle(1);
+    hasSave=0;
     currentState=STATE_GAMEOVER;menuSelection=0;ForceCursor(1);uiDirty=1;
     memset(keyPressed,0,sizeof(keyPressed));resetInputState=1;
 }
 void RunExitChoiceKey(int key) {
-    if(!exitChoiceOpen || currentState!=STATE_PLAYING || exitChoiceT<.18f)return;
+    if(!exitChoiceOpen || currentState!=STATE_PLAYING ||
+       exitChoiceT<(exitChoiceConfirm?.55f:.18f))return;
     if(key==VK_UP || key==VK_DOWN || key==VK_LEFT || key==VK_RIGHT || key==VK_TAB){exitChoiceSelection=1-exitChoiceSelection;uiDirty=1;return;}
     if(exitChoiceConfirm) {
         if(key=='2' || (key==VK_RETURN && exitChoiceSelection==1)){ExtractCurrentRun();return;}

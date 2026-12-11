@@ -4,6 +4,7 @@
  */
 #include "daily_candidate.h"
 #include "common.h"
+#include "entity.h"
 #include "neutral.h"
 #include "loop_api.h"
 #include "player_api.h"
@@ -48,6 +49,7 @@ int NeutralTrySpawn(int level) {
         float d2 = Dist2((float)x + 0.5f, (float)y + 0.5f, posX, posY);
         if (d2 < 25.0f) continue;      /* 别一生成就贴脸 */
         NeutralDebugPlace((float)x + 0.5f, (float)y + 0.5f);
+        s_mote.wanderT=0;
         return 1;
     }
     return 0;
@@ -104,7 +106,7 @@ void NeutralTick(float dt) {
             if (!thrown[i].active) continue;
             if (thrown[i].type != 0) continue;
             float d2 = Dist2(thrown[i].x, thrown[i].y, s_mote.x, s_mote.y);
-            if (d2 > bestD2) continue;
+            if (d2 > bestD2 || !HasLOS(s_mote.x,s_mote.y,thrown[i].x,thrown[i].y)) continue;
             bestD2 = d2; best = i;
         }
         if (best >= 0) {

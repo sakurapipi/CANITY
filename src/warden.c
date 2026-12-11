@@ -414,7 +414,49 @@ static int wdStepGradient(float* x, float* y, float sp, float dt, int climb) {
     return 0;
 }
 
-int WardenWatching(void) { return warden.active && (warden.state==WD_CHASE || warden.state==WD_BLOCK); }
+static int caughtOnFloor;
+static float footstepX,footstepY,footstepRadius,footstepTime;
+
+int WardenCaughtOnFloor(void){return caughtOnFloor;}
+void WardenRestoreCatch(int caught){caughtOnFloor=!!caught;}
+void WardenHearFootstep(float x,float y,float radius,int sprint){
+    footstepX=x;
+    footstepY=y;
+    footstepRadius=fminf(radius,(sprint?WARDEN_HEAR_SPRINT:WARDEN_HEAR_WALK)+.4f*CurrentRunThreatTier());
+    footstepTime=sprint?.35f:WALK_NOISE_INTERVAL+.05f;
+}
+
+void WardenCapture(WardenSnapshot *out) {
+    *out=(WardenSnapshot){.active=warden.active,.state=warden.state,
+        .headingToExit=warden.headingToExit,.blockCount=warden.blockCount,
+        .passCuePlayed=warden.passCuePlayed,.x=warden.x,.y=warden.y,.tx=warden.tx,
+        .ty=warden.ty,.facing=warden.facing,.blockT=warden.blockT,.coolT=warden.coolT,
+        .stateT=warden.stateT,.spotT=warden.spotT};
+}
+
+int WardenRestore(const WardenSnapshot *saved) {
+    if(saved->active!=1 || saved->state<WD_PATROL || saved->state>WD_LOST ||
+       saved->blockCount<0 || saved->blockCount>WARDEN_MAX_BLOCKS ||
+       !(saved->x>=0 && saved->x<MAP_WIDTH && saved->y>=0 && saved->y<MAP_HEIGHT &&
+         saved->tx>=0 && saved->tx<=MAP_WIDTH && saved->ty>=0 && saved->ty<=MAP_HEIGHT) ||
+       Blocked(saved->x,saved->y) ||
+       !(fabsf(saved->facing)<=7 && isfinite(saved->blockT) && isfinite(saved->coolT) &&
+         isfinite(saved->stateT) && saved->spotT>=0 && saved->spotT<=WARDEN_SPOT_MAX))
+        return 0;
+    WardenReset();
+    warden=(Warden){.active=1,.state=(WardenState)saved->state,
+        .headingToExit=!!saved->headingToExit,.passCuePlayed=!!saved->passCuePlayed,
+        .blockCount=saved->blockCount,.x=saved->x,.y=saved->y,.tx=saved->tx,.ty=saved->ty,
+        .facing=saved->facing,.blockT=saved->blockT,.coolT=saved->coolT,
+        .stateT=saved->stateT,.spotT=saved->spotT,.lastX=saved->x,.lastY=saved->y};
+    wdBfsBuild();
+    return 1;
+}
+
+int WardenWatching(void) {
+    return warden.active && (warden.state==WD_CHASE || warden.state==WD_BLOCK) &&
+        HasLOS(warden.x,warden.y,posX,posY);
+}
 int   WardenActive(void)  { return warden.active; }
 float WardenX(void)       { return warden.x; }
 
@@ -428,6 +470,8 @@ int   WardenBlocking(void){ return warden.state == WD_BLOCK && warden.blockT > 0
 void WardenReset(void) {
     wdPBOK = 0;
     wdPBRebuildT = 0.0f;
+    caughtOnFloor=0;
+    footstepTime=0;
     /* Every spawn owns a fresh detection timer, cues and movement state. */
     memset(&warden, 0, sizeof(warden));
     warden.state = WD_PATROL;
@@ -527,6 +571,7 @@ void WardenSpawnIfPowered(void) {
 
    不是死亡、不掉理智，只是把你搬到最远的地方。 */
 static void SendPlayerToStart(void) {
+    caughtOnFloor=1;
 
 
 
@@ -767,7 +812,9 @@ static int WardenTickState(float dt) {
             wdPBfsBuild();
             wdPBRebuildT = 0.25f;
         }
-        wdStepAlongPlayerBfs(&warden.x, &warden.y, fminf(MonsterMovementCap(),WARDEN_CHASE_SPEED*(EventBloodMoon()?1.10f:1)), dt);
+        float speed=fminf(MonsterMovementCap(),WARDEN_CHASE_SPEED*(EventBloodMoon()?1.10f:1));
+        if(MonsterInGlue(warden.x,warden.y))speed*=GLUE_MONSTER_MUL;
+        wdStepAlongPlayerBfs(&warden.x,&warden.y,speed,dt);
         {
             float fx = posX - warden.x, fy = posY - warden.y;
             if (fx * fx + fy * fy > 0.01f) warden.facing = atan2f(fy, fx);
@@ -891,18 +938,15 @@ static int WardenObservePlayer(float dt) {
            现在：听到就进追击，不累积。 */
         int heard = 0;
         {
-            float hearR = (playerMoveSpeedNow >= WARDEN_SPRINT_SPEED) ? WARDEN_HEAR_SPRINT
-                        : (playerMoveSpeedNow > WARDEN_MOVE_EPS)      ? WARDEN_HEAR_WALK
-                        : 0.0f;
-            if (hearR>0) hearR+=.4f*CurrentRunThreatTier();
-            warden.hearNow = hearR;
+            float hearR=footstepTime>0?footstepRadius:0;
+            warden.hearNow=hearR;
             /* 2026-11-03：**耳朵以前完全不吃烟**。
                听觉本来就是「全向、穿墙」，所以烟雾弹对守门人一点用都没有 ——
                他能看见你、也能听见你，两种通道都不受烟影响。
                现在：你和他之间隔着烟，声音就被吞掉了。 */
 
-            if (hearR > 0.0f && md2 < hearR * hearR &&
-                !SegmentInSmoke(warden.x, warden.y, posX, posY)) heard = 1;
+            if(hearR>0 && Dist2(warden.x,warden.y,footstepX,footstepY)<hearR*hearR &&
+               !SegmentInSmoke(warden.x,warden.y,footstepX,footstepY))heard=1;
         }
 
         /* ============================================================
@@ -1233,6 +1277,7 @@ static int WardenEvolution(float dt) {
 }
 
 void UpdateWarden(float dt) {
+    footstepTime=fmaxf(0,footstepTime-dt);
     if (!WardenPreflight(dt)) return;
     int heading=warden.headingToExit;
     int hold=WardenEvolution(dt);

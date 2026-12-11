@@ -30,6 +30,10 @@ void DetectAlertReset(void) {
 float DetectAlertAge(void) { return s_age; }
 
 /* 一个实体：上一帧没在追、这一帧在追 → 它刚发现你 */
+static int TrackingPlayer(const Monster *actor) {
+    return actor->active && actor->state==1 && hiddenIn<0 &&
+        Dist2(actor->tx,actor->ty,posX,posY)<1 && HasLOS(actor->x,actor->y,posX,posY);
+}
 static int checkOne(int prev, int now, int active, float x, float y) {
     if (!active) return 0;
     if (prev == 0 && now != 0) {
@@ -44,22 +48,24 @@ int DetectAlertTick(float dt) {
 
     if (!s_init) {
         DetectAlertReset();
-        for (i = 0; i < MON_HUNTER_MAX; i++) s_prevState[i] = monHunters[i].state;
-        for (i = 0; i < LIGHTBEAST_MAX; i++) s_prevLight[i] = lightBeasts[i].state;
+        for (i = 0; i < MON_HUNTER_MAX; i++) s_prevState[i] = TrackingPlayer(&monHunters[i]);
+        for (i = 0; i < LIGHTBEAST_MAX; i++) s_prevLight[i] = TrackingPlayer(&lightBeasts[i]);
         s_prevParasite = parasite.state;
         s_init = 1;
         return 0;
     }
 
     for (i = 0; i < MON_HUNTER_MAX; i++) {
-        found += checkOne(s_prevState[i], monHunters[i].state,
-                          monHunters[i].active, monHunters[i].x, monHunters[i].y);
-        s_prevState[i] = monHunters[i].state;
+        const Monster *actor=&monHunters[i];
+        int tracking=TrackingPlayer(actor);
+        found+=checkOne(s_prevState[i],tracking,actor->active,actor->x,actor->y);
+        s_prevState[i]=tracking;
     }
     for (i = 0; i < LIGHTBEAST_MAX; i++) {
-        found += checkOne(s_prevLight[i], lightBeasts[i].state,
-                          lightBeasts[i].active, lightBeasts[i].x, lightBeasts[i].y);
-        s_prevLight[i] = lightBeasts[i].state;
+        const Monster *actor=&lightBeasts[i];
+        int tracking=TrackingPlayer(actor);
+        found+=checkOne(s_prevLight[i],tracking,actor->active,actor->x,actor->y);
+        s_prevLight[i]=tracking;
     }
     found += checkOne(s_prevParasite, parasite.state, parasite.active,
                       parasite.x, parasite.y);

@@ -346,7 +346,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         if(calibActive || pausedAudio)scene=MusicCurrentScene();
         MusicSetScene(scene);
         MusicSetMasterVolume(musicVolumeF);
-        MusicSetPaused(pausedAudio || (g_hwnd && IsIconic(g_hwnd)));
+        MusicSetPaused(pausedAudio || (calibActive && !PlatFocused()) || (g_hwnd && IsIconic(g_hwnd)));
         MusicTick((float)dt);
         AudioMaintain();
         if (dt > 0.25) dt = 0.25;

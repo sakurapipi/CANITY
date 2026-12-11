@@ -474,9 +474,9 @@ static void DrawSpriteSurface(int id, int x, int y, int w, int h,
             vshift=breath*.003f*sinf(nv*3.14159265f)*rigidK;
             if(insect)bend+=sinf(clock*5.5f+nv*14)*.008f*feet;
             if(id==SPR_MON_PARASITE){bend+=sinf(clock*3.0f+nv*16)*.009f;spread+=sinf(clock*3.0f-nv*19)*.015f;}
-            if(id==SPR_MON_MIMIC && nv<.62f)spread+=sinf(clock*1.8f)*.012f+EvolutionPoseSignal(id)*.10f;
-            if((id==SPR_MON_LIGHT || id==SPR_MON_LIGHT_W) && nv>.25f && nv<.65f)spread+=EvolutionPoseSignal(id)*.08f;
-            if(insect)spread+=EvolutionPoseSignal(id)*.06f;
+            if(id==SPR_MON_MIMIC && nv<.62f)spread+=sinf(clock*1.8f)*.012f+pose->signal*.10f;
+            if((id==SPR_MON_LIGHT || id==SPR_MON_LIGHT_W) && nv>.25f && nv<.65f)spread+=pose->signal*.08f;
+            if(insect)spread+=pose->signal*.06f;
             if(id==SPR_MON_ECHO)bend+=sinf(clock*2.4f+nv*11)*.008f;
         }
         float v=(nv+vshift)*(float)s->h-.5f;

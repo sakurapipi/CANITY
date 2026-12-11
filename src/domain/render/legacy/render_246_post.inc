@@ -9,7 +9,7 @@ static void RenderPostBandLegacy246(int y0,int y1) {
     for(int y=y0;y<y1;y++){
         unsigned int* row=pixels+(size_t)y*renderW;
         uint32_t noise=perception.seed^(uint32_t)(y*7919+107);
-        int wobble=(int)(sinf(y*.075f+(float)g_timeSec*1.9f)*perception.distortion*renderW);
+        int wobble=vignetteOn?(int)(sinf(y*.075f+(float)g_timeSec*1.9f)*perception.distortion*renderW):0;
         int veinOffset=(int)(sinf(y*.037f)*36)+(int)(perception.seed%9)*3;
         for(int x=0;x<renderW;x++){
             unsigned int c=row[x];float edge=vignetteMask?vignetteMask[(size_t)y*renderW+x]/255.0f:0;
@@ -25,7 +25,7 @@ static void RenderPostBandLegacy246(int y0,int y1) {
                 b=(int)(b*(1-blur)+blur*((a&255)+(d&255)+(u&255)+(v&255))*.25f);
             }
             noise=noise*1664525u+1013904223u;
-            int speck=(int)((((int)(noise>>24)-128)/128.0f)*perception.grain);
+            int speck=vignetteOn?(int)((((int)(noise>>24)-128)/128.0f)*perception.grain):0;
             float blood=vignetteOn?(stress*edge*.52f+crisis*(.10f+beat*.12f)):0;
             float vein=((x+veinOffset+128)%57<2 && (noise&128))?crisis*edge*.6f:0;
             if(vignetteOn && stress>.12f && edge>.48f){

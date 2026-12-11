@@ -41,6 +41,7 @@ int RoomThemeIsCurrent(int hatchIndex);
 int RoomThemeCanActivate(int hatchIndex,char* reason,int capacity);
 int RoomThemeActivate(int hatchIndex);
 int RoomThemeSwapTarget(void);
+void RoomThemeLatchTarget(int hatch);
 int RoomThemeContains(float x,float y);
 void RoomThemeGuideStep(int step,const char **label,float *progress,int *alternate);
 void RoomThemePopulateVault(void);

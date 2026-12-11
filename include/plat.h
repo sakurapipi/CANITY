@@ -68,8 +68,12 @@ typedef struct {
     int dx, dy, dw, dh;
     int cw, ch;
 } PlatPresentRect;
+PlatPresentRect PresentRectForClient(int cw,int ch);
 
 /* 把 src 里的 sw*sh 像素送到屏幕。 */
+#ifdef CANITY_WEB
+void WebSetFullscreen(int enabled);
+#endif
 void PlatPresentFrame(const PlatPresentRect* r, const unsigned int* src, int sw, int sh);
 
 /* 进程退出前释放平台资源（DC / 位图 / canvas）。 */

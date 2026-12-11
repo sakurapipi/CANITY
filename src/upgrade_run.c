@@ -4,6 +4,7 @@
 #include "common.h"
 #include "tutorial.h"
 #include "wallet.h"
+#include "save.h"
 #include "upgrade_run.h"
 #include "loop_api.h"
 #include "player_api.h"
@@ -52,9 +53,17 @@ int RunUpgTryBuy(int kind) {
     if (upg[kind] >= RUN_UPG_MAX) return 2;
     int cost = RunUpgCost(kind);
     if (cost < 0) return 2;
-    if (carryGold < cost) return 4;
-    {  WalletSpendRun(cost); }
+    WalletRunSnapshot wallet=WalletCaptureRun();
+    if(!WalletSpendRun(cost))return 4;
     upg[kind]++;
+    if(!trainingMode) {
+        SaveGame();
+        if(g_saveState!=1 && g_saveError){
+            upg[kind]--;
+            WalletRestoreRun(wallet);
+            return 5;
+        }
+    }
     TutorialRecordAction(TUTOR_UPGRADE);
     PlaySfx(SFX_POWER, 0.9f);
     return 0;
@@ -86,25 +95,25 @@ const char* RunUpgNameZh(int kind) {
 
 const char* RunUpgDesc(int kind) {
     switch (kind) {
-    case 0: return "Throwable capacity +2 / lv";
+    case 0: return "Standard throwable capacity +2 per rank";
     case 1: return "Lose 10% less sanity when grabbed";
     case 2: return "Sprint stamina -15% / lv";
     case 3: return "Flashlight drain -15% / lv";
     case 4: return "Cooldown 8/7/6/5s; knockback and stagger improve.";
     case RUN_UPG_ROLE: return "Ability cooldown -3s and duration +0.5s per rank.";
-    default: return "Minimap drain -2% / lv (10 to 4 per second)";
+    default: return "Minimap drains 2 fewer battery units/sec per rank (10 to 4)";
     }
 }
 
 const char* RunUpgDescZh(int kind) {
     switch (kind) {
-    case 0: return "投掷物携带上限 +2 / 级";
+    case 0: return "常规投掷物携带上限每级 +2";
     case 1: return "被抓时少掉 10% 理智 / 级";
     case 2: return "冲刺体力消耗 -15% / 级";
     case 3: return "手电耗电 -15% / 级";
     case 4: return "冷却8/7/6/5秒；逐级提升击退与硬直。";
     case RUN_UPG_ROLE: return "每级技能冷却缩短3秒，持续时间增加0.5秒。";
-    default: return "小地图每秒耗电 -2%（10 → 4）";
+    default: return "每级小地图每秒少耗 2 点电（10 → 4）";
     }
 }
 

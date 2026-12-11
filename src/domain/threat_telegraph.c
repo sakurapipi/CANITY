@@ -10,7 +10,8 @@
 /* 三档距离边界（格）。玩家视野大约 8~10 格，所以"远"排在视野外， */
 /* 让玩家先听见、再看见 —— 顺序反了就没有预告效果。 */
 #define TT_FAR_R     12.0f
-#define TT_MID_R      7.0f
+#define TT_MID_R      9.0f
+#define TT_NEAR_R     7.0f
 
 /* 各档冷却（秒）与音效 */
 static const float kCooldown[3] = { 6.0f, 3.5f, 2.0f };
@@ -40,7 +41,11 @@ float TelegraphFlicker(void) {
     return v * fade * 0.5f;
 }
 
-/* 找一个"活着的、离玩家最近"的怪的距离和坐标 */
+static int ThreatVisible(float x,float y,float distance) {
+    return (x-posX)*dirX+(y-posY)*dirY>.5f*distance && HasLOS(posX,posY,x,y);
+}
+
+/* Select the nearest threat that is not already visible. */
 static void nearestThreat(float* outD, float* outX, float* outY) {
     /* 注意：MON_HUNTER_MAX / LIGHTBEAST_MAX 是宏（common.h / entity.h），
        不能再 extern 声明 —— 展开成 `extern int 3;` 会语法错。
@@ -53,7 +58,7 @@ static void nearestThreat(float* outD, float* outX, float* outY) {
         {
             float dx = monHunters[i].x - posX, dy = monHunters[i].y - posY;
             float d = sqrtf(dx * dx + dy * dy);
-            if (d < best) { best = d; bx = monHunters[i].x; by = monHunters[i].y; }
+            if (d<best && !ThreatVisible(monHunters[i].x,monHunters[i].y,d)) {best=d;bx=monHunters[i].x;by=monHunters[i].y;}
         }
     }
     for (i = 0; i < LIGHTBEAST_MAX; i++) {
@@ -61,13 +66,13 @@ static void nearestThreat(float* outD, float* outX, float* outY) {
         {
             float dx = lightBeasts[i].x - posX, dy = lightBeasts[i].y - posY;
             float d = sqrtf(dx * dx + dy * dy);
-            if (d < best) { best = d; bx = lightBeasts[i].x; by = lightBeasts[i].y; }
+            if (d<best && !ThreatVisible(lightBeasts[i].x,lightBeasts[i].y,d)) {best=d;bx=lightBeasts[i].x;by=lightBeasts[i].y;}
         }
     }
     if (parasite.active) {
         float dx = parasite.x - posX, dy = parasite.y - posY;
         float d = sqrtf(dx * dx + dy * dy);
-        if (d < best) { best = d; bx = parasite.x; by = parasite.y; }
+        if (d<best && !ThreatVisible(parasite.x,parasite.y,d)) {best=d;bx=parasite.x;by=parasite.y;}
     }
     *outD = best;
     *outX = bx;
@@ -90,27 +95,7 @@ int TelegraphTick(float dt) {
         return 0;
     }
 
-    band = (d < TT_MID_R) ? 2 : 1;
-
-    /* ==================================================================
-     * 看见它了就不预告 —— 预告的意义是"还没看见"。
-     * 判定：有视线（没被墙挡）**且**它在玩家前方 ~60° 内。
-     * 所以转身背对它，预告会恢复 —— 这正是"背后有东西"的恐怖来源。
-     * ================================================================ */
-    {
-
-        float vx = tx - posX, vy = ty - posY;
-        float vd = sqrtf(vx * vx + vy * vy);
-        int inFront = 0;
-        if (vd > 0.001f) {
-            float dot = (vx / vd) * dirX + (vy / vd) * dirY;
-            inFront = (dot > 0.5f);      /* 约 60° 半角 */
-        }
-        if (inFront && HasLOS(posX, posY, tx, ty)) {
-            s_band = -1;
-            return 0;
-        }
-    }
+    band=d<TT_NEAR_R?2:d<TT_MID_R?1:0;
 
     s_band = band;
     for (i = 0; i < 3; i++) if (s_cd[i] > 0.0f) s_cd[i] -= dt;

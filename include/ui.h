@@ -16,6 +16,7 @@ void ExitChoiceButtonRect(int index,RECT* rect);
 /* 菜单几何：game.c 的命中测试与鼠标拖拽也要用 */
 MenuGeo GetMenuGeo(void);
 MenuGeo GetPopupGeo(void);
+void SettingsCloseSlider(int commit);
 RECT   SliderTrackRect(MenuGeo g);
 int    SliderValueToX(MenuGeo g, float v, float lo, float hi);
 float  SliderXToValue(MenuGeo g, int x, float lo, float hi, float step);
@@ -66,6 +67,7 @@ void UiTrimSmallText(char* text,int width);
 void DrawTextWin(int x, int y, const char* t, unsigned int color);
 void DrawTextCenterWin(int cx, int y, const char* t, unsigned int color);
 int  TextHeightWin(void);
+const char* UiMenuAccessibleLabel(int row);
 int  TextWidthWin(const char* t);
 
 /* Input hit testing and skill-tree viewport operations. */

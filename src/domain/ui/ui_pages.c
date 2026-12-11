@@ -14,6 +14,7 @@
 #include "ui.h"
 #include "ui_text.h"
 #include "ui_pages.h"
+#include "ui_archive.h"
 #include "achievements.h"
 #include "art_direction.h"   /* PAL_* 调色板 */
 
@@ -35,7 +36,7 @@ void AchCompute(AchGeo* A) {
     int gapTop   = (TH * 6) / 10;
     int gapRows  = (TH * 6) / 10;
     int gapStrip = (TH * 4) / 10;
-    int stripH   = (TH * 24) / 10;     /* 两行说明 */
+    int stripH   = TH*3;     /* 两行说明 */
     int gapBot   = (TH * 5) / 10;
     int fixed = titleH + gapTop + gapRows + gapStrip + stripH + gapBot;
 
@@ -65,7 +66,7 @@ void AchCompute(AchGeo* A) {
     A->firstY = A->titleY + titleH + gapRows;
     A->stripRuleY = A->firstY + visible * rowH + gapStrip;
     A->stripY1 = A->stripRuleY + (TH * 3) / 10;
-    A->stripY2 = A->stripY1 + TH;
+    A->stripY2 = A->panel.bottom-TH;
 }
 
 int WrapText(const char* text, int availPx, char lines[][96], int maxLines) {
@@ -170,10 +171,7 @@ void UiDrawAchievementsPage(MenuGeo g) {
             ? Tr("HIDDEN CHALLENGE", "隐藏挑战")
             : Tr(def->descEn, def->descZh);
     }
-    char description[192];
-    snprintf(description, sizeof(description), "%s", detail);
-    ClampRowText(description, inner);
-    DrawTextWin(left, a.stripY1, description, UI_INK);
+    UiDossierText(detail,left,a.stripY1,inner,a.stripY2,UI_INK);
     DrawTextSmallLiteralWin(left, a.stripY2, Tr("TAB / Q / E: CATEGORY", "TAB / Q / E：切换分类"), UI_INK_DIM);
 }
 

@@ -45,6 +45,7 @@ float ThreatSpeedCap(void);
 #include "map_rooms.h"
 #include "present_api.h"
 #include "skills.h"
+#include "warden.h"
 #include "loop_api.h"
 #include "player_api.h"
 #include "world_api.h"
@@ -58,11 +59,23 @@ float dirX = 1.0f, dirY = 0.0f;
 float planeX = 0.0f, planeY = 0.66f;
 float sanity = 100.0f;
 static StatusFx g_fx[FX_COUNT];
+static StatusFx hunterSlow;
 
 /* 效果强度总览：给 HUD 用。返回 0 表示没有该效果。 */
 float FxStrength(int kind) {
     if (kind < 0 || kind >= FX_COUNT) return 0.0f;
-    return g_fx[kind].strength;
+    return kind==FX_SLOW?fmaxf(g_fx[kind].strength,hunterSlow.strength):g_fx[kind].strength;
+}
+
+StatusFx FxSnapshot(int kind,int hunterSource) {
+    if(hunterSource)return hunterSlow;
+    return kind>=0 && kind<FX_COUNT?g_fx[kind]:(StatusFx){0};
+}
+
+void ApplyHunterSlow(float strength,float duration) {
+    if(!isfinite(strength) || !isfinite(duration) || strength<=0 || duration<=0)return;
+    hunterSlow.strength=fmaxf(hunterSlow.strength,fminf(strength,1));
+    hunterSlow.remain=fmaxf(hunterSlow.remain,duration);
 }
 
 /* 施加 / 刷新一个状态效果。
@@ -94,11 +107,16 @@ int UpdateFx(float dt) {
         }
         if (g_fx[i].strength != before) changed = 1;
     }
+    if(hunterSlow.remain>0){
+        hunterSlow.remain-=dt;
+        if(hunterSlow.remain<=.0001f){hunterSlow=(StatusFx){0};changed=1;}
+    }
     return changed;
 }
 
 /* 清除全部状态效果（换关、读档、死亡时调用） */
 void ClearFx(void) {
+    hunterSlow=(StatusFx){0};
     for (int i = 0; i < FX_COUNT; i++) {
         g_fx[i].strength = 0.0f;
         g_fx[i].remain = 0.0f;
@@ -159,7 +177,7 @@ static float MonsterSpeedFor(int level, float base, float modMul) {
 float GoldSpeedMul(void);
 float GoldHearMul(void);
 
-static int InGlue(float x, float y) {
+int MonsterInGlue(float x, float y) {
     /* v3.3：**判定加上体积半径** ——
        原来只判中心点，怪贴边擦过、身体已经压到胶水上却不算，
        玩家感觉就是「有时候不生效」。
@@ -168,7 +186,7 @@ static int InGlue(float x, float y) {
     for (int i = 0; i < MAX_GLUE; i++) {
         if (!glues[i].active) continue;
         float dx = x - glues[i].x, dy = y - glues[i].y;
-        if (dx * dx + dy * dy < r * r) return 1;
+        if (dx * dx + dy * dy < r * r && HasLOS(x,y,glues[i].x,glues[i].y)) return 1;
     }
     return 0;
 }
@@ -289,6 +307,22 @@ static int s_catchCountRun = 0;
 void CatchCountBumpRun(void)  { s_catchCountRun++; }
 int  CatchCountThisRun(void)  { return s_catchCountRun; }
 void CatchCountResetRun(void) { s_catchCountRun = 0; }
+void CatchCountRestore(int run,int floor) {
+    s_catchCountRun=run<0?0:run;
+    s_catchCountFloor=floor<0?0:floor>6?6:floor;
+}
+
+static int SpawnOccupied(const Monster *self,float x,float y) {
+    for(int i=0;i<MON_HUNTER_MAX;i++){
+        const Monster *actor=&monHunters[i];
+        if(actor!=self && actor->active && Dist2(x,y,actor->x,actor->y)<1)return 1;
+    }
+    for(int i=0;i<LIGHTBEAST_MAX;i++){
+        const Monster *actor=&lightBeasts[i];
+        if(actor!=self && actor->active && Dist2(x,y,actor->x,actor->y)<1)return 1;
+    }
+    return 0;
+}
 
 void SpawnMonster(void) {
     if (ProtocolPeacefulStory()) return;
@@ -319,6 +353,7 @@ void SpawnMonster(void) {
         int x = 1 + DailyCandidateSimRandom() % (MAP_WIDTH - 2);
         int y = 1 + DailyCandidateSimRandom() % (MAP_HEIGHT - 2);
         if (worldMap[y][x]) continue;
+        if(SpawnOccupied(Hunter0(),x+.5f,y+.5f))continue;
         float spawnDistance=Dist2(x+.5f,y+.5f,posX,posY);
         if(spawnDistance<64.0f || (currentLevel==1 && t<384 && spawnDistance>196.0f))continue;
         if (!SpotClear(x + 0.5f, y + 0.5f, 1.4f, 4, -1)) continue;
@@ -326,21 +361,27 @@ void SpawnMonster(void) {
         Hunter0()->y = y + 0.5f;
         return;
     }
-    Hunter0()->x = exitX;
-    Hunter0()->y = exitY;
+    Hunter0()->active=0;
 }
 
 int HasLOS(float x0, float y0, float x1, float y1) {
-    float dx = x1 - x0, dy = y1 - y0;
-    float d = sqrtf(dx * dx + dy * dy);
-    if (d < 0.001f) return 1;
-    dx /= d; dy /= d;
-    for (float t = 0.2f; t < d; t += 0.22f) {
-        int cx = (int)(x0 + dx * t), cy = (int)(y0 + dy * t);
-        if (cx < 0 || cy < 0 || cx >= MAP_WIDTH || cy >= MAP_HEIGHT) return 0;
-        if (worldMap[cy][cx]) return 0;
+    if (!(x0>=0 && x0<MAP_WIDTH && x1>=0 && x1<MAP_WIDTH &&
+          y0>=0 && y0<MAP_HEIGHT && y1>=0 && y1<MAP_HEIGHT))return 0;
+    int x=(int)x0,y=(int)y0,endX=(int)x1,endY=(int)y1;
+    double dx=(double)x1-x0,dy=(double)y1-y0;
+    int sx=dx<0?-1:1,sy=dy<0?-1:1;
+    while (!worldMap[y][x]) {
+        if(x==endX && y==endY)return 1;
+        double tx=x==endX?INFINITY:(x+(sx>0)-x0)/dx;
+        double ty=y==endY?INFINITY:(y+(sy>0)-y0)/dy;
+        if(tx<ty)x+=sx;
+        else if(ty<tx)y+=sy;
+        else {
+            if(worldMap[y][x+sx] || worldMap[y+sy][x])return 0;
+            x+=sx;y+=sy;
+        }
     }
-    return 1;
+    return 0;
 }
 
 /* 玩家制造声音：只有跑步、翻找、手摇会调用 */
@@ -366,7 +407,7 @@ void MakeActionNoise(float x,float y,float radius,NoiseKind kind) {
     if (footsteps)
         radius *= TacticalFootstepMul(x, y, 1) * RoomThemeNoiseMul();
     else {
-        if (sourceRadius <= 14 && Dist2(x, y, posX, posY) < .16f)
+        if ((kind==NOISE_SEARCH || kind==NOISE_CRANK || sourceRadius<=14) && Dist2(x,y,posX,posY)<.16f)
             radius *= RoomThemeNoiseMul();
         radius *= TacticalNoiseMul(x, y);
     }
@@ -393,6 +434,7 @@ void MakeActionNoise(float x,float y,float radius,NoiseKind kind) {
     if(event)radius*=event->hearing;
     radius *= EconomyHearMul() * CampaignNoiseAlertMul() * RelicNoiseMul() * modNoiseMul;
     if(radius<=0)return;
+    if(footsteps)WardenHearFootstep(x,y,radius,kind==NOISE_SPRINT);
 #if CANITY_SOUND_EVENT
     {
         SoundEvent ev;
@@ -454,8 +496,7 @@ static void SpawnOneLightBeast(Monster* L) {
         int y = 1 + DailyCandidateSimRandom() % (MAP_HEIGHT - 2);
         if (worldMap[y][x]) continue;
         /* Spawn and respawn both share this rule; skip the other beast's cell. */
-        const Monster *other = &lightBeasts[1 - index];
-        if (other->active && (int)other->x == x && (int)other->y == y) continue;
+        if(SpawnOccupied(L,x+.5f,y+.5f))continue;
         if (Dist2(x + 0.5f, y + 0.5f, posX, posY) < 144.0f) continue;
         if (Hunter0()->active && Dist2(x + 0.5f, y + 0.5f, Hunter0()->x, Hunter0()->y) < 4.0f) continue;
         if (!SpotClear(x + 0.5f, y + 0.5f, 1.4f, 4, -1)) continue;
@@ -504,7 +545,8 @@ static void UpdateOneLightBeast(Monster* L, float dt) {
     /* 目标：看得见的玩家（手电开着）优先，其次是地上的荧光棒 */
     float tx = 0.0f, ty = 0.0f;
     int has = 0,lightSource=0;
-    if (hiddenIn<0 && flashlightOn && battery > 0.0f && Dist2(posX, posY, L->x, L->y) < EvolutionLightRange()*EvolutionLightRange() &&
+    if (hiddenIn<0 && flashlightOn && battery>0.0f && !PointInSmoke(posX,posY) && !PointInSmoke(L->x,L->y) &&
+        Dist2(posX, posY, L->x, L->y) < EvolutionLightRange()*EvolutionLightRange() &&
         HasLOS(L->x, L->y, posX, posY)) {
         tx = posX; ty = posY; has = 1;lightSource=1;
     } else {
@@ -523,6 +565,7 @@ static void UpdateOneLightBeast(Monster* L, float dt) {
     if(evolutionAction==1)return;
     if(evolutionAction==2)goto LightContact;
     if (has) {
+        if(lightSource==1)floorSpotted=runSpotted=1;
         float side=L==&lightBeasts[0]?-.28f:.28f;
         float ax=tx+side,ay=ty-side;
         if(ax>1 && ay>1 && ax<MAP_WIDTH-1 && ay<MAP_HEIGHT-1 && !Blocked(ax,ay) && HasLOS(tx,ty,ax,ay)){tx=ax;ty=ay;}
@@ -564,7 +607,7 @@ static void UpdateOneLightBeast(Monster* L, float dt) {
         float py=L->pathLen?L->path[L->pathIdx][1]+.5f:ty;
         float dx=px-L->x,dy=py-L->y,d=hypotf(dx,dy);
         if (d>.001f) {
-            float speed=L->speed*fminf(ProtocolHunterMul(L,1),InGlue(L->x,L->y)?GLUE_MONSTER_MUL:1);
+            float speed=L->speed*fminf(ProtocolHunterMul(L,1),MonsterInGlue(L->x,L->y)?GLUE_MONSTER_MUL:1);
             float fraction=fminf(1,speed*dt/d);
             float x=L->x+dx*fraction,y=L->y+dy*fraction;
             if (!Blocked(x,y)) { L->x=x;L->y=y; }
@@ -583,13 +626,24 @@ LightContact: ;
                L->hitCooldown <= 0.0f && pd2 < MONSTER_CATCH_R * MONSTER_CATCH_R &&
                HasLOS(L->x, L->y, posX, posY)) {
         sanity -= ProtocolContactLoss(14.0f,14.0f);
+        BestiaryMarkCaught(BST_ID_LIGHT);
+        BestiaryNoteFloor(BST_ID_LIGHT,currentLevel);
+        CatchCountBumpRun();
+        if(SkillCounterBackOwned())retaliateT=3;
         if (sanity < 0.0f) sanity = 0.0f;
 
         {  floorTookDamage = 1; }
         tookDamage = 1;
         healFlash = 0.16f;
         if (!monsterMuted) PlaySfx(SFX_SCREAM, 1.0f);
-        SpawnOneLightBeast(L);
+        int id=EVO_LIGHT+(int)(L-lightBeasts);
+        EvoActor *ability=&evolution.actors[id];
+        if(ability->phase==2 || ability->phase==3){
+            ability->phase=3;
+            ability->aux=.8f;
+            ability->cooldown=14;
+            L->hitCooldown=HitCooldownFor(currentLevel);
+        }else SpawnOneLightBeast(L);
     }
     if (L->hitCooldown > 0.0f) L->hitCooldown -= dt;
 }
@@ -598,11 +652,7 @@ LightContact: ;
 /* 2026-11-06：删除跳脸怪时把这两个包装一起删掉了，补回。
    UpdateOneLightBeast 是参数化实现，这两行是两只追光怪对外的入口。 */
 static void ResetHunterPursuitAfterCatch(void) {
-    if (Hunter0()->active) Hunter0()->huntTimer = 0.0f;
-    if (Hunter1()->active) {
-        Hunter1()->huntTimer = 0.0f;
-        Hunter1()->stun = 0.0f;
-    }
+    for(int i=0;i<MON_HUNTER_MAX;i++)if(monHunters[i].active)monHunters[i].huntTimer=0;
 }
 
 void UpdateLightBeast(float dt)  { UpdateOneLightBeast(&lightBeasts[0], dt); }
@@ -731,6 +781,7 @@ static int PlaceHunter(int idx) {
         if (Blocked(x, y)) continue;
 
         Monster* M = &monHunters[idx];
+        if(SpawnOccupied(M,x,y))continue;
         M->active = 1;
         /* ============================================================
          * **这里必须给速度** —— 之前漏了。
@@ -740,6 +791,8 @@ static int PlaceHunter(int idx) {
          * 于是一动不动。调试输出里 hunter2/hunter3 的 speed 就是 0.00。
          * ============================================================ */
         M->speed = HunterMoveSpeed(idx,currentLevel,modSpeedMul,ThreatEffective());
+        M->suspCool=0;
+        M->suspTarget=-1;
         M->x = x;
         M->y = y;
         M->tx = posX;
@@ -839,7 +892,7 @@ void TickSecondSpawn(float dt) {
     /* 威胁越高来得越早（保留原来的两个修正，但上限不超过 25%） */
     float adv = 0.0f;
     {  adv = ThreatSpawnAdvance(); }
-    {  adv -= DailySecondSpawnOffset(); }
+    if(s_hunterSpawned==1)adv-=DailySecondSpawnOffset();
 
     /* 第 2 轮：难度把间隔拉长/缩短（轻松 ×1.55 / 硬核 ×0.72） */
     float base = (HunterSpawnDelay(currentLevel)*s_hunterSpawned)
@@ -898,7 +951,7 @@ void MonsterSearchAround(Monster* m, float cx, float cy) {
 
 /* Private hunter phases. A zero result stops the original update tick. */
 static void HunterPerceive(Monster* M, float dt) {
-    (void)dt;
+    if(!M->active)return;
 
     /* ===== v2.4.14 **怪物扑到玩偶上** =====
        用户反馈：怪贴到玩偶上之后「不消失、没有实际反应、直接走开了」。
@@ -1198,7 +1251,7 @@ static void HunterFollowPath(Monster* M, float dt) {
             M->pathIdx++;
         } else {
             /* v3.3：踩到胶水 → 移速 x0.20（-80%）。还在动，只是变成慢动作。 */
-    float step = M->speed * dt * fminf(ProtocolHunterMul(M,0),InGlue(M->x,M->y)?GLUE_MONSTER_MUL:1) * GoldSpeedMul();
+    float step = M->speed * dt * fminf(ProtocolHunterMul(M,0),MonsterInGlue(M->x,M->y)?GLUE_MONSTER_MUL:1) * GoldSpeedMul();
             if (step > d) step = d;
             M->x += dx / d * step;
             M->y += dy / d * step;
@@ -1209,7 +1262,7 @@ static void HunterFollowPath(Monster* M, float dt) {
     if(M->state==1 && M->pathIdx>=M->pathLen && hiddenIn<0 && !playerInSafe && ultTimer<=0 &&
        Dist2(M->x,M->y,posX,posY)<4 && HasLOS(M->x,M->y,posX,posY)){
         float dx=posX-M->x,dy=posY-M->y,d=sqrtf(dx*dx+dy*dy);
-        if(d>.04f){float step=fminf(d,M->speed*dt*GoldSpeedMul()*fminf(ProtocolHunterMul(M,0),InGlue(M->x,M->y)?GLUE_MONSTER_MUL:1));
+        if(d>.04f){float step=fminf(d,M->speed*dt*GoldSpeedMul()*fminf(ProtocolHunterMul(M,0),MonsterInGlue(M->x,M->y)?GLUE_MONSTER_MUL:1));
             float nx=M->x+dx/d*step,ny=M->y+dy/d*step;
             if(!Blocked(nx,ny)){M->x=nx;M->y=ny;}
             else if(!Blocked(nx,M->y))M->x=nx;
@@ -1261,8 +1314,9 @@ static int HunterResolveContact(Monster* M, float dt) {
             sanity -= ProtocolContactLoss(catchLoss * RunDamageTakenMul() * BenchFearDamageMul(),catchLoss);
             CatchCountBump();   /* v2.4.93：这一次记账，下次更疼 */
             {  CatchCountBumpRun(); }
-            {  BestiaryMarkCaught(BST_ID_HUNTER); }   /* 图鉴：任何一只听声鬼抓到都算 */
+            {  BestiaryMarkCaught(BST_ID_HUNTER); BestiaryNoteFloor(BST_ID_HUNTER,currentLevel); }   /* 图鉴：任何一只听声鬼抓到都算 */
             ResetHunterPursuitAfterCatch();
+            if(SkillCounterBackOwned())retaliateT=3;
 
             /* ============================================================
              * **第 2 只（矮个子）的特殊能力：撞到就挂 20% 减速**
@@ -1274,7 +1328,7 @@ static int HunterResolveContact(Monster* M, float dt) {
              * ============================================================ */
             if (HunterIndex(M) == 1) {
 
-                ApplyFx(FX_SLOW, HUNTER2_SLOW_PCT / 0.45f, HUNTER2_SLOW_T);
+                ApplyHunterSlow(HUNTER2_SLOW_PCT/.45f,HUNTER2_SLOW_T);
             }
 
     AddHitFlash(0.85f);          /* v2.1：被抓的红闪 */
@@ -1309,8 +1363,6 @@ static int HunterResolveContact(Monster* M, float dt) {
          *
          * 现在补齐两件事：给冷却 + 把它推开（和第一只被重生挪走等价）。
          * ============================================================ */
-        M->hitCooldown = HitCooldownFor(currentLevel);
-        KnockbackMonster(M);
         }
     }
     /* v3.0：用实际位移更新朝向和走路相位（全局 M 单例） */
@@ -1415,12 +1467,11 @@ static void KnockbackMonster(Monster* m) {
     for (int step = 3; step >= 1; step--) {
         float nx = m->x + dx * MONSTER_FLEE_DIST * (float)step / 3.0f;
         float ny = m->y + dy * MONSTER_FLEE_DIST * (float)step / 3.0f;
-        if (!Blocked(nx, ny)) { m->x = nx; m->y = ny; break; }
+        if (!Blocked(nx, ny) && HasLOS(m->x,m->y,nx,ny)) { m->x = nx; m->y = ny; break; }
     }
     /* v2.7：接上 STAGGER（瓶子硬直 +0.2s/级）。原来这里写死 MONSTER_STUN，
        导致技能树里买了 STAGGER 完全没反应。 */
     m->stun = MONSTER_STUN;
-    {  knockCountRun++; }   /* v7：DISRUPTOR 成就用 */
     m->pathLen = 0;
     m->pathIdx = 0;
     m->state = 0;              /* 被打断，重新游荡 */

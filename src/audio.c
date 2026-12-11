@@ -80,6 +80,7 @@ static short g_pcm[AUDIO_BUFS][AUDIO_SAMPLES * 2];
 static HANDLE g_audioEvent = NULL;
 static HANDLE g_audioThread = NULL;
 static volatile LONG g_audioQuit = 0;
+static volatile LONG g_audioFailure;
 static CRITICAL_SECTION g_audioLock;
 static int g_audioOn = 0;
 static int g_audioLockReady=0;
@@ -223,6 +224,7 @@ static void MixInto(short* out) {
 
     /* Never wait for a producer in the render callback. Keep the music bus
        running and retry voices next block if the producer briefly owns it. */
+    float sfxVolume=volumeF;
     int voicesLocked=TryEnterCriticalSection(&g_audioLock);
     if(voicesLocked) {
     for (int v = 0; v < MAX_VOICES; v++) {
@@ -239,7 +241,7 @@ static void MixInto(short* out) {
 
         for (i = 0; i < AUDIO_SAMPLES; i++) {
             if (vo->pos >= vo->len) { vo->active = 0; break; }
-            int smp = (int)(vo->data[vo->pos++] * vo->vol);
+            int smp = (int)(vo->data[vo->pos++] * vo->vol * sfxVolume);
             mixL[i] += (int)(smp * vo->gainL);
             mixR[i] += (int)(smp * vo->gainR);
             vo->gainL += dl;
@@ -267,7 +269,10 @@ static DWORD WINAPI AudioThreadMain(LPVOID param) {
             if (g_hdr[i].dwFlags & WHDR_DONE) {
                 MixInto(g_pcm[i]);
                 g_hdr[i].dwFlags &= ~WHDR_DONE;
-                waveOutWrite(g_wave, &g_hdr[i], sizeof(WAVEHDR));
+                if(waveOutWrite(g_wave,&g_hdr[i],sizeof(WAVEHDR))!=MMSYSERR_NOERROR){
+                    InterlockedExchange(&g_audioFailure,1);
+                    return 0;
+                }
             }
         }
     }
@@ -293,6 +298,10 @@ static void AudioStartVoice(const short* data, int len, float vol,
     if (!g_audioOn || !data || len <= 0 || vol <= 0.001f) return;
 
     EnterCriticalSection(&g_audioLock);
+    if(useWorld && s_lisValid){
+        float range=maxDist>1?maxDist:16;
+        if(Dist2(sx,sy,s_lisX,s_lisY)>=range*range){LeaveCriticalSection(&g_audioLock);return;}
+    }
     int slot = -1;
     for (int i = 0; i < MAX_VOICES; i++) if (!g_voices[i].active) { slot = i; break; }
 
@@ -359,16 +368,17 @@ static int SfxLookup(int id, const short** data, int* len) {
 void AudioPlayWorld(int id, float x, float y, float vol, float maxDist, int priority) {
     const short* data = NULL;
     int len = 0;
-    if (!SfxLookup(id, &data, &len)) return;
+    if (volumeF<=0 || !SfxLookup(id, &data, &len)) return;
     if(priority>=2 && Dist2(x,y,s_lisX,s_lisY)<36)MusicDuck(.9f,.35f);
-    AudioStartVoice(data, len, vol * volumeF, 1, x, y, maxDist, priority);
+    AudioStartVoice(data, len, vol, 1, x, y, maxDist, priority);
 }
 
 void PlaySfx(int id,float volume) {
+    if(volumeF<=0)return;
     if(id==SFX_SCREAM || id==SFX_WARDEN || id==SFX_GLASS || id==SFX_IMPACT)MusicDuck(.8f,.3f);
     const short* data=NULL;int length=0;
     if(!SfxLookup(id,&data,&length))return;
-    AudioStartVoice(data,length,volume*volumeF,0,0,0,1,id==SFX_LOW_BATTERY?6:id==SFX_STEP?0:2);
+    AudioStartVoice(data,length,volume,0,0,0,1,id==SFX_LOW_BATTERY?6:id==SFX_STEP?0:2);
 }
 
 
@@ -850,5 +860,6 @@ float AudioOutputLatencySeconds(void){return g_audioOn?(float)(AUDIO_BUFS*AUDIO_
 
 void AudioMaintain(void) {
     DWORD now=GetTickCount();
+    if(InterlockedExchange(&g_audioFailure,0)){ShutdownAudio();audioRetryAt=now;}
     if(!g_audioOn && !audioRetryBlocked && (DWORD)(now-audioRetryAt)>=3000){audioRetryAt=now;InitAudio();}
 }

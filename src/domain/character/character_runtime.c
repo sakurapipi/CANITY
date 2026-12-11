@@ -64,8 +64,7 @@ const char *ProtocolRoleBio(int role) {
 }
 static float AbilityDuration(int role,unsigned nodes,int tuning) {
     float seconds=role==0?5+!!(nodes&2u):role==3?3+!!(nodes&1u):5+2*!!(nodes&4u);
-    seconds+=.5f*tuning;
-    return role==2?seconds*1.5f:seconds;
+    return (role==2?seconds*1.5f:seconds)+.5f*tuning;
 }
 
 const char *ProtocolRoleAbility(int role) {
@@ -134,9 +133,11 @@ static int MarkerPlacement(float *x,float *y) {
     return 0;
 }
 static void EmitDouble(float strength) {
-    SoundEvent sound={.kind=SK_VOICE,.x=markerX,.y=markerY,.strength=strength,
-        .maxRadius=DECOY_SHOUT_R,.ttl=2,.sourceEntityId=-1};
-    SoundEmit(&sound);
+    float scale=TacticalNoiseMul(markerX,markerY);
+    if(!(scale>0))return;
+    SoundEvent sound={.kind=SK_VOICE,.x=markerX,.y=markerY,.strength=strength*scale,
+        .maxRadius=DECOY_SHOUT_R*scale,.ttl=2,.sourceEntityId=-1};
+    if(SoundEmit(&sound))AudioPlayWorld(SFX_ECHO,markerX,markerY,.45f*scale,DECOY_SHOUT_R,2);
 }
 static int DoubleContact(void) {
     for (int i=0;i<MON_HUNTER_MAX;i++)
@@ -163,7 +164,7 @@ void ProtocolActivate(void) {
     }
     float cost=Own(1)?cheapCost[role]:baseCost[role];
     float *resource=role==0 || role==2?&sanity:role==1?&battery:&stamina;
-    if (*resource<cost || ((role==0 || role==2) && *resource<cost+1)) {
+    if (*resource<cost || ((role==0 || role==2) && *resource<=cost)) {
         AbilityNotice(role==1?LangTr("Not enough battery","电量不足"):
                       role==3?LangTr("Not enough stamina","体力不足"):
                               LangTr("Not enough sanity","理智不足"));
@@ -193,8 +194,14 @@ void ProtocolActivate(void) {
 }
 void ProtocolTickAbilityInput(void) {
     int down=ActionIsDown(ACT_DECOY), pressed=IsActionPressed(ACT_DECOY);
-    if (pressed && !abilityHeld) ProtocolActivate();
     int binding=g_bindings[ACT_DECOY];
+    if(binding=='C' && pressed && !abilityHeld){
+        for(int i=0;i<MAX_DECOY;i++)if(decoysArr[i].active && !decoysArr[i].armed){
+            abilityHeld=down;
+            return;
+        }
+    }
+    if (pressed && !abilityHeld) ProtocolActivate();
     if (pressed && binding>0 && binding<256) keyPressed[binding]=0;
     abilityHeld=down;
 }
@@ -256,7 +263,7 @@ float ProtocolAbilityRemaining(void) {
     return protocolRun.role==3 && guarded?0:active;
 }
 float ProtocolSprintBonus(void) { return protocolRun.role==0 && active>0?(Own(4)?.20f:.15f):0; }
-float ProtocolSprintCap(void) { return protocolRun.role==0 && Own(7) && activeAge<=2?.68f:.53f; }
+float ProtocolSprintCap(void) { return protocolRun.role==0 && Own(7) && activeAge<=2?.68f:protocolRun.role==0 && Own(3)?.60f:.53f; }
 float ProtocolPursuitDrain(void) { return protocolRun.role==0 && active>0 && Own(3)?.7f:1; }
 float ProtocolSprintDrain(void) {
     if (protocolRun.role==3 && guardSprint>0) return .8f;
@@ -344,7 +351,8 @@ float ProtocolHunterMul(const void *actor, int optical) {
     return Own(3)?.5f:.6f;
 }
 int ProtocolAbilityMarker(float *x,float *y) {
-    if (active<=0 || (protocolRun.role!=1 && protocolRun.role!=2)) return 0;
+    if ((active<=0 && !(protocolRun.role==2 && Own(8) && traceTail>0)) ||
+        (protocolRun.role!=1 && protocolRun.role!=2)) return 0;
     *x=markerX;*y=markerY;
     return protocolRun.role;
 }
@@ -398,10 +406,21 @@ const char *ProtocolNodeStatus(int id) {
     return LangTr("Available","可购买");
 }
 int ProtocolBuyNode(int id) {
-    if (hiddenIn < 0 || !ProtocolNodeAvailable(id) || !WalletSpendRun(costs[id])) return 0;
+    if(hiddenIn<0 || !ProtocolNodeAvailable(id))return 0;
+    WalletRunSnapshot wallet=WalletCaptureRun();
+    float previousThreat=ThreatRaw();
+    if(!WalletSpendRun(costs[id]))return 0;
     protocolRun.nodes |= 1u<<id;
     ThreatAdd(prices[id]);
-    if (!trainingMode) SaveGame();
+    if(!trainingMode) {
+        SaveGame();
+        if(g_saveState!=1 && g_saveError){
+            protocolRun.nodes&=~(1u<<id);
+            ThreatSet(previousThreat);
+            WalletRestoreRun(wallet);
+            return -1;
+        }
+    }
     return 1;
 }
 static int RefundNodes(void) {
@@ -418,8 +437,21 @@ static int RefundNodes(void) {
 void ProtocolReleaseStoryNodes(void) { (void)RefundNodes(); }
 
 int ProtocolRefund(void) {
-    if (hiddenIn < 0 || active > 0 || (protocolRun.used & 1u) || !RefundNodes()) return 0;
-    if (!trainingMode) SaveGame();
+    if(!protocolRun.nodes)return -2;
+    if(hiddenIn<0 || active>0 || (protocolRun.used&1u))return 0;
+    WalletRunSnapshot wallet=WalletCaptureRun();
+    float previousThreat=ThreatRaw();
+    unsigned previousNodes=protocolRun.nodes;
+    RefundNodes();
+    if(!trainingMode) {
+        SaveGame();
+        if(g_saveState!=1 && g_saveError){
+            protocolRun.nodes=previousNodes;
+            ThreatSet(previousThreat);
+            WalletRestoreRun(wallet);
+            return -1;
+        }
+    }
     return 1;
 }
 

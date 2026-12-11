@@ -7,6 +7,7 @@
 #include "audio.h"
 #include "tactical_tools.h"
 #include "sound_event.h"
+#include "events.h"
 #include "entity.h"
 #include "spider.h"
 #include "warden.h"
@@ -37,7 +38,7 @@ void PlaceDecoy(float x, float y) {
     decoysArr[slot].armed = 0;
 }
 
-void ArmDecoy(void) {
+float ArmDecoy(void) {
     /* 激活最近的一个未激活玩偶 */
     int best = -1; float bd = 1e9f;
     for (int i = 0; i < MAX_DECOY; i++) {
@@ -48,7 +49,9 @@ void ArmDecoy(void) {
     if (best >= 0) {
         decoysArr[best].armed = 1;
         decoysArr[best].shoutT = 0.0f;   /* 激活立刻叫第一声 */
+        return decoysArr[best].life;
     }
+    return 0;
 }
 
 void ShatterDecoy(int slot) {
@@ -90,11 +93,14 @@ void DecoyTick(float dt) {
         decoysArr[i].shoutT -= dt;
         if (decoysArr[i].shoutT <= 0.0f) {
             decoysArr[i].shoutT = DECOY_SHOUT_EVERY;
-            float strength=95.f*TacticalNoiseMul(decoysArr[i].x,decoysArr[i].y);
+            const EventDef *event=EventDefinition(levelEvent);
+            float hearing=event?event->hearing:1;
+            float radius=DECOY_SHOUT_R*hearing;
+            float strength=95.f*hearing*TacticalNoiseMul(decoysArr[i].x,decoysArr[i].y);
             if (strength > 0) {
                 SoundEvent ev={.kind=SK_VOICE,.x=decoysArr[i].x,.y=decoysArr[i].y,
                     .strength=strength,.decay=5,.ttl=DECOY_SHOUT_EVERY+.35f,
-                    .maxRadius=DECOY_SHOUT_R,.sourceEntityId=-1};
+                    .maxRadius=radius,.sourceEntityId=-1};
                 SoundEmit(&ev);
 
             }

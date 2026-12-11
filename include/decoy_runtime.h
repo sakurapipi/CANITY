@@ -4,7 +4,7 @@
 
 extern Decoy decoysArr[MAX_DECOY];
 void PlaceDecoy(float x, float y);
-void ArmDecoy(void);
+float ArmDecoy(void);
 int DecoyHitNear(float x, float y);
 void ShatterDecoy(int slot);
 void DecoyResetFloor(void);

@@ -45,8 +45,11 @@ void HatchSetState(int idx, int state) {
     /* 终态不可回退：FIRED 之后谁也不能把它变回 SEALED，
        否则"已经用过的门"会被重复触发（这正是一类经典刷子漏洞）。 */
     if (h->state == HATCH_FIRED && state != HATCH_FIRED) return;
-    h->state = state;
-    if (state == HATCH_OPENING) h->animT = 0.0f;
+    if(state==HATCH_OPENING){
+        RoomThemeLatchTarget(idx);
+        h->animT=0;
+    }
+    h->state=state;
 }
 
 float HatchOpen01(int idx) {

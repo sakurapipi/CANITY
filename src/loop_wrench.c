@@ -67,20 +67,22 @@ static void WrenchApplyHit(float power) {
         float dx = target->x - posX, dy = target->y - posY;
         float d2 = dx * dx + dy * dy;
         float reach = rng + 1.2f;
-        if (d2 < reach * reach) {
+        if (d2 < reach * reach && HasLOS(posX,posY,target->x,target->y)) {
             float d = sqrtf(d2);
             float ux = (d > 0.01f) ? dx / d : dirX;
             float uy = (d > 0.01f) ? dy / d : dirY;
             float push = rng * power;
             float nx = target->x + ux * push;
             float ny = target->y + uy * push;
-            if (Blocked(nx, ny)) { nx = target->x + ux * push * 0.5f;
-                                   ny = target->y + uy * push * 0.5f; }
-            if (!Blocked(nx, ny)) { target->x = nx; target->y = ny; }
+            for(int step=4;step>=1;step--) {
+                nx=target->x+ux*push*step/4;
+                ny=target->y+uy*push*step/4;
+                if(!Blocked(nx,ny) && HasLOS(target->x,target->y,nx,ny)) {target->x=nx;target->y=ny;break;}
+            }
             wrenchHitMask|=tbits[ti];
             /* 第 1 轮：命中闪光 —— 让玩家**看得见**自己打中了 */
             {  wrenchHitFlashT = 0.22f; }
-            target->stun=RunUpgWrenchStun()*BenchKnockStunMul()+ProtocolWrenchStunBonus();
+            target->stun=fmaxf(target->stun,RunUpgWrenchStun()*BenchKnockStunMul()+ProtocolWrenchStunBonus());
             ProgressionWrenchContact(target);
             SpawnParticles(target->x, target->y, 1);   /* v3.6：受击血/墨粒子 */
             knockCountRun++;
@@ -194,12 +196,13 @@ void WrenchTick(float dt) {
     if (wrenchSwingT < 0.0f) wrenchSwingT = 0.0f;
 
     if (WrenchSwingFrame() >= WRENCH_HIT_FRAME) {
-        wrenchSwingHit = 1;
         WrenchApplyHit(wrenchSwingPower);
+        if(wrenchSwingHit)return;
+        wrenchSwingHit=1;
         /* 2026-11-05：宝箱怪**不在 monHunters[] 里**，MonsterCollect 永远扫不到。
            这里单独扫一遍：伪装态被敲 → 直接现形且**不挨咬**。 */
         { 
-          MimicWrenchSweep(posX, posY, dirX >= 0.0f ? 0.0f : 3.14159265f,
+          MimicWrenchSweep(posX, posY, atan2f(dirY,dirX),
                            RunUpgWrenchRange()); }
     }
 }

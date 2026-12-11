@@ -33,6 +33,7 @@ extern int tutorialStep, tutorialDone, tutorialGuideOn;
 extern int guideMode;
 const char* TutorialObjective(void);
 const char* TutorialHint(void);
+int TutorialRewardReady(void);
 int TutorialStepNumber(void);
 int TutorialNeedsHelp(void);
 int TutorialStepTotal(void);

@@ -20,5 +20,6 @@ int UiArchiveTierKey(int key);
 int UiArchiveTierClick(int x,int y);
 /* Shared dossier presentation also used by shop, bank and upgrade pages. */
 int UiDossierText(const char* text,int x,int y,int width,int bottom,unsigned int color);
+int UiDossierScrolled(const char* text,int x,int y,int width,int bottom,unsigned color,int skip,int *remaining);
 void UiDossierPortrait(int spriteId,RECT box,int identified);
 #endif

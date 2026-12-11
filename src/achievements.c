@@ -166,15 +166,20 @@ void AchUnlock(int idx) {
     if (idx < 0 || idx >= ACH_COUNT || AchRetired(idx)) return;
     if (g_achievements[idx].unlocked) return;
 
+    int priorProgress=g_achievements[idx].progress;
     g_achievements[idx].unlocked = 1;
     g_achievements[idx].progress = g_achievements[idx].target;
 
     /* 奖励进银行（成就属于"跨局"的东西） */
-    int beforeBank=WalletBank();
-    WalletAddBank(kAchDefs[idx].reward);
-    int credited=WalletBank()-beforeBank;
-    AnnounceAchievement(idx,credited);
+    WalletBankCredit credit=WalletGrantBankCredit(kAchDefs[idx].reward);
+    if(BankSettlementStaging())return;
     SaveGame();
+    if(g_saveState==1)AnnounceAchievement(idx,credit.added);
+    else {
+        WalletRollbackBankCredit(credit);
+        g_achievements[idx].unlocked=0;
+        g_achievements[idx].progress=priorProgress;
+    }
 }
 
 void AchCheckBankAfterSettlement(void) {
@@ -185,6 +190,14 @@ void AchCheckBankAfterSettlement(void) {
             g_achievements[i].unlocked || AchRetired(i)) continue;
         int credited=SaveAwardSettlementBankAchievement(i);
         if (credited>=0) AnnounceAchievement(i,credited);
+    }
+}
+
+void AchCheckSkillNodes(int count) {
+    for(int i=0;i<ACH_COUNT;i++){
+        if(kAchDefs[i].kind!=AK_SKILLNODES || g_achievements[i].unlocked || AchRetired(i))continue;
+        g_achievements[i].progress=count;
+        if(count>=kAchDefs[i].target)AchUnlock(i);
     }
 }
 

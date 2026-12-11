@@ -41,7 +41,7 @@ static void BuildRoute(int goal) {
 int StoryGuidePrepare(unsigned char *tiles) {
     memset(tiles,0,ROUTE_CELLS);
     float x,y;
-    if (!ProtocolShowGuide() || !ProtocolTarget(&x,&y)) return 0;
+    if(!ProtocolShowGuide() || protocolProfile.guide==1 || !ProtocolTarget(&x,&y))return 0;
     int start=TileAt(posX,posY),goal=TileAt(x,y);
     if (start<0 || goal<0 || worldMap[goal/MAP_WIDTH][goal%MAP_WIDTH]) return 0;
     if (cachedGoal!=goal) BuildRoute(goal);

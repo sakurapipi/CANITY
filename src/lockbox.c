@@ -1,5 +1,6 @@
 /* Lock puzzles own transient controls; Container owns persistent lock fields. */
 #include "common.h"
+#include "run_stats.h"
 #include "wallet.h"
 #include "room_theme.h"
 #include "lockbox.h"
@@ -394,9 +395,10 @@ static void OverloadBlow(void) {
     lockOvVal   = 0.0f;
     battery -= 10.0f;
     if (battery < 0.0f) battery = 0.0f;
+    if(sanity>0)floorTookDamage=tookDamage=1;
     sanity -= 3.0f;
     if (sanity < 0.0f) sanity = 0.0f;
-    MakeNoise(posX, posY, 15.0f);
+    MakeActionNoise(posX,posY,15.0f,NOISE_SEARCH);
     PlaySfx(SFX_GLASS, 0.75f);
     uiDirty = 1;
 }
@@ -422,9 +424,18 @@ static void SawStall(void) {
     lockSawStall    = 0.0f;
     lockSawProgress -= 0.06f;
     if (lockSawProgress < 0.0f) lockSawProgress = 0.0f;
-    MakeNoise(posX, posY, 18.0f);      /* 锯卡住 = 一声刺耳巨响 */
+    MakeActionNoise(posX,posY,18.0f,NOISE_SEARCH);      /* 锯卡住 = 一声刺耳巨响 */
     PlaySfx(SFX_GLASS, 0.7f);
     uiDirty = 1;
+}
+
+int LockUsesHold(void) {
+    return lockActive && (lockType==LOCK_TYPE_OVERLOAD || lockType==LOCK_TYPE_SAW);
+}
+void LockHoldCancel(void) {
+    lockMouseDown=0;
+    lockSawArm=0;
+    uiDirty=1;
 }
 
 void LockHoldBegin(void) {
@@ -1101,5 +1112,5 @@ void DrawLockOverlay(void) {
 
     LockDrawButton(LockBackBox(), "BACK", hit == LOCK_HIT_BACK, 0x00C05050u);
 
-    DrawTextCenterWin(winW / 2, p.y1 - LUIS(32), "MOUSE   -   ANY KEY TO EXIT", 0x00707880u);
+    DrawTextCenterWin(winW / 2,p.y1-LUIS(32),Tr("MOUSE TO OPERATE / ESC OR M TO EXIT","鼠标操作 / ESC 或 M 退出"),0x00707880u);
 }

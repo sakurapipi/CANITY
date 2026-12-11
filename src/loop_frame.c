@@ -125,26 +125,16 @@ static void UpdateTrainingPad(float dt) {
 static void UpdateSmokeBlindness(void) {
     /* v2.2：烟幕原来**只压暗玩家自己**（怪完全不看烟），等于自伤道具。
        现在：烟里的怪丢失目标 —— 这才是"遮蔽视线"该有的效果。 */
-    for (int si = 0; si < MAX_SMOKE; si++) {
-
-        if (!smokes[si].active) continue;
-        if (Hunter0()->active && Dist2(Hunter0()->x, Hunter0()->y, smokes[si].x, smokes[si].y) < 2.6f) {
-            Hunter0()->state = 0;
-            Hunter0()->pathLen = 0;
+    for(int i=0;i<MON_HUNTER_MAX;i++){
+        Monster *hunter=&monHunters[i];
+        if(hunter->active && PointInSmoke(hunter->x,hunter->y)){
+            hunter->state=0;hunter->pathLen=0;hunter->sightHold=0;
         }
-        if (lightBeast.active && Dist2(lightBeast.x, lightBeast.y, smokes[si].x, smokes[si].y) < 2.6f) {
-            lightBeast.state = 0;
-            lightBeast.pathLen = 0;
-        }
-        /* 2026-11-03：第 2、3 只听声鬼以前**完全不吃烟** ——
-           烟只写了 monster 和 lightBeast，扩到三只之后这里没跟着改。 */
-        for (int hi = 1; hi < MON_HUNTER_MAX; hi++) {
-
-            if (!monHunters[hi].active) continue;
-            if (Dist2(monHunters[hi].x, monHunters[hi].y, smokes[si].x, smokes[si].y) < 2.6f) {
-                monHunters[hi].state = 0;
-                monHunters[hi].pathLen = 0;
-            }
+    }
+    for(int i=0;i<LIGHTBEAST_MAX;i++){
+        Monster *beast=&lightBeasts[i];
+        if(beast->active && PointInSmoke(beast->x,beast->y)){
+            beast->state=0;beast->pathLen=0;
         }
     }
 }
@@ -189,7 +179,7 @@ static int UpdatePreflight(float dt) {
         else if(chasing && !s_previousHuntMask) s_hidingEntireHunt=1;
         if(s_hidingEntireHunt && !chasing) { fullHideDone=1; s_hidingEntireHunt=0; }
         s_previousHuntMask=chasing;
-    } else if(!fullMapPaused) { s_previousHuntMask=0; s_hidingEntireHunt=0; }
+    }
     {   /* v7 B4：第一次携带超过 8000 时提一句 */
         if (carryGold >= 8000) HintOnce(4);
     }
@@ -201,7 +191,7 @@ static int UpdatePreflight(float dt) {
         if(currentState==STATE_PLAYING && !exitChoiceOpen && !ProtocolPeacefulStory()) {
             ScavengerTickTrigger(dt); UpdateScavenger(dt);
         }
-        if(wrenchCd > 0.0f) {
+        if(currentState==STATE_PLAYING && wrenchCd > 0.0f) {
             wrenchCd -= dt*SkillCounterCooldownRate();
             if(wrenchCd < 0.0f) wrenchCd = 0.0f;
         }
@@ -263,6 +253,7 @@ static int UpdatePreflight(float dt) {
 }
 
 static int UpdatePlayableTimers(float dt, int* safe) {
+    if(sanity<=0){*safe=0;return 1;}
     HushTick(dt);
     if (PlatFocused()) ProtocolTick(dt);
     RoomThemeTick(dt);
@@ -335,7 +326,6 @@ static int UpdateSurvival(float dt, int inSafe) {
        是合并货币时留下的。已删除。
        死亡时按当前楼层已锁定的威胁档位结算返还。 */
     gameWon = 0;
-        if (!protocolRun.story) BankSettle(0);
         /* v6 **死亡后不允许 Continue 复活** ——
            原来 hasSave 死亡后仍是 1，回主菜单点 Continue 能把死前存档救回来，
            死亡被完全撤销（银行还多扣一次死亡结算）。 */
@@ -350,6 +340,7 @@ static int UpdateSurvival(float dt, int inSafe) {
             if (!isEndlessRun && lastScore.score > bestMainScore) bestMainScore = lastScore.score;
         }
         currentState = STATE_GAMEOVER;
+        if (!protocolRun.story) BankSettle(0);
         menuSelection = 0;
         ForceCursor(1);
         /* 2026-11-06（R4）：光标样式归平台层；ForceCursor(1) 已处理可见性 */
@@ -428,19 +419,8 @@ static int UpdateCoverInput(void) {
                ① 必须在视线前方（背后的桶不提示，避免走在空地上突然冒出 HIDE）
                ② 玩家到桶之间不能隔墙
                ③ 距离 1.2 格以内 */
-            if (dx * dirX + dy * dirY < 0.35f) continue;
-            {
-                int steps = (int)(sqrtf(d) * 10.0f) + 1;
-                int blocked = 0;
-                for (int s = 1; s < steps; s++) {
-                    float t = (float)s / (float)steps;
-                    int cx = (int)floorf(posX + dx * t);
-                    int cy = (int)floorf(posY + dy * t);
-                    if (cx < 0 || cy < 0 || cx >= MAP_WIDTH || cy >= MAP_HEIGHT ||
-                        worldMap[cy][cx]) { blocked = 1; break; }
-                }
-                if (blocked) continue;
-            }
+            if (dx*dirX+dy*dirY<.35f*sqrtf(d) ||
+                !HasLOS(posX,posY,hideSpots[i].x,hideSpots[i].y)) continue;
             bestHD = d;
             hideSpotNear = i;
         }
@@ -471,7 +451,7 @@ static int UpdateCoverInput(void) {
                 keyPressed[g_bindings[ACT_INTERACT]] = 0;
                 uiDirty = 1;
             }
-        } else if (hideSpotNear >= 0 && hideSpots[hideSpotNear].broken) {
+        } else if (hoverKind==0 && hideSpotNear>=0 && hideSpots[hideSpotNear].broken) {
                     /* v6 每日限制：不能用藏身点 */
                     { 
                       if (DailyForbidHide()) { pickupMsg = "TODAY: NO HIDE SPOTS"; pickupMsgTimer = 1.6f; hideKeyLatch = 1; } }
@@ -480,13 +460,12 @@ static int UpdateCoverInput(void) {
 
             float cost = HIDESPOT_REPAIR_BASE;
             for (int rc = 0; rc < hideRepairCount; rc++) cost *= HIDESPOT_REPAIR_STEP;
-            if (cost > 99999.0f) cost = 99999.0f;
+            int price=(int)(fminf(cost,99999.0f)+.5f);
 
             if (IsActionPressed(ACT_INTERACT)) {
                 hideKeyLatch = 1;
                 keyPressed[g_bindings[ACT_INTERACT]] = 0;
-                if (carryGold >= cost && hideRepairCount < HIDESPOT_REPAIR_MAX) {
-                    {  WalletSpendRun(cost); }
+                if (hideRepairCount<HIDESPOT_REPAIR_MAX && !DailyForbidHide() && WalletSpendRun(price)) {
                     hideSpots[hideSpotNear].broken = 0;
                     hideRepairCount++;
                     pickupMsg = (g_lang == LANG_ZH) ? "藏身点修好了" : "HIDE SPOT REPAIRED";
@@ -513,6 +492,7 @@ static int UpdateCoverInput(void) {
         {  HintOnce(1); }   /* v7 B4 */
         {  hideStreak++; }   /* v7：清道夫触发条件 */
                 hideCount++;   /* v3.3：逃生向成就用 */
+                float entryX=posX,entryY=posY;
                 posX = hideSpots[hiddenIn].x;
                 posY = hideSpots[hiddenIn].y;
                 UnstickPlayer();   /* 柜子中心被判阻塞时别卡死 */
@@ -521,21 +501,21 @@ static int UpdateCoverInput(void) {
                    原来钻进柜子怪物 100% 立刻丢目标，太安全了。
                    如果它此刻正在追你（state==1）而且离得近（6 格内），
                    它会跑到柜子前徘徊一阵，而不是当场忘掉你。 */
-                if (Hunter0()->active) {
-                    float hdx = Hunter0()->x - posX, hdy = Hunter0()->y - posY;
-                    int sawYou = (Hunter0()->state == 1) && (hdx * hdx + hdy * hdy < 36.0f);
-                    Hunter0()->state = sawYou ? 2 : 0;      /* 2 = 原地搜寻 */
-                    Hunter0()->tx = hideSpots[hiddenIn].x;
-                    Hunter0()->ty = hideSpots[hiddenIn].y;
-                    Hunter0()->stateTimer = sawYou ? 5.0f : 0.0f;
-                    Hunter0()->repath = 0.0f;
-                    if (sawYou) {
-                        pickupMsg = g_lang == LANG_ZH ? "他看见你进来了" : "IT SAW YOU HIDE";
-                        pickupMsgTimer = 1.8f;
-                    }
+                int witnessed=0;
+                for(int i=0;i<MON_HUNTER_MAX;i++) {
+                    Monster *hunter=&monHunters[i];
+                    if(!hunter->active || hunter->state!=1) continue;
+                    if(Dist2(hunter->x,hunter->y,entryX,entryY)>=36 ||
+                       !HasLOS(hunter->x,hunter->y,entryX,entryY)) continue;
+                    hunter->state=2;
+                    hunter->tx=hideSpots[hiddenIn].x;
+                    hunter->ty=hideSpots[hiddenIn].y;
+                    hunter->stateTimer=5;
+                    hunter->repath=0;
+                    witnessed=1;
                 }
-                pickupMsg = g_lang == LANG_ZH ? "藏好了  （再按 E 出来）" : "HIDDEN  (E TO LEAVE)";
-                pickupMsgTimer = 1.6f;
+                pickupMsg=witnessed?Tr("IT SAW YOU HIDE","他看见你进来了"):Tr("HIDDEN","已藏好");
+                pickupMsgTimer=witnessed?1.8f:1.6f;
                 keyPressed[g_bindings[ACT_INTERACT]] = 0;
                 uiDirty = 1;
             }
@@ -584,7 +564,7 @@ static int UpdateEarlyActions(float dt) {
         for (int i = 0; i < MAX_DECOY; i++)
             if (decoysArr[i].active && !decoysArr[i].armed) { any = 1; break; }
         if (any) {
-            ArmDecoy();TutorialRecordAction(TUTOR_DECOY);
+            float timeLeft=ArmDecoy();TutorialRecordAction(TUTOR_DECOY);
             /* ===== v2.4.63 **不要写死秒数** =====
                原来文案写死「每 3 秒」，后来把 DECOY_SHOUT_EVERY 改成 1.5 之后
                这句话就成了错的（用户实机看到的就是它）。
@@ -592,64 +572,20 @@ static int UpdateEarlyActions(float dt) {
             {
                 static char decoyMsg[64];
                 snprintf(decoyMsg, sizeof(decoyMsg),
-                         (g_lang == LANG_ZH) ? "诱饵已激活 - 每 %.1f 秒叫一次"
-                                             : "DECOY ARMED - SHOUTS EVERY %.1fs",
-                         (double)DECOY_SHOUT_EVERY);
+                         Tr("DECOY ARMED: %.1fs LEFT","诱饵已激活，剩 %.1f 秒"),
+                         (double)timeLeft);
                 pickupMsg = decoyMsg;
             }
             pickupMsgTimer = 2.0f;
+        } else {
+            pickupMsg=Tr("NO FOLDED DECOY TO ARM","没有待激活的诱饵");
+            pickupMsgTimer=1.5f;
         }
     }
 
-    if (runUltimate >= 0 && !ultUsed && currentState == STATE_PLAYING
-        && IsActionPressed(ACT_SWING)) {
-
-        Monster* targets[MON_HUNTER_MAX + 1];
-        int nTargets = MonsterCollect(targets, MON_HUNTER_MAX + 1, 1);
-        ultUsed = 1;
-        ultKind = runUltimate;
-        keyPressed[g_bindings[ACT_SWING]] = 0;
-        uiDirty = 1;
-
-        /* 按名字判断是哪一个（inRunDefs 的顺序：WHISTLE / SMOKE OUT / ... / BLACKOUT） */
-        const char* nm = inRunDefs[runUltimate].name;
-        if (strstr(nm, "BLACKOUT")) {
-            ultTimer = ULT_BLACKOUT_TIME;
-            pickupMsg = g_lang == LANG_ZH ? "全黑  10 秒" : "BLACKOUT  10s";
-            PlaySfx(SFX_POWER, 1.0f);
-        } else if (strstr(nm, "WHISTLE")) {
-            ultTimer = ULT_WHISTLE_TIME;
-            /* 把所有追捕者引到远处一个点 */
-            float fx = posX, fy = posY;
-            for (int k = 0; k < 12; k++) {
-                fx = 2.0f + (float)(DailyCandidateSimRandom() % (MAP_WIDTH - 4));
-                fy = 2.0f + (float)(DailyCandidateSimRandom() % (MAP_HEIGHT - 4));
-                float ddx = fx - posX, ddy = fy - posY;
-                if (ddx * ddx + ddy * ddy > 144.0f) break;   /* 至少 12 格远 */
-            }
-            for (int k = 0; k < nTargets; k++) {
-                targets[k]->state = 1;
-                targets[k]->tx = fx;
-                targets[k]->ty = fy;
-                targets[k]->repath = 0.0f;
-                targets[k]->stateTimer = 0.0f;
-            }
-            pickupMsg = g_lang == LANG_ZH ? "哨声  它们被引走了" : "WHISTLE  THEY LEFT";
-            PlaySfx(SFX_CRANK, 1.0f);
-        } else {
-            /* SMOKE OUT：立刻断开所有视线 */
-            ultTimer = 0.01f;
-            for (int k = 0; k < 2; k++) {
-                if (!targets[k]->active) continue;
-                targets[k]->state = 0;
-                targets[k]->pathLen = 0;
-                targets[k]->pathIdx = 0;
-                targets[k]->sightHold = 0.0f;
-            }
-            pickupMsg = g_lang == LANG_ZH ? "烟幕  视线已断" : "SMOKE OUT";
-            PlaySfx(SFX_GLASS, 0.9f);
-        }
-        pickupMsgTimer = 2.0f;
+    if(runUltimate>=0 && !ultUsed && currentState==STATE_PLAYING && IsActionPressed(ACT_SWING)){
+        keyPressed[g_bindings[ACT_SWING]]=0;
+        RewardTriggerUltimate();
     }
 
     return 1;
@@ -684,7 +620,7 @@ static int UpdateRestAndShop(float dt, int inSafe) {
         static int tPrev = 0;
 
         int tNow = PlatKeyDown('T');
-        if (tNow && !tPrev && currentState == STATE_PLAYING && !shopOverlayOpen && ShopCanOpen()) {
+        if (tNow && !tPrev && !LoopGameplayKeyBound('T') && currentState == STATE_PLAYING && !shopOverlayOpen && ShopCanOpen()) {
             ShopOpen(currentLevel);
             currentState = STATE_SAFEHOUSE;
             shopPage = 0;
@@ -695,7 +631,7 @@ static int UpdateRestAndShop(float dt, int inSafe) {
         tPrev = tNow;
     }
 
-    if (currentState == STATE_PLAYING && keyPressed['T'] && ShopCanOpen()) {   /* v7 第 52 轮：随时可开 */
+    if (currentState == STATE_PLAYING && !LoopGameplayKeyBound('T') && keyPressed['T'] && ShopCanOpen()) {   /* v7 第 52 轮：随时可开 */
         keyPressed['T'] = 0;
         /* v7 第 51 轮：**开浮层，不切状态**
            STATE_SAFEHOUSE 那条路径一进就崩（已用 demo4 复现），
@@ -827,13 +763,17 @@ static void UpdatePhaseAndCrank(float dt) {
      * ================================================================ */
     if (IsActionPressed(ACT_PHASE_TELE)) {
         keyPressed[g_bindings[ACT_PHASE_TELE]] = 0;
-        if (!phaseOwned || phaseCharges <= 0) {
+        if(hiddenIn>=0){
+            pickupMsg=Tr("LEAVE COVER BEFORE TELEPORTING","先离开藏身点再传送");
+            pickupMsgTimer=1.4f;
+        }else if (!phaseOwned || phaseCharges <= 0) {
             pickupMsg = (g_lang == LANG_ZH) ? "没有相位信标" : "NO PHASE BEACON";
             pickupMsgTimer = 1.4f;
         } else if (!phasePlaced) {
-            pickupMsg = (g_lang == LANG_ZH) ? "先按 C 放一个信标" : "PLACE A BEACON FIRST (C)";
+            pickupMsg=Tr("THROW A PHASE BEACON FIRST","先装备并投掷相位信标");
             pickupMsgTimer = 1.4f;
         } else if (PhaseTryTeleport()) {
+            holdingNow=0;holdTimer=0;hoverKind=0;hoverIndex=-1;
             pickupMsg = (g_lang == LANG_ZH) ? "相位传送！" : "PHASE SHIFT!";
             pickupMsgTimer = 1.4f;
             PlaySfx(SFX_POWER, 0.9f);
@@ -861,7 +801,7 @@ static void UpdatePhaseAndCrank(float dt) {
         /* v3.4：SPARE CELL 满级时摇电时间 -30%（2.4 → 1.68 秒） */
         if (crankTimer >= 2.4f * RunCrankTimeMul() * SkillCrankTimeMul() * BenchCrankTimeMul()) {
             crankTimer = 0.0f;
-            int wasDead = (battery <= 0.5f);
+            int wasDead = (battery <= 0.0f);
             /* v3.4：SPARE CELL 满级 → 一次 +55（基础 32） */
             battery += SkillCrankBonus()*ProtocolCrankMul()*EventCrankScale();
             crankTimeTotal += 3;  /* 2.4 秒算 3 秒，累计用于成就 */
@@ -887,13 +827,13 @@ static void UpdatePhaseAndCrank(float dt) {
            ≥ 0.3 秒才给，避免「点一下就白送」。 */
         float full = 2.4f * RunCrankTimeMul() * SkillCrankTimeMul() * BenchCrankTimeMul();
         if (hiddenIn<0 && crankTimer >= 0.3f && full > 0.01f) {
-            int wasDeadPart = (battery <= 0.5f);   /* v6：早松手也判断是否没电 */
+            int wasDeadPart = (battery <= 0.0f);   /* v6：早松手也判断是否没电 */
             float part = crankTimer / full;
             if (part > 1.0f) part = 1.0f;
             /* 2026-11-06（用户要求）：每次摇电的比例提高一点。
                上限涨到 150 之后，32 点显得太抠 —— 摇满一次只补 1/5。
                38 仍然需要摇两次多才能充满，节奏没变。 */
-            battery += 38.0f * part;
+            battery += SkillCrankBonus()*ProtocolCrankMul()*EventCrankScale()*part;
             if (battery > (float)BatteryMax()) battery = (float)BatteryMax();
             crankTimeTotal += (int)(3.0f * part);
             crankSecondsTotal += 3.0f * part;
@@ -1027,16 +967,18 @@ static void CompleteHeldContainer(void) {
 
                 Container* c = &containers[hoverIndex];
                 if(c->searched)return;
-                if(c->content==EVENT_CACHE_CONTENT) {
+                int vault=RoomThemeVaultChest(hoverIndex);
+                float cacheX,cacheY;
+                if(!vault && c->content==EVENT_CACHE_CONTENT && EventCacheAt(&cacheX,&cacheY) &&
+                   Dist2(c->x,c->y,cacheX,cacheY)<.1f) {
                     int claimed=EventClaimCache();
-                    if(claimed) c->searched=1;
+                    if(claimed){c->searched=1;searchedCount++;runSearched++;}
                     pickupMsg=claimed?Tr("SUPPLIES TAKEN","已领取异常补给"):
                                       Tr("NO ROOM FOR SUPPLIES","物资已满，补给留在箱内");
                     pickupMsgTimer=2;
                     uiDirty=1;
                     return;
                 }
-                int vault=RoomThemeVaultChest(hoverIndex);
                 int vaultReward=vault?RoomThemeVaultReward(hoverIndex):-1;
                 if(vault && vaultReward<0){RoomThemeNotify(Tr("INVEST AT THE CENTRAL VAULT FIRST", "先在中央密库装置确认投资"));return;}
                 c->searched = 1;
@@ -1060,13 +1002,13 @@ static void CompleteHeldContainer(void) {
                     RoomThemeNotify(vaultMessage);uiDirty=1;return;
                 }
                 if(!trainingMode && !protocolRun.story && CellMetaAt((int)c->x,(int)c->y)->roomId){int reward=(int)((45+fminf(70,currentLevel*5))*EndlessDepthBonus(currentLevel));WalletAddRun(reward);totalGoldEarned+=reward;}
-                if(!trainingMode){int stipend=protocolRun.story?8+(currentLevel-1)*2:(int)((8+fminf(20,currentLevel*2))*BenchCrateGoldMul());WalletAddRun(stipend);totalGoldEarned+=stipend;}
+                if(!trainingMode){int stipend=protocolRun.story?8+(currentLevel-1)*2:(int)((8+fminf(20,currentLevel*2))*BenchCrateGoldMul()*RoomThemeLootMul()+.5f);WalletAddRun(stipend);totalGoldEarned+=stipend;}
         {  hideStreak = 0; }   /* v7：搜过箱子，连躲计数清零 */
         SpawnParticles(c->x, c->y, 2);   /* v2.1：翻箱扬起灰尘 */
                 searchedCount++;
                 runSearched++;
         int shardGain = (int)(GoldSearchAt(currentLevel) * SkillScavengerShardMul() * SkillCrateGoldMul() * BenchCrateGoldMul()
-                              * RelicShardMul() * modShardMul * RoomThemeLootMul() + 0.5f);   /* v2.0：遗物+事件 */
+                              * RelicShardMul() * modShardMul * RoomThemeLootMul() * (RunFuseLess()?.9f:1) + 0.5f);   /* v2.0：遗物+事件 */
                 /* 第 8 轮「赌徒」：50% 双倍 / 50% 归零 —— 把开箱变成赌注 */
                 {
 
@@ -1079,7 +1021,7 @@ static void CompleteHeldContainer(void) {
                 { 
                   int storyDepth=currentLevel-1;
                   shardGain = protocolRun.story?(int)((int)(6.f+1.1f*storyDepth+.5f)*modShardMul):
-                      (int)(shardGain * CampaignGoldMulNow()); }
+                      shardGain; }
                 /* Pre-event ordinary floating slice only. Fixed room money, supplies,
                  * events, mimics, fuse boxes and vault payouts never enter this bill. */
                 int signedAmount=0, eventDelta=EventGoldCredit(EVENT_SEARCH,shardGain,hoverIndex);
@@ -1098,7 +1040,7 @@ static void CompleteHeldContainer(void) {
                 PlaySfx(SFX_PICKUP, 0.55f);
                 MakeActionNoise(posX,posY,8.0f*SkillSearchNoiseMul(),NOISE_SEARCH);
                 if (c->content == 1) { fusesHeld++; fusesCollectedRun++; pickupMsg = "+FUSE"; }
-                else if (c->content >= 4) {
+                else if (c->content == 4 || c->content == 5) {
                 /* v1.16：纯随机产出，酸瓶与烟雾明显稀有 */
                 /* v6 **删掉 BRICK / ACID 两行** ——
                    道具栏改成 6 格（光球/投石/烟雾/胶水/回声/诱饵）之后，
@@ -1109,8 +1051,7 @@ static void CompleteHeldContainer(void) {
                 if (roll < 22) { if (flares < BottleCap()) { flares++; pickupMsg = "+FLARE"; } }
                 else if (roll < 44) {
                     /* v2.7：走 BottleCap()，否则 RUST KNIFE 的 cap=1 代价能被箱子刷开 */
-                    if (bottles < BottleCap()) bottles++;
-                    pickupMsg = "+BOTTLE";
+                    if (bottles < BottleCap()) { bottles++; pickupMsg = "+BOTTLE"; }
                 }
                 else if (roll < 64) { if (smokeBombs < BottleCap()) { smokeBombs++; pickupMsg = "+SMOKE"; } }
                 else if (roll < 78) { if (echoBolts < BottleCap()) { echoBolts++; pickupMsg = "+ECHO"; } }
@@ -1138,7 +1079,7 @@ static void CompleteHeldContainer(void) {
                 /* v3.4：箱子现在是主要金币来源（掉落表 35%） */
                 else if (c->content == 10) {
                     int gld = (int)(GoldSearchAt(currentLevel) * SkillScavengerShardMul() * SkillCrateGoldMul() * BenchCrateGoldMul()
-                                    * RelicShardMul() * modShardMul * RoomThemeLootMul() + 0.5f);
+                                    * RelicShardMul() * modShardMul * RoomThemeLootMul() * (RunFuseLess()?.9f:1) + 0.5f);
                     gld+=EventGoldCredit(EVENT_CRATE,gld,hoverIndex);
                     WalletAddRun(gld);
                     totalGoldEarned += gld;
@@ -1153,11 +1094,12 @@ static void CompleteHeldContainer(void) {
             /* v3.3：6 选 1，对应新的六个槽位 */
             int r2 = DailyCandidateLootRandom() % 6;
             if (r2 == 0) { if (flares < BottleCap()) { flares++; pickupMsg = "+FLARE"; } }
-            else if (r2 == 1) { if (bottles < BottleCap()) bottles++; pickupMsg = "+SLING"; }
+            else if (r2 == 1) { if (bottles < BottleCap()) { bottles++; pickupMsg = "+SLING"; } }
             else if (r2 == 2) { if (smokeBombs < BottleCap()) { smokeBombs++; pickupMsg = "+SMOKE"; } }
             else if (r2 == 3) { if (gluePots < BottleCap()) { gluePots++; pickupMsg = "+GLUE"; } }
             else if (r2 == 4) { if (echoBolts < BottleCap()) { echoBolts++; pickupMsg = "+ECHO"; } }
             else { if (decoys < BottleCap()) { decoys++; pickupMsg = "+DECOY"; } }
+            if(c->content==1)pickupMsg="+FUSE";
         }
         /* ============================================================
          * 2026-11-05：**宝箱怪空壳的额外奖励**
@@ -1227,13 +1169,18 @@ static void CompleteHeldBreaker(void) {
                 {  WardenSpawnIfPowered(); }   /* v7 B1: 通电 -> 守门人出现 */
         SpawnParticles(breaker.x, breaker.y, 0);   /* v2.1：通电火花 */
                     fusesHeld -= fusesNeeded;
-                    int reward=(int)(GoldBreakerAt(currentLevel)*RelicShardMul()*modShardMul*
-                                     RoomThemeLootMul()*SkillGoldMul()+.5f);
+                    float floorGold=modShardMul/(dailyMode?fmaxf(.01f,DailyGoldMul()):1);
+                    int reward=(int)(GoldBreakerAt(currentLevel)*RelicShardMul()*floorGold*
+                                     RoomThemeLootMul()*SkillGoldMul()*(RunFuseLess()?.9f:1)+.5f);
                     reward+=EventGoldCredit(EVENT_BREAKER,reward,0);
                     WalletAddRun(reward);
                     totalGoldEarned+=reward;
                     PlaySfx(SFX_POWER, 0.75f);
                 }
+}
+
+float HeldInteractionSeconds(int kind) {
+    return kind==1 || kind==3 ? SEARCH_TIME*RunSearchTimeMul()*BenchSearchTimeMul() : SEARCH_TIME;
 }
 
 static void UpdateHeldInteraction(float dt) {
@@ -1242,6 +1189,7 @@ static void UpdateHeldInteraction(float dt) {
     previousKind=hoverKind;previousIndex=hoverIndex;
     /* ---------------- 交互：长按 E 搜索容器 / 给配电箱上电 ---------------- */
     if (holdingNow) {
+        float duration=HeldInteractionSeconds(hoverKind);
         if (holdTimer == 0.0f && (hoverKind == 1 || hoverKind == 3 || hoverKind == 4)) {
             /* 开始翻找：发出声音，吸引怪物（压迫感来源）。
                v2.4-rc：家具（货架/木箱堆/控制台）也走这条 ——
@@ -1257,7 +1205,7 @@ static void UpdateHeldInteraction(float dt) {
            被咬的那一帧不推进 holdTimer，也不触发"翻完"结算。 */
         int mimicBit = 0;
         if (hoverKind == 1) {
-            float prog = holdTimer / (SEARCH_TIME * RunSearchTimeMul() * BenchSearchTimeMul());
+            float prog = holdTimer / duration;
             if (MimicOnSearchStep(hoverIndex, prog)) {
                 holdTimer = 0.0f;
                 hideBlockTimer = 0.4f;
@@ -1265,7 +1213,7 @@ static void UpdateHeldInteraction(float dt) {
             }
         }
         holdTimer += dt;
-        if (!mimicBit && holdTimer >= SEARCH_TIME * RunSearchTimeMul() * BenchSearchTimeMul()) {
+        if (!mimicBit && holdTimer >= duration) {
             holdTimer = 0.0f;
             /* v3.0：翻完箱也上 0.4 秒封锁 ——
                否则 E 还按着，同一帧/下一帧就会被旁边的藏身点吸进去。 */
@@ -1391,7 +1339,7 @@ static int UpdateThrowInput(float dt) {
                     else if (sel == 3) gluePots--;
                     else if (sel == 5) decoys--;
                     else if (sel == 6) phaseBeacons--;
-                    else if (sel == 4) { echoBolts--; {  echoCellsTotalRun += 15; } }
+                    else if (sel == 4) echoBolts--;
                     totalThrown++;   /* v3.3：逃生向成就用（整条链之后加） */
                     throwCd = 0.45f;
                     if (trainingMode && sel == 1) TutorialRecordThrow();
@@ -1639,9 +1587,9 @@ static void UpdateWorldParticles(float dt) {
                于是速度清零、荧光棒垂直掉在脚下（玩家看到的就是"不飞"）。
                宽限期内允许它先离开手心。 */
             /* 宽限期 0.15 → 0.08 秒：够离开手心，又不至于钻进墙里 */
-            int justThrown = (thrown[i].life > 24.92f);
-            int blockedX = justThrown ? 0 : THROWN_SOLID(nx, thrown[i].y);
-            int blockedY = justThrown ? 0 : THROWN_SOLID(thrown[i].x, ny);
+            int blockedX=THROWN_SOLID(nx,thrown[i].y) || !HasLOS(thrown[i].x,thrown[i].y,nx,thrown[i].y);
+            float wallX=blockedX?thrown[i].x:nx;
+            int blockedY=THROWN_SOLID(wallX,ny) || !HasLOS(wallX,thrown[i].y,wallX,ny);
 
             /* **反弹而不是急停**：法向速度取反并衰减，切向速度摩擦。
                这样贴着墙斜着扔会「擦墙滑一下再弹开」，
@@ -1663,7 +1611,7 @@ static void UpdateWorldParticles(float dt) {
 
             /* 宽限期结束后还卡在墙里（出生点贴墙）→ 朝玩家方向退出来。
                没有这一步，它仍然会停在墙内不再可见。 */
-            if (!justThrown && THROWN_SOLID(thrown[i].x, thrown[i].y)) {
+            if (THROWN_SOLID(thrown[i].x, thrown[i].y)) {
                 float bx = thrown[i].x - dirX * 0.6f;
                 float by = thrown[i].y - dirY * 0.6f;
                 if (!THROWN_SOLID(bx, by)) { thrown[i].x = bx; thrown[i].y = by; }
@@ -1718,7 +1666,8 @@ static void CompleteCampaignExit(void) {
             int stageFloor = currentLevel - CampaignStartFloor(campaignStage);
             if (stageFloor + 1 < stageLayers) {
                 currentLevel++;
-                energy += ENERGY_PER_FLOOR;                      /* v2.3：每层唯一补给 */
+                energy += ENERGY_PER_FLOOR;
+                sanity=fminf(SanityMax(),sanity+18.0f+(currentLevel-1)*.5f);
         /* v2.4：过关奖励立刻到账，给玩家一个明确的反馈 */
         pickupMsg = (g_lang == LANG_ZH) ? "过关奖励  +能量 +理智" : "LEVEL CLEAR  +ENERGY +SANITY";
         pickupMsgTimer = 2.2f;
@@ -1751,8 +1700,7 @@ static void CompleteCampaignExit(void) {
                 ComputeScore(&si, &lastScore);
                 lastScore.score += 5000;      /* 战役通关固定加成 */
             }
-            dailyEscapeCount++; DailyObserve(DQ_ESCAPE,dailyEscapeCount);
-            LoopCheckAchievements(); BankSettle(1); hasSave=0;
+            BankSettle(1); hasSave=0;
             campaignMode = 0;
             currentState = STATE_GAMEOVER;
             menuSelection = 0;
@@ -1832,6 +1780,7 @@ static void UpdateExitProgression(float dt) {
             lastRunKept=ProtocolStoryPayout();
             WalletStealRun(WalletRun());
             SaveGame();
+            AchCheckBankAfterSettlement();
             hasSave=SaveHasPendingRun();
             currentState=STATE_GAMEOVER;menuSelection=0;
             ProtocolCinematicTransition(1);
@@ -1846,6 +1795,7 @@ static void UpdateExitProgression(float dt) {
         }
         return;
     }
+    if(!atExit && exitGoDeeper)exitGoDeeper=0;
     if(!trainingMode && atExit && !WardenBlocking())RunEconomyFloorGold();
 
     /* v6 **出口二选一：弹窗** ——
@@ -1875,8 +1825,8 @@ static void UpdateExitProgression(float dt) {
         if (!floorTookDamage) { floorsFlawless++; floorsNoSanityLoss++; }
         else floorsNoSanityLoss=0;
         if (!runLightUse) floorsNoLight++;
-        if (WardenActive() && !floorTookDamage) wardenCleanFloors++; else wardenCleanFloors=0;
-        DailyObserve(DQ_NOHIT,floorsNoSanityLoss);
+        if (WardenActive() && !WardenCaughtOnFloor()) wardenCleanFloors++; else wardenCleanFloors=0;
+        if (currentLevel<WIN_LEVEL || isEndlessRun) DailyObserve(DQ_NOHIT,floorsNoSanityLoss);
         /* Floor gold already paid once on reaching the powered exit. */
         /* v6 **探索奖励** —— 按本层容器数折算，补上之前缺失的 GOLD_NEWROOM 渠道。
            原来 GOLD_NEWROOM 只定义不发放，「首次进新房间 +5」这条收入是空的。 */
@@ -1905,8 +1855,6 @@ static void UpdateExitProgression(float dt) {
                 if (lastScore.score > bestMainScore) bestMainScore = lastScore.score;
                 if (!dailyMode) WalletAddRun(GOLD_PER_CORE);
             }
-            AchRecordFlag(ACH_FLAG_FIRST_EXIT);
-            {  dailyEscapeCount++; }   /* v7：每日「撤离 N 次」 */
 
             /* v2.8：属性面板删了，成就改成「技能树普通节点全满」 */
 
@@ -1921,12 +1869,7 @@ static void UpdateExitProgression(float dt) {
                39(TRUE ENDING) 和 35(BLOOD PRICE) 在新表里没有对应项，删掉；
                36(GHOST RUN) → 20(LIGHTLESS)，语义完全一致。 */
 
-            DailyObserve(DQ_ESCAPE,dailyEscapeCount);
-            LoopCheckAchievements(); BankSettle(1); hasSave=0;
-            if (dailyMode) {
-                (void)SaveAwardDailyClear();
-                AchCheckBankAfterSettlement();
-            }
+            BankSettle(1); hasSave=0;
             uiDirty = 1;
             return;
         }
@@ -2002,6 +1945,7 @@ static void UpdateExitProgression(float dt) {
 void Update(float dt) {
     int inSafe;
     TickFrameBegin();
+    if(!ProtocolCinematicActive() && !calibActive)UpdateAutosave(dt);
     PlayerTickBatteryWarning(dt);
     if (ProtocolCinematicActive()) {
         if (PlatFocused()) ProtocolCinematicTick(dt);

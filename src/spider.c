@@ -223,7 +223,6 @@ void SpiderTick(float dt) {
             if (playerHidden || d2 > SPIDER_RANGE * SPIDER_RANGE * MonsterThreatScale(SPAWN_SPIDER)*MonsterThreatScale(SPAWN_SPIDER) ||
                 !HasLOS(s_spider.x, s_spider.y, posX, posY)) {
                 EvoActor* a=&evolution.actors[EVO_SPIDER];
-                if(HasLOS(s_spider.x,s_spider.y,a->aimX,a->aimY))EvolutionWebMiss(a->aimX,a->aimY,0);
                 EvolutionRelease(EVO_SPIDER);a->phase=0;
                 s_spider.state = SPIDER_COOLDOWN;
                 s_spider.cdT   = SPIDER_COOLDOWN_TIME * 0.5f;
@@ -257,6 +256,7 @@ void SpiderTick(float dt) {
                without a new immobilizing catch from an ordinary monster. */
             if (!PlayerInsidePoweredExitSafety() &&
                 ControlBeginTimed(CTRL_SPIDER_WEB, webWin, perPress, SPIDER_WEB_MIN)) {
+                CatchCountBumpRun();
                 BestiaryMarkCaught(BST_ID_SPIDER);
                 PlaySfx(SFX_GLUE, 0.9f);
                 /* 2026-11-06（用户要求）：命中时屏幕上给明确提示 */

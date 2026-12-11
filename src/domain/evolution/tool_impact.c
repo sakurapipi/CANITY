@@ -116,15 +116,27 @@ int TacticalTryUse(int item, float charge) {
     if (tool == TOOL_SOLVENT) {
         if (TacticalEmergencySolvent())
             return 1;
-        int target = 0;
-        for (int i = 0; i < 2; i++)
-            if (evolution.zones[i].ttl > 0 &&
-                Dist2(posX, posY, evolution.zones[i].x, evolution.zones[i].y) <= 25 &&
-                HasLOS(posX, posY, evolution.zones[i].x, evolution.zones[i].y))
-                target = 1;
+        const EvoZone *target=NULL;
+        float nearest=25;
+        for(int i=0;i<2;i++) {
+            const EvoZone *zone=&evolution.zones[i];
+            float dx=zone->x-posX,dy=zone->y-posY,distance=dx*dx+dy*dy;
+            if(zone->ttl<=0 || distance>nearest ||
+                dx*dirX+dy*dirY<sqrtf(distance)*.6f ||
+                !HasLOS(posX,posY,zone->x,zone->y))continue;
+            target=zone;
+            nearest=distance;
+        }
         if (!target) {
             Failed("NO WEB IN REACH", "投掷范围内没有蛛网");
             return 0;
+        }
+        if(nearest<=6.25f){
+            TacticalImpact(TOOL_SHOT_FIRST+tool,target->x,target->y);
+            tactical.inventory[tool]--;
+            totalThrown++;
+            PlaySfx(SFX_THROW,.4f);
+            return 1;
         }
     }
     int freeSlot = -1, acoustic = 0;

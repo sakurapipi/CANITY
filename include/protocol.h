@@ -86,7 +86,13 @@ int ProtocolShowGuide(void);
 int ProtocolPeacefulStory(void);
 void ProtocolClearStoryActors(void);
 void ProtocolBuildFloor(void);
+typedef struct {
+    float time,contact,x,y;
+    int captured,warned;
+} StoryTrial;
 void ProtocolResetTrial(void);
+StoryTrial ProtocolCaptureTrial(void);
+void ProtocolRestoreTrial(const StoryTrial *saved);
 int ProtocolTrialVisual(float *x,float *y,float *signal);
 int ProtocolFieldContains(float x,float y);
 void ProtocolReleaseStoryNodes(void);

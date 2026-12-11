@@ -134,6 +134,16 @@ void BestiaryNoteFloor(int id, int level) {
     if (s_floorsSeen[id] < INT_MAX) s_floorsSeen[id]++;
 }
 
+unsigned BestiaryFloorMask(int level) {
+    unsigned mask=0;
+    for(int id=0;id<BESTIARY_COUNT;id++)if(s_lastFloor[id]==level)mask|=1u<<id;
+    return mask;
+}
+
+void BestiaryRestoreFloorMask(int level,unsigned mask) {
+    for(int id=0;id<BESTIARY_COUNT;id++)s_lastFloor[id]=(mask&(1u<<id))?level:-1;
+}
+
 int BestiaryFloorsSeen(int id) {
     return id >= 0 && id < BESTIARY_COUNT ? s_floorsSeen[id] : 0;
 }

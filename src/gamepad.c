@@ -6,6 +6,11 @@
 #include "player_api.h"
 #include "world_api.h"
 #include "present_api.h"
+#include "plat.h"
+#include "calibration.h"
+#include "protocol.h"
+#include "shop.h"
+#include "tutorial.h"
 
 /* ------------------------------------------------------------------ */
 /* v2.0 手柄支持（动态加载 xinput，不引入链接依赖）                      */
@@ -24,10 +29,12 @@ static int gpTried = 0;
 static int gpConnected = 0;
 static int prevBtn = 0;
 static unsigned motion;
+static int wasAvailable;
+static double previousPoll;
 
 int GamepadActionDown(int act) {
-    return currentState == STATE_PLAYING && act >= ACT_MOVE_FWD && act <= ACT_SPRINT &&
-           (motion & (1u << (unsigned)act)) != 0;
+    if(currentState!=STATE_PLAYING)return 0;
+    return act>=0 && act<ACT_COUNT && (motion&(1u<<(unsigned)act))!=0;
 }
 
 /* Menu code consumes key-down dispatches, not gameplay's keyPressed[] buffer. */
@@ -38,7 +45,7 @@ static void GamepadMenuEdge(int edge) {
         {0x0004,ACT_MENU_LEFT},{0x0008,ACT_MENU_RIGHT}
     };
     if (currentState == STATE_SETTINGS && rebindingAct >= 0) {
-        if (edge & 0x2000) CanityKeyDown(VK_ESCAPE,0);
+        if (edge & 0x2000) CanityKeyDown(VK_BACK,0);
         return; /* Never bind a synthetic controller event as a keyboard key. */
     }
     for (unsigned i=0;i<sizeof(button)/sizeof(button[0]);i++) {
@@ -71,13 +78,37 @@ static float deadzone(SHORT v) {
 }
 
 void GamepadPoll(void) {
+    double now=PlatNow();
+    float dt=(float)fmax(0,fmin(.05,now-previousPoll));
+    previousPoll=now;
     motion=0;
     if (!pGetState) { GamepadInit(); if (!pGetState) return; }
     XGSTATE st;
-    if (pGetState(0, &st) != 0) { gpConnected = 0; prevBtn=0; return; }
+    if (pGetState(0, &st) != 0) {gpConnected=0;prevBtn=0;wasAvailable=0;return;}
     gpConnected = 1;
     XGPAD* g = &st.Gamepad;
-    int packButtons=g->wButtons,packEdges=packButtons & ~prevBtn;
+    int packButtons=g->wButtons;
+    int focused=PlatFocused();
+    if(!focused || !wasAvailable){prevBtn=packButtons;wasAvailable=focused;return;}
+    int packEdges=packButtons & ~prevBtn;
+    if(calibActive){
+        static const int buttons[]={0x4000,0x8000,0x1000,0x0200};
+        if(packEdges&0x2000)CalibInputKey(VK_ESCAPE);
+        else for(int lane=0;lane<4;lane++)if(packEdges&buttons[lane])CalibInputKey("QWER"[lane]);
+        prevBtn=packButtons;
+        return;
+    }
+    if(ProtocolCinematicActive() || (currentState==STATE_PLAYING && guideMode && tutorialDone)){
+        GamepadMenuEdge(packEdges);
+        prevBtn=packButtons;
+        return;
+    }
+    if(currentState==STATE_SAFEHOUSE && (packEdges&0x0300)){
+        if(packEdges&0x0100)ShopPrevPage();
+        else ShopNextPage();
+        prevBtn=packButtons;
+        return;
+    }
     if((packEdges&0x0020) && currentState==STATE_PLAYING)TacticalInputKey('J',0);
     if(TacticalPanelOpen()){
         if(packEdges&0x0001)TacticalInputKey(VK_UP,0);
@@ -113,12 +144,16 @@ void GamepadPoll(void) {
     if (ly< -0.35f) motion |= 1u << ACT_MOVE_BACK;
     if (lx< -0.35f) motion |= 1u << ACT_MOVE_LEFT;
     if (lx>0.35f) motion |= 1u << ACT_MOVE_RIGHT;
-    if (g->bLeftTrigger>100 || (g->wButtons & 0x0100)) motion |= 1u << ACT_SPRINT;
+    if(g->bLeftTrigger>100)motion|=1u<<ACT_SPRINT;
+    if(packButtons&0x0100)motion|=1u<<ACT_THROW;
+    if(packButtons&0x1000)motion|=1u<<ACT_INTERACT;
+    if(packButtons&0x8000)motion|=1u<<ACT_CRANK;
+    if(packButtons&0x4000)motion|=1u<<ACT_CANCEL_CHARGE;
 
     /* 转身：右摇杆直接改相机方向 */
     float rx = deadzone(g->sThumbRX);
     if (rx != 0.0f) {
-        float ang = rx * 0.055f;
+        float ang = rx * 3.3f * dt;
         float c = cosf(ang), s2 = sinf(ang);
         float nx = dirX * c - dirY * s2;
         float ny = dirX * s2 + dirY * c;
@@ -135,14 +170,17 @@ void GamepadPoll(void) {
     /* 按钮边缘 → 写 keyPressed（一次性动作走同一条通路） */
     int btn = g->wButtons;
     int edge = btn & ~prevBtn;
-    if (edge & 0x1000) { keyPressed[VK_RETURN] = 1; }        /* A 确认/交互 */
-    if (edge & 0x2000) { keyPressed[VK_ESCAPE] = 1; }        /* B 取消/暂停 */
-    if (edge & 0x4000) { keys[VK_LBUTTON] = 1; keyPressed[VK_LBUTTON] = 1; }  /* X 攻击 */
-    if (edge & 0x8000) { keyPressed['R'] = 1; }              /* Y 摇电 */
-    if (edge & 0x0001) { keyPressed[VK_UP] = 1; }            /* 十字上 */
-    if (edge & 0x0002) { keyPressed[VK_DOWN] = 1; }          /* 十字下 */
-    if (edge & 0x0004) { keyPressed[VK_LEFT] = 1; }
-    if (edge & 0x0008) { keyPressed[VK_RIGHT] = 1; }
-    if (!(btn & 0x4000)) keys[VK_LBUTTON] = 0;
+    if(edge&0x0010){CanityMenuAction();prevBtn=btn;return;}
+    if(edge&0x2000){
+        int key=g_bindings[ACT_FLASHLIGHT];
+        if(key>0 && key<256)CanityKeyDown(key,0);
+    }
+    static const struct {int button;ActionId action;} edges[]={
+        {0x1000,ACT_INTERACT},{0x4000,ACT_CANCEL_CHARGE},{0x0200,ACT_DODGE}
+    };
+    for(unsigned i=0;i<sizeof(edges)/sizeof(edges[0]);i++)if(edge&edges[i].button){
+        int key=g_bindings[edges[i].action];
+        if(key>0 && key<256)keyPressed[key]=1;
+    }
     prevBtn = btn;
 }

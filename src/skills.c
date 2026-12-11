@@ -37,7 +37,7 @@ const SkillDef skillDefs[] = {
     /* ---- 列 0：静（噪声的时与地） ---- */
     {"LINKED SILENCE", "Link two dampeners with a quiet corridor; maximum span 6/8/10 cells",                          0, 3, {1300,2600,3900},       0, 25, 0},
     {"QUIET LID",    "Searching makes NO noise at max rank", 0, 3, {1300,2600,3900}, 0, 0, 0},
-    {"GHOST STEP",   "Silent footsteps while light is off", 0, 3, {1300,2600,3900}, 0, 1, 0},
+    {"GHOST STEP",   "In darkness, rank I reduces step noise 35%, rank II 70%, and rank III silences it.", 0, 3, {1300,2600,3900}, 0, 1, 0},
     {"EMERGENCY SUPPLY", "After a confirmed escape, enter cover for one stone per floor", 0, 1, {4500,0,0},  1, 2, 0},
     /* ---- 列 1：筹（风险与经济） ---- */
     {"SIPHON",       "Light off: refill to 25% at 2/3/4 per second, with 20% extra sanity drain and +25 maximum battery per rank",                          1, 3, {1300,2600,3900},       0, 25, 0},
@@ -973,20 +973,30 @@ void SkillRegister(void) {
     }
 }
 
-void SkillResetAll(void) {
-    SkillRegister();   /* 第 4 轮：保证技能已登记进中枢 */
+int SkillResetAll(void) {
     int refund = 0;
     for (int i = 0; i < SKILL_COUNT; i++) {
-        if (!SkillIsPlayerFacing(i)) { skillRank[i] = 0; continue; }
-        if (i == SK_ORIGIN) { skillRank[i] = 1; continue; }
+        if (!SkillIsPlayerFacing(i) || i == SK_ORIGIN) continue;
         for (int r = 0; r < skillRank[i] && r < 3; r++) refund += skillDefs[i].cost[r];
         if (skillRank[i] > 0) refund += skillDefs[i].coreCost * GOLD_PER_CORE * skillRank[i];
-        skillRank[i] = 0;
     }
-    activeKeystone = -1;
-    if (refund > 0) WalletAddBank(refund);
-    {  AchRecordFlag(ACH_FLAG_META_RESET); }
+    if(refund<=0)return 0;
+    int previousRanks[SKILL_COUNT];
+    memcpy(previousRanks,skillRank,sizeof previousRanks);
+    int previousKeystone=activeKeystone;
+    memset(skillRank,0,sizeof previousRanks);
+    skillRank[SK_ORIGIN]=1;
+    activeKeystone=-1;
+    WalletBankCredit credit=WalletGrantBankCredit(refund);
     SaveGame();
+    if(g_saveState!=1 && g_saveError){
+        WalletRollbackBankCredit(credit);
+        memcpy(skillRank,previousRanks,sizeof previousRanks);
+        activeKeystone=previousKeystone;
+        return -1;
+    }
+    AchRecordFlag(ACH_FLAG_META_RESET);
+    return credit.added;
 }
 
 float SkillGoldMul(void) {

@@ -178,7 +178,7 @@ int PhaseTryPlace(void) {
 }
 
 int PhaseTryTeleport(void) {
-    if (!phaseOwned || phaseCharges <= 0 || !phasePlaced) return 0;
+    if (hiddenIn>=0 || !phaseOwned || phaseCharges<=0 || !phasePlaced) return 0;
     /* ==================================================================
      * 2026-11-06（用户实测第二轮）：**旁边有箱子就失效**
      * ------------------------------------------------------------------

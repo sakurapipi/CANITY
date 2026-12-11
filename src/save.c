@@ -24,6 +24,8 @@
 #include "economy.h"
 #include "hatch.h"
 #include "item_effects.h"
+#include "echo_marks.h"
+#include <stddef.h>
 #include "throwing.h"
 #include "map_rooms.h"
 #include "neutral.h"
@@ -34,6 +36,9 @@
 #include "campaign.h"
 #include "achievements.h"
 #include "save.h"
+#include "calibration.h"
+#include "mimic.h"
+#include "warden.h"
 #include "plat.h"
 #include "daily.h"
 #include "threat.h"
@@ -706,7 +711,11 @@ static void CopyDisplaySettings(SaveBlob* s) {
     s->bindings[BINDING_SLOTS - 1] = BINDING_SCHEMA;
     s->lang = g_lang;
     s->saveSlot = g_saveSlot;
-    s->bankRiskPlanPlus1=bankRiskPlan+1;
+    int bankCarry,risk;
+    LoopBankSavedPreferences(&bankCarry,&risk);
+    s->bankRiskPlanPlus1=risk+1;
+    s->bankCarryPctSave=bankCarry;
+    s->difficultyPlus1=difficulty+1;
 }
 
 /* 训练场里 SaveGame 会整份跳过；但设置是在训练场里改的也得存。
@@ -910,7 +919,6 @@ static void CaptureSaveWorld(void) {
 
         g_save.bankGoldSave    = bankGold;
         g_save.bankHistMaxSave = bankHistMax;
-        g_save.bankCarryPctSave= bankCarryPct;
         g_save.runPrincipalSave = carryAtRunStart;
         g_save.carryGoldSave   = carryGold;   /* v6：本局本金 */
     }
@@ -1252,6 +1260,192 @@ static void RestoreFloorRules(int fromCheckpoint) {
     FlareHealRestoreBudget(budget);
 }
 
+typedef struct {
+    int floor, searched, catches, floorCatches, bounties, mimics, hiding, selected;
+    float elapsed, wrench, calibration;
+    ShopStockSnapshot shop;
+    int ultimateUsed;
+    unsigned modifiersSeen;
+    float ghostStill, echoTime, echoX, echoY;
+    StatusFx effects[FX_COUNT];
+    SmokeCloud smoke[MAX_SMOKE];
+    GlueZone glue[MAX_GLUE];
+    struct {
+        float x, y, remaining;
+        int kind;
+    } echo[ECHO_MARK_MAX];
+    int wardenCaught,wardenClean,echoCells;
+    WardenSnapshot wardenSnapshot;
+    Mimic floorMimics[MIM_MAX];
+    PursuitCredit pursuit[MON_HUNTER_MAX+LIGHTBEAST_MAX];
+    unsigned bestiaryFloorMask;
+    StatusFx hunterSlow;
+    StoryTrial storyTrial;
+} SaveRunProgress;
+
+static int RunProgressIndex(void) {
+    for(int i=0;i<s_carry.count;i++)if(s_carry.chunks[i].id==SC_RUN_PROGRESS)return i;
+    return -1;
+}
+
+static int CaptureRunProgress(void) {
+    int index=RunProgressIndex();
+    if(!g_save.hasRun || !runInProgress) {
+        if(index>=0){
+            free(s_carry.chunks[index].data);
+            --s_carry.count;
+            memmove(s_carry.chunks+index,s_carry.chunks+index+1,
+                    (size_t)(s_carry.count-index)*sizeof(s_carry.chunks[0]));
+        }
+        return 1;
+    }
+    if(index<0 && s_carry.count>=SAVE_MAX_CHUNKS-1)return 0;
+    SaveRunProgress progress={
+        .floor=currentLevel,.searched=runSearched,.catches=CatchCountThisRun(),
+        .floorCatches=CatchCountThisFloor(),.bounties=bountyRecovered,.mimics=mimicsEscapedThisRun,
+        .hiding=hideStreak,.selected=throwSelected,.elapsed=floorTime,.wrench=wrenchCd,
+        .calibration=calibCooldown,.ultimateUsed=ultUsed,.modifiersSeen=modsSeenMask
+    };
+    ShopCaptureStock(&progress.shop);
+    for(int i=0;i<mimicCount && i<MIM_MAX;i++)progress.floorMimics[i]=mimics[i];
+    RunEconomyCapturePursuit(progress.pursuit);
+    progress.bestiaryFloorMask=BestiaryFloorMask(currentLevel);
+    progress.storyTrial=ProtocolCaptureTrial();
+    WardenCapture(&progress.wardenSnapshot);
+    progress.wardenCaught=WardenCaughtOnFloor();
+    progress.wardenClean=wardenCleanFloors;
+    progress.echoCells=echoCellsTotalRun;
+    progress.ghostStill=ghostStillT;
+    progress.echoTime=echoScanT;
+    progress.echoX=echoScanX;
+    progress.echoY=echoScanY;
+    memcpy(progress.smoke,smokes,sizeof smokes);
+    memcpy(progress.glue,glues,sizeof glues);
+    for(int i=0;i<FX_COUNT;i++)
+        progress.effects[i]=FxSnapshot(i,0);
+    progress.hunterSlow=FxSnapshot(FX_SLOW,1);
+    for(int i=0;i<ECHO_MARK_MAX;i++)if(echoMarkActive[i]) {
+        progress.echo[i].x=echoMarkX[i];
+        progress.echo[i].y=echoMarkY[i];
+        progress.echo[i].remaining=echoMarkT[i];
+        progress.echo[i].kind=echoMarkKind[i];
+    }
+    unsigned char *bytes=malloc(sizeof progress);
+    if(!bytes)return 0;
+    memcpy(bytes,&progress,sizeof progress);
+    if(index<0)index=s_carry.count++;
+    else free(s_carry.chunks[index].data);
+    s_carry.chunks[index]=(SaveCarryChunk){SC_RUN_PROGRESS,1,sizeof progress,bytes};
+    return 1;
+}
+
+static int SavedFloorPosition(float x,float y) {
+    return x>=0 && x<MAP_WIDTH && y>=0 && y<MAP_HEIGHT;
+}
+
+static void RestoreRunProgress(int fromCheckpoint) {
+    int index=RunProgressIndex();
+    SaveRunProgress progress={0};
+    if(!fromCheckpoint && index>=0){
+        const SaveCarryChunk *chunk=&s_carry.chunks[index];
+        if(chunk->schema==1 && (chunk->size==offsetof(SaveRunProgress,ultimateUsed)
+                              || chunk->size==offsetof(SaveRunProgress,bestiaryFloorMask)
+                              || chunk->size==offsetof(SaveRunProgress,hunterSlow)
+                              || chunk->size==offsetof(SaveRunProgress,storyTrial)
+                              || chunk->size==sizeof progress))
+            memcpy(&progress,chunk->data,chunk->size);
+    }
+    wardenCleanFloors=progress.wardenClean<0?0:progress.wardenClean;
+    echoCellsTotalRun=progress.echoCells<0?0:progress.echoCells;
+    runSearched=progress.searched<0?0:progress.searched;
+    bountyRecovered=progress.bounties<0?0:progress.bounties;
+    mimicsEscapedThisRun=progress.mimics<0?0:progress.mimics>MIM_MAX?MIM_MAX:progress.mimics;
+    CatchCountRestore(progress.catches,progress.floor==currentLevel?progress.floorCatches:0);
+    MimicReset();
+    for(int i=0;i<MIM_MAX;i++) {
+        Mimic actor=progress.floorMimics[i];
+        int slot=actor.containerIdx;
+        if(progress.floor!=currentLevel || actor.state<MIM_DISGUISED || actor.state>MIM_ANGRY ||
+           slot<0 || slot>=containerCount || !containers[slot].mimicHost ||
+           !SavedFloorPosition(actor.x,actor.y) || Blocked(actor.x,actor.y) ||
+           !(actor.timer>=0 && isfinite(actor.timer) && actor.stun>=0 && isfinite(actor.stun) &&
+             actor.hideTime>=0 && isfinite(actor.hideTime) && isfinite(actor.breathPh) && isfinite(actor.noiseT)))
+            continue;
+        Mimic *restored=&mimics[mimicCount++];
+        *restored=actor;
+        containers[slot].active=actor.state!=MIM_ANGRY;
+    }
+    for(int i=0;i<containerCount;i++) {
+        if(!containers[i].mimicHost)continue;
+        int found=0;
+        for(int j=0;j<mimicCount;j++)if(mimics[j].containerIdx==i)found=1;
+        if(found)continue;
+        if(mimicCount==MIM_MAX){containers[i].mimicHost=0;continue;}
+        containers[i].active=1;
+        mimics[mimicCount++]=(Mimic){.state=MIM_DISGUISED,.x=containers[i].x,
+            .y=containers[i].y,.containerIdx=i};
+    }
+    hideStreak=0;floorTime=0;wrenchCd=0;ghostStillT=0;
+    echoScanT=0;
+    EchoMarksReset();
+    memset(smokes,0,sizeof smokes);
+    memset(glues,0,sizeof glues);
+    ultUsed=!!progress.ultimateUsed;ultTimer=0;ultKind=-1;
+    modsSeenMask=progress.modifiersSeen&((1u<<MOD_COUNT)-1u);
+    modsSeenCount=0;
+    for(int id=0;id<MOD_COUNT;id++)if(modsSeenMask&(1u<<id))modsSeenCount++;
+    ShopRestoreStock(&progress.shop,currentLevel);
+    if(progress.floor!=currentLevel || !WardenRestore(&progress.wardenSnapshot)){
+        if(breakerOpen)WardenSpawnIfPowered();
+    }
+    if(progress.floor!=currentLevel)return;
+    WardenRestoreCatch(progress.wardenCaught);
+    ProtocolRestoreTrial(&progress.storyTrial);
+    BestiaryRestoreFloorMask(currentLevel,progress.bestiaryFloorMask);
+    RunEconomyRestorePursuit(progress.pursuit);
+    if(progress.ghostStill>0 && progress.ghostStill<=100)ghostStillT=progress.ghostStill;
+    if(progress.echoTime>0 && progress.echoTime<=6 && SavedFloorPosition(progress.echoX,progress.echoY)) {
+        echoScanT=progress.echoTime;
+        echoScanX=progress.echoX;
+        echoScanY=progress.echoY;
+    }
+    for(int i=0;i<FX_COUNT;i++) {
+        const StatusFx *effect=&progress.effects[i];
+        if(effect->strength>0 && effect->strength<=1 && effect->remain>0 && effect->remain<=300)
+            ApplyFx(i,effect->strength,effect->remain);
+    }
+    if(progress.hunterSlow.strength>0 && progress.hunterSlow.strength<=1 &&
+       progress.hunterSlow.remain>0 && progress.hunterSlow.remain<=300)
+        ApplyHunterSlow(progress.hunterSlow.strength,progress.hunterSlow.remain);
+    for(int i=0;i<MAX_SMOKE;i++) {
+        const SmokeCloud *cloud=&progress.smoke[i];
+        if(cloud->active==1 && cloud->life>0 && cloud->life<=SMOKE_LIFE &&
+           SavedFloorPosition(cloud->x,cloud->y))
+            smokes[i]=*cloud;
+    }
+    for(int i=0;i<MAX_GLUE;i++) {
+        const GlueZone *zone=&progress.glue[i];
+        if(zone->active==1 && zone->life>0 && zone->life<=GLUE_LIFE &&
+           SavedFloorPosition(zone->x,zone->y))
+            glues[i]=*zone;
+    }
+    for(int i=0;i<ECHO_MARK_MAX;i++) {
+        if(!(progress.echo[i].remaining>0 && progress.echo[i].remaining<=30 &&
+             progress.echo[i].kind>=0 && progress.echo[i].kind<=3 &&
+             SavedFloorPosition(progress.echo[i].x,progress.echo[i].y))) continue;
+        echoMarkActive[i]=1;
+        echoMarkKind[i]=progress.echo[i].kind;
+        echoMarkT[i]=progress.echo[i].remaining;
+        echoMarkX[i]=progress.echo[i].x;
+        echoMarkY[i]=progress.echo[i].y;
+    }
+    if(progress.selected>=0 && progress.selected<ITEM_SLOT_COUNT)throwSelected=progress.selected;
+    hideStreak=progress.hiding<0?0:progress.hiding;
+    if(isfinite(progress.elapsed) && progress.elapsed>0)floorTime=progress.elapsed;
+    if(isfinite(progress.wrench) && progress.wrench>0)wrenchCd=fminf(progress.wrench,300);
+    if(isfinite(progress.calibration) && progress.calibration>0)calibCooldown=fminf(progress.calibration,300);
+}
+
 static int CaptureEvents(void) {
     if (!g_save.hasRun || !runInProgress) return 1;
     int index=-1, legacy=0;
@@ -1293,7 +1487,8 @@ static void RestoreEvents(int fromCheckpoint) {
 static int CandidateRunValid(const SaveBlob *b);
 static void WriteSaveCandidates(void) {
     if(!CaptureEvolutionChunks()){g_saveState=2;g_saveError=SaveCarriedSchemasSupported()?SAVE_ERR_CAPACITY:SAVE_ERR_PAYLOAD;return;}
-    if (!CaptureFloorRules() || !CaptureEvents() || (captureStoryEntry && !CaptureStoryEntry())) {
+    if (!CaptureFloorRules() || !CaptureRunProgress() || !CaptureEvents() ||
+        (captureStoryEntry && !CaptureStoryEntry())) {
         g_saveState=2;g_saveError=SAVE_ERR_CAPACITY;return;
     }
     /* 逐个候选试写，第一个成功的就用它 */
@@ -1356,6 +1551,7 @@ int SaveInventoryOrder(void) {
 }
 
 void SaveGame(void) {
+    if(BankSettlementStaging())return;
     int restriction = SaveWriteRestriction();
     if (restriction) {
         g_saveState = 2;
@@ -1395,7 +1591,6 @@ void SaveGame(void) {
         g_save.difficultyPlus1=difficulty+1;
         g_save.bankGoldSave=WalletBank();
         g_save.bankHistMaxSave=bankHistMax;
-        g_save.bankCarryPctSave=bankCarryPct;
         g_save.protocolProfileSave=protocolProfile;
         g_save.cores=cores; g_save.activeKeystone=activeKeystone;
         g_save.gameClearedSave=gameCleared;
@@ -1415,6 +1610,7 @@ void SaveGame(void) {
         g_save=prev;g_saveState=2;g_saveError=SAVE_ERR_CANDIDATE;return;
     }
     WriteSaveCandidates();
+    if(g_saveState!=1 && g_saveError)g_save=prev;
 }
 
 void SaveStoryEntry(void) {
@@ -1488,6 +1684,7 @@ static int FindNewestSaveSlot(const int recovery[SAVE_SLOTS]) {
                 else     snprintf(path, sizeof(path), "%s", p);
                 double ft = PathWriteTime(path);
                 if (ft <= 0.0) continue;
+                if (bestSlot >= 0 && slot!=bestSlot && SavePathStatus(path)!=1) continue;
                 if (bestSlot < 0 || ft > bestTime) {
                     /* With a healthy primary, neither an old nor an unreadable
                        backup may choose this slot. Keep protected versions visible. */
@@ -1647,7 +1844,11 @@ static int CandidateRunValid(const SaveBlob *b) {
    No separate success flag, temporary runtime credit, or original-file rename. */
 static int CommitCandidateProfile(LoadedSaveInfo *info,int source) {
     int raw=g_save.skillRank[14],refund=SkillLegacyFuseRefund(raw);
-    if(refund<0||g_save.bankGoldSave<0||g_save.bankGoldSave>INT_MAX-refund)return CandidateRefuse(SAVE_ERR_CANDIDATE);
+    if(refund<0 || g_save.bankGoldSave<0)return CandidateRefuse(SAVE_ERR_CANDIDATE);
+    if(refund>INT_MAX-g_save.bankGoldSave){
+        if(SaveUsesPreviewProfile())return CandidateRefuse(SAVE_ERR_CANDIDATE);
+        refund=INT_MAX-g_save.bankGoldSave;
+    }
     g_save.skillRank[14]=raw>0?1:0;
     g_save.bankGoldSave+=refund;
     if(g_save.bankGoldSave>g_save.bankHistMaxSave)g_save.bankHistMaxSave=g_save.bankGoldSave;
@@ -1757,7 +1958,9 @@ static void ApplyLoadedSettings(const LoadedSaveInfo* info) {
        所以这里**不**拿它做加载门槛，只有 SAVE_VERSION 才是。 */
 
     resIndex = g_save.resIndex;
+#ifndef CANITY_WEB
     isFullscreen = g_save.fullscreen;
+#endif
     fpsCapIndex = g_save.fpsCap;
     renderScaleIndex = g_save.scale;
     /* v28：Dynamic Res 以前完全没有进存档，重启后总是回到默认开。 */
@@ -1830,10 +2033,7 @@ static void ApplyLoadedSettings(const LoadedSaveInfo* info) {
                 g_bindings[a] = needDefaults ? defBindings[a] : 0;
                 continue;
             }
-            int known = 0;
-            for (int k = 0; k < OPT_KEY_COUNT; k++)
-                if (optKeyVKs[k] == vk) { known = 1; break; }
-            g_bindings[a] = known ? vk : defBindings[a];
+            g_bindings[a]=strcmp(VkName(vk),"?")?vk:defBindings[a];
         }
     }
 
@@ -1978,7 +2178,10 @@ int SaveSelectSlot(int slot){
         for(int i=0;i<SAVE_CAND_COUNT;i++){char path[MAX_PATH];SavePathCand(i,path,sizeof(path));if(PlatFileTime(path)>0)found=-1;}
     }
     if(found<0){g_saveSlot=previous;forcedSaveSlot=previous;LoadSettings();forcedSaveSlot=-1;return 0;}
-    if(!SaveBackendWriteSlotChoice(slot))SaveDiag("PROFILE SLOT selection saved in session only: slot=%d",slot);
+    if(!SaveBackendWriteSlotChoice(slot)){
+        SaveDiag("PROFILE SLOT selection saved in session only: slot=%d",slot);
+        g_saveState=2;g_saveError=SAVE_ERR_SLOT_CHOICE;
+    }
     if(!found){
         memset(&g_save,0,sizeof(g_save));g_save.magic=SAVE_MAGIC;g_save.version=SAVE_VERSION;g_save.gameVersion=CANITY_VERSION_NUM;
         CopyDisplaySettings(&g_save);g_save.difficultyPlus1=difficulty+1;
@@ -2067,17 +2270,8 @@ static void RestoreRunGeometry(void) {
 }
 
 static void RestoreRunInventory(void) {
-    /* v4 新增：安全屋 / 投掷物 / 词条 / 主题 */
-    /* v3.0：**道具数量必须夹取** ——
-       玩家实测「道具栏突然变成 MIRROR X99 / FLARE X99 / BOTTLE X99」，
-       就是因为这里只有直接赋值：坏存档/越界写入的值会原样进 HUD。
-       上限给 99（正常玩法永远到不了），下限 0。 */
-    /* v3.0：上限取**实际玩法的容量**，不是 99 ——
-       上一版夹到 99，结果存档里的垃圾值被夹成 X99 直接显示出来，
-       玩家看到的就是「道具栏变成 X99」。
-       正常容量：瓶子/照明弹 8，其余稀有道具 4。 */
-    #define CLAMP_ITEM(v)     do { if ((v) < 0) (v) = 0; if ((v) > 8) (v) = 8; } while (0)
-    #define CLAMP_ITEM_RARE(v) do { if ((v) < 0) (v) = 0; if ((v) > 4) (v) = 4; } while (0)
+    const int capacity=BottleCap();
+    #define CLAMP_ITEM(v) do { if ((v) < 0) (v) = 0; if ((v) > capacity) (v) = capacity; } while (0)
     flares = g_save.flares;      CLAMP_ITEM(flares);
     bottles = g_save.bottles;    CLAMP_ITEM(bottles);
     /* v13：v2.0 新系统（不读回来 = 中途退出丢光遗物/Boss 状态/每日战役） */
@@ -2105,13 +2299,13 @@ static void RestoreRunInventory(void) {
     if (campaignStage < 0) campaignStage = 0;
     /* CAMPAIGN_STAGE_COUNT 是段数，关卡序号不设上限，这里只防负数与荒谬值 */
     if (campaignStage > 1000) campaignStage = 0;
-    firePots = g_save.firePots;   CLAMP_ITEM_RARE(firePots);
-    gluePots = g_save.gluePots;   CLAMP_ITEM_RARE(gluePots);
-    mirrors = g_save.mirrors;   CLAMP_ITEM_RARE(mirrors);
+    firePots = g_save.firePots;   CLAMP_ITEM(firePots);
+    gluePots = g_save.gluePots;   CLAMP_ITEM(gluePots);
+    mirrors = g_save.mirrors;   CLAMP_ITEM(mirrors);
     /* v34：三类投掷物 + 爆脸怪计数。v33 短档读进来是 0，夹取不改变语义。 */
     { 
-      echoBolts    = g_save.echoBolts;     CLAMP_ITEM_RARE(echoBolts);
-      decoys       = g_save.decoys;        CLAMP_ITEM_RARE(decoys);
+      echoBolts    = g_save.echoBolts;     CLAMP_ITEM(echoBolts);
+      decoys       = g_save.decoys;        CLAMP_ITEM(decoys);
       phaseBeacons = g_save.phaseBeacons;  CLAMP_ITEM(phaseBeacons);
       jumperSpawnedRun = g_save.jumperSpawnedRun;
       if (jumperSpawnedRun < 0) jumperSpawnedRun = 0;
@@ -2145,11 +2339,10 @@ static void RestoreRunInventory(void) {
     if (themeId < 0 || themeId >= THEME_COUNT) themeId = 0;
 
     /* v9：把新存的进度接回来（顺手夹一下，坏存档不至于把数量弄成负数） */
-    bricks      = g_save.bricks;      CLAMP_ITEM_RARE(bricks);
-    acids       = g_save.acids;       CLAMP_ITEM_RARE(acids);
-    smokeBombs  = g_save.smokeBombs;  CLAMP_ITEM_RARE(smokeBombs);
+    bricks      = g_save.bricks;      CLAMP_ITEM(bricks);
+    acids       = g_save.acids;       CLAMP_ITEM(acids);
+    smokeBombs  = g_save.smokeBombs;  CLAMP_ITEM(smokeBombs);
     carryGold = g_save.carryGold < 0 ? 0 : g_save.carryGold;
-    if (carryGold > 999999) carryGold = 0;      /* 明显是坏档 */
     runSkillMask = g_save.runSkillMask;
     /* v3.1：界面固定英文。老存档里的 lang 字段仍保留，但不再覆盖运行时语言；
        否则中文存档一进来整页菜单/提示还是中文。 */
@@ -2277,8 +2470,6 @@ static void ResumeRestoredRun(void) {
     flashTime = 0.0f;
     healFlash = 0.0f;
     resetInputState = 1;   /* 读档回游戏：主菜单点击的左键不能带进游戏 */
-    ClearFx();
-    for (int i = 0; i < MAX_SHOTS; i++) shot[i].active = 0;
     ForceCursor(0);
     firstMouseMove = 1;
     uiDirty = 1;
@@ -2293,7 +2484,6 @@ static void ResumeRestoredRun(void) {
     flashlightOffLevel = 0;
     sprintedThisLevel = 0;
     #undef CLAMP_ITEM
-    #undef CLAMP_ITEM_RARE
 }
 
 static void ContinueSavedRun(int fromCheckpoint) {
@@ -2351,7 +2541,7 @@ static void ContinueSavedRun(int fromCheckpoint) {
        外部改过的档可能带 NaN：sanity=NaN 时 `sanity <= 0` 永不成立（死不掉），
        pos=NaN 时 Blocked() 失效（可以穿墙）。 */
     if (currentLevel < (campaignMode ? 0 : 1)) currentLevel = campaignMode ? 0 : 1;
-    if (currentLevel > 999) currentLevel = 999;
+    if(!g_save.isEndlessRunSaved && currentLevel>999)currentLevel=999;
     protocolRun=g_save.protocolRunSave;
     playDeadUsed=!!(protocolRun.used&SAVE_RUN_PLAY_DEAD_USED);
     shortcutUsed=!!(protocolRun.used&SAVE_RUN_SHORTCUT_USED);
@@ -2410,6 +2600,7 @@ static void ContinueSavedRun(int fromCheckpoint) {
     energy=isfinite(energy)?fmaxf(0,fminf((float)EnergyMax(),energy)):(float)EnergyMax();
     flashlightOn = g_save.flashlightOn;
     RestoreRunGeometry();
+    WardenReset();
     RestoreUsableHideSpots();
     RestoreRunInventory();
     RestoreRunEquipment();
@@ -2434,16 +2625,23 @@ static void ContinueSavedRun(int fromCheckpoint) {
     CalibResetRun();
     ShopRestoreServices(g_save.serviceUsesV42);RunEconomyRestore(g_save.rewardFloorV42,g_save.escapeRewardMaskV42,g_save.rhythmGoldV42);
     RoleRuntimeApply(&g_save.candidateRun.role);
+    ClearFx();
+    memset(shot,0,sizeof shot);
     int adjustedKeys=RestoreEvolutionChunks(0);
     if (g_save.protocolRunSave.threatRaw > 0) ThreatSet(protocolRun.threatRaw);
     sanity=isfinite(sanity)?fminf(SanityMax(),fmaxf(0,sanity)):SanityMax();
     battery=isfinite(battery)?fminf((float)BatteryMax(),fmaxf(0,battery)):(float)BatteryMax();
     stamina=isfinite(stamina)?fminf(StaminaMax(),fmaxf(0,stamina)):StaminaMax();
     ResumeRestoredRun();
+    RestoreRunProgress(fromCheckpoint);
     PrototypeRestore(&g_save.candidateRun.trial);
     EconomyStateImport(&g_save.candidateRun.ledger);
     (void)BalanceGhostRestore(g_save.candidateRun.ghost);
     DailyCandidateRestore(&g_save.candidateRun.daily);
+    if(dailyMode && dailySeed>0 && !g_save.candidateRun.daily.rules){
+        DailyCandidateBegin((uint32_t)dailySeed);
+        DailyCandidateSeedFloor(currentLevel,0);
+    }
     if (adjustedKeys) {
         UiShowActionError(Tr("Conflicting item shortcuts cleared. Rebind in inventory.",
                              "已清除冲突的道具快捷键，可在背包重新绑定。"));
@@ -2482,7 +2680,7 @@ int SaveAwardSettlementBankAchievement(int idx) {
     return -1;
 }
 
-int SaveAwardDailyClear(void) {
+static int AwardDailyClear(int *attempted) {
     if (!DailyCanProgress() || currentState != STATE_GAMEOVER || !gameWon ||
         runInProgress || currentLevel < WIN_LEVEL || s_saveReadOnly)
         return 0;
@@ -2495,7 +2693,10 @@ int SaveAwardDailyClear(void) {
     SaveCarryChunk previous = {0};
     int appended = index < 0;
     if (appended) {
-        if (s_carry.count + 1 + !hasLegacy > SAVE_MAX_CHUNKS) return 0;
+        if(s_carry.count+1+!hasLegacy>SAVE_MAX_CHUNKS){
+            if(attempted)*attempted=1;
+            g_saveState=2;g_saveError=SAVE_ERR_CAPACITY;return 0;
+        }
         index = s_carry.count;
     } else {
         previous = s_carry.chunks[index];
@@ -2504,8 +2705,9 @@ int SaveAwardDailyClear(void) {
         for (int b = 0; b < 4; b++) claimed |= (unsigned)previous.data[b] << (8*b);
         if (claimed >= date) return 0;
     }
+    if(attempted)*attempted=1;
     unsigned char *bytes = malloc(4);
-    if (!bytes) return 0;
+    if(!bytes){g_saveState=2;g_saveError=SAVE_ERR_CAPACITY;return 0;}
     for (int b = 0; b < 4; b++) bytes[b] = (unsigned char)(date >> (8*b));
     s_carry.chunks[index] = (SaveCarryChunk){SC_DAILY_CLEAR, 1, 4, bytes};
     if (appended) s_carry.count++;
@@ -2526,6 +2728,15 @@ int SaveAwardDailyClear(void) {
     if (appended) s_carry.count--;
     free(bytes);
     return 0;
+}
+
+int SaveAwardDailyClear(void) { return AwardDailyClear(NULL); }
+
+int SaveCommitSettlement(int dailyClear) {
+    int attempted=0;
+    if(dailyClear)(void)AwardDailyClear(&attempted);
+    if(!attempted)SaveGame();
+    return g_saveState==1;
 }
 
 int SaveUnlockRole(int role) {

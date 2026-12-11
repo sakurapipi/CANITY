@@ -301,11 +301,12 @@ EM_JS(void, js_set_volume, (float v), {
 void InitAudio(void) { js_audio_init(); }
 void ShutdownAudio(void) { /* PLATFORM_NOOP: WebAudio lifetime/panning is managed by the browser and individual sound emission. */ }
 
-void PlaySfx(int id, float vol) { if(id==SFX_SCREAM || id==SFX_WARDEN || id==SFX_GLASS)MusicDuck(.8f,.3f);js_play(id, vol*volumeF, 0.0f); }
+void PlaySfx(int id, float vol) { if(!(vol*volumeF>0))return; if(id==SFX_SCREAM || id==SFX_WARDEN || id==SFX_GLASS)MusicDuck(.8f,.3f);js_play(id, vol*volumeF, 0.0f); }
 
 /* 世界音效：先按听者朝向算声像与距离衰减，再交给合成器。
    这样"背后的脚步"和"正前方的脚步"听起来不一样。 */
 void AudioPlayWorld(int id, float x, float y, float vol, float maxDist, int priority) {
+    if(!(vol*volumeF>0))return;
     if(priority>=2 && Dist2(x,y,posX,posY)<36)MusicDuck(.9f,.35f);
 
 

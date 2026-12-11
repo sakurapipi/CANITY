@@ -55,6 +55,17 @@ int WalletCanPayBank(int n) {
 
 /* ---- 花钱 ---- */
 
+WalletRunSnapshot WalletCaptureRun(void) {
+    WalletRunSnapshot snapshot={.balance=carryGold};
+    EconomyStateExport(&snapshot.ledger);
+    return snapshot;
+}
+
+void WalletRestoreRun(WalletRunSnapshot snapshot) {
+    carryGold=snapshot.balance;
+    EconomyStateImport(&snapshot.ledger);
+}
+
 int WalletSpendRun(int n) {
 
     if (n < 0) return 0;
@@ -156,17 +167,21 @@ int WalletPreviewSettle(int survived, int profit) {
         gain = value >= INT_MAX ? INT_MAX : (int)value;
 
     } else {
-        gain = (int)((double)(carryGold > 0 ? carryGold : 0) * (ThreatTierRefundPercent(CurrentRunThreatTier()) / 100.0) + 0.5);
+        gain = (int)(((long long)(carryGold > 0 ? carryGold : 0) * ThreatTierRefundPercent(CurrentRunThreatTier()) + 50) / 100);
 
     }
 
+    if (gain>INT_MAX-bankGold) gain=INT_MAX-bankGold;
     return gain;
 }
 
 void WalletSettle(int survived,int profit) {
+    WalletApplySettlement(survived,WalletPreviewSettle(survived,profit));
+}
+
+void WalletApplySettlement(int survived,int gain) {
     if(trainingMode){carryGold=0;carryAtRunStart=0;return;}
 
-    int gain=WalletPreviewSettle(survived,profit);
     if (survived) { if (bankStreak < INT_MAX) bankStreak++; } else bankStreak = 0;
     WalletAddBank(gain);
     if (bankGold > bankHistMax) bankHistMax = bankGold;

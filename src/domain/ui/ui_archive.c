@@ -126,12 +126,13 @@ int UiArchiveDetailButtonAt(int x,int y){
     return 0;
 }
 
-int UiDossierText(const char* text,int x,int y,int width,int bottom,unsigned int color){
+int UiDossierScrolled(const char* text,int x,int y,int width,int bottom,unsigned color,int skip,int *remaining){
+    if(remaining)*remaining=0;
     if(!text || width<=0)return y;
     int height=TextMediumLiteralHeight(),step=height+UIS(4);
     while(*text && y+height<=bottom){
         char line[256];int used=0,fit=0;
-        if(*text=='\n'){text++;y+=step;continue;}
+        if(*text=='\n'){text++;if(skip>0)skip--;else y+=step;continue;}
         while(text[used] && text[used]!='\n' && used<240){
             unsigned char c=(unsigned char)text[used];int n=c<128?1:c<224?2:c<240?3:4;
             if(used+n>=250)break;
@@ -142,10 +143,24 @@ int UiDossierText(const char* text,int x,int y,int width,int bottom,unsigned int
             fit=used;
         }
         if(!fit)break;
-        line[fit]=0;DrawTextMediumLiteralWin(x,y,line,color);text+=fit;y+=step;
+        if(text[fit] && text[fit]!='\n' && text[fit]!=' ') {
+            for(int split=fit-1;split>0;split--) {
+                if(text[split]==' '){fit=split;break;}
+            }
+        }
+        line[fit]=0;
+        if(skip>0)skip--;
+        else {DrawTextMediumLiteralWin(x,y,line,color);y+=step;}
+        text+=fit;
+        while(*text==' ')text++;
         if(*text=='\n')text++;
     }
+    if(remaining)*remaining=*text && skip==0;
     return y;
+}
+
+int UiDossierText(const char* text,int x,int y,int width,int bottom,unsigned color){
+    return UiDossierScrolled(text,x,y,width,bottom,color,0,NULL);
 }
 
 void UiDossierPortrait(int spriteId, RECT box, int identified) {

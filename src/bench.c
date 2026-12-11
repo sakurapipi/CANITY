@@ -59,7 +59,7 @@ const BenchNode benchNodes[] = {
     {"CRANK TORQUE","省时摇柄","Crank duration -15%","手摇充电时间 -15%",230,2,3,0},
     {"POCKET CHANGE","节拍佣金","Rhythm completion gold +20%","校准通关金币 +20%",260,0,3,0},
     {"OPENING BONUS","脱身报酬","Verified escape gold +15%","严格确认脱身后金币 +15%",300,1,3,0},
-    {"DEEP DIVIDEND","深层分红","Floor completion gold +15%","楼层通关金币 +15%",340,2,3,0},
+    {"DEEP DIVIDEND","深层分红","Base powered-exit gold +15%","通电出口基础金币 +15%",340,2,3,0},
 };
 
 typedef char benchNodes_count_check[(sizeof(benchNodes)/sizeof(benchNodes[0])==BENCH_COUNT) ? 1 : -1];
@@ -137,8 +137,11 @@ int BenchCanBuy(int id) {
  *   4 = 金币不够 / 5 = 已被对面的顶点锁死
  * ================================================================ */
 int BenchTryBuy(int id) {
-    if (id>=BENCH_COUNT && id<BENCH_GRAPH_COUNT)
-        return ProtocolBuyNode(id-BENCH_COUNT)?1:BenchHas(id)?2:3;
+    if(id>=BENCH_COUNT && id<BENCH_GRAPH_COUNT){
+        int bought=ProtocolBuyNode(id-BENCH_COUNT);
+        if(bought!=0)return bought>0?1:6;
+        return BenchHas(id)?2:3;
+    }
     if (id < 0 || id >= BENCH_COUNT)   return 3;
     if (BenchHas(id))                  return 2;
     if (!BenchPrereqOk(id))            return 3;
@@ -146,15 +149,23 @@ int BenchTryBuy(int id) {
         int partner = capstonePartner(id);
         if (partner >= 0 && BenchHas(partner)) return 5;
     }
-    { 
-      if (!WalletCanPayRun(benchNodes[id].cost)) return 4; }
-    {  if (!WalletSpendRun(benchNodes[id].cost)) return 4; }
+    WalletRunSnapshot wallet=WalletCaptureRun();
+    if(!WalletSpendRun(benchNodes[id].cost))return 4;
+    float previousThreat=ThreatRaw();
     float addedThreat = BenchThreatCostOf(id);
     benchOwned |= (UINT64_C(1) << id);
     /* v6：买得越多，怪越凶 —— 局内强度必须有代价 */
     { 
       ThreatAdd(addedThreat); }
-    {  SaveGame(); }
+    if(!trainingMode) {
+        SaveGame();
+        if(g_saveState!=1 && g_saveError){
+            benchOwned&=~(UINT64_C(1)<<id);
+            ThreatSet(previousThreat);
+            WalletRestoreRun(wallet);
+            return 6;
+        }
+    }
     return 1;
 }
 
@@ -297,17 +308,32 @@ float BenchHealMul(void) { return (BenchHas(BENCH_RECOVER)?1.50f:1.0f)*(BenchHas
 float BenchKnockExtra(void) { return (BenchHas(BENCH_LONG_HANDLE)?1.0f:0.0f)+(BenchHas(BENCH_HEAVY_HEAD)?1.5f:0.0f); }
 float BenchKnockStunMul(void) { return (BenchHas(BENCH_HEAVY_HEAD)?1.5f:1.0f)*(BenchHas(BENCH_TEMPERED)?2.0f:1.0f)*(BenchHas(BENCH_RETURN_SPRING)?1.2f:1.0f); }
 int BenchShock(void) { return BenchHas(BENCH_SHOCK); }
-void BenchRefundRun(void) {
+int BenchRefundRun(void) {
     int refund=0; for(int i=0;i<BENCH_COUNT;++i) if(BenchHas(i)) refund+=benchNodes[i].cost;
-    if (hiddenIn<0 || !refund) return;
+    if (hiddenIn<0 || !refund) return 0;
     float pressure=0;
     for (int i=0;i<BENCH_COUNT;i++) if (BenchHas(i))
         pressure+=ThreatCostForTier(benchNodes[i].row+1,benchNodes[i].star);
-    BenchResetRun(); ThreatSet(ThreatRaw()-pressure); WalletAddRun(refund);
+    uint64_t previous=benchOwned;
+    WalletRunSnapshot wallet=WalletCaptureRun();
+    float previousThreat=ThreatRaw(),oldSanity=sanity,oldBattery=battery,oldStamina=stamina;
+    BenchResetRun(); ThreatSet(previousThreat-pressure); WalletAddRun(refund);
     sanity=fminf(sanity,SanityMax());
     battery=fminf(battery,(float)BatteryMax());
     stamina=fminf(stamina,StaminaMax());
-    SaveGame();
+    if(!trainingMode) {
+        SaveGame();
+        if(g_saveState!=1 && g_saveError){
+            benchOwned=previous;
+            ThreatSet(previousThreat);
+            WalletRestoreRun(wallet);
+            sanity=oldSanity;
+            battery=oldBattery;
+            stamina=oldStamina;
+            return -1;
+        }
+    }
+    return 1;
 }
 
 int BenchPrereqId(int id) {

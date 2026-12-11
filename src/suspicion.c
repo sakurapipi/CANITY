@@ -191,6 +191,13 @@ int SuspicionClearNear(float x, float y, float radius) {
     return n;
 }
 
+void SuspicionClearSourceAt(float x,float y,int source) {
+    for(int i=0;i<SUSP_MAX;i++) {
+        if(susp[i].source==source && Dist2(x,y,susp[i].x,susp[i].y)<.0001f)
+            SuspicionConsume(i);
+    }
+}
+
 void SuspicionTick(float dt) {
     for (int i = 0; i < SUSP_MAX; i++) {
         if (susp[i].strength <= 0.0f) continue;

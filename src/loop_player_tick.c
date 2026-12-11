@@ -41,10 +41,10 @@ int   counterKillUsed = 0;
 static float PositiveDrainFactor(float value){return isfinite(value) && value>0?value:1;}
 
 int PlayerTickVitals(float dt,int inSafe){
-    if(!(dt>0) || !isfinite(dt) || calibActive || trainingMode)return 1;
+    if(!(dt>0) || !isfinite(dt) || calibActive)return 1;
     if(!isfinite(sanity))sanity=SanityMax();
     if(!isfinite(battery))battery=0;
-    if (ProtocolPeacefulStory()) return 1;
+    if (sanity<=0 || ProtocolPeacefulStory()) return 1;
     float drain=SanityDrainRate()*PositiveDrainFactor(SkillCalmMul())*
         PositiveDrainFactor(modSanityMul)*(1+fmaxf(0,FxStrength(FX_DRAIN))*1.5f)*
         PositiveDrainFactor(RelicSanityMul())*EventSanityScale();
@@ -53,7 +53,7 @@ int PlayerTickVitals(float dt,int inSafe){
         if(Dist2(posX,posY,Hunter0()->x,Hunter0()->y)<range*range)drain+=SEEN_SANITY_EXTRA*ProtocolPursuitDrain();
     }
     int composed=SkillOwned(SK_COUNTER_COMPOSE) && isfinite(retaliateT) && retaliateT>0 && retaliateT<=10;
-    if(!inSafe && hiddenIn<0 && !composed){
+    if(!trainingMode && !inSafe && hiddenIn<0 && !composed){
         int breath=SkillGhostBreathRank();
         float ghostMul=breath>0 && ghostStillT>2 && ghostStillT<=6+8*breath?.5f:1;
         float siphonMul=SkillPwrSiphonActive() && !flashlightOn && battery<BatteryMax()*.25f?SkillPwrSiphonSanityMul():1;
@@ -126,7 +126,6 @@ void PlayerTickSprintGrace(float dt, int wantSprint) {
 PlayerFrameInput PlayerPrepareMovement(float dt) {
 
     int wantSprint = ActionIsDown(ACT_SPRINT) && !DailyForbidSprint();
-    PlayerTickSprintGrace(dt, wantSprint);
     int inF = ActionIsDown(ACT_MOVE_FWD) - ActionIsDown(ACT_MOVE_BACK);
     int inS = ActionIsDown(ACT_MOVE_RIGHT) - ActionIsDown(ACT_MOVE_LEFT);
     /* ==================================================================
@@ -146,8 +145,11 @@ PlayerFrameInput PlayerPrepareMovement(float dt) {
         if (jumperControlT > 0.0f || ControlActive() || CollapseBusy()) { inF = 0; inS = 0; }
     }
     /* v3.0：藏在柜子里不能动（但可以转头偷看） */
-    if (hiddenIn >= 0) { inF = 0; inS = 0; }
-    int moving = (inF != 0 || inS != 0);
+    if (hiddenIn>=0 || holdingNow || lockActive || (cranking && SkillCrankWalkPenalty()<=0)) {
+        inF=0;inS=0;
+    }
+    int moving=(inF!=0 || inS!=0);
+    PlayerTickSprintGrace(dt,wantSprint && moving);
     /* ==================================================================
      * 2026-11-08（第 7 轮）：**静止计时** —— 幽灵流派四个节点共用
      * ------------------------------------------------------------------
@@ -164,7 +166,7 @@ PlayerFrameInput PlayerPrepareMovement(float dt) {
 
     /* v3.0：二次呼吸宽限期内，体力为 0 也允许冲刺 */
     int roleGrace=ProtocolSprintGrace(dt,wantSprint && moving);
-    sprinting = (wantSprint && moving && (stamina > 1.0f || secondWindTimer > 0.0f || roleGrace));
+    sprinting = (wantSprint && moving && (stamina > 0.0f || secondWindTimer > 0.0f || roleGrace));
     if (sprinting) {
         sprintedThisLevel = 1;  /* 标记本局冲刺过 */
         sprintedAnyFloor = 1;   /* v3.3：跨层不清零，SILENT SHADOW 用 */
@@ -203,7 +205,8 @@ void PlayerApplyMovement(float dt, const PlayerFrameInput* input) {
         const float gr = GLUE_RADIUS + GLUE_BODY_PAD;
         for (int gi = 0; gi < MAX_GLUE; gi++) {
             if (!glues[gi].active) continue;
-            if (Dist2(posX, posY, glues[gi].x, glues[gi].y) < gr * gr) {
+            if (Dist2(posX,posY,glues[gi].x,glues[gi].y)<gr*gr &&
+                HasLOS(posX,posY,glues[gi].x,glues[gi].y)) {
                 glueSelf = GLUE_PLAYER_MUL;
                 break;
             }
@@ -241,7 +244,6 @@ void PlayerApplyMovement(float dt, const PlayerFrameInput* input) {
     }
     if (sprinting && sp < 2.25f*dt) sp=2.25f*dt;
     if (sprinting) sp += fminf(sp*ProtocolSprintBonus(),ProtocolSprintCap()*dt);
-        {  playerMoveSpeedNow = dt>0.0f ? sp/dt : 0.0f; }   /* v8: 守门人据此判断在动/冲刺 */
     float perpX = -dirY, perpY = dirX;      /* 单位侧向，与 FOV 无关 */
     float dx = 0.0f, dy = 0.0f;
     /* v3.0：**锁盘打开时角色不能移动** ——
@@ -261,8 +263,10 @@ void PlayerApplyMovement(float dt, const PlayerFrameInput* input) {
         sprinting = 0;
     }
 
+    float fromX=posX,fromY=posY;
     if (dx != 0.0f && !Blocked(posX + dx, posY)) posX += dx;
     if (dy != 0.0f && !Blocked(posX, posY + dy)) posY += dy;
+    playerMoveSpeedNow=dt>0 ? sqrtf(Dist2(fromX,fromY,posX,posY))/dt : 0;
 
 }
 

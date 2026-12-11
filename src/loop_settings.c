@@ -38,6 +38,7 @@ int settingsSelection = 0;
 int settingsPopupOpen = 0;
 int popupSelection = 0;
 int popupItem = -1;
+static float popupSliderOriginal;
 int rebindingAct = -1;       /* >=0 = 正在等待按键改绑的动作（ActionId），-1 = 未在改绑 */
 int rebindConflict = -1;     /* 改绑确认中：目标键被该动作占用（ActionId），-1 = 无冲突 */
 int resetDefaultsFlag = 0;   /* Reset to Defaults 行的哨兵变量（见 settings 表） */
@@ -178,8 +179,12 @@ int PageItems(int* out) {
     if (settingsPage == SETPAGE_ROOT || settingsPage == SETPAGE_BINDDIR) return 0;
     if (settingsPage < 1 || settingsPage > 6) return 0;
     int n = 0;
-    for (int i = 0; i < SETTING_COUNT; i++)
+    for (int i = 0; i < SETTING_COUNT; i++) {
+#ifdef CANITY_WEB
+        if(settings[i].value==&resIndex)continue;
+#endif
         if (settings[i].group == settingsPage) out[n++] = i;
+    }
     return n;
 }
 
@@ -189,14 +194,23 @@ void ApplySetting(int item, int value) {
        以前没做判断，靠调用方保证只传列表项；现在显式拦下来。 */
     if (settings[item].kind != SET_LIST || !settings[item].value) return;
     if (value < 0 || value >= settings[item].count) return;
+#ifndef CANITY_WEB
+    if(settings[item].value==&resIndex && isFullscreen){
+        UiShowActionError(Tr("Switch to windowed mode to change its resolution.","切换到窗口模式后可修改窗口分辨率。"));
+        return;
+    }
+#endif
     if(settings[item].value==&pitchLookEnabled) {
         RenderSetLookMode(value);SaveGame();return;
     }
     if(settings[item].value==&g_saveSlot){
         const int oldRes=resIndex,oldFull=isFullscreen,oldScale=renderScaleIndex;
         if(!SaveSelectSlot(value)){
-            pickupMsg=Tr("RETURN TO MENU OR CHECK SAVE SLOT","请返回主菜单或检查存档");pickupMsgTimer=3;uiDirty=1;return;
+            pickupMsg=Tr("RETURN TO MENU OR CHECK SAVE SLOT","请返回主菜单或检查存档");UiShowActionError(pickupMsg);pickupMsgTimer=3;uiDirty=1;return;
         }
+#ifdef CANITY_WEB
+        isFullscreen=oldFull;
+#endif
         if(resIndex!=oldRes || isFullscreen!=oldFull){
             ApplyDisplayMode();
 #ifdef CANITY_WEB
@@ -213,6 +227,9 @@ void ApplySetting(int item, int value) {
     } else {
         *settings[item].value = value;
     }
+#ifdef CANITY_WEB
+    if(settings[item].value==&isFullscreen)WebSetFullscreen(isFullscreen);
+#endif
     if (settings[item].value == &resIndex || settings[item].value == &isFullscreen) ApplyDisplayMode();
     else if (settings[item].value == &renderScaleIndex) InitPixels();
     else if (settings[item].value == &fovIndex) ApplyFov();
@@ -225,6 +242,9 @@ void SettingsResetDisplay(void) {
     resIndex=RES_AUTO;isFullscreen=0;fpsCapIndex=4;renderScaleIndex=0;
     fovIndex=2;gammaValue=1;gammaBuilt=-1;pitchLookEnabled=0;pitchRatio=0;horizon=0;
     settingsPopupOpen=0;sliderDragging=0;popupItem=-1;popupSelection=0;
+#ifdef CANITY_WEB
+    WebSetFullscreen(0);
+#endif
     ApplyDisplayMode();
     InitPixels(); /* Reapply quality even when native window size did not change. */
     ApplyFov();UpdatePitch();BuildShadeTables();gammaBuilt=gammaValue;
@@ -277,6 +297,8 @@ void ActivateSettingRow(void) {
     if (settings[popupItem].value == &resetDefaultsFlag) {
         static const int defBindings[ACT_COUNT] = BINDINGS_DEFAULT;
         for (int a = 0; a < ACT_COUNT; a++) g_bindings[a] = defBindings[a];
+        difficulty=DIFF_NORMAL;
+        protocolProfile.guide=0;
         vignetteOn = 1; showFps = 0; hudDetail = 1; qteHint = 1;
         mouseSens = 1.0f; volumeF = 0.8f; musicVolumeF = 0.8f;
         SettingsResetDisplay();
@@ -286,6 +308,12 @@ void ActivateSettingRow(void) {
     }
     /* 键位项：进入「按任意键绑定」模式，不再弹 54 项的选项列表
        （那个列表本身也远超一屏，只能盲选）。 */
+#ifndef CANITY_WEB
+    if(settings[popupItem].value==&resIndex && isFullscreen){
+        UiShowActionError(Tr("Switch to windowed mode to change its resolution.","切换到窗口模式后可修改窗口分辨率。"));
+        return;
+    }
+#endif
     if (IsKeyBindItem(&settings[popupItem])) {
         rebindingAct = BindActionOfItem(&settings[popupItem]);
         rebindConflict = -1;   /* 新的一次改绑，清掉上一次的冲突确认 */
@@ -293,6 +321,7 @@ void ActivateSettingRow(void) {
         return;
     }
     if (settings[popupItem].kind == SET_SLIDER) {
+        popupSliderOriginal=*settings[popupItem].fvalue;
         popupSelection = 0;
     } else {
         popupSelection = *settings[popupItem].value;
@@ -301,6 +330,15 @@ void ActivateSettingRow(void) {
     settingsPopupOpen = 1;
     sliderDragging = 0;
     uiDirty = 1;
+}
+
+void SettingsCloseSlider(int commit) {
+    if(!settingsPopupOpen || popupItem<0 || settings[popupItem].kind!=SET_SLIDER)return;
+    if(!commit)*settings[popupItem].fvalue=popupSliderOriginal;
+    settingsPopupOpen=0;
+    sliderDragging=0;
+    if(commit)SaveGame();
+    uiDirty=1;
 }
 
 int SettingsRowCount(void) {

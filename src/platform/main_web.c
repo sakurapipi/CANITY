@@ -27,9 +27,12 @@
 #include "player_api.h"
 #include "world_api.h"
 #include "present_api.h"
+#include "help_book.h"
+#include "tutorial.h"
 #include "render.h"
 #include "ui.h"
 #include "ui_theme.h"
+#include "lang.h"
 #include "save.h"
 #include "audio.h"
 
@@ -132,7 +135,14 @@ static void WebFrame(void) {
     PlatPollInput();
     CanityProbeSampleKeys();
     /* One queued command per frame survives fast taps and submenu transitions. */
-    { int command=js_menu_command();if(command)CanityKeyDown(command,0); }
+    {
+        int command=js_menu_command();
+        static const int canonical[]={VK_UP,VK_DOWN,VK_LEFT,VK_RIGHT,VK_RETURN,VK_ESCAPE};
+        for(int i=0;i<6;i++)if(command==canonical[i]){
+            CanityGamepadMenuAction((ActionId)(ACT_MENU_UP+i));
+            break;
+        }
+    }
 
 
 
@@ -163,7 +173,8 @@ static void WebFrame(void) {
         int mdx = 0, mdy = 0;
         PlatMouseDelta(&mdx, &mdy);
         /* 局内就转，不要求 Pointer Lock 已生效（见上面那段注释） */
-        if ((mdx || mdy) && currentState == STATE_PLAYING && !calibActive && !lockActive && !exitChoiceOpen && !TacticalPanelOpen()) {
+        if ((mdx || mdy) && currentState==STATE_PLAYING && !calibActive && !lockActive &&
+            !exitChoiceOpen && !TacticalPanelOpen() && !(isMapOpen && mapFullScreen)) {
             CanityMouseLook(mdx, mdy);
         }
     }
@@ -231,12 +242,26 @@ static void WebFrame(void) {
     else if(currentState==STATE_PLAYING || currentState==STATE_PAUSED)scene=(MonsterChaseActive() || sanity<fmaxf(1,SanityMax())*.28f)?MUSIC_CHASE:MUSIC_EXPLORE;
     int pausedAudio=currentState==STATE_PAUSED || ((currentState==STATE_SETTINGS || currentState==STATE_HELP) && prevState==STATE_PAUSED);
     if(calibActive || pausedAudio)scene=MusicCurrentScene();
-    MusicSetScene(scene);MusicSetMasterVolume(musicVolumeF);MusicSetPaused(pausedAudio);MusicTick((float)dt);
-    RenderFrame();
-
-    {
-        static int s_first = 0;
-        if (!s_first) { s_first = 1; PlatMarkReady(); }
+    MusicSetScene(scene);MusicSetMasterVolume(musicVolumeF);MusicSetPaused(pausedAudio || (calibActive && !PlatFocused()));MusicTick((float)dt);
+    static double nextRender,measureAt;
+    static int drawn,ready,lastCap=-1;
+    int cap=fpsCaps[fpsCapIndex];
+    if(cap!=lastCap){lastCap=cap;nextRender=0;}
+    if(gammaValue!=gammaBuilt){BuildShadeTables();gammaBuilt=gammaValue;}
+    if(!measureAt)measureAt=now;
+    if(now-measureAt>=.5){
+        currentFps=(int)(drawn/(now-measureAt)+.5);
+        drawn=0;measureAt=now;frameMsMax=lastRenderMs;
+    }
+    if(now>=nextRender){
+        double renderStart=PlatNow();
+        RenderFrame();
+        lastRenderMs=(PlatNow()-renderStart)*1000;
+        if(lastRenderMs>frameMsMax)frameMsMax=lastRenderMs;
+        drawn++;
+        double interval=cap>0?1.0/cap:0;
+        nextRender=nextRender+interval>now?nextRender+interval:now+interval;
+        if(!ready){ready=1;PlatMarkReady();}
     }
 }
 
@@ -280,10 +305,12 @@ static const ActionNameRow kActionNames[] = {
     { "FLASHLIGHT",   ACT_FLASHLIGHT },
     { "MAP",          ACT_MAP },
     { "THROW",        ACT_THROW },
+    { "CANCEL_CHARGE",ACT_CANCEL_CHARGE },
     { "PAUSE",        ACT_PAUSE },
     { "MENU_CONFIRM", ACT_MENU_CONFIRM },
     { "MENU_CANCEL",  ACT_MENU_CANCEL },
     { "DODGE",        ACT_DODGE },
+    { "ULTIMATE",     ACT_SWING },
     { "SWING",        ACT_CANCEL_CHARGE },
     { "ABILITY",      ACT_DECOY },
     { "DECOY",        ACT_DECOY },
@@ -507,7 +534,42 @@ int main(void) {
     return 0;
 }
 
-EMSCRIPTEN_KEEPALIVE int CanityUiFlags(void){return (currentState==STATE_PLAYING && !calibActive && !lockActive && !exitChoiceOpen && !TacticalPanelOpen() && !(isMapOpen && mapFullScreen)?1:0)|(calibActive?2:0)|(hiddenIn>=0?4:0)|((currentState==STATE_HUB || (currentState==STATE_SAFEHOUSE && shopPage==SHP_TREE))?8:0)|(currentState==STATE_PLAYING && RoomThemeGuideVisible()?16:0)|((currentState==STATE_MAIN_MENU || currentState==STATE_PAUSED) && !LoopRunReplacementPending()?32:0);}
+EMSCRIPTEN_KEEPALIVE void CanityWebFullscreenState(int enabled) {
+    if(isFullscreen!=!!enabled){
+        isFullscreen=!!enabled;
+        uiDirty=1;
+    }
+}
+EMSCRIPTEN_KEEPALIVE int CanityWebLanguage(void){return g_lang==LANG_ZH;}
+EMSCRIPTEN_KEEPALIVE void CanityWebMapClose(void) {
+    if(currentState==STATE_PLAYING && isMapOpen && mapFullScreen)
+        CanityKeyDown(g_bindings[ACT_MAP],0);
+}
+EM_JS(void, WebPublishMenu, (const char *label), {
+    var live=document.getElementById('accessibleMenu');
+    var text=label?UTF8ToString(label):"";
+    if(live && live.textContent!==text)live.textContent=text;
+});
+EMSCRIPTEN_KEEPALIVE void CanityWebAnnounceMenu(void) {
+    if(currentState!=STATE_MAIN_MENU && currentState!=STATE_PAUSED){WebPublishMenu(NULL);return;}
+    char text[640]="";
+    MenuGeo geometry=GetMenuGeo();
+    size_t used=0;
+    for(int i=0;i<geometry.count && used<sizeof(text)-1;i++){
+        int added=snprintf(text+used,sizeof(text)-used,"%s%s. ",
+            i==menuSelection?Tr("Selected: ","已选："):"",UiMenuAccessibleLabel(i));
+        if(added<0 || (size_t)added>=sizeof(text)-used)break;
+        used+=(size_t)added;
+    }
+    WebPublishMenu(text);
+}
+EMSCRIPTEN_KEEPALIVE int CanityUiFlags(void){return (currentState==STATE_PLAYING && guideMode && !tutorialDone?256:0)| (currentState==STATE_HELP && HelpBookSearching()?64:0)|(currentState==STATE_ACHIEVEMENTS?128:0)| (currentState==STATE_PLAYING && !ProtocolCinematicActive() && !(guideMode && tutorialDone) && !calibActive && !lockActive && !exitChoiceOpen && !TacticalPanelOpen() && !(isMapOpen && mapFullScreen)?1:0)|(calibActive?2:0)|(hiddenIn>=0?4:0)|((currentState==STATE_HUB || (currentState==STATE_SAFEHOUSE && shopPage==SHP_TREE))?8:0)|(currentState==STATE_PLAYING && RoomThemeGuideVisible()?16:0)|((currentState==STATE_MAIN_MENU || currentState==STATE_PAUSED) && !LoopRunReplacementPending()?32:0);}
+EMSCRIPTEN_KEEPALIVE void CanityWebHelpClear(void) {
+    if(currentState==STATE_HELP && HelpBookSearching())HelpBookClearSearch();
+}
+EMSCRIPTEN_KEEPALIVE void CanityWebAchievementCategory(int direction) {
+    if(currentState==STATE_ACHIEVEMENTS)CanityKeyDown(direction<0?'Q':'E',0);
+}
 EMSCRIPTEN_KEEPALIVE void CanityWebPointer(int phase,int x,int y){
     if(phase==0)CanityPointerDown(x,y);else if(phase==1)CanityPointerMove(x,y);else if(phase==2)CanityPointerUp(x,y);else CanityPointerCancel();
 }
@@ -530,5 +592,6 @@ EMSCRIPTEN_KEEPALIVE int CanityWebInputState(int field){
 
 EMSCRIPTEN_KEEPALIVE int CanityWebSaveSlot(void){return g_saveSlot;}
 EMSCRIPTEN_KEEPALIVE void CanityWebVisibility(int hidden){
+    if(hidden)CalibSuspendClock();
     if(hidden && currentState==STATE_PLAYING){PauseGame();autoPaused=0;resetInputState=1;firstMouseMove=1;CanityPointerCancel();}
 }

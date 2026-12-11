@@ -38,13 +38,13 @@ static int LegendWidth(void) {
     if(width>UIS(170))width=UIS(170);
     if(width<96)width=96;
     if(renderScaleIndex>0 && renderW>0 && renderW<winW) {
-        int glyphWidth=0;
+        int glyphWidth=TextSmallLiteralWidth(Tr("WHITE DOT: SHARED CELL","白点：同格多项"));
         for (unsigned i=0;i<sizeof(items)/sizeof(items[0]);i++) {
             const int text=TextSmallLiteralWidth(g_lang==LANG_ZH?items[i].zh:items[i].en);
             if(text>glyphWidth)glyphWidth=text;
         }
         const int fittingWidth=(glyphWidth*winW+renderW-1)/renderW+25;
-        const int cap=winW*30/100;
+        const int cap=winW*45/100;
         if(width<fittingWidth && width<cap)width=fittingWidth<cap?fittingWidth:cap;
     }
     return width;

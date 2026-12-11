@@ -10,6 +10,7 @@
 #include "common.h"
 #include "entity.h"
 #include "run_stats.h"
+#include "run_economy.h"
 #include "render.h"
 #include "loop_api.h"
 #include "player_api.h"
@@ -48,6 +49,7 @@ extern int safehouseHoverRow;   /* 定义在 game.c */
 static int mainMenuMore=0;
 static int MainMenuRowCount(void);
 static const char* MenuLabel(int i);
+const char* UiMenuAccessibleLabel(int row){return Transl(MenuLabel(row));}
 static const char* MainMenuVisibleLabel(int index);
 static void DrawMenuText(void);
 
@@ -350,6 +352,7 @@ static const char* MenuLabel(int i) {
             return hb;
         }
         case STATE_GAMEOVER:
+            if(BankSettlementPending())return Tr("Retry save","重试保存");
             if(protocolRun.story && gameWon && ProtocolFreeRoleReward())
                 return Tr("Choose your free character","选择免费角色");
             return protocolRun.story && !gameWon?Tr("Retry floor checkpoint","从楼层检查点重试"):Tr("Return to Menu","返回主菜单");
@@ -979,7 +982,7 @@ static void DrawGenericMenuRows(MenuGeo g, int sel, int popupOpen, const int* id
             char line[112];
             int mins = (int)(runTime / 60.0f);
             int secs = (int)runTime - mins * 60;
-            if (i == 1) {  snprintf(line,sizeof(line),"LEVEL %d  TIME %d:%02d  CAUGHT %d",currentLevel,mins,secs,lastRunCaught); }
+            if (i == 1) {  snprintf(line,sizeof(line),Tr("F%d  %d:%02d  CAUGHT %d","第 %d 层  %d:%02d  被抓 %d"),currentLevel,mins,secs,lastRunCaught); }
             else if (gameWon)
                 sprintf(line, "SCORE %d  D%d C%d K%d T%d",
                         lastScore.score, lastScore.s_depth, lastScore.s_coll,
@@ -1008,10 +1011,12 @@ static void DrawGenericMenuRows(MenuGeo g, int sel, int popupOpen, const int* id
                     long long net=(long long)WalletBank()-start;
                     if(seal) snprintf(line,sizeof(line),Tr("BASE %d / SEALED +%d / NET %+lld","常规 %d / 封签 +%d / 净增 %+lld"),base,seal,net);
                     else if(gameWon) snprintf(line,sizeof(line),Tr("SCORE %d / BANK +%d / NET %+lld","分数 %d / 入账 +%d / 净增 %+lld"),lastScore.score,lastRunKept,net);
-                    else snprintf(line,sizeof(line),Tr("RECOVERED %d (%d%%) / NET %+lld","回收 %d（%d%%）/ 净增 %+lld"),lastRunKept,rate,net);
+                    else snprintf(line,sizeof(line),Tr("SCORE %d / RECOVERED %d / NET %+lld","分数 %d / 回收 %d / 净增 %+lld"),lastScore.score,lastRunKept,net);
                 }
             }
-            DrawTextInRow(line, RowRect(g, i), (i == sel) ? 0x008CFF8Cu : 0x009B9B9Bu);
+            RECT stats=RowRect(g,i);
+            UiDossierText(line,stats.left+UIS(6),stats.top+UIS(2),stats.right-stats.left-UIS(12),
+                          stats.bottom,(i==sel)?UI_ACCENT:UI_INK);
             continue;
         }
 
@@ -1381,17 +1386,22 @@ static void DrawSupplyCard(int row,RECT r) {
         y=r.top+th+pad;
     }
     y=UiDossierText(ShopProductName(row),r.left+pad,y,width,r.bottom-pad,UI_INK_TITLE);
-    int available=r.bottom-y-th*3-pad;
-    int side=available>UIS(28)?available:UIS(24);
+    int textH=TextMediumLiteralHeight();
+    int smallH=FONT_H*winH/(renderH>0?renderH:1);
+    int stateY=r.bottom-pad-smallH;
+    int available=stateY-y-textH-UIS(7);
+    int side=available>0?available:0;
     if(side>width)side=width;
     RECT icon={(r.left+r.right-side)/2,y,(r.left+r.right+side)/2,y+side};
-    DrawSupplyIcon(row,icon);
-    y=icon.bottom+UIS(4);
+    if(side>=UIS(16)){DrawSupplyIcon(row,icon);y=icon.bottom+UIS(4);}
     char price[64];
     int percent=ShopBeaconPercentAt(row);
     if (percent) snprintf(price,sizeof price,Tr("%d GOLD (%d%% OF BALANCE)","%d金币（余额的%d%%）"),ShopPriceAt(row),percent);
     else snprintf(price,sizeof price,Tr("%d RUN GOLD","%d 局内金币"),ShopPriceAt(row));
-    y=UiDossierText(price,r.left+pad,y,width,r.bottom-th-pad,UI_GOLD);
+    if(y+textH>stateY)y=stateY-textH-UIS(2);
+    UiTrimSmallText(price,width);
+    DrawTextSmallLiteralWin(r.left+pad,y,price,UI_GOLD);
+    y+=smallH+UIS(2);
     if(ShopIsDiscounted(row) && y+12<r.bottom-th-pad) {
         char base[48];
         snprintf(base,sizeof(base),Tr("WAS %d","原价 %d"),ShopBasePriceAt(row));
@@ -1403,7 +1413,7 @@ static void DrawSupplyCard(int row,RECT r) {
     if(cooldown>.05f)snprintf(state,sizeof(state),Tr("RESTOCK %ds","补货中 %d秒"),(int)ceilf(cooldown));
     else snprintf(state,sizeof(state),"%s",ShopCanBuyProduct(row)?Tr("BUY","购买"):Tr("FULL OR INSUFFICIENT GOLD","已满或金币不足"));
     UiTrimSmallText(state,width);
-    DrawTextSmallLiteralWin(r.left+pad,r.bottom-pad-12,state,ShopCanBuyProduct(row)?UI_OK:UI_INK_DIM);
+    DrawTextSmallLiteralWin(r.left+pad,stateY,state,ShopCanBuyProduct(row)?UI_OK:UI_INK_DIM);
 }
 static void DrawRecoveryCard(int row,RECT r) {
     int x=r.left+UIS(8),w=r.right-r.left-UIS(16),y=r.top+UIS(6);char text[160];
@@ -1412,8 +1422,14 @@ static void DrawRecoveryCard(int row,RECT r) {
     if(row<3)snprintf(text,sizeof(text),Tr("%d GOLD | USES %d | NO LIMIT","%d金币 | 已用%d次 | 无次数上限"),ShopServicePrice(row),ShopServiceUses(row));
     else if(row==4)snprintf(text,sizeof(text),Tr("FREE | CD %ds","免费 | 冷却%d秒"),(int)ceilf(calibCooldown));
     else snprintf(text,sizeof(text),"%s",Tr("FREE | SKILL LIMIT","免费 | 技能限制"));
-    UiTrimSmallText(text,w);DrawTextSmallLiteralWin(x,y+UIS(19),text,UI_GOLD);
-    if(r.bottom-y>=UIS(55)){snprintf(text,sizeof(text),"%s",ShopServiceStatus(row));UiTrimSmallText(text,w);DrawTextSmallLiteralWin(x,y+UIS(38),text,ShopServiceCanUse(row)?UI_OK:UI_INK_DIM);}
+    int step=FONT_H*winH/(renderH>0?renderH:1)+UIS(2);
+    UiTrimSmallText(text,w);
+    if(y+2*step<=r.bottom)DrawTextSmallLiteralWin(x,y+step,text,UI_GOLD);
+    if(y+3*step<=r.bottom){
+        snprintf(text,sizeof(text),"%s",ShopServiceStatus(row));
+        UiTrimSmallText(text,w);
+        DrawTextSmallLiteralWin(x,y+2*step,text,ShopServiceCanUse(row)?UI_OK:UI_INK_DIM);
+    }
 }
 static void DrawRecoveryDetail(void) {
     RECT first;SafehouseCardRect(0,&first);MenuGeo g=GetMenuGeo();
@@ -1425,10 +1441,14 @@ static void DrawRecoveryDetail(void) {
         snprintf(text,sizeof(text),Tr("CURRENT %.0f / %.0f","当前 %.0f / %.0f"),(double)values[row],(double)maximum);
         y=UiDossierText(text,x,y,w,bottom,UI_INK)+UIS(10);
         UiBar(x,y,w,UIS(8),values[row]/fmaxf(1,maximum),UI_BAR_NORMAL,UI_ACCENT);y+=UIS(20);
-        snprintf(text,sizeof(text),Tr("RESTORE +%.0f / PRICE %d GOLD","本次恢复 +%.0f / 当前价格 %d金币"),(double)ShopServiceGain(row),ShopServicePrice(row));
+        snprintf(text,sizeof(text),Tr("RESTORE +%.2f / PRICE %d GOLD","本次恢复 +%.2f / 当前价格 %d金币"),(double)ShopServiceGain(row),ShopServicePrice(row));
         y=UiDossierText(text,x,y,w,bottom,UI_GOLD)+UIS(12);
         y=UiDossierText(row==0?Tr("Unlimited recovery. Every use doubles this service price for the rest of the run.","无次数限制。每次使用后，本项服务本局价格翻倍。"):Tr("No cooldown or use limit; prices double per use and persist between floors.","无冷却、无次数限制；每次价格翻倍，跨层保留涨价。"),x,y,w,bottom,UI_INK_DIM)+UIS(14);
     }else y=UiDossierText(row==3?Tr("Skip this non-boss floor. Requires the permanent SHORTCUT skill; once per run.","需要永久捷径技能，跳过当前非首领层，每局限一次。"):Tr("Each QWER hit restores sanity and battery; combos improve recovery. Six misses end the game. Finish for gold. Passive resource drain pauses during play.","每次QWER命中恢复理智和电量，连击提高恢复量；累计6次失误结束。完成可获金币，游玩期间暂停自然理智与电量消耗。"),x,y,w,bottom,UI_INK)+UIS(15);
+    if(row==4){
+        snprintf(text,sizeof text,Tr("GOLD STILL AVAILABLE ON THIS FLOOR: %d","本层节律校准剩余金币：%d"),RunEconomyRhythmRemaining());
+        y=UiDossierText(text,x,y,w,bottom,UI_GOLD)+UIS(6);
+    }
     UiDossierText(ShopServiceStatus(row),x,y,w,bottom-UIS(10),ShopServiceCanUse(row)?UI_OK:UI_INFO);
 }
 static void DrawUpgradeCard(int row,RECT r) {
@@ -1567,7 +1587,7 @@ static void DrawBankPage(void) {
     int x=winW*62/100,right=winW-pad,y=winH*26/100,bottom=winH*81/100;
     UiPanel(x-UIS(14),y-UIS(12),right+UIS(10),bottom,UI_PANEL_NORMAL);
     int rowH=(bottom-y)/6,w=right-x,tier=PreviewThreatTier();
-    DrawTextMediumLiteralWin(x,y,Tr("NEXT RUN","下局预测"),UI_INK_TITLE);
+    DrawTextMediumLiteralWin(x,y,Tr("BASE RUN ESTIMATE","基础预测"),UI_INK_TITLE);
     y+=rowH;
     BankFact(x,y,w,rowH,Tr("STARTING MIN.","出发档位下限"),ThreatTierLabel(tier),ThreatTierColor(tier)); y+=rowH;
     snprintf(text,sizeof text,"%d / 15",BankPreviewTier());
@@ -1587,7 +1607,7 @@ static void DrawBankPage(void) {
         FrameRectWin(chipX,chipY,chipX+chipW-UIS(5),chipY+UIS(23),ThreatTierColor(stage),stage==PreviewThreatTier()?2:1,1);
         DrawTextSmallLiteralWin(chipX+UIS(6),chipY+UIS(4),tierNames[stage],ThreatTierColor(stage));
     }
-    UiDossierText(Tr("Drag sliders / Up-Down select / Left-Right adjust / Enter save / Esc back","拖动滑条；上下选择，左右调整；回车保存，ESC返回"),pad,winH*87/100,winW-pad*2,winH-UIS(10),UI_INK_DIM);
+    UiDossierText(Tr("Daily rules may change this estimate. Use Enter to save or Esc to go back.","每日规则可改变预测。回车保存，ESC 返回。"),pad,winH*87/100,winW-pad*2,winH-UIS(10),UI_INK_DIM);
 }
 
 
@@ -1655,7 +1675,9 @@ MainMenuAction MainMenuResolve(void) {
     if (action==MENU_ROLES) {OpenMenu(PM_ROLES,MENU_ROLE_0+(int)protocolProfile.selected);return MENU_NONE;}
     if (action==MENU_MORE) {OpenMenu(PM_MORE,MENU_DAILY);return MENU_NONE;}
     if (action>=MENU_ROLE_0 && action<=MENU_ROLE_3) {
-        if (ProtocolSelectRole(action-MENU_ROLE_0)) SaveGame();
+        int role=action-MENU_ROLE_0;
+        if(ProtocolFreeRoleReward() && !ProtocolRoleUnlocked(role))MainMenuUnlockRole(-1,-1);
+        else if (ProtocolSelectRole(role)) SaveGame();
         uiDirty=1;
         return MENU_NONE;
     }

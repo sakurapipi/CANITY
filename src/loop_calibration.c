@@ -16,6 +16,7 @@
 #include "music.h"
 #include "bench.h"
 #include "run_economy.h"
+#include "daily.h"
 
 int calibActive=0;
 float calibPos=.5f,calibCooldown=0;
@@ -27,6 +28,14 @@ static double lastSpace=-10, outroUntil;
 int CalibOutroActive(void) { return PlatNow() < outroUntil; }
 static int waitingForStart=0, musicStarted=0;
 static float musicStart;
+#ifdef CANITY_WEB
+static double calibClock=-1;
+#endif
+void CalibSuspendClock(void) {
+#ifdef CANITY_WEB
+    calibClock=-1;
+#endif
+}
 #define CALIB_ENTRY_SECONDS 2.40f
 static int errors=0,combo=0,pending=0,level=-1,startLatch=0;
 static int hits=0,bestCombo=0;static float restored=0,charged=0;
@@ -69,18 +78,27 @@ static void Finish(int result) {
     /* 2026-11-16（用户报告的 bug）：小游戏失败**不许把玩家踢出藏身点**。
        原来这里 `hiddenIn=-1; resetInputState=1;` 会把玩家从柜子里弹出来，
        等于失败一次就暴露在怪物面前。现在只结束音游，藏身状态保持不变。 */
-    MusicEndCalibration();waitingForStart=0;leadIn=0;outroUntil=PlatNow()+.3;
+    MusicEndCalibration();CalibSuspendClock();waitingForStart=0;leadIn=0;outroUntil=PlatNow()+.3;
     calibActive=0;calibCooldown=guideMode?3:30;
     static char message[160];
     if(result==1){
         TutorialRecordAction(TUTOR_RHYTHM);int gold=RunEconomyRhythmGold(hits,bestCombo);
+        if(gold>0 && DailyGoalId()==DQ_COLLECT && DailyCanProgress())
+            DailyObserve(DQ_COLLECT,totalGoldEarned);
         snprintf(message,sizeof(message),LangTr("COMPLETE: +%.1f SAN / +%.1f CELL / +%d GOLD","完成：理智+%.1f / 电量+%.1f / 金币+%d"),(double)restored,(double)charged,gold);PlaySfx(SFX_POWER,.55f);
     }else snprintf(message,sizeof(message),LangTr("%s / %.1f SANITY ALREADY RESTORED","%s / 已即时恢复%.1f理智"),result==3?LangTr("FAILED: TOO MANY MISSES","失误超限：小游戏结束"):LangTr("CANCELLED","已取消"),(double)restored);
     pickupMsg=message;stationSession=0;memset(keyPressed,0,sizeof(keyPressed));pickupMsgTimer=3;uiDirty=1;
 }
 void CalibStart(void) {
     if(calibActive || hiddenIn<0 || calibCooldown>0)return;
-    if(!MusicPrepareForCalibration()){pickupMsg=LangTr("CHART MUSIC NOT READY","谱面音乐尚未就绪");pickupMsgTimer=1.4f;return;}
+    if(!MusicPrepareForCalibration()){
+        if(trainingMode && guideMode && MusicCurrentProvider()==MUSIC_BUILTIN){
+            TutorialRecordAction(TUTOR_RHYTHM);
+            pickupMsg=LangTr("RHYTHM LESSON SKIPPED: NO CHART AUDIO","内建配乐无对应谱面，已跳过节律课");
+        }else pickupMsg=LangTr("CHART MUSIC NOT READY","谱面音乐尚未就绪");
+        pickupMsgTimer=2;
+        return;
+    }
     int scene=(int)MusicCurrentScene();if(scene<0 || scene>=6)scene=MUSIC_EXPLORE;
     chart=&scoreCharts[scene];
     if(chart->count>512 || chart->count<=0){MusicEndCalibration();return;}
@@ -132,10 +150,12 @@ static void Hit(int lane) {
 }
 void CalibTick(float dt) {
     if(!(dt>0))return;
+    if(calibActive && !PlatFocused()){CalibSuspendClock();return;}
     calibCooldown=fmaxf(0,calibCooldown-dt);
     for(int lane=0;lane<4;lane++)flash[lane]=fmaxf(0,flash[lane]-dt);
     if(!calibActive)return;
     if(currentLevel!=level || hiddenIn<0 || (stationSession && currentState!=STATE_SAFEHOUSE)){Finish(2);return;}
+    if(waitingForStart){uiDirty=1;return;}
     if(hiddenIn>=0){
         float regen = HIDE_BATTERY_REGEN * (flashlightOn ? 0.5f : 1.0f);
         battery=fminf((float)BatteryMax(),battery+regen*dt);
@@ -146,7 +166,6 @@ void CalibTick(float dt) {
     staminaIdle=fmaxf(0,staminaIdle-dt);
     stamina=fminf(StaminaMax(),stamina+STAMINA_REGEN*recoveryDt*
         (hiddenIn>=0?HIDE_STAMINA_REGEN_MUL:1.f));
-    if(waitingForStart){uiDirty=1;return;}
     if(leadIn>0){
         leadIn=fmaxf(0,leadIn-dt);
         if(leadIn==0) {
@@ -155,7 +174,13 @@ void CalibTick(float dt) {
         }
         uiDirty=1;return;
     }
-    elapsed+=dt;calibPos=fmaxf(0,elapsed/40.0f);
+    float chartDt=dt;
+#ifdef CANITY_WEB
+    double now=PlatNow();
+    if(musicStarted && calibClock>=0)chartDt=(float)fmax(0,now-calibClock);
+    calibClock=now;
+#endif
+    elapsed+=chartDt;calibPos=fmaxf(0,elapsed/40.0f);
     if (!musicStarted && elapsed>=musicStart) {
         MusicSeekSeconds((float)chart->startSample/44100.0f);
         musicStarted=1;

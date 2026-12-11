@@ -511,7 +511,7 @@ void DrawBakedPropArt(int spr, float wx, float wy, float baseZ, float halfH, flo
         if(spr==SPR_PROP_SPIDER || spr==SPR_PROP_CRATE_MIMIC){
             float scale=(float)h/bh;
             int fullW=(int)(sp->w*scale+.5f),fullH=(int)(sp->h*scale+.5f);
-            SpritePose pose={(float)g_timeSec+(spr==SPR_PROP_SPIDER?.8f:2.1f),(float)g_timeSec*1.8f,spr==SPR_PROP_SPIDER?.3f:0,0};
+            SpritePose pose={(float)g_timeSec+(spr==SPR_PROP_SPIDER?.8f:2.1f),(float)g_timeSec*1.8f,spr==SPR_PROP_SPIDER?.3f:0,0,EvolutionPoseSignal(spr)};
             float localLight=light*lightK+FlareLightAt(wx,wy)*.8f;
             DrawSpriteCreature(spr,dx-(int)(sp->bx0*scale),dy-(int)(sp->by0*scale),fullW,fullH,localLight,1,1,s.ty,0,0,&pose);
         }else{
@@ -588,7 +588,12 @@ void DrawCreatureActor(int spr,float wx,float wy,float halfH,float lightK,
     if(light>1.2f)light=1.2f;
     if(levelEvent==EV_FOG && box.ty>4) light*=fmaxf(.16f,1-(box.ty-4)*.12f);
     DrawGroundShadow(box.centerX,box.baseY,w/3,box.ty);
-    SpritePose pose={(float)g_timeSec+spr*.27f,stride,fminf(1,activity+EvolutionPoseSignal(spr)*.4f),mirror};
+    float signal=EvolutionPoseSignal(spr);
+    if(spr==SPR_MON_LIGHT && lightBeasts[1].active &&
+       Dist2(wx,wy,lightBeasts[1].x,lightBeasts[1].y)<.0001f){
+        signal=fminf(1,evolution.actors[EVO_LIGHT+1].signal);
+    }
+    SpritePose pose={(float)g_timeSec+spr*.27f,stride,fminf(1,activity+signal*.4f),mirror,signal};
     DrawSpriteCreature(use,box.centerX-size/2,box.baseY-size,size,size,light,1,zTest,box.ty,tint,tintMix,&pose);
 }
 /* ===== v2.4.6 **距离压迫感**（全部怪物共用的唯一入口）=====
@@ -2017,7 +2022,7 @@ static void DrawGroundShadow(int cx, int cyFloor, int halfW, float ty) {
 
 void Render3D(void) {
     SpritesSetEvolutionTier(CurrentRunThreatTier());
-    PerceptionUpdate(RoomThemeSanityRatio(sanity/fmaxf(1,SanityMax())),g_timeSec);
+    PerceptionUpdate(vignetteOn?RoomThemeSanityRatio(sanity/fmaxf(1,SanityMax())):1.0f,g_timeSec);
     int halfH = renderH / 2;
 
     /* 只清上半屏（下半会被地板整片覆盖） */
@@ -2064,7 +2069,7 @@ void Render3D(void) {
             SpriteBox b=ProjectSprite(x,y,0,.67f);
             if(b.ok && b.ty>.6f){
                 int size=b.width>b.height?b.width:b.height;
-                SpritePose pose={0,0,0,0};
+                SpritePose pose={0};
                 DrawSpriteCreature(SPR_MON_HUNTER,b.centerX-size/2,b.baseY-size,size,size,
                                   .58f,.40f,1,b.ty,0x7850ADu,.74f,&pose);
             }

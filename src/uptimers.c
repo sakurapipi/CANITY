@@ -33,6 +33,9 @@ void UpdateTimers(float dt) {
     /* v3.0：锁定窗口递减（见 hideBlockTimer 的用法） */
     if (hideBlockTimer > 0.0f) hideBlockTimer -= dt;
 
+}
+
+void UpdateAutosave(float dt) {
     /* v3.0：**周期自动存档** ——
        原来 SaveGame() 只在「解锁成就 / 换层 / 安全屋操作 / 退出」时调用，
        中途强退或崩溃等于整局白玩（验证报告 BUG1：保存后重启 benchOwned 变 0）。

@@ -195,7 +195,7 @@ void EventActivateFloor(void) {
     batteryLost=0;
     if(levelEvent==EV_BLACKOUT) {
         float before=battery;
-        battery=floorf(fmaxf(0,battery)*.5f);
+        battery=fmaxf(0,battery)*.5f;
         batteryLost=before-battery;
     }
     static const int sound[EVENT_COUNT]={
@@ -273,7 +273,7 @@ void EventTick(float dt) {
     const float due=fmaxf(25.0f*(runtime.signals+1),runtime.cue+25.0f);
     if(runtime.time>=due-2 && WalletRun()>=350 && hiddenIn<0 && !(runtime.flags&GOLD_WARNED)) {
         runtime.flags|=GOLD_WARNED;
-        runtime.cue=(int)ceilf(runtime.time)+2;
+        runtime.cue=(int)ceilf(due);
         PlaySfx(SFX_HUM,.35f);
     }
     if((runtime.flags&GOLD_WARNED) && runtime.time>=runtime.cue) {
@@ -287,7 +287,7 @@ void EventTick(float dt) {
 const char *EventPhaseLine(void) {
     static char line[112];
     if(levelEvent==EV_BLACKOUT && runtime.time<2.5f && batteryLost>0) {
-        snprintf(line,sizeof line,Tr("ENTRY POWER LOSS: %.0f","入层电量减少 %.0f"),batteryLost);
+        snprintf(line,sizeof line,Tr("ENTRY POWER LOSS: %.1f","入层电量减少 %.1f"),batteryLost);
         return line;
     }
     if(levelEvent==EV_GRID_SURGE && GridLive()) {
@@ -295,7 +295,10 @@ const char *EventPhaseLine(void) {
                  (int)ceilf(14-GridPhase()));
         return line;
     }
-    if(levelEvent==EV_GRID_SURGE && GridPhase()>=6 && GridPhase()<8)return Tr("SURGE IN 2 SECONDS","增压即将开始");
+    if(levelEvent==EV_GRID_SURGE && GridPhase()>=6 && GridPhase()<8) {
+        snprintf(line,sizeof line,Tr("SURGE IN %ds","%d 秒后开始增压"),(int)ceilf(8-GridPhase()));
+        return line;
+    }
     if(levelEvent==EV_GOLD_RESONANCE && (runtime.flags&GOLD_WARNED)) {
         snprintf(line,sizeof line,Tr("GOLD SIGNAL %d / 3: HIDE NOW","金币信号 %d / 3：立即藏身"),runtime.signals+1);
         return line;
@@ -305,8 +308,8 @@ const char *EventPhaseLine(void) {
         if(EventResidue(0,&x,&y) && Dist2(x,y,posX,posY)<169) {
             float side=(x-posX)*(-dirY)+(y-posY)*dirX;
             float front=(x-posX)*dirX+(y-posY)*dirY;
-            return fabsf(front)>fabsf(side)?(front>0?Tr("WHISPER AHEAD","前方传来低语"):Tr("WHISPER BEHIND","后方传来低语")):
-                side>0?Tr("WHISPER RIGHT","右侧传来低语"):Tr("WHISPER LEFT","左侧传来低语");
+            return fabsf(front)>fabsf(side)?(front>0?Tr("WHISPER AHEAD - KEEP AWAY","前方有低语，请远离"):Tr("WHISPER BEHIND - KEEP AWAY","后方有低语，请远离")):
+                side>0?Tr("WHISPER RIGHT - KEEP AWAY","右侧有低语，请远离"):Tr("WHISPER LEFT - KEEP AWAY","左侧有低语，请远离");
         }
     }
     return NULL;

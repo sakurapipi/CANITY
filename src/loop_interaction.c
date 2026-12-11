@@ -1,5 +1,6 @@
 /* Target selection only; input edges are consumed by the caller. */
 #include "common.h"
+#include "entity.h"
 #include "tutorial.h"
 #include "interaction.h"
 #include "protocol.h"
@@ -47,7 +48,7 @@ void InteractionRefreshTargets(void) {
 
     if (hoverKind==0 && !breakerOpen && breaker.active && (!guideMode || tutorialStep>=TUT_BREAKER)) {
         float d = Dist2(posX, posY, breaker.x, breaker.y);
-        if (d < INTERACT_RANGE * INTERACT_RANGE) {
+        if (d < INTERACT_RANGE * INTERACT_RANGE && HasLOS(posX,posY,breaker.x,breaker.y)) {
             hoverKind = 2;
             hoverIndex = -1;
         }
@@ -60,7 +61,8 @@ void InteractionRefreshTargets(void) {
         for (int i = 0; i < containerCount; i++) {
             if (!containers[i].active || containers[i].searched) continue;
             float d = Dist2(posX, posY, containers[i].x, containers[i].y);
-            if (d >= INTERACT_RANGE * INTERACT_RANGE) continue;
+            if (d >= INTERACT_RANGE * INTERACT_RANGE ||
+                !HasLOS(posX,posY,containers[i].x,containers[i].y)) continue;
             if (containers[i].locked) {
                 if (bestLocked < 0 || d < bestLockedD) { bestLocked = i; bestLockedD = d; }
             } else if (d < bestD) {

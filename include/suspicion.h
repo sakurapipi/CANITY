@@ -48,6 +48,7 @@ int  SuspicionBestReach(float fromX, float fromY, float distPenalty,
                         float maxListen, float* outReach);
 void SuspicionConsume(int idx);
 int  SuspicionClearNear(float x, float y, float radius);
+void SuspicionClearSourceAt(float x,float y,int source);
 int  SuspicionStrongest(void);
 int  SuspicionActiveCount(void);
 

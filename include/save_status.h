@@ -8,6 +8,7 @@
 #define SAVE_ERR_CLOUD_CONFLICT (-4) /* Both snapshots preserved; user choice required. */
 #define SAVE_ERR_CLOUD_SYNC (-5)     /* Cloud transport/validation failure. */
 #define SAVE_ERR_CLOUD_BACKUP (-6)   /* Local snapshot could not be preserved. */
+#define SAVE_ERR_SLOT_CHOICE (-52)
 #define SAVE_ERR_CANDIDATE (-13) /* Candidate state unsupported or import unsafe; never overwrite. */
 #define SAVE_ERR_FUTURE_BLOB (-12) /* SaveBlob requires a newer game. */
 #define SAVE_ERR_SCHEMA     (-9)   /* An extension needs a newer version. */

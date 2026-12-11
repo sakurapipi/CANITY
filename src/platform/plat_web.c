@@ -129,7 +129,7 @@ EM_JS(void, js_plat_init, (void), {
             else if (e.button === 2) Module._keys[0x02] = 1;
             else if (e.button === 1) Module._keys[0x04] = 1;
             var p = toRender(e);
-            if (p && e.button === 0) Module._pendingClick = p;
+            if (p && e.button === 0 && !Module._pointerRouting) Module._pendingClick = p;
         }, false);
         window.addEventListener('mouseup', function (e) {
             if (e.button === 0) Module._keys[0x01] = 0;
@@ -306,9 +306,11 @@ EM_JS(int, js_file_read, (const char* name, void* buf, int cap), {
 EM_JS(int, js_file_write, (const char* name, const void* buf, int len), {
     try {
         var key = 'canity:' + UTF8ToString(name);
+        if(Module._saveMayWrite && !Module._saveMayWrite(key))return 5;
         var s = "";
         for (var i = 0; i < len; i++) s += String.fromCharCode(HEAPU8[(buf + i) | 0]);
         localStorage.setItem(key, btoa(s));
+        if(Module._saveDidWrite)Module._saveDidWrite(key);
         localStorage.setItem(key + '#ts', String(Date.now()));
         return 0;
     } catch (e) { return -1; }
@@ -330,6 +332,7 @@ EM_JS(int, js_file_copy, (const char* from, const char* to), {
     try {
         var fs = 'canity:' + UTF8ToString(from);
         var fd = 'canity:' + UTF8ToString(to);
+        if(Module._saveMayWrite && !Module._saveMayWrite(fd))return 5;
         var v = localStorage.getItem(fs);
         if (v === null) return -1;
         var ts = localStorage.getItem(fs + '#ts') || String(Date.now());
@@ -343,6 +346,7 @@ EM_JS(int, js_file_rename, (const char* from, const char* to), {
     try {
         var fs = 'canity:' + UTF8ToString(from);
         var fd = 'canity:' + UTF8ToString(to);
+        if(Module._saveMayWrite && (!Module._saveMayWrite(fs) || !Module._saveMayWrite(fd)))return 5;
         var v = localStorage.getItem(fs);
         if (v === null) return -1;
         var ts = localStorage.getItem(fs + '#ts') || String(Date.now());
@@ -350,6 +354,7 @@ EM_JS(int, js_file_rename, (const char* from, const char* to), {
         localStorage.setItem(fd + '#ts', ts);
         localStorage.removeItem(fs);
         localStorage.removeItem(fs + '#ts');
+        if(Module._saveDidWrite){Module._saveDidWrite(fd);Module._saveDidWrite(fs);}
         return 0;
     } catch (e) { return -1; }
 });
@@ -362,8 +367,10 @@ EM_JS(int, js_file_exists, (const char* name), {
 EM_JS(int, js_file_delete, (const char* name), {
     try {
         var key = 'canity:' + UTF8ToString(name);
+        if(Module._saveMayWrite && !Module._saveMayWrite(key))return -5;
         var existed = localStorage.getItem(key) !== null;
         localStorage.removeItem(key);
+        if(Module._saveDidWrite)Module._saveDidWrite(key);
         localStorage.removeItem(key + '#ts');
         return existed ? 0 : 1;
     } catch (e) { return -5; }
@@ -519,9 +526,15 @@ void PlatCursorPos(int* x, int* y) {
 
 void PlatSetCursorPos(int x, int y) { /* PLATFORM_NOOP: Browser contract: no blocking sleep, native minimization, absolute cursor/capture or directory operation. */ (void)x; (void)y; }
 
+EM_JS(void, WebSetFullscreen, (int enabled), {
+    if(Module._setFullscreen)Module._setFullscreen(!!enabled);
+    else if(Module._CanityWebFullscreenState)Module._CanityWebFullscreenState(0);
+});
+
 void PlatRequestQuit(void) {
-    /* 浏览器里"退出游戏"= 回到标题；主循环不能自己停掉 */
-    emscripten_run_script("window.close && window.close();");
+    emscripten_run_script("var notice=document.getElementById('saveFeedback');"
+        "if(notice)notice.textContent='已保存。可关闭此标签页。 / Saved. You can close this tab.';");
+
 }
 
 int PlatTakeMouseMove(int* x, int* y) {

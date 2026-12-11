@@ -46,6 +46,7 @@ int SaveChunkSchemaSupported(unsigned short id, unsigned short schema) {
     case SC_SETTINGS: case SC_LOBBY: case SC_RUN: case SC_WORLD: case SC_LEGACY29:
     case SC_EVOLUTION_V1: case SC_TACTICAL_ITEMS_V1: case SC_DAILY_CLEAR:
     case SC_PROTOCOL_CHECKPOINT: case SC_INVENTORY_ORDER: case SC_EVENT_V1: case SC_FLOOR_RULES:
+    case SC_RUN_PROGRESS:
         return schema == 1;
     default: return 1; /* Unknown IDs remain opaque and byte-preserved. */
     }

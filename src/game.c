@@ -626,6 +626,21 @@ int BankPreviewGain(int survived) {
 
 
 /* ==================== 进度 · 存档 ==================== */
+static int settlementStaging,settlementPending,settlementDailyClear;
+int BankSettlementStaging(void) { return settlementStaging; }
+int BankSettlementPending(void) { return settlementPending; }
+
+int BankRetrySettlement(void) {
+    if(!settlementPending)return 1;
+    if(!SaveCommitSettlement(settlementDailyClear))return 0;
+    settlementPending=0;
+    AchCheckBankAfterSettlement();
+    SteamZoneSetStatInt("BEST_FLOOR",bestLevel);
+    SteamZoneSetStatInt("BANK_GOLD",bankGold);
+    SteamZoneStoreStats();
+    return 1;
+}
+
 void BankSettle(int survived) { BankSettleWithBonus(survived,0); }
 
 void BankSettleWithBonus(int survived,int endingBonus) {
@@ -640,8 +655,16 @@ void BankSettleWithBonus(int survived,int endingBonus) {
         P20ShadowInput price={carryAtRunStart,WalletRun(),bankHistMax,WalletPreviewSettle(survived,profit),
                               lastPerfMul,ExtractDepthMul(currentLevel),ContractExitMul(),SkillExtractMul(),survived};
         P20ShadowResult shadow=EconomyPriceShadows(price);
-        /* Only A is the existing real settlement. B and C cannot call the wallet. */
-        WalletSettle(survived,profit);
+        /* Price the run before end-of-run awards can change the historical peak. */
+        settlementStaging=1;
+        if(survived) {
+            dailyEscapeCount++;
+            DailyObserve(DQ_ESCAPE,dailyEscapeCount);
+            LoopCheckAchievements();
+        }
+        settlementStaging=0;
+        int afterAwards=WalletBank();
+        WalletApplySettlement(survived,price.actualBaseGain);
         WalletAddBank(endingBonus);
         /* Sealed funds, if explicitly entrusted in an isolated P1 run, never
          * counted as wallet/principal/profit. Consume them exactly once. */
@@ -654,7 +677,7 @@ void BankSettleWithBonus(int survived,int endingBonus) {
         EconomyStateImport(NULL);
         EconomyReceiptSet(runAccount.known && !trainingMode,runAccount.bankStart,price.actualBaseGain,sealed,
                           ThreatTierRefundPercent(CurrentRunThreatTier()));
-        lastRunKept=WalletBank()-beforeBank;
+        lastRunKept=WalletBank()-afterAwards;
         /* v6 第 ⑲ 轮：**实测遥测** —— 每局结束写一行，
            玩几局之后就能算真实金币/局、真实时长，
            再回头校准技能树价格（现在是推算值，不是实测值）。 */
@@ -669,11 +692,9 @@ float ExtractDepthMul(int level);
                             CatchCountThisRun());
         }
     }
-    SteamZoneSetStatInt("BEST_FLOOR",bestLevel);
-    SteamZoneSetStatInt("BANK_GOLD",bankGold);
-    SteamZoneStoreStats();
-    SaveGame();
-    AchCheckBankAfterSettlement();
+    settlementDailyClear=survived && dailyMode && currentLevel>=WIN_LEVEL && !isEndlessRun;
+    settlementPending=1;
+    BankRetrySettlement();
 }
 
 /* ===== v3.4 金币产出公式（方案 v5 §4）=====
@@ -831,7 +852,11 @@ void EchoMarksScan(float sx, float sy, float rad) {
         if (Hunter0()->active)    { px[n] = Hunter0()->x;    py[n] = Hunter0()->y;    n++; }
         if (Hunter1()->active)   { px[n] = Hunter1()->x;   py[n] = Hunter1()->y;   n++; }
         if (Hunter2()->active)   { px[n] = Hunter2()->x;   py[n] = Hunter2()->y;   n++; }
-        if (lightBeast.active) { px[n] = lightBeast.x; py[n] = lightBeast.y; n++; }
+        for(int i=0;i<LIGHTBEAST_MAX;i++)if(lightBeasts[i].active) {
+            px[n]=lightBeasts[i].x;
+            py[n++]=lightBeasts[i].y;
+        }
+        if(SpiderActive()){px[n]=SpiderX();py[n++]=SpiderY();}
         if (!trainingMode) {
             if (CollectorActive()) { px[n] = CollectorX(); py[n] = CollectorY(); n++; }
             if (ScavengerActive()) { px[n] = ScavengerX(); py[n] = ScavengerY(); n++; }
@@ -1184,6 +1209,7 @@ void ActivateMenuItem(void) {
             menuScrollOffsets[STATE_HUB]=0;uiDirty=1;
             break;
         case MENU_BANK:
+            LoopBeginBankEdit();
             currentState=STATE_BANK;uiDirty=1;
             break;
         case MENU_ACHIEVEMENTS:
@@ -1204,7 +1230,14 @@ void ActivateMenuItem(void) {
             rebindingAct=rebindConflict=-1;uiDirty=1;
             break;
         case MENU_QUIT:
-            SaveGame();PlatRequestQuit();
+            if(BankSettlementPending()) {
+                if(BankRetrySettlement())PlatRequestQuit();
+                else UiShowActionError(Tr("Save failed. Select Quit to retry.","保存失败。再次选择退出可重试。"));
+            } else {
+                SaveGame();
+                if(g_saveState==1)PlatRequestQuit();
+                else UiShowActionError(Tr("Save failed. Select Quit to retry.","保存失败。再次选择退出可重试。"));
+            }
             break;
         default: break;
         }
@@ -1262,6 +1295,7 @@ void ActivateMenuItem(void) {
             uiDirty = 1;
         }
     } else if (currentState == STATE_GAMEOVER) {
+        if (BankSettlementPending()) { BankRetrySettlement();uiDirty=1;return; }
         if (protocolRun.story && !gameWon && menuSelection==0 && SaveRetryStory()) return;
         int chooseRole=protocolRun.story && gameWon && ProtocolFreeRoleReward();
         /* 结算已落盘：清掉本局模式标志，避免带进下一次开局/继续。 */
@@ -1300,7 +1334,10 @@ void ActivateHubRow(void) {
     if (SkillCanBuy(hubSelection))            ok = SkillBuy(hubSelection);
     else if (SkillSwitchable(hubSelection))   ok = SkillSwitchKeystone(hubSelection);
     if (ok) {
-        if(SaveHubSkills()) PlaySfx(SFX_POWER, 0.8f);
+        if(SaveHubSkills()){
+            AchCheckSkillNodes(SkillNodesLit());
+            PlaySfx(SFX_POWER,.8f);
+        }
         else{
             skillRank[hubSelection]=oldRank;activeKeystone=oldKeystone;
             WalletRollbackBankCredit(wallet);
@@ -1351,12 +1388,27 @@ void SkillDragEnd(void);
 int  SkillIsDragging(void);
 
 /* ==================== 输入 ==================== */
+PlatPresentRect PresentRectForClient(int cw,int ch) {
+    PlatPresentRect pr={.cw=cw,.ch=ch,.dw=cw,.dh=ch};
+    if(cw<=0 || ch<=0 || renderH<=0 || renderW<=0)return pr;
+    double aspect=(double)renderW/renderH;
+    if((double)cw/ch>aspect)pr.dw=(int)(ch*aspect+.5);
+    else pr.dh=(int)(cw/aspect+.5);
+    if(pr.dw<1 || pr.dh<1){pr.dw=cw;pr.dh=ch;}
+    pr.dx=(cw-pr.dw)/2;
+    pr.dy=(ch-pr.dh)/2;
+    pr.fullBleed=pr.dw==cw && pr.dh==ch;
+    return pr;
+}
+
 void MouseToLogical(int* mx, int* my) {
     int cw = 0, ch = 0;
     PlatWindowSize(&cw, &ch);
     if (cw <= 0 || ch <= 0) return;
-    *mx = *mx * winW / cw;
-    *my = *my * winH / ch;
+    PlatPresentRect pr=PresentRectForClient(cw,ch);
+    int x=*mx-pr.dx,y=*my-pr.dy;
+    *mx=x<0?-1:(int)((long long)x*winW/pr.dw);
+    *my=y<0?-1:(int)((long long)y*winH/pr.dh);
 }
 
 /* ==================================================================
@@ -1380,6 +1432,10 @@ void HitTestMenu(int mx, int my) {
         MenuGeo g = GetMenuGeo();
         int idx = -1;
         if (g.rowH > 0 && my >= g.firstY) idx = (my - g.firstY) / g.rowH;
+        if(idx>=0 && idx<g.count) {
+            RECT row=RowRect(g,idx);
+            if(mx<row.left || mx>=row.right || my<row.top || my>=row.bottom)return;
+        }
         if (idx >= 0 && idx < g.count && menuSelection != idx) {
             menuSelection = idx;
             uiDirty = 1;

@@ -88,6 +88,8 @@ void BestiaryMarkCaught(int id);
 int BestiaryStage(int id);
 int BestiaryFloorsSeen(int id);
 void BestiaryBeginFloor(void);
+unsigned BestiaryFloorMask(int level);
+void BestiaryRestoreFloorMask(int level,unsigned mask);
 /* Legacy six-entry layout is fixed at 18 integers, independent of catalog size. */
 void BestiarySave(int* values);
 void BestiarySaveExtra(int* values);

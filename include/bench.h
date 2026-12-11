@@ -59,7 +59,7 @@ extern const BenchNode benchNodes[];
 extern uint64_t benchOwned;
 
 void BenchResetRun(void);
-void BenchRefundRun(void);
+int BenchRefundRun(void);
 int BenchHas(int id);
 int BenchPrereqOk(int id);
 int BenchCanBuy(int id);
