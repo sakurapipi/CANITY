@@ -15,6 +15,8 @@
 /* 历史颜色字面量尚未全量迁移；新改处复用语义色，局部迁移需说明范围。       */
 /* ------------------------------------------------------------------ */
 
+/* Presentation only; never use this resolver for gameplay difficulty. */
+int UiThemeTier(void);
 unsigned int UiThemeColor(int role);
 /* ==================== ① 语义色 ==================== */
 /* 文字 */
@@ -24,7 +26,7 @@ unsigned int UiThemeColor(int role);
 #define UI_INK_TITLE  0x00D9F0FFu   /* 标题 */
 
 /* 语义 */
-#define UI_GOLD       0x00E5BD66u   /* Currency only; the interface remains blue. */
+#define UI_GOLD       0x00E5BD66u   /* Currency only; never use to represent the selected theme. */
 #define UI_ACCENT     (UiThemeColor(0))   /* 强调（冰蓝）—— 选中/已购 */
 #define UI_DANGER     0x00E2341Au   /* 危险/不可用 */
 #define UI_OK         0x009DDDAEu   /* 安全/可执行 */

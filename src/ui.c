@@ -700,8 +700,7 @@ void DrawPopupPanel(void) {
     MenuGeo p = GetPopupGeo();
     const SettingItem* it = &settings[popupItem];
 
-    BlendRectWin(p.panel.left, p.panel.top, p.panel.right, p.panel.bottom, 0x0004080c, 1.0f);
-    FrameRectWin(p.panel.left, p.panel.top, p.panel.right, p.panel.bottom, UI_EDGE, 0.95f, UIS(2));
+    UiPanel9(p.panel.left,p.panel.top,p.panel.right,p.panel.bottom,1);
 
     if (it->kind == SET_SLIDER) {
         RECT t = SliderTrackRect(p);
@@ -709,13 +708,13 @@ void DrawPopupPanel(void) {
         BlendRectWin(t.left - bend, t.top - bend, t.right + bend, t.bottom + bend, 0x00404040, 0.9f);
         BlendRectWin(t.left, t.top, t.right, t.bottom, 0x00141414, 0.95f);
         int kx = SliderValueToX(p, *it->fvalue, it->fmin, it->fmax);
-        BlendRectWin(t.left, t.top, kx, t.bottom, 0x0030a060, 0.95f);
+        BlendRectWin(t.left,t.top,kx,t.bottom,UI_ACCENT,.82f);
         int k = UIS(8);
-        BlendRectWin(kx - k, t.top - k, kx + k, t.bottom + k, 0x00d8e8d8, 0.95f);
+        BlendRectWin(kx-k,t.top-k,kx+k,t.bottom+k,UI_EDGE_HOT,.95f);
         FrameRectWin(kx - k, t.top - k, kx + k, t.bottom + k, 0x00ffffff, 0.55f, 1);
     } else if (popupSelection >= 0 && popupSelection < p.count) {
         RECT r = RowRect(p, popupSelection);
-        BlendRectWin(r.left, r.top, r.right, r.bottom, 0x00306030, 0.65f);
+        UiRowSel(r.left,r.top,r.right,r.bottom,.87f);
     }
 }
 
@@ -1602,12 +1601,39 @@ void RenderFrame(void) {
 
 #define UI_INSET 20
 
+/* A shared restrained chassis: a short left rule and a one-to-four notch
+   right badge. Both fit inside the frame and never participate in hit testing. */
+static void UiPanelSignature(int x0,int y0,int x1,int y1,int hot) {
+    const int width=x1-x0,height=y1-y0;
+    if(width<UIS(74) || height<UIS(32))return;
+    const int inset=UIS(4),th=UIS(1),span=UIS(26),step=UIS(6);
+    const unsigned accent=UI_ACCENT;
+    BlendRectWin(x0+inset,y0+inset,x0+inset+span,y0+inset+th,accent,hot?.86f:.60f);
+    BlendRectWin(x0+inset,y0+inset+th,x0+inset+th,y0+inset+UIS(9),accent,hot?.72f:.44f);
+    const int marks=UiThemeTier()+1;
+    for(int i=0;i<marks;i++) {
+        const int x=x1-inset-step*i-UIS(3);
+        BlendRectWin(x,y0+inset,x+UIS(3),y0+inset+th,accent,hot?.90f:.67f);
+    }
+}
+static void UiSelectedRail(int x0,int y0,int x1,int y1,unsigned accent,float alpha) {
+    const int inset=UIS(2);
+    if(x1<=x0 || y1<=y0)return;
+    const int w=UIS(3)<x1-x0?UIS(3):x1-x0;
+    const int top=y0+inset,bottom=y1-inset;
+    if(top>=bottom)return;
+    BlendRectWin(x0,top,x0+w,bottom,accent,alpha);
+    const int x=x1-inset-UIS(8);
+    if(x>x0+w)BlendRectWin(x,bottom-UIS(1),x1-inset,bottom,accent,alpha*.60f);
+}
+
 void UiPanel9(int x0,int y0,int x1,int y1,int hot) {
     if(x1<=x0 || y1<=y0)return;
     BlendRectWin(x0,y0,x1,y1,UI_BG_PANEL,1.0f);
     FrameRectWin(x0,y0,x1,y1,hot?UI_EDGE_HOT:UI_EDGE,.98f,UIS(1));
     BlendRectWin(x0+1,y0+1,x1-1,y0+UIS(3),UI_BG_SEL,.95f);
     UiCorrodeRect(x0,y0,x1,y1);
+    UiPanelSignature(x0,y0,x1,y1,hot);
 }
 
 
@@ -1624,7 +1650,7 @@ void UiCursor(int x,int y,int size,float alpha) {
 
 void UiRowSel(int x0,int y0,int x1,int y1,float alpha) {
     BlendRectWin(x0,y0,x1,y1,UI_BG_SEL,alpha);
-    BlendRectWin(x0,y0,x0+UIS(3),y1,UI_ACCENT,alpha);
+    UiSelectedRail(x0,y0,x1,y1,UI_ACCENT,alpha);
 }
 
 
@@ -1645,14 +1671,14 @@ void UiPanel(int x0, int y0, int x1, int y1, int kind) {
     }
     BlendRectWin(x0, y0, x1, y1, fill, 0.97f);
     FrameRectWin(x0, y0, x1, y1, edge, 0.95f, 1);
-    UiCorrodeRect(x0,y0,x1,y1);
+    if(kind!=UI_PANEL_DANGER){UiCorrodeRect(x0,y0,x1,y1);UiPanelSignature(x0,y0,x1,y1,kind==UI_PANEL_HOT);}
 }
 
 void UiRow(int x0, int y0, int x1, int y1, int state, float alpha) {
     switch (state) {
     case UI_ROW_SEL:
         BlendRectWin(x0, y0, x1, y1, UI_BG_SEL, 0.85f * alpha);
-        BlendRectWin(x0 - UIS(SP1), y0, x0 - UIS(SP1) + UIS(3), y1, UI_ACCENT, 0.95f);
+        UiSelectedRail(x0,y0,x1,y1,UI_ACCENT,0.95f*alpha);
         break;
     case UI_ROW_HOVER:
         BlendRectWin(x0, y0, x1, y1, UI_BG_HOVER, 0.55f * alpha);
@@ -1708,7 +1734,7 @@ void UiSectionRuleSpan(int x0, int x1, int y) {
 void UiFooterRule(int x0, int x1, int y) {
     int th = TextHeightWin() / 12;
     if (th < 2) th = 2;
-    BlendRectWin(x0, y, x1, y + th, UI_INK_DIM, 0.55f);
+    BlendRectWin(x0,y,x1,y+th,UI_EDGE,.72f);
 }
 
 /* 面板四角的 L 形角标（9-slice 的螺丝之外再补一层"仪表面板"感） */

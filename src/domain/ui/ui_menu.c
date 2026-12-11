@@ -480,13 +480,8 @@ void DrawMenuPanels(void) {
         DrawBenchTree(g);
         return;
     }
-    /* v2.2：9-slice 铆接金属板（四角螺丝 + 双线边 + 底部警示条） */
-    if (SpritesReady()) {
-        UiPanel9(g.panel.left, g.panel.top, g.panel.right, g.panel.bottom, 0);
-    } else {
-        BlendRectWin(g.panel.left, g.panel.top, g.panel.right, g.panel.bottom, 0x000a1016, 0.94f);
-        FrameRectWin(g.panel.left, g.panel.top, g.panel.right, g.panel.bottom, UI_EDGE, 0.85f, UIS(2));
-    }
+    /* The shared panel is drawn with primitives; it also works before sprites warm. */
+    UiPanel9(g.panel.left,g.panel.top,g.panel.right,g.panel.bottom,0);
 
     /* ==================================================================
      * 2026-11-06（用户实测：**局内商店/改造树退不出去**）
@@ -825,8 +820,7 @@ static void DrawMainMenuDetails(const MainMenuLayout *M) {
     if (!WelcomeOpen() && InRoleDossier()) {
         int role=DossierRole();
         if (role>=0) {
-            BlendRectWin(card.left,card.top,card.right,card.bottom,0x0e1b26,1);
-            FrameRectWin(card.left,card.top,card.right,card.bottom,UI_EDGE,.75f,1);
+            UiPanel9(card.left,card.top,card.right,card.bottom,0);
             DrawRoleDetails(card,role);
         }
         return;
@@ -851,7 +845,7 @@ static void DrawMainMenu(const MainMenuLayout* M) {
         int bottom=y+M->rowH-UIS(3);
         BlendRectWin(M->panel.left,y,M->panel.right,bottom,sel?MenuTone(0x112332,tint,28):primary?0x172a32:0x111e28,1);
         FrameRectWin(M->panel.left,y,M->panel.right,bottom,sel?tint:MenuTone(0x314653,tint,10),.85f,1);
-        if (sel) BlendRectWin(M->panel.left,y,M->panel.left+UIS(3),bottom,tint,1);
+        if (sel) UiRowSel(M->panel.left,y,M->panel.right,bottom,1);
         const char *label=MenuLabel(i);
         char line[128];
         if (action==MENU_CONTINUE && hasSave)
@@ -1277,8 +1271,7 @@ static void DrawBenchTree(MenuGeo g) {
     if (lastWidth != winW || lastHeight != winH) {
         BenchResetView(); lastWidth = winW; lastHeight = winH;
     }
-    BlendRectWin(m,m,winW-m,winH-m,UI_BG_PANEL,.99f);
-    FrameRectWin(m,m,winW-m,winH-m,UI_EDGE,.95f,1);
+    UiPanel9(m,m,winW-m,winH-m,0);
     DrawPageTabs();
     int bx0,by0,bx1,by1; ShopBackButtonRect(&bx0,&by0,&bx1,&by1);
     BlendRectWin(bx0,by0,bx1,by1,0x00243646u,.98f);

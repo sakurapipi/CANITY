@@ -9,11 +9,18 @@
 #include "loop_api.h"
 #include "player_api.h"
 #include "render.h"
-static int ThemeTier(void) {
-    int live = currentState == STATE_PLAYING || currentState == STATE_SAFEHOUSE ||
-               currentState == STATE_PAUSED || currentState == STATE_SKILL_PICK ||
-               (currentState == STATE_SETTINGS && prevState == STATE_PAUSED);
-    return live ? CurrentRunThreatTier() : PreviewThreatTier();
+static int IsRunSurface(GameState state) {
+    return state==STATE_PLAYING || state==STATE_SAFEHOUSE || state==STATE_PAUSED ||
+           state==STATE_SKILL_PICK || state==STATE_GAMEOVER;
+}
+int UiThemeTier(void) {
+    const int overlay=currentState==STATE_SETTINGS || currentState==STATE_HELP ||
+                      currentState==STATE_BESTIARY;
+    if(!IsRunSurface(currentState) && !(overlay && IsRunSurface(prevState)))return PreviewThreatTier();
+    /* Training/guide intentionally suppress gameplay threat boosts. Do not
+       use that mechanical zero to paint their HUD or nested pause pages. */
+    if(trainingMode || guideMode)return PreviewThreatTier();
+    return CurrentRunThreatTier();
 }
 unsigned int UiThemeColor(int role) {
     static const unsigned int colors[4][7] = {
@@ -21,14 +28,14 @@ unsigned int UiThemeColor(int role) {
         {0xA99AFF, 0xEEE8FF, 0x10101D, 0x26213D, 0x4F4270, 0x7E6C9D, 0x3C3159},
         {0xF0C45A, 0xFFF2CF, 0x16140B, 0x302918, 0x665221, 0xA58535, 0x493B1D},
         {0xF12B1C, 0xF1E5CF, 0x0C0708, 0x210D0E, 0x581718, 0x9A3029, 0x3C1015}};
-    int tier = ThemeTier();
+    int tier = UiThemeTier();
     return colors[tier][role >= 0 && role < 7 ? role : 0];
 }
 
 /* Blood tier: broken registration rails, dry stains, hanging filaments and
  * interrupted warning bars. Confined to gutters: no scene warp or strobe. */
 void UiDecayFrame(void) {
-    int tier = ThemeTier();
+    int tier = UiThemeTier();
     if (tier < 2 || winW < 100 || winH < 100)
         return;
     int red = tier == 3, gutter = UIS(red ? 17 : 9), count = red ? 44 : 18;
@@ -61,7 +68,7 @@ void UiDecayFrame(void) {
         }
 }
 void UiCorrodeRect(int x0, int y0, int x1, int y1) {
-    int tier = ThemeTier();
+    int tier = UiThemeTier();
     if (tier < 2 || x1 - x0 < 20 || y1 - y0 < 16)
         return;
     int red = tier == 3, depth = red ? UIS(9) : UIS(4);

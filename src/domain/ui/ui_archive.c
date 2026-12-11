@@ -197,7 +197,7 @@ void UiDossierPortrait(int spriteId, RECT box, int identified) {
 
 static int DisplayTier(void) {
     if(portraitTier>=0)return portraitTier;
-    return prevState==STATE_PAUSED?CurrentRunThreatTier():PreviewThreatTier();
+    return UiThemeTier();
 }
 static RECT TierRect(MenuGeo g,int i){int left=g.panel.left+(g.panel.right-g.panel.left)*32/100+UIS(16);int w=(g.panel.right-UIS(16)-left)/5;int y=g.firstY+TextMediumLiteralHeight()*2+UIS(16);return (RECT){left+i*w,y,left+(i+1)*w-UIS(3),y+TextMediumLiteralHeight()+UIS(8)};}
 int UiArchiveTierKey(int key){if(currentState!=STATE_BESTIARY || archiveTab!=ARCHIVE_MONSTERS)return 0;if(key>='1' && key<='4')portraitTier=key-'1';else if(key=='0')portraitTier=-1;else return 0;uiDirty=1;return 1;}
@@ -207,8 +207,7 @@ static void DrawMonsterArchive(MenuGeo g) {
     int th = TextHeightWin(), pad = UIS(16);
     int split = g.panel.left + (g.panel.right-g.panel.left)*32/100;
     int x = split+pad, right = g.panel.right-pad;
-    BlendRectWin(g.panel.left,g.panel.top,g.panel.right,g.panel.bottom,UI_BG_PANEL,.99f);
-    FrameRectWin(g.panel.left,g.panel.top,g.panel.right,g.panel.bottom,UI_EDGE,.95f,1);
+    UiPanel9(g.panel.left,g.panel.top,g.panel.right,g.panel.bottom,0);
     DrawTextWin(g.panel.left+pad,g.titleY,Tr("FIELD GUIDE","图鉴"),UI_ACCENT);
     char text[160];
     snprintf(text,sizeof(text),Tr("ACTIVE %d / %d","现行 %d / %d"),BestiaryCountSeen(bestiarySeen),BestiaryActiveCount());
@@ -399,8 +398,7 @@ static void DrawDetailButtons(MenuGeo g) {
 static void DrawRoomArchive(MenuGeo g){
     int th=TextHeightWin(),pad=UIS(16),split=g.panel.left+(g.panel.right-g.panel.left)*32/100;
     int x=split+pad,right=g.panel.right-pad,bottom=g.panel.bottom-th-UIS(24);
-    BlendRectWin(g.panel.left,g.panel.top,g.panel.right,g.panel.bottom,UI_BG_PANEL,.99f);
-    FrameRectWin(g.panel.left,g.panel.top,g.panel.right,g.panel.bottom,UI_EDGE_HOT,1,1);
+    UiPanel9(g.panel.left,g.panel.top,g.panel.right,g.panel.bottom,1);
     DrawTextWin(g.panel.left+pad,g.titleY,Tr("FIELD GUIDE","图鉴"),UI_ACCENT);
     const char* count=Tr("7 ROOM ARCHETYPES","七种主题房间");
     DrawTextWin(right-TextWidthWin(count),g.titleY,count,UI_INFO);
@@ -466,8 +464,7 @@ static void DrawEventArchive(MenuGeo g) {
     int pad=UIS(10),split=ArchiveSplit(g),right=g.panel.right-pad;
     int x=split+UIS(16),bottom=g.panel.bottom-pad,y=g.firstY;
     int th=TextHeightWin();
-    BlendRectWin(g.panel.left,g.panel.top,g.panel.right,g.panel.bottom,UI_BG_PANEL,.99f);
-    FrameRectWin(g.panel.left,g.panel.top,g.panel.right,g.panel.bottom,UI_EDGE_HOT,1,1);
+    UiPanel9(g.panel.left,g.panel.top,g.panel.right,g.panel.bottom,1);
     DrawTextWin(g.panel.left+pad,g.titleY,Tr("FIELD GUIDE","图鉴"),UI_ACCENT);
     BlendRectWin(split,y-UIS(8),split+1,bottom,UI_EDGE_HOT,.9f);
 

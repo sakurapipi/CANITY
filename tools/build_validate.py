@@ -255,6 +255,15 @@ if objects_ok and run([GCC,'tests/test_exit_input_native.c',*exit_objects,*flags
         directory,env=plan20_env(Path(parent),'off')
         run([exit_input],env,label='native exit input regression',cwd=directory,timeout=60,
             evidence_type='native input and settlement path; mock XInput and Win32 key state')
+theme=cache/'test_theme_native.exe'
+if objects_ok and run([GCC,'tests/test_theme_native.c',*objects,*flags,*libs,'-o',theme],
+                      label='compile native four-tier presentation'):
+    with tempfile.TemporaryDirectory(prefix='native-themes-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        run([theme],env,label='native four-tier presentation',cwd=directory,timeout=60,
+            required_output=(b'Native four-tier display:',),
+            evidence_type='real native routes/menu paint under isolated profiles; no gameplay tier changes')
+
 music_mood=cache/'test_music_mood_native.exe'
 if objects_ok and run([GCC,'tests/test_music_mood_native.c',*objects,*flags,
                        '-Wl,--wrap=MusicMoodPublish',*libs,'-o',music_mood],

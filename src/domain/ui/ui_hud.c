@@ -152,7 +152,9 @@ static int DrawHudRunHeader(int effDetail) {
     static const char* roman[]={"I","II","III","IV"};
     const int tier=CurrentRunThreatTier();
     snprintf(buf,sizeof buf,Tr("THREAT %s %.1f","威胁 %s %.1f"),roman[tier],(double)ThreatValue());
-    HudHeaderField(&g,buf,ThreatTierColor(tier));
+    /* The printed threat is still the true rules tier. Training borrows the
+       selected visual tone without suggesting it gained rewards or enemies. */
+    HudHeaderField(&g,buf,ThreatTierColor(UiThemeTier()));
 
     if(effDetail>=1 && levelMod>=0 && levelMod<MOD_COUNT &&
        g.x+HudHeaderWidth(modNames[levelMod])<=g.right)
