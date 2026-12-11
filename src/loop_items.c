@@ -1,6 +1,7 @@
 /* Transient item pools: smoke, glue and decoys. */
 #include "common.h"
 #include "item_effects.h"
+#include "entity.h"
 #include "world_api.h"
 #include "player_api.h"
 #include "state.h"
