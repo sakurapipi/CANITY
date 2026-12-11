@@ -2035,15 +2035,7 @@ static void ApplyLoadedSettings(const LoadedSaveInfo* info) {
     pitchLookEnabled=g_save.pitchLook==1;
 #endif
     pitchRatio=0;horizon=0;
-    /* ==================================================================
-     * 第 2 轮：**难度是设置，读档时就该立刻生效**
-     * ------------------------------------------------------------------
-     * 一开始放到 ContinueRun 的房间重放块里 —— 结果"不继续对局"时
-     * 难度就不还原（玩家的选择被静默丢弃）。设置项必须和 hudDetail
-     * 一样，在 LoadSettings 里当场还原。
-     *
-     * 存的是 difficulty+1：0 = 老档（没设过）→ 标准，不是轻松。
-     * ================================================================ */
+    /* Restore difficulty even before Continue. Legacy value 0 means normal. */
     { 
       int dv = g_save.difficultyPlus1;
       difficulty = (dv >= 1 && dv <= 3) ? (dv - 1) : 1; }

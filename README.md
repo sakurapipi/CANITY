@@ -1,18 +1,18 @@
 # CANITY
 
-**当前本地开发版 2.53 Depth** · [Windows 双模式、独立存档及调整说明](docs/DEPTH-2.5.3.md) · [Blender 源模型](ArtSource/Variants)。以下发布链接和启动默认值仅对应已发布的 2.5.2。
-
 **简体中文** · [English](README.en.md)
 
 [![CI](https://github.com/sakurapipi/CANITY/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sakurapipi/CANITY/actions/workflows/ci.yml)
 
 一款以探索、声音、光线与资源取舍为核心的第一人称像素恐怖逃生游戏，使用 C99 编写。
 
-**当前正式版 CANITY 2.5.2 终极版。** 使用 v47 存档，升级前请备份旧档。
+**CANITY 2.53 正式版（v2.5.3）** 使用 v47 存档，升级前请备份旧档。
 
-[下载 Windows x64 正式版](https://github.com/sakurapipi/CANITY/releases/download/v2.5.2-ultimate/CANITY_v2.5.2_ultimate_win64.zip) · [双语发布说明与校验文件](https://github.com/sakurapipi/CANITY/releases/tag/v2.5.2-ultimate) · [网页版与手机试玩](https://sakurapipi.github.io/CANITY/)
+[下载 Windows x64 正式版](https://github.com/sakurapipi/CANITY/releases/download/v2.5.3/CANITY_v2.5.3_win64.zip) · [双语发布说明与校验文件](https://github.com/sakurapipi/CANITY/releases/tag/v2.5.3) · [网页版与手机试玩](https://sakurapipi.github.io/CANITY/)
 
-Windows 包完整解压后双击 `canity.exe`，保留同目录的 `music/`。此包未签名，默认使用 CPU 渲染。支持 Direct3D 11 的设备可在「设置 → 显示 → 画面输出」选择 GPU Combine，加速部分墙面。部分机型可能不支持 GPU Combine。加速不可用时由 CPU 接管。
+Windows 包完整解压后双击 `canity.exe`，保留同目录的 `music/`。新配置优先使用 GPU Combine，部分机型可能不支持，无法使用时由 CPU 接管。可在「设置 → 显示 → 画面输出」切换纯 CPU。两个可选的 .cmd 入口共享独立的 2.53 试玩存档。Windows 包未签名。
+
+[2.53 更新说明](docs/RELEASE-v2.5.3.md) · [四档 Blender 源模型](ArtSource/Variants)
 
 ## v2.5.1 玩法更新
 
@@ -44,7 +44,9 @@ Windows 桌面版与 WebAssembly 网页版共用游戏规则。默认使用 CPU 
 
 ### Windows
 
-Windows 包完整解压后双击 **canity.exe**，无需 BAT 或 DAT。默认是 **Lite 构建**：必须保留旁边的 `music/` 目录，EXE 约 2 MB；用 `build_validate.py --embed-music` 构建的 **Full 版** 会把 MP3 嵌入 EXE，可单文件运行（首次运行缓存到用户目录）。请保留随包许可证。
+Windows 包完整解压后双击 `canity.exe`，保留同目录的 `music/`。新配置优先使用 GPU Combine，部分机型可能不支持，无法使用时由 CPU 接管。可在「设置 → 显示 → 画面输出」切换纯 CPU。两个可选的 .cmd 入口共享独立的 2.53 试玩存档。Windows 包未签名。
+
+[2.53 更新说明](docs/RELEASE-v2.5.3.md) · [四档 Blender 源模型](ArtSource/Variants)
 
 Lite/Full 在未指定 `CANITY_DATA_DIR` 时都使用 `%LOCALAPPDATA%/CANITY/saves/`，已设置该变量时保留用户指定位置。旧版便携包的 `saves/` 不会自动被覆盖。升级前请备份自己的存档，不要用测试目录覆盖玩家数据。
 
@@ -106,7 +108,7 @@ python -m http.server 8080
 
 ## 2.4.7：原版视角与实验模式
 
-默认使用原版水平视角。设置 → 显示 → **上下视角(实验)** 可手动开启约 ±6° 的垂直视野平移；这是一种射线投射近似，不是真正的三维俯仰。每次载入游戏默认关闭，切换模式时回到水平位置。原版与实验模式分别使用各自的投影、FOV 和后处理路径。
+Windows 版支持约 ±80° 的三维俯仰，鼠标或右摇杆上下观察，Home 回正。可在「设置 → 显示 → 上下视角」关闭。网页版保留原有渲染方式。
 
 显示页新增 **恢复画面默认**，恢复自动分辨率、不限帧、100% 画质、默认 FOV、Gamma 和水平镜头，不修改进度、键位、语言或音量。统一中文词条和字库已更新，修复“验”等缺字、设置标签漏译及部分操作说明。
 

@@ -107,15 +107,16 @@ static void showPopup(void){
 }
 /* Explicit expectations rather than deriving text from the route API:
    tests combine a stale success disposition with pending and CPU routes. */
-enum { WALL_OFF,WALL_WAIT,WALL_CHECK,WALL_GPU,WALL_REPLAY,WALL_FALLBACK,WALL_UNKNOWN };
+enum { WALL_OFF,WALL_WAIT,WALL_CHECK,WALL_GPU,WALL_REPLAY,WALL_FALLBACK,WALL_VOLUME,WALL_UNKNOWN };
 static void showWallPopup(int wall,int disposition,int presenter,int expected){
     static const struct { const char *en,*zh; } labels[]={
-        [WALL_OFF]={"Walls: CPU only","墙面：仅用 CPU"},
-        [WALL_WAIT]={"Walls: no result yet","墙面：等待游戏画面"},
+        [WALL_OFF]={"Scene: CPU only","画面：仅用 CPU"},
+        [WALL_WAIT]={"Scene: waiting","画面：等待游戏画面"},
         [WALL_CHECK]={"Walls: CPU+GPU check","上帧墙面：CPU+GPU 核对"},
         [WALL_GPU]={"GPU-only wall spans","部分墙面：仅用 GPU"},
         [WALL_REPLAY]={"Walls: CPU redraw used","墙面：已用 CPU 补绘"},
-        [WALL_FALLBACK]={"Last walls: CPU fallback","上帧墙面：CPU 回退"},
+        [WALL_FALLBACK]={"3D scene: CPU fallback","三维画面：CPU 回退"},
+        [WALL_VOLUME]={"3D scene: Direct3D 11","三维画面：Direct3D 11"},
         [WALL_UNKNOWN]={"Walls: result unknown","墙面：结果未确认"},
     };
     previewOn=1;testWallRoute=wall;testDisposition=disposition;
@@ -175,7 +176,10 @@ int main(int argc,char **argv){
     if(GetFileAttributesW(prefs)!=INVALID_FILE_ATTRIBUTES||GetFileAttributesW(legacy)!=INVALID_FILE_ATTRIBUTES)return 3;
     CHECK(writeFixture(legacy,"untouched legacy save\n"));
     PlatPresentLoadPreference();
-    CHECK(PlatPresentMode()==PRESENT_CPU_ONLY&&GetFileAttributesW(prefs)==INVALID_FILE_ATTRIBUTES);
+    CHECK(PlatPresentMode()==PRESENT_GPU_COMBINE&&GetFileAttributesW(prefs)==INVALID_FILE_ATTRIBUTES);
+    CHECK(PlatPresentSetMode(PRESENT_CPU_ONLY));
+    PlatPresentLoadPreference();
+    CHECK(PlatPresentMode()==PRESENT_CPU_ONLY&&fileIs(prefs,"cpu-only\n"));
 
     HDESK original=GetThreadDesktop(GetCurrentThreadId());char name[96];
     snprintf(name,sizeof name,"CanityGpuUi-%lu",GetCurrentProcessId());
@@ -211,6 +215,7 @@ int main(int argc,char **argv){
         key(VK_ESCAPE);
         present(w,h);CHECK(PlatPresentRoute()==PRESENT_ROUTE_NATIVE);
         key(VK_RETURN);CHECK(settingsPopupOpen);showPopup();
+        showWallPopup(PLAT_GPU_WALL_ACTIVE,PLAT_GPU_WALL_DISP_VOLUME,PRESENT_ROUTE_NATIVE,WALL_VOLUME);
         showWallPopup(PLAT_GPU_WALL_ACTIVE,PLAT_GPU_WALL_DISP_VERIFY,PRESENT_ROUTE_NATIVE,WALL_CHECK);
         showWallPopup(PLAT_GPU_WALL_ACTIVE,PLAT_GPU_WALL_DISP_FAST,PRESENT_ROUTE_NATIVE,WALL_GPU);
         showWallPopup(PLAT_GPU_WALL_ACTIVE,PLAT_GPU_WALL_DISP_NONE,PRESENT_ROUTE_NATIVE,WALL_UNKNOWN);

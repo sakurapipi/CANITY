@@ -280,6 +280,8 @@ def main():
                          '只有用 build_validate.py --embed-music 重建后才可使用 --single-exe --embed-music。')
     static = [ROOT/relative for relative in ('LICENSE', 'l10n/OFL-NotoSansSC.txt', str(args.notes),
               'docs/标准化创作工作流.md', 'third_party/minimp3/minimp3-LICENSE.txt')]
+    if not args.single_exe:
+        static += sorted((ROOT/'tools/launch-depth').glob('*.cmd'))
     commit_verified = verify_source_commit(ROOT, args.source_commit, static)
     acceptance = json.loads(args.acceptance_report.read_text(encoding="utf-8-sig")) if args.acceptance_report else None
     if args.acceptance_report:

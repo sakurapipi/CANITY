@@ -13,7 +13,7 @@ UiWallDiagnostic UiWallPreviewStatus(int route,int disposition) {
     /* Require a completed, active receipt before claiming any GPU wall pixels. */
     if(route==PLAT_GPU_WALL_ACTIVE){
         if(disposition==PLAT_GPU_WALL_DISP_VOLUME)
-            return (UiWallDiagnostic){Tr("3D scene: Direct3D 11","三维场景：Direct3D 11"),UI_ACCENT};
+            return (UiWallDiagnostic){Tr("3D scene: Direct3D 11","三维画面：Direct3D 11"),UI_ACCENT};
         if(disposition==PLAT_GPU_WALL_DISP_FAST)
             return (UiWallDiagnostic){Tr("GPU-only wall spans","部分墙面：仅用 GPU"),UI_ACCENT};
         if(disposition==PLAT_GPU_WALL_DISP_VERIFY)
@@ -23,10 +23,10 @@ UiWallDiagnostic UiWallPreviewStatus(int route,int disposition) {
     if(route!=PLAT_GPU_WALL_OFF && disposition==PLAT_GPU_WALL_DISP_REPLAY)
         return (UiWallDiagnostic){Tr("Walls: CPU redraw used","墙面：已用 CPU 补绘"),UI_WARN};
     if(route==PLAT_GPU_WALL_FALLBACK)
-        return (UiWallDiagnostic){Tr("3D scene: CPU fallback","三维场景：CPU 回退"),UI_WARN};
+        return (UiWallDiagnostic){Tr("3D scene: CPU fallback","三维画面：CPU 回退"),UI_WARN};
     if(route==PLAT_GPU_WALL_PENDING)
-        return (UiWallDiagnostic){Tr("Scene: waiting","场景：等待游戏画面"),UI_INFO};
-    return (UiWallDiagnostic){Tr("Scene: CPU only","场景：仅用 CPU"),UI_INFO};
+        return (UiWallDiagnostic){Tr("Scene: waiting","画面：等待游戏画面"),UI_INFO};
+    return (UiWallDiagnostic){Tr("Scene: CPU only","画面：仅用 CPU"),UI_INFO};
 }
 #endif
 

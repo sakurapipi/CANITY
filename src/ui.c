@@ -1110,7 +1110,7 @@ void DrawPopupText(void) {
             UiFitSettingLine((RECT){title.left,top,title.right,top+h},WallPreviewOutputStatus(output),outputInk,0);
             UiFitSettingLine((RECT){title.left,wallY,title.right,wallY+h},wall.text,wall.color,0);
             UiFitSettingLine((RECT){title.left,noteY,title.right,p.firstY-UIS(4)},
-                Tr("CPU: simulation, HUD and post FX","CPU 负责逻辑、界面和后处理"),UI_INK_DIM,0);
+                Tr("CPU: logic, HUD and FX","CPU 负责游戏逻辑和后处理"),UI_INK_DIM,0);
         } else {
             UiFitSettingLine((RECT){title.left,top,title.right,top+h},SettingsPresentationStatus(),outputInk,0);
             UiFitSettingLine((RECT){title.left,top+h+UIS(3),title.right,p.firstY-UIS(4)},
@@ -1211,18 +1211,7 @@ void DrawCrosshair(void) {
 /* 一帧的呈现                                                          */
 /* ------------------------------------------------------------------ */
 
-/* ===== v2.4.20 **拾取/事件提示，最顶层** =====
-   用户实测：躲进藏身点后，中间那条黄色提示被藏身遮罩吃掉。
-   根因是绘制顺序：DrawHUD → ... → 藏身遮罩（最后画，盖住一切）。
-
-   现在这条提示单独拿出来，在 RenderFrame 的**最后**调用，
-   所以它永远压在所有东西上面。位置分两档：
-     · 正常游玩：屏幕上方第 5 行以下（原位置）
-     · 躲藏中：**下移到观察缝下方**，并加半透明底，
-               避免和缝里的画面抢注意力
-*/
-
-
+/* Draw pickup notices after the hiding mask so they remain readable. */
 static void RenderFrameScene(void) {
     int showScene = (currentState == STATE_PLAYING) ||
                     (currentState == STATE_PAUSED) ||

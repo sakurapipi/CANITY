@@ -19,8 +19,26 @@ static unsigned softColor3(unsigned color,float light,unsigned fog){
     r+=fog>>16;g+=(fog>>8)&255;b+=fog&255;
     return (unsigned)gamma3[r>255?255:r]<<16|(unsigned)gamma3[g>255?255:g]<<8|gamma3[b>255?255:b];
 }
-static void tri3(SoftVert a,SoftVert b,SoftVert c,unsigned rgb,unsigned mat){
-    int hand=mat==VOL_HAND||mat==VOL_HAND_LIT;
+/* Every producer owns its own strips. Process the producer lists in
+   original triangle order so equal depths give deterministic results. */
+enum { STRIP_H=16, STRIPS=(SOFT_H+STRIP_H-1)/STRIP_H };
+typedef struct {
+    SoftVert a,b,c;
+    unsigned rgb,mat;
+    int top,bottom,left,right;
+    float z0,z1,z2,x0,y0,ux,uy,vx,vy;
+} SoftTriangle;
+typedef struct {int *indices,count,capacity;} SoftStrip;
+typedef struct {
+    SoftTriangle *triangles;
+    int count,capacity,failed;
+    SoftStrip strips[STRIPS];
+} SoftBatch;
+static SoftBatch batches3[MAX_PARTS];
+static int activeParts3,sourceColumn3[MAX_SCREEN];
+static volatile LONG nextStrip3;
+static void queue3(SoftBatch *batch,SoftVert a,SoftVert b,SoftVert c,unsigned rgb,unsigned mat){
+    if(batch->failed)return;
     float z0=1/a.c.z,z1=1/b.c.z,z2=1/c.c.z;
     float hx=sw3*.5f,hy=sh3*.5f,fx=hx*camera3.tone[0],fy=hy*camera3.tone[1];
     if(torchPass){fx=hx*.8f;fy=hy*.8f;}
@@ -32,6 +50,34 @@ static void tri3(SoftVert a,SoftVert b,SoftVert c,unsigned rgb,unsigned mat){
     int top=(int)fmaxf(0,fminf(y0,fminf(y1,y2))),bottom=(int)fminf(sh3-1,fmaxf(y0,fmaxf(y1,y2)));
     if(top>bottom||left>right)return;
     float ux=(y2-y0)/det,uy=(x0-x2)/det,vx=(y0-y1)/det,vy=(x1-x0)/det;
+    if(batch->count==batch->capacity){
+        int cap=batch->capacity?batch->capacity*2:1024;
+        SoftTriangle *buf=realloc(batch->triangles,sizeof(*buf)*cap);
+        if(!buf){batch->failed=1;return;}
+        batch->triangles=buf;batch->capacity=cap;
+    }
+    int index=batch->count++;
+    batch->triangles[index]=(SoftTriangle){a,b,c,rgb,mat,top,bottom,left,right,z0,z1,z2,x0,y0,ux,uy,vx,vy};
+    for(int row=top/STRIP_H;row<=bottom/STRIP_H;row++){
+        SoftStrip *strip=batch->strips+row;
+        if(strip->count==strip->capacity){
+            int cap=strip->capacity?strip->capacity*2:128;
+            int *buf=realloc(strip->indices,sizeof(*buf)*cap);
+            if(!buf){batch->failed=1;return;}
+            strip->indices=buf;strip->capacity=cap;
+        }
+        strip->indices[strip->count++]=index;
+    }
+}
+static void drawTri3(const SoftTriangle *t,int start,int end){
+    int left=t->left,right=t->right;
+    int top=start>t->top?start:t->top,bottom=end-1<t->bottom?end-1:t->bottom;
+    float z0=t->z0,z1=t->z1,z2=t->z2,x0=t->x0,y0=t->y0;
+    float ux=t->ux,uy=t->uy,vx=t->vx,vy=t->vy;
+    SoftVert a=t->a,b=t->b,c=t->c;
+    unsigned rgb=t->rgb,mat=t->mat;
+    int hand=mat==VOL_HAND||mat==VOL_HAND_LIT;
+    float hx=sw3*.5f,hy=sh3*.5f,fx=hx*camera3.tone[0],fy=hy*camera3.tone[1];
     float *target= torchPass?torchDepth:depth3;
     float invX=1/fx,invY=1/fy;
     for(int y=top;y<=bottom;y++){
@@ -73,28 +119,20 @@ static void tri3(SoftVert a,SoftVert b,SoftVert c,unsigned rgb,unsigned mat){
         }
     }
 }
-static int software3(void){
-    if(!depth3)depth3=malloc(sizeof(float)*SOFT_W*SOFT_H);
-    if(!image3)image3=malloc(sizeof(unsigned)*SOFT_W*SOFT_H);
-    if(!depth3||!image3)return 0;
-    float scale=fminf(1,fminf((float)SOFT_W/renderW,(float)SOFT_H/renderH));
-    sw3=(int)fmaxf(1,renderW*scale);sh3=(int)fmaxf(1,renderH*scale);
-    memset(depth3,0,sw3*sh3*sizeof *depth3);memset(image3,0,sw3*sh3*sizeof *image3);
+static void prepare3(int part){
+    SoftBatch *batch=batches3+part;
+    batch->count=batch->failed=0;
+    for(int i=0;i<STRIPS;i++)batch->strips[i].count=0;
+    int first,last;
+    SplitRange(0,vertCount/3,part,activeParts3,&first,&last);
     V3 eye=v3(posX,posY,camera3.eye[2]);
-    if(gammaUsed3!=camera3.tone[3]){
-        gammaUsed3=camera3.tone[3];
-        for(int i=0;i<256;i++)gamma3[i]=(unsigned char)(255*powf(i/255.f,gammaUsed3)+.5f);
-    }
-    int width=sw3,height=sh3;
-    for(torchPass=camera3.tone[2]>0;torchPass>=0;torchPass--){
-    sw3=torchPass?TORCH_SIZE:width;sh3=torchPass?TORCH_SIZE:height;
-    if(torchPass)memset(torchDepth,0,sizeof torchDepth);
-    for(int j=0;j<vertCount;j+=3){
+    for(int j=first*3;j<last*3;j+=3){
         VolVertex *p=verts+j;
         int hand=p->mat==VOL_HAND||p->mat==VOL_HAND_LIT;
         if((torchPass&&hand)||p->mat==VOL_DARK)continue;
         SoftVert in[3],out[4];
-        V3 normal=unit3(cross3(minus3(p[1].p,p[0].p),minus3(p[2].p,p[0].p)));
+        V3 normal=v3(0,0,0);
+        if(!torchPass)normal=unit3(cross3(minus3(p[1].p,p[0].p),minus3(p[2].p,p[0].p)));
         int n=0;
         for(int k=0;k<3;k++){
             V3 d=hand?p[k].p:minus3(p[k].p,eye);
@@ -129,12 +167,58 @@ static int software3(void){
             if(a.c.z>=.018f)out[n++]=a;
             if((a.c.z>=.018f)!=(b.c.z>=.018f))out[n++]=clip3(a,b);
         }
-        for(int k=2;k<n;k++)tri3(out[0],out[k-1],out[k],p->rgb,p->mat);
+        for(int k=2;k<n;k++)queue3(batch,out[0],out[k-1],out[k],p->rgb,p->mat);
     }
+}
+
+/* A strip exclusively owns its depth, color and scaled destination rows.
+   Work stealing keeps the center of the flashlight from stalling a core. */
+static void volumeWork(int phase,int part){
+    if(phase==VOLUME_PREPARE){prepare3(part);return;}
+    for(;;){
+        int row=InterlockedIncrement(&nextStrip3)-1;
+        int start=row*STRIP_H;
+        if(start>=sh3)return;
+        int end=start+STRIP_H;
+        if(end>sh3)end=sh3;
+        for(int i=0;i<activeParts3;i++){
+            SoftBatch *batch=batches3+i;
+            SoftStrip *strip=batch->strips+row;
+            for(int k=0;k<strip->count;k++)
+                drawTri3(batch->triangles+strip->indices[k],start,end);
+        }
+        if(!torchPass){
+            int last=(end*renderH+sh3-1)/sh3;
+            for(int y=(start*renderH+sh3-1)/sh3;y<last;y++){
+                unsigned *src=image3+(y*sh3/renderH)*sw3,*dst=pixels+y*renderW;
+                if(sw3==renderW)memcpy(dst,src,sw3*sizeof(*dst));
+                else for(int x=0;x<renderW;x++)dst[x]=src[sourceColumn3[x]];
+            }
+        }
     }
-    for(int y=0;y<renderH;y++){
-        int source=(y*sh3/renderH)*sw3;
-        for(int x=0;x<renderW;x++)pixels[y*renderW+x]=image3[source+x*sw3/renderW];
+}
+static int software3(void){
+    if(renderW>MAX_SCREEN)return 0;
+    if(!depth3)depth3=malloc(sizeof(float)*SOFT_W*SOFT_H);
+    if(!image3)image3=malloc(sizeof(unsigned)*SOFT_W*SOFT_H);
+    if(!depth3||!image3)return 0;
+    float scale=fminf(1,fminf((float)SOFT_W/renderW,(float)SOFT_H/renderH));
+    sw3=(int)fmaxf(1,renderW*scale);sh3=(int)fmaxf(1,renderH*scale);
+    memset(depth3,0,sw3*sh3*sizeof *depth3);memset(image3,0,sw3*sh3*sizeof *image3);
+    activeParts3=g_workersBroken?1:g_parts;
+    for(int x=0;x<renderW;x++)sourceColumn3[x]=x*sw3/renderW;
+    if(gammaUsed3!=camera3.tone[3]){
+        gammaUsed3=camera3.tone[3];
+        for(int i=0;i<256;i++)gamma3[i]=(unsigned char)(255*powf(i/255.f,gammaUsed3)+.5f);
+    }
+    int width=sw3,height=sh3;
+    for(torchPass=camera3.tone[2]>0;torchPass>=0;torchPass--){
+        sw3=torchPass?TORCH_SIZE:width;sh3=torchPass?TORCH_SIZE:height;
+        if(torchPass)memset(torchDepth,0,sizeof torchDepth);
+        RunPhase(VOLUME_PREPARE);
+        for(int i=0;i<activeParts3;i++)if(batches3[i].failed)return 0;
+        InterlockedExchange(&nextStrip3,0);
+        RunPhase(VOLUME_DRAW);
     }
     return 1;
 }

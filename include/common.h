@@ -182,7 +182,7 @@ typedef struct { LONG x, y; } POINT;
 /* v2.4.2：双端稳定性补丁 —— 旧档迁移 / 运行段隔离 / 相位与舱门 /
    网页动作绑定与存档导出。存档结构**未变**（仍是 v34）。 */
 #define CANITY_VERSION_STR "2.5.3"
-#define CANITY_DISPLAY_VERSION "2.53 Depth"
+#define CANITY_DISPLAY_VERSION "2.53 Final"
 
 /* ---- 游戏状态机（所有模块共用，定义放在公共头最前面） ---- */
 typedef enum {

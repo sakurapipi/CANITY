@@ -6,13 +6,13 @@
 
 CANITY is an MIT-licensed, first-person pixel horror escape game written in C99. Explore floors, collect fuses, power exits, and decide when to extract. Enemy behavior responds to what you carry, how much noise you make, and where you shine your flashlight.
 
-**Current stable release · CANITY 2.5.2 Ultimate**
+**Current stable release · CANITY 2.5.3 Final**
 
-- [Download Windows x64](https://github.com/sakurapipi/CANITY/releases/download/v2.5.2-ultimate/CANITY_v2.5.2_ultimate_win64.zip)
-- [Release notes and checksum](https://github.com/sakurapipi/CANITY/releases/tag/v2.5.2-ultimate)
+- [Download Windows x64](https://github.com/sakurapipi/CANITY/releases/download/v2.5.3/CANITY_v2.5.3_win64.zip)
+- [Release notes and checksum](https://github.com/sakurapipi/CANITY/releases/tag/v2.5.3)
 - [Play in a desktop or mobile browser](https://sakurapipi.github.io/CANITY/)
 
-The Windows build is unsigned and uses CPU rendering by default. On supported Direct3D 11 hardware, opt into GPU Combine under Settings → Display → Presentation Mode to accelerate eligible walls. GPU Combine may be unavailable on some systems. The game falls back to CPU when needed. Back up your v47 saves before upgrading.
+The unsigned Windows build uses GPU Combine on fresh profiles with CPU fallback. Choose CPU Only under Settings → Display → Presentation Mode to use the multithreaded software renderer. Both Windows modes share the 3D models and camera. Move the mouse or right stick vertically and press Home to recenter. The web version retains the classic renderer. Back up your v47 saves before upgrading.
 
 ## Play
 
