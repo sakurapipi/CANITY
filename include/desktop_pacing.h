@@ -1,7 +1,7 @@
 #ifndef CANITY_DESKTOP_PACING_H
 #define CANITY_DESKTOP_PACING_H
 
-#include <math.h>
+#include "common.h"
 
 /* Cap < 0: menu/inactive; 0: unlimited; > 0: optional foreground limit.
    Deadlines use QPC wall seconds. The idle path still wakes for window input. */
