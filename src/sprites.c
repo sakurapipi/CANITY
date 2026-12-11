@@ -307,7 +307,7 @@ static void BakeWrench(void) {
 }
 
 static void PrepareCreatureRims(void);
-static int creatureRelief = 3;
+static int creatureRelief = 4;
 int CreatureReliefMode(void){return creatureRelief;}
 int CreatureReliefEnabled(void){return creatureRelief!=0;}
 void SpritesInit(void) {
@@ -315,7 +315,8 @@ void SpritesInit(void) {
     const char *rollback=getenv("CANITY_CREATURE_RELIEF");
     creatureRelief=rollback && !strcmp(rollback,"0")?0:
                    rollback && !strcmp(rollback,"1")?1:
-                   rollback && !strcmp(rollback,"2")?2:3;
+                   rollback && !strcmp(rollback,"2")?2:
+                   rollback && !strcmp(rollback,"3")?3:4;
     for (int i = 0; i < SPR_COUNT; i++) {
         g_sprites[i].w = SPR_W;
         g_sprites[i].h = SPR_H;

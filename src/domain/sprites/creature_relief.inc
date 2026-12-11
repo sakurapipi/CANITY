@@ -158,7 +158,7 @@ static void PrepareCreatureRims(void) {
             r->lo=(short)lo;r->hi=(short)hi;
             r->colour=(unsigned)((((rr/4*3/5+14)<<16)|((gg/4*3/5+16)<<8)|(bb/4*3/5+18)));
         }
-        if(CreatureReliefMode()==3)BakeCreatureOrbit(id,i,sp);
+        if(CreatureReliefMode()>=3)BakeCreatureOrbit(id,i,sp);
         if(CreatureReliefMode()<2)continue;
         if(!reliefHulls[id])reliefHulls[id]=calloc((size_t)(SPR_H*SPR_CREATURE_SCALE),sizeof(ReliefHull));
         if(!reliefHulls[id])continue;
@@ -193,7 +193,7 @@ void DrawSpriteRelief(int id,int x,int y,int w,int h,float light,int zTest,float
     int li=(int)(light*(SPR_SHADES-1)+.5f);if(li<0)li=0;if(li>=SPR_SHADES)li=SPR_SHADES-1;
     const int volume=CreatureReliefMode()>=2;
     const int baseLight=(s->shade[li]>>16)&255, tw=s->w, th=s->h;
-    if(CreatureReliefMode()==3 && DrawCreatureOrbit(id,x,y,w,h,baseLight,zTest,depth,tint,mix,pose,yaw,front))return;
+    if(CreatureReliefMode()>=3 && DrawCreatureOrbit(id,x,y,w,h,baseLight,zTest,depth,tint,mix,pose,yaw,front))return;
     const float energy=fminf(1.f,fmaxf(0,pose->activity));
     const float signal=fminf(1.f,fmaxf(0,pose->signal));
     const int spider=id==SPR_PROP_SPIDER, rigid=id==SPR_MON_SPIDER || id==SPR_MON_WARDEN_CHASE;

@@ -69,7 +69,7 @@ int main(int argc,char**argv){
                 /* Fixed stock Hunter fixture: at this height the hand and
                  * thigh are both on each side of the chest. Do not allow a
                  * single winning run to erase the original separate tips. */
-                if(j==0 && CreatureReliefMode()==3){
+                if(j==0 && CreatureReliefMode()>=3){
                     int tips[2]={0,0};
                     for(int y=885;y<=895;y+=2)for(int x=1185;x<1380;x++){
                         if(x>=1235 && x<1335)continue;
@@ -93,8 +93,8 @@ int main(int argc,char**argv){
                 if(argc>1 && !Capture(argv[1],j,a,0))return 6;
             }
         }
-        if(CreatureReliefMode()==3 && (edge>front.area*.24f || front.hash==rear.hash))return 8;
-        if(CreatureReliefMode()==3 && j<2 && rear.teeth>front.teeth/7+15)return 9;
+        if(CreatureReliefMode()>=3 && (edge>front.area*.24f || front.hash==rear.hash))return 8;
+        if(CreatureReliefMode()>=3 && j<2 && rear.teeth>front.teeth/7+15)return 9;
         printf("TURN family %d max 5deg pixel delta %d (%d front), front/rear warm %d/%d\n",j,edge,front.area,front.teeth,rear.teeth);
     }
     /* Close turn and signal carry, still wall-hidden with the same z gate. */

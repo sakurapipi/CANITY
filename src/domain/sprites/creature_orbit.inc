@@ -7,7 +7,7 @@
 enum { ORBIT_TRACK=32, ORBIT_LOOKUP=512, ORBIT_PARTS=5 };
 typedef struct {
     short lo,hi;  /* inclusive stock atlas run, preserved across the turn */
-    float radius,bend; /* forward radius and centre in stock pixel units */
+    float radius,bend,xScale; /* model radii and forward centre, stock units */
     int rigid;
     unsigned paint[ORBIT_TRACK];
 } OrbitSection;
@@ -31,6 +31,103 @@ static float OrbitClamp(float v){return fminf(1.f,fmaxf(0,v));}
 static float OrbitSmooth(float v){v=OrbitClamp(v);return v*v*(3.f-2.f*v);}
 static float OrbitBump(float v,float centre,float size){
     return OrbitSmooth(1-fabsf(v-centre)/size);
+}
+
+/* Side cuts in the canonical 256-row rig coordinate system. Width and
+ * depth are FULL model diameters and forward is model-local +Z. These mark
+ * independent parts, not texture seams. Main/tall cuts follow the editable
+ * reference and coincide with the current atlas's shoulder/rib/hip landmarks. */
+typedef struct {short row; float width,depth,forward;} SculptCut;
+typedef struct {
+    float crown,rise,headDepth;
+    short shoulder,hip,hand,knee;
+    SculptCut cut[10];
+} SculptRig;
+static const SculptRig sculptRigs[8]={
+  {51,25,.94f,83,177,199,214,
+   {{80,45,16,3},{90,52,22,5},{104,54,31,10},{122,50,34,11},{138,42,28,8},
+    {154,32,21,3},{164,28,17,1},{171,26,16,-4},{177,30,22,-6},{184,28,18,-5}}},
+  {112,30,.94f,136,203,235,224,
+   {{132,56,21,8},{141,65,30,11},{150,70,40,14},{161,71,42,13},{171,61,37,11},
+    {181,55,33,6},{190,47,27,2},{197,43,24,-3},{204,47,30,-5},{212,44,25,-4}}},
+  {24,17,1.05f,95,158,183,205,
+   {{92,15,12,2},{103,20,16,5},{112,21,21,7},{118,21,22,8},{130,19,23,7},
+    {145,15,17,3},{149,14,15,-1},{151,13,13,-3},{157,16,18,-5},{164,14,15,-4}}},
+  {47,22,.96f,91,164,198,207,
+   {{87,24,13,2},{100,30,17,3},{111,34,22,6},{126,31,24,6},{138,28,19,4},
+    {151,20,16,1},{158,19,14,0},{163,21,15,-2},{169,22,18,-3},{175,20,15,-3}}},
+  {83,18,.99f,104,178,202,215,
+   {{100,35,18,2},{111,43,24,4},{123,46,28,7},{136,45,31,8},{148,41,28,6},
+    {159,36,24,3},{166,33,23,2},{173,32,20,-2},{178,35,24,-4},{186,33,20,-3}}},
+  {52,19,.95f,81,149,210,207,
+   {{78,23,14,3},{87,26,17,5},{100,29,23,7},{112,27,24,8},{125,24,22,6},
+    {137,21,18,2},{143,19,16,0},{149,21,14,-2},{157,23,16,-4},{165,24,16,-3}}},
+  {59,32,.92f,89,159,177,205,
+   {{86,48,19,4},{97,57,24,7},{108,63,34,9},{120,61,38,9},{132,59,34,7},
+    {144,53,29,3},{151,50,25,1},{157,47,24,-1},{165,51,27,-3},{174,53,26,-3}}},
+  {59,32,.92f,89,159,177,205,
+   {{86,48,19,4},{97,57,24,7},{108,63,34,9},{120,61,38,9},{132,59,34,7},
+    {144,53,29,3},{151,50,25,1},{157,47,24,-1},{165,51,27,-3},{174,53,26,-3}}},
+};
+
+/* Monotonic cubic interpolation avoids both staircase blends and oscillation
+ * at a narrow waist. The tangent at a local extremum is deliberately zero. */
+static float SculptSlope(float a,float b){
+    return a*b>0 ? (2*a*b)/(a+b):0;
+}
+static float SculptCurve(const SculptCut* cut,int n,float row,int field){
+    float v[10];
+    for(int i=0;i<n;i++)v[i]=field==0?cut[i].width:field==1?cut[i].depth:cut[i].forward;
+    if(row<=cut[0].row)return v[0];
+    if(row>=cut[n-1].row)return v[n-1];
+    int i=0;
+    while(i+1<n-1 && row>cut[i+1].row)i++;
+    float dx=cut[i+1].row-cut[i].row,x=(row-cut[i].row)/dx;
+    float sec=(v[i+1]-v[i])/dx;
+    float d0=i?SculptSlope((v[i]-v[i-1])/(cut[i].row-cut[i-1].row),sec):0;
+    float d1=i+2<n?SculptSlope(sec,(v[i+2]-v[i+1])/(cut[i+2].row-cut[i+1].row)):0;
+    return v[i]+(v[i+1]-v[i])*x*x*(3-2*x)+
+                 d0*dx*x*(1-x)*(1-x)-d1*dx*x*x*(1-x);
+}
+
+static void SculptStockSection(OrbitSection* q,int family,int j,float v,int w,float r){
+    q->xScale=1.f;
+    if(family>=8)return; /* non-human shells retain their own anatomy */
+    const SculptRig* rig=&sculptRigs[family];
+    const float y=v*256.f,k=w*(1.f/256);
+    float head=OrbitSmooth((rig->rise+3.f-fabsf(y-rig->crown))/(rig->rise*.34f));
+    if(j==RELIEF_CENTRE && head>0){
+        /* Round the real cranium at its authored height. The front atlas
+         * shape, crossed eye marks and jaw texture are not modified. */
+        q->radius=r*(.46f+(rig->headDepth-.46f)*head);
+        q->bend=k*(3.1f+1.8f*OrbitBump(y,rig->crown+8.f,12.f))*head;
+    }
+    const SculptCut* cut=rig->cut;
+    float body=OrbitSmooth((y-cut[0].row+3)*.18f)*OrbitSmooth((cut[9].row-y+5)*.17f);
+    if(j==RELIEF_CENTRE && body>0){
+        float width=SculptCurve(cut,10,y,0)*k*.5f;
+        float depth=SculptCurve(cut,10,y,1)*k*.5f;
+        float forward=SculptCurve(cut,10,y,2)*k;
+        /* Retain shoulder plates and protruding attachments when the stock
+         * row has them; use larger shaping changes below the rib anchor. */
+        float target=fminf(1.07f,fmaxf(.68f,width/r));
+        q->xScale=1.f+(target-1.f)*body;
+        q->radius+=(fminf(depth,r*1.19f)-q->radius)*body;
+        q->bend+=(forward-q->bend)*body;
+    }else if(j!=RELIEF_CENTRE){
+        const float lateral=fabsf((q->hi+q->lo)*.5f-w*.5f);
+        int arm=y>=rig->shoulder && y<=rig->hand && (j>RELIEF_RIGHT || lateral>w*.072f);
+        if(arm){
+            float elbow=rig->shoulder+(rig->hand-rig->shoulder)*.53f;
+            float turn=OrbitBump(y,elbow,rig->hand-rig->shoulder);
+            q->radius=r*.86f;
+            q->bend=k*(+2.7f-5.2f*turn);
+        }else if(y>=rig->hip && y<=249){
+            float knee=OrbitBump(y,rig->knee,43.f);
+            q->radius=fmaxf(.9f,r*(.87f+.18f*knee));
+            q->bend=k*(-5.1f+8.7f*knee);
+        }
+    }
 }
 
 static void BakeCreatureOrbit(int id,int family,const Sprite* s) {
@@ -106,8 +203,10 @@ static void BakeCreatureOrbit(int id,int family,const Sprite* s) {
             float maxDepth=s->w*(j==RELIEF_CENTRE?.029f+.063f*head+.065f*rib:.031f);
             if(family>=8)maxDepth=s->w*(j==RELIEF_CENTRE?.11f:.030f);
             q->radius=fmaxf(.9f,fminf(r*k,maxDepth));
+            q->xScale=1.f;
             float hip=OrbitBump(v,marks[family][2]+marks[family][3]*1.13f,.13f);
             if(family<8)q->bend=s->w*(.036f*head+.018f*rib-.021f*hip);
+            if(CreatureReliefMode()>=4)SculptStockSection(q,family,j,v,w,r);
             /* Stock Warden right lamp pole: body curvature must not bend
              * the held rigid object or separate its handle from the grip. */
             if((family==6 || family==7) && pigmentPart==RELIEF_RIGHT && v>.35f && v<.84f){
@@ -128,8 +227,8 @@ static unsigned OrbitColour(unsigned a,unsigned b,int q) {
 typedef struct {
     const OrbitSection* art;
     const unsigned *row0,*row1;
-    float centre,extent,inv,A,B,rootNear,rz,rx,fy;
-    int start,end,leg;
+    float centre,extent,inv,A,B,rootNear,rz,rx,paintRx,fy;
+    int start,end;
 } OrbitProjected;
 static int DrawCreatureOrbit(int id,int x,int y,int w,int h,int light,int zTest,float depth,
                              unsigned tint,float mix,const SpritePose* pose,float yaw,float front) {
@@ -170,10 +269,10 @@ static int DrawCreatureOrbit(int id,int x,int y,int w,int h,int light,int zTest,
             const OrbitSection* a=&baked[fy>.50f?next:row].part[j];
             if(!a->hi || a->hi<a->lo)continue;
             const OrbitSection* b=&baked[fy>.50f?row:next].part[j];
-            float lo=a->lo,hi=a->hi,rz=a->radius,bend=a->bend;
+            float lo=a->lo,hi=a->hi,rz=a->radius,bend=a->bend,xScale=a->xScale;
             if(b->hi && b->hi>=b->lo && abs(a->lo-b->lo)+abs(a->hi-b->hi)<s->w/10){
                 float t=fy>.5f?1-fy:fy;
-                lo+=(b->lo-lo)*t;hi+=(b->hi-hi)*t;rz+=(b->radius-rz)*t;bend+=(b->bend-bend)*t;
+                lo+=(b->lo-lo)*t;hi+=(b->hi-hi)*t;rz+=(b->radius-rz)*t;bend+=(b->bend-bend)*t;xScale+=(b->xScale-xScale)*t;
             }
             float mid=(hi+lo)*.5f+.5f-.5f*s->w;
             float r=(hi-lo+1)*.5f;
@@ -185,14 +284,14 @@ static int DrawCreatureOrbit(int id,int x,int y,int w,int h,int light,int zTest,
             if(a->rigid)stride=0;
             float advance=(stride*.078f+foreRest)*s->w+bend;
             float midX=centre+sx*(mid*front+advance*yaw);
-            float U=front*r,V=yaw*rz,ext=sqrtf(U*U+V*V), sw=sx*ext;
+            float U=front*r*xScale,V=yaw*rz,ext=sqrtf(U*U+V*V), sw=sx*ext;
             if(sw<.26f)continue;
             int l=(int)floorf(midX-sw),u=(int)ceilf(midX+sw);
             if(l<0)l=0;
             if(u>renderW)u=renderW;
             if(u<=l)continue;
             part[used++]=(OrbitProjected){a,s->px+(size_t)row*s->w,s->px+(size_t)next*s->w,
-                      midX,sw,1.f/sw,U/ext,V/ext,advance*front-mid*yaw,rz,r,fy,l,u,leg};
+                      midX,sw,1.f/sw,U/ext,V/ext,advance*front-mid*yaw,rz,r*xScale,r,fy,l,u};
             if(l<start)start=l;
             if(u>end)end=u;
         }
@@ -232,7 +331,7 @@ static int DrawCreatureOrbit(int id,int x,int y,int w,int h,int light,int zTest,
             }
             if(f>.002f){
                 const OrbitSection* a=chosen->art;
-                float sampleX=(a->lo+a->hi)*.5f+chosen->rx*lat;
+                float sampleX=(a->lo+a->hi)*.5f+chosen->paintRx*lat;
                 int u=(int)floorf(sampleX),v=u+1;float fx=sampleX-u;
                 if(u<0)u=0;
                 if(v<0)v=0;
