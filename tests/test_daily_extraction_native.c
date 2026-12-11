@@ -202,6 +202,23 @@ static void check_beacon_shop_discount(void){
     CHECK(beacons>0);
 }
 
+static void check_classic_result_click(void){
+    ResetRunModeFlags();
+    currentState=STATE_PLAYING;runInProgress=1;
+    currentLevel=3;bankGold=100;carryAtRunStart=0;carryGold=500;
+    RunExitChoiceOpen();exitChoiceT=.26f;RunExitChoiceKey('2');
+    CHECK(exitChoiceConfirm);
+    exitChoiceT=.60f;RunExitChoiceKey('2');
+    CHECK(currentState==STATE_GAMEOVER && !BankSettlementPending());
+    const int balance=WalletBank();
+    CanityMouseClick(10,40);
+    CHECK(currentState==STATE_GAMEOVER && WalletBank()==balance);
+    MenuGeo menu=GetMenuGeo();
+    RECT button=RowRect(menu,0);
+    CanityMouseClick((button.left+button.right)/2,(button.top+button.bottom)/2);
+    CHECK(currentState==STATE_MAIN_MENU && WalletBank()==balance);
+}
+
 int main(void){
     if(!getenv("CANITY_DATA_DIR"))return 2;
     srand(1234);InitPixels();InitAchievements();
@@ -215,6 +232,7 @@ int main(void){
     check_training_recovery();
     check_bank_consent_and_bar_gain();
     check_beacon_shop_discount();
+    check_classic_result_click();
     g_lang=LANG_EN;
     CHECK(strstr(SkillDisplayDescription(SK_DECOY),"Not available in Daily or B-17."));
     CHECK(strstr(SkillDisplayDescription(SK_METAB),"passive loss is 2.5x."));
