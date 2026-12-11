@@ -974,6 +974,7 @@ void SkillRegister(void) {
 }
 
 int SkillResetAll(void) {
+    SkillRegister();  /* Keep the shared skill catalog populated. */
     int refund = 0;
     for (int i = 0; i < SKILL_COUNT; i++) {
         if (!SkillIsPlayerFacing(i) || i == SK_ORIGIN) continue;

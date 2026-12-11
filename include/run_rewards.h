@@ -9,7 +9,6 @@ extern int skillPickSel, pickMode, skillPickRound, skillPickTotal;
 void RewardScheduleForLevel(int level);
 void RewardResetPending(void);
 int RewardTriggerUltimate(void);
-float HeldInteractionSeconds(int kind);
 extern int exitChoiceConfirm,exitChoiceSelection,exitPointerVisible;
 void RunExitChoicePointer(void);
 void RunExitChoiceOpen(void);

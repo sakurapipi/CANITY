@@ -28,8 +28,8 @@ static void CheckNoise(NoiseKind kind,float radius,float expected,int expectedKi
     levelEvent=EV_SILENCE;
     SoundEventResetStats();
     MakeActionNoise(posX,posY,radius,kind);
-    CHECK(normal>0 && fabsf(SoundEventLastStrength()/normal-expected*1.08f)<.001f,
-          "diegetic sound modifier and hearing gain apply exactly once");
+    CHECK(normal>0 && fabsf(SoundEventLastStrength()/normal-expected)<.001f,
+          "SILENCE applies its stated sound modifier exactly once without hidden hearing gain");
     CHECK(SoundEventLastKind()==expectedKind,"radius does not determine sound category");
 }
 

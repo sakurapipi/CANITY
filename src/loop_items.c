@@ -30,6 +30,20 @@ void SpawnSmoke(float x, float y) {
     smokes[slot].active=1;
 }
 
+int MonsterInGlue(float x, float y) {
+    /* v3.3：**判定加上体积半径** ——
+       原来只判中心点，怪贴边擦过、身体已经压到胶水上却不算，
+       玩家感觉就是「有时候不生效」。
+       现在按 GLUE_RADIUS + GLUE_BODY_PAD 判定：身体边缘一碰到就减速。 */
+    const float r = GLUE_RADIUS + GLUE_BODY_PAD;
+    for (int i = 0; i < MAX_GLUE; i++) {
+        if (!glues[i].active) continue;
+        float dx = x - glues[i].x, dy = y - glues[i].y;
+        if (dx * dx + dy * dy < r * r && HasLOS(x,y,glues[i].x,glues[i].y)) return 1;
+    }
+    return 0;
+}
+
 void SpawnGlue(float x, float y) {
     int best = -1;
     float bestLife = 1e9f;

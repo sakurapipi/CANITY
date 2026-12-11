@@ -25,7 +25,6 @@
 #include "hatch.h"
 #include "item_effects.h"
 #include "echo_marks.h"
-#include <stddef.h>
 #include "throwing.h"
 #include "map_rooms.h"
 #include "neutral.h"

@@ -57,4 +57,3 @@ int main(void) {
     printf("B-17 native controller: %d/%d checks\n",checks-failures,checks);
     return failures?1:0;
 }
-
