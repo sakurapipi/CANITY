@@ -32,14 +32,14 @@ E38,BASELINE_SOURCE,UNDER THE WARDEN flag uses WardenWatching rather than generi
 E40,BASELINE_SOURCE,LoopClearPurchaseConfirmations invalidates a pending refund when leaving or changing surfaces/selection.
 E41,BASELINE_SOURCE,"SkillResetAll snapshots ranks/keystone and rolls back bank and state on failed write. Native progress smoke checks cover normal reset, not the original lock."
 E42,BASELINE_SOURCE,"Run-upgrade purchase, Bench purchase and Bench refund take wallet/state snapshots and revert failed writes; no-success message for failure/empty state."
-E45,UNVERIFIED,Original training-station zero-charge observation not replayed; PlayerTickVitals contains hide recovery but that alone does not establish the native training path actually reaches it.
+E45,BASELINE_REGRESSION,Original training recovery cabinet exercised via normal in-game interaction on the 9dbc438 native objects. 361 frames at 120 Hz with the flashlight on: battery 55.000 to 61.017 in original cabinet; 3/3 checks.
 E46,BASELINE_SOURCE,HushTick consumes recovery only when stamina is below capacity.
 E47,REPAIRED_NATIVE,Actual permanent skill description now makes the existing Daily and B-17 exclusion explicit in both languages; no balance change. Checked the real UI description provider.
 E49,BASELINE_SOURCE,WalletPreviewSettle uses integer percentages and positive half-up rounding.
 E50,BASELINE_SOURCE,Settlement marker and payout staged to one primary commit with pending/retry UI. Exact injected split-write failure not repeated.
 E51,BASELINE_SOURCE,Preview and settlement cap available bank headroom; documented quote excludes unrelated subsequent achievements.
 E52,BASELINE_SOURCE,HUD divides crank timer by the same skill/bench-adjusted duration as the completion path.
-E53,BASELINE_SOURCE,LoopCancelTransientInput clears crank timer and charging context when leaving input. Exact hot-vs-cold setup not rereplayed.
+E53,BASELINE_SOURCE,LoopCancelTransientInput clears crank timer and charging context when leaving input. Exact hot-vs-cold setup not replayed.
 E55,REPAIRED_NATIVE,"Real extraction-confirmation drawing receives a separate expiry warning after date roll, while estimate/cancel remain available; red/green draw-call probe."
 E56,BASELINE_SOURCE,"UpdatePlayableTimers stops when sanity is already depleted, before incrementing runTime or granting achievements."
 E57,REPAIRED_COMPILE_ONLY,"Character dossier now says selected by default, Daily uses Survivor; mode behavior unchanged. Compiled actual UI C99; fresh visual capture not taken."

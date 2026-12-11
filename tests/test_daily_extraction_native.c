@@ -142,6 +142,23 @@ static void check_silent_land_wall(void){
     memset(keys,0,sizeof keys);
 }
 
+static void check_training_recovery(void){
+    LoopQueueStart(START_TRAINING,0);StartGame();
+    if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
+    CHECK(trainingMode && !guideMode && hideSpotCount>=2);
+    posX=hideSpots[1].x-.65f;posY=hideSpots[1].y;
+    dirX=1;dirY=0;hiddenIn=-1;flashTime=0;
+    flashlightOn=1;battery=55;
+    g_bindings[ACT_INTERACT]='E';
+    LoopClearInputEdges();keyPressed['E']=1;
+    Update(1.f/120);
+    CHECK(hiddenIn==1);
+    keyPressed['E']=0;
+    float before=battery;
+    for(int i=0;i<361;i++)Update(1.f/120);
+    CHECK(hiddenIn==1 && battery>before+5.9f);
+    printf("Training recovery: %.3f -> %.3f\n",(double)before,(double)battery);
+}
 int main(void){
     if(!getenv("CANITY_DATA_DIR"))return 2;
     srand(1234);InitPixels();InitAchievements();
@@ -152,6 +169,7 @@ int main(void){
     check_replay_tip();
     check_daily_gold_scope();
     check_silent_land_wall();
+    check_training_recovery();
     g_lang=LANG_EN;
     CHECK(strstr(SkillDisplayDescription(SK_DECOY),"Not available in Daily or B-17."));
     CHECK(strstr(SkillDisplayDescription(SK_METAB),"passive loss is 2.5x."));
