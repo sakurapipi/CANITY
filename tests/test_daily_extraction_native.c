@@ -70,6 +70,8 @@ static void check_extract(int damaged){
 }
 
 static void check_expired(void){
+    /* The receipt below intentionally asserts English labels after a cold reload. */
+    LangSetPreference(LANG_EN);
     fixture(DQ_ESCAPE,1);
     RunExitChoiceOpen();exitChoiceT=.26f;RunExitChoiceKey('2');
     CHECK(exitChoiceConfirm && DailyCanProgress());
