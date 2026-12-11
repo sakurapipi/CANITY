@@ -740,8 +740,8 @@ static void DrawHudCoverAndThreat(void) {
            「按空格开始小游戏 (冷却 Ns)」「T - 打开商店」画在 winH-134，
            正好落在藏身遮罩的黑色区域里 —— 玩家完全看不见，属于无意义提示，删除。
            （藏身状态下按空格仍可开小游戏；安全屋界面里也有入口。） */
-        if (hideSpotNear >= 0 && currentState == STATE_PLAYING &&
-                   (hoverKind == 0 || hoverKind == 3 || hoverKind == 4)) {
+        if (hideSpotNear >= 0 && hideSpotNear < HIDESPOT_MAX && currentState == STATE_PLAYING &&
+            (hoverKind == 0 || (!hideSpots[hideSpotNear].broken && (hoverKind == 3 || hoverKind == 4)))) {
             /* ===== v2.4.21 **坏掉的藏身点要报修复金额** =====
                用户反馈：柜子坏了之后只提示 "NOT ENOUGH GOLD"，
                根本不知道要多少钱 —— 等于让玩家盲赌。
@@ -752,7 +752,7 @@ static void DrawHudCoverAndThreat(void) {
 
 
 
-            if (hideSpotNear < HIDESPOT_MAX && hideSpots[hideSpotNear].broken) {
+            if (hideSpots[hideSpotNear].broken) {
                    /* 它是 int，见 game.c */
                 float cost = HIDESPOT_REPAIR_BASE;
                 for (int rc = 0; rc < hideRepairCount; rc++) cost *= HIDESPOT_REPAIR_STEP;

@@ -6,6 +6,7 @@
 #include "../test_common.h"
 #include "decoy_runtime.h"
 #include "core_rng.h"
+#include "hints.h"
 #include "monster_rules.h"
 #include "room_theme.h"
 #include "room_template.h"
@@ -16,6 +17,7 @@
 #include "player_api.h"
 #include "present_api.h"
 #include "protocol.h"
+#include "run_rewards.h"
 
 static void test_global_balance_invariants(void) {
     extern int BatteryMax(void);
@@ -1280,7 +1282,7 @@ static void test_endless_crate_modifiers_survive_room_generation(void) {
 
 /* Paired ordinary chests differ only in the room bonus. Drive the actual hold
  * interaction; the wallet delta must include the covenant multiplier here too. */
-static int covenant_search_gold(int inRoom,int paid) {
+static void prepare_ordinary_search_fixture(void) {
     StartFreshTestRun();
     RoomPropReset();HatchReset();CellMetaReset();EventClearFloor();
     memset(worldMap,0,sizeof worldMap);
@@ -1293,10 +1295,16 @@ static int covenant_search_gold(int inRoom,int paid) {
     hiddenIn=-1;hideSpotCount=0;hideBlockTimer=0;flashTime=0;
     exitChoiceOpen=0;breaker.active=0;breakerOpen=0;
     modShardMul=1;
+    containerCount=0;
+    RoomThemeBind();
+}
+
+static int covenant_search_gold(int inRoom,int paid) {
+    prepare_ordinary_search_fixture();
     containerCount=1;
     containers[0]=(Container){.active=1,.content=1,.x=11.3f,.y=10.5f};
     if(inRoom)cellMeta[10][11].roomId=1;
-    RoomThemeBind();RoomThemeSetMadness(paid);
+    RoomThemeSetMadness(paid);
     const int prior=WalletRun(),interact=g_bindings[ACT_INTERACT];
     CanityKeyDown(interact,0);
     for(int i=0;i<300&&!containers[0].searched;i++)Update(.008f);
@@ -1314,6 +1322,45 @@ static void test_covenant_includes_ordinary_room_gold(void) {
     CHECK(paidRoom-paidCorridor==94,"paid covenant boosts the room supplement by 25 percent, rounded");
     CHECK(paidCorridor>corridor,"paid covenant still boosts ordinary search money outside rooms");
     RoomThemeSetMadness(0);
+    StartFreshTestRun();
+}
+
+static void test_full_supply_search_does_not_replay_old_pickup(void) {
+    prepare_ordinary_search_fixture();
+    containerCount=1;
+    containers[0]=(Container){.active=1,.content=4,.x=11.3f,.y=10.5f};
+    const int cap=BottleCap(),interact=g_bindings[ACT_INTERACT];
+    flares=bottles=smokeBombs=echoBolts=gluePots=decoys=cap;
+    CanityKeyDown(interact,0);
+    const float complete=HeldInteractionSeconds(1);
+    for(int i=0;i<240 && holdTimer<complete-.04f&&!containers[0].searched;i++)Update(.008f);
+    CHECK(!containers[0].searched && holdTimer>0,"ordinary search is about to complete");
+    HintOnce(HINT_GOLD); /* Match a player who already picked up supplies. */
+    pickupMsg="+BOTTLE";pickupMsgTimer=1.9f;
+    for(int i=0;i<12&&!containers[0].searched;i++)Update(.008f);
+    CanityKeyUp(interact);
+    CHECK(containers[0].searched && bottles==cap,"full supply crate adds no bottle at capacity");
+    CHECK(!pickupMsg || strcmp(pickupMsg,"+BOTTLE")!=0,
+          "a new full-capacity search cannot refresh an unrelated previous pickup");
+    StartFreshTestRun();
+}
+
+static void test_broken_cover_cannot_override_furniture(void) {
+    prepare_ordinary_search_fixture();
+    hideSpotCount=1;
+    hideSpots[0]=(HideSpot){.active=1,.broken=1,.x=11.1f,.y=10.5f};
+    CHECK(RoomPropAdd(11.3f,10.5f,ROOMPROP_SHELF),"competing ordinary furniture exists");
+    roomProps[0].searchLeft=1;
+    carryGold=600;
+    const int interact=g_bindings[ACT_INTERACT];
+    CanityKeyDown(interact,0);Update(.008f);CanityKeyUp(interact);
+    CHECK(hoverKind==3 && hideSpotNear==0,"test selects furniture while a broken locker is in range");
+    CHECK(hiddenIn<0 && hideSpots[0].broken && WalletRun()==600,
+          "ordinary furniture neither enters the broken locker nor spends gold to repair it");
+    RoomPropReset();Update(.008f);
+    CanityKeyDown(interact,0);Update(.008f);CanityKeyUp(interact);
+    CHECK(hiddenIn<0 && !hideSpots[0].broken && WalletRun()==200,
+          "the same input can still repair the locker at its normal price when unobstructed");
     StartFreshTestRun();
 }
 
@@ -1489,6 +1536,8 @@ void TestSuite_world(void) {
     test_room_cost_and_single_commit();
     test_endless_crate_modifiers_survive_room_generation();
     test_covenant_includes_ordinary_room_gold();
+    test_full_supply_search_does_not_replay_old_pickup();
+    test_broken_cover_cannot_override_furniture();
     test_vault_pool_is_bounded_and_persistent();
     TestCandidateDaily();
 }

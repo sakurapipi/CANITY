@@ -480,7 +480,8 @@ static int UpdateCoverInput(void) {
                 }
                 uiDirty = 1;
             }
-        } else if (hideSpotNear >= 0 && (hoverKind == 0 || hoverKind == 3 || hoverKind == 4) && hideBlockTimer <= 0.0f &&
+        } else if (hideSpotNear >= 0 && !hideSpots[hideSpotNear].broken &&
+                   (hoverKind == 0 || hoverKind == 3 || hoverKind == 4) && hideBlockTimer <= 0.0f &&
                    !(hoverKind==3 && hoverIndex>=0 && hoverIndex<roomPropCount && RoomPropIsControl(roomProps[hoverIndex].kind)) &&
                    !(hoverKind==4 && RoomThemeIsCurrent(hoverIndex))) {
             /* v3.0 修复：**附近有可交互的箱子时，藏身点不抢 E** ——
@@ -1001,6 +1002,8 @@ static void CompleteHeldContainer(void) {
                     if(supply){size_t used=strlen(vaultMessage);snprintf(vaultMessage+used,sizeof(vaultMessage)-used,"%s",Tr(" / +SUPPLIES"," / 获得物资"));}
                     RoomThemeNotify(vaultMessage);uiDirty=1;return;
                 }
+                /* A new search must not renew the previous pickup receipt. */
+                pickupMsg=NULL;pickupMsgTimer=0;
                 if(!trainingMode && !protocolRun.story && CellMetaAt((int)c->x,(int)c->y)->roomId) {
                     int roomGold=(int)((45+fminf(70,currentLevel*5))*EndlessDepthBonus(currentLevel));
                     int reward=(int)(roomGold*RoomThemeLootMul()+.5f);
@@ -1154,6 +1157,8 @@ static void CompleteHeldContainer(void) {
                     "已封签 %d + %d：仅撤离时兑现"),signedAmount,bonus);
             pickupMsg=receipt;
         }
+        if(!pickupMsg && c->content>=4 && c->content<=9)
+            pickupMsg=Tr("NO ROOM FOR THIS SUPPLY","该补给已无法携带");
         if (pickupMsg) pickupMsgTimer = 2.0f;
 }
 
