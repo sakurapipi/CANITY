@@ -240,15 +240,15 @@ else:
 prod_obj=dict(zip((s.relative_to(root).as_posix() for s in sources),objects)) if objects_ok else {}
 flags=['-Iinclude','-std=c99','-Wall','-Wextra','-Werror']
 
-# Four material-wear stages must preserve silhouettes and cues, and read in gray.
+# Shared creature artwork must retain the official v2.5.0 bakes.
 shapes=cache/'test_evolution_shape_native.exe'
 if objects_ok and run([GCC,'tools/checks/evolution_shape_probe.c',*objects,*flags,*libs,'-o',shapes],
-                      label='compile native four-tier creature material wear'):
+                      label='compile native official v2.5.0 creature bakes'):
     with tempfile.TemporaryDirectory(prefix='native-evo-shapes-',dir=cache) as parent:
         directory,env=plan20_env(Path(parent),'off')
-        run([shapes],env,label='native four-tier creature material wear',cwd=directory,timeout=45,
-            required_output=(b'36 live/portrait pairs match;',),
-            evidence_type='production sprite bake; gray contrast and stable silhouettes/cues; locked discovery tested separately')
+        run([shapes],env,label='native official v2.5.0 creature bakes',cwd=directory,timeout=45,
+            required_output=(b'148 v2.5.0 creature bakes and portraits match;',),
+            evidence_type='production sprite bake; official per-slot identities across four tiers; locked discovery tested separately')
 
 
 motion=cache/'test_creature_motion_native.exe'
