@@ -23,13 +23,12 @@ typedef struct {
 static size_t pcmCacheBytes;
 static uint64_t pcmCacheOrder;
 static PcmTrack pcmTracks[MUSIC_SCENE_COUNT];
-static volatile LONG requestedScene=-1, requestedGain=0, requestedMood=1000;
+static volatile LONG requestedScene=-1, requestedGain=0;
 static volatile LONG requestedSeek=-1;
 static int playingScene=-1;
-static double cursor=0.0, heartbeat=0.0, detunePhase=0.0;
+static int cursor=0;
 static int seekPending=-1;static float seekFade=1;
-static float busGain=0.0f, filterL=0.0f, filterR=0.0f, moodSmooth=1.0f;
-static uint32_t noiseState=179531u;
+static float busGain=0.0f;
 static unsigned pcmU16(const unsigned char* p) { return p[0]|((unsigned)p[1]<<8); }
 static unsigned pcmU32(const unsigned char* p) { return pcmU16(p)|(pcmU16(p+2)<<16); }
 
@@ -145,20 +144,18 @@ int MusicPcmSelect(int scene) {
     ReleaseSRWLockShared(&pcmCacheLock);return available;
 }
 void MusicPcmGain(float gain) {if(!(gain>=0))gain=0;if(gain>1)gain=1;InterlockedExchange(&requestedGain,(LONG)(gain*1000));}
-void MusicPcmMood(float ratio) {if(!(ratio>=0))ratio=0;if(ratio>1)ratio=1;InterlockedExchange(&requestedMood,(LONG)(ratio*1000));}
 void MusicPcmSeek(int sample44100) {if(sample44100>=0)InterlockedExchange(&requestedSeek,sample44100/2);}
 void MusicPcmMix(float* left,float* right,int count) {
     if(!TryAcquireSRWLockExclusive(&pcmCacheLock))return;
     int target=(int)InterlockedCompareExchange(&requestedScene,0,0);
     int seek=(int)InterlockedExchange(&requestedSeek,-1);
     float gain=(float)InterlockedCompareExchange(&requestedGain,0,0)*.001f;
-    float mood=(float)InterlockedCompareExchange(&requestedMood,0,0)*.001f;
     if(seek>=0)seekPending=seek;
     for(int i=0;i<count;i++) {
         float desired=playingScene==target?gain:0.0f;
         busGain+=(desired-busGain)*.002f;
         if(playingScene!=target && busGain<.0001f) {
-            playingScene=target;cursor=0;filterL=filterR=0;busGain=0;
+            playingScene=target;cursor=0;busGain=0;
             if(seekPending>=0 && playingScene>=0 && pcmTracks[playingScene].frames>0){
                 cursor=seekPending%pcmTracks[playingScene].frames;seekPending=-1;seekFade=0;
             }
@@ -171,16 +168,12 @@ void MusicPcmMix(float* left,float* right,int count) {
         }else if(seekFade<1){seekFade+=1.0f/128;if(seekFade>1)seekFade=1;}
         PcmTrack* p=&pcmTracks[playingScene];
         if(!p->samples || p->frames<2)continue;
-        moodSmooth+=(mood-moodSmooth)*.00008f;
-        float stress=moodSmooth>.8f?0:(.8f-moodSmooth)/.8f;
-        int a=(int)cursor,b=(a+1)%p->frames;float fraction=(float)(cursor-a);
-        float l=(p->samples[a*2]*(1-fraction)+p->samples[b*2]*fraction)/32768.0f;
-        float r=(p->samples[a*2+1]*(1-fraction)+p->samples[b*2+1]*fraction)/32768.0f;
-        left[i]+=l*busGain*seekFade;right[i]+=r*busGain*seekFade;
-        detunePhase+=6.2831853*.37/MUSIC_PROC_RATE;
-        if(detunePhase>6.2831853)detunePhase-=6.2831853;
-        cursor+=1.0+stress*.0012*sin(detunePhase);
-        while(cursor>=p->frames)cursor-=p->frames;
+        /* Adaptive motifs live on their own bus; keep the backing sample
+           clock exact for score continuity and rhythm calibration. */
+        float mixedGain=busGain*seekFade/32768.0f;
+        left[i]+=p->samples[cursor*2]*mixedGain;
+        right[i]+=p->samples[cursor*2+1]*mixedGain;
+        if(++cursor>=p->frames)cursor=0;
     }
     ReleaseSRWLockExclusive(&pcmCacheLock);
 }
@@ -189,27 +182,6 @@ int MusicPcmAvailable(int scene){
     ReleaseSRWLockShared(&pcmCacheLock);return yes;
 }
 
-void MusicBusProcess(float* left,float* right,int count) {
-    float mood=(float)InterlockedCompareExchange(&requestedMood,0,0)*.001f;
-    float gain=(float)InterlockedCompareExchange(&requestedGain,0,0)*.001f;
-    static float smooth=1,lpL=0,lpR=0;static double phase=0;
-    for(int i=0;i<count;i++){
-        smooth+=(mood-smooth)*.00008f;
-        float stress=smooth>.8f?0:(.8f-smooth)/.8f;
-        float crisis=fmaxf(0,(.5f-smooth)/.5f);
-        float coefficient=1-expf(-6.2831853f*(14000-13100*stress)/MUSIC_PROC_RATE);
-        lpL+=(left[i]-lpL)*coefficient;lpR+=(right[i]-lpR)*coefficient;
-        noiseState=noiseState*1664525u+1013904223u;
-        heartbeat+=(.8+stress*1.1)/MUSIC_PROC_RATE;if(heartbeat>=1)heartbeat-=1;
-        phase+=1.0/MUSIC_PROC_RATE;if(phase>120)phase-=120;
-        float noise=((float)(noiseState>>8)/8388608.0f-1)*stress*.018f;
-        float thump=stress*.075f*expf(-(float)heartbeat*25)*sinf((float)heartbeat*270);
-        float drone=(float)(sin(phase*6.2831853*55)+.55*sin(phase*6.2831853*58)+.35*sin(phase*6.2831853*83))*crisis*.042f;
-        float tremor=1-stress*.22f*(.5f+.5f*sinf((float)phase*4.1f));
-        left[i]=lpL*tremor+(noise+thump+drone)*gain;
-        right[i]=lpR*tremor+(-noise*.65f+thump+drone*.82f)*gain;
-    }
-}
 void MusicPcmShutdown(void) {
     InterlockedExchange(&requestedScene,-1);MusicPcmGain(0);
     /* Immutable score buffers live until process exit. ShutdownAudio has a
