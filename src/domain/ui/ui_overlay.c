@@ -339,7 +339,8 @@ static int DrawRescueCard(void){
 void DrawPickupToast(void) {
     /* 锁盘打开时不画任何拾取/藏身 toast；它原来画在锁盘之后，
        会和锁盘底部说明文字直接叠在一起。 */
-    if (lockActive) return;
+    /* The rhythm panel owns the same center area while a chart is active. */
+    if (lockActive || calibActive) return;
     if (DrawRescueCard()) return;
     const char *radio=ProtocolRadioLine();
     if (radio && currentState==STATE_PLAYING && !calibActive && !isMapOpen && !TacticalPanelOpen()) {

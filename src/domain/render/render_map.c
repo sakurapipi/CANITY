@@ -95,6 +95,7 @@ static void DrawMapLegend(void) {
 
 void RenderMap(void) {
     int cellSize, mapW, mapH, mapStartX, mapStartY;
+    if(!pixels || renderW<=0 || renderH<=0 || winW<=0 || winH<=0)return;
     if (mapFullScreen) {
         int legendWidth=LegendWidth()*renderW/(winW>0?winW:1);
         int available=renderW-legendWidth-16;
@@ -105,66 +106,28 @@ void RenderMap(void) {
         mapStartX = (renderW - legendWidth - mapW) / 2;
         mapStartY = (renderH - mapH) / 2;
     } else {
-        cellSize = MAP_CORNER_CELL;
-        /* ==================================================================
-         * 2026-11-06：**地图变大不该让 HUD 变大**
-         * ------------------------------------------------------------------
-         * 24x24 时是 24*8 = 192px；36x36 变成 288px ——
-         * 多出来的高度直接压到了右侧的状态提示（用户截图）。
-         *
-         * HUD 的占地面积应该是**固定**的：把格子缩到 190px 以内，
-         * 地图越大格子越小，但面板尺寸不变。
-         * ================================================================ */
-        {
-            int target = UIS(190);
-            int maxCell = target / MAP_WIDTH;
-            if (maxCell < 3) maxCell = 3;
-            if (cellSize > maxCell) cellSize = maxCell;
-        }
-        mapW = MAP_WIDTH * cellSize;
-        /* v3.0 **BUG 修复**：mapH 原来在 else 分支里**没有初始化**，
-           而下面 `while (mapH > room ...)` 直接读它 ——
-           读到栈上的垃圾值。垃圾值小的时候循环不跑，
-           mapH 保持垃圾，于是 mapStartY 和地图高度全错。
-           （gcc -Wmaybe-uninitialized 早就报了这条。） */
-        mapH = MAP_HEIGHT * cellSize;
-        /* v3.0：**小地图必须同时避开道具栏和 LIGHT/RUN** ——
-           历史上踩了两次：
-             ① 贴右下角       → 压住 LIGHT/RUN 两条
-             ② 只抬不管上界   → 顶到右上角的道具栏（1 FLARE / 2 BOTTLE）
-           这次算清楚可用区间；塞不下就**缩小格子**，绝不叠 HUD。 */
-        {
-            int itemsBot = UIS(115)*renderH/winH;             /* 顶部留白：给 LEVEL/SANITY 那一列让位 */
-            /* 可用高度 = 顶部留白 到 底部 UI 带的上沿 */
-            const int uiBandTop = renderH - UIS(152)*renderH/winH;
-            int room = uiBandTop - itemsBot;
-            if (room < UIS(60)) room = UIS(60);
+        /* This is the corner map in a fullscreen window, not the separate
+         * fullscreen map screen. Keep the same world cells/markers and anchor. */
+        cellSize=UIS(190)/MAP_WIDTH;
+        if(cellSize<3)cellSize=3;
+        if(cellSize>MAP_CORNER_CELL)cellSize=MAP_CORNER_CELL;
+        if(isFullscreen)cellSize=(cellSize*3+1)/2;
 
-            /* 塞不下就缩格子（3px 是下限，再小就看不清了） */
-            while (mapH > room && cellSize > 3) {
-                cellSize--;
-                mapW = MAP_WIDTH * cellSize;
-                mapH = MAP_HEIGHT * cellSize;
-            }
-            /* v6 **小地图位置：右侧、底边贴着 LIGHT/RUN 条上沿** ——
-               真实布局调查（800x600）：
-                 · 道具栏三行   y 409..501（右下角！不是右上角）
-                 · LIGHT/RUN 条 y 443 起
-                 · WANDERING     y 207（已上移让开）
-               所以地图必须整体待在 y=443 以上，否则会压住道具栏。
-               我上一轮把它推到右下角，正好撞进道具栏（用户截图）。 */
-            /* v6 **底部 UI 带 = 从 renderH-UIS(152) 往下**：
-                 · 道具栏三行（右侧）  y 409..501
-                 · LIGHT/RUN 条（左侧） y 443 起
-               地图底边必须停在 401 以上，否则压住道具栏（用户截图）。 */
-            /* uiBandTop and itemsBot are framebuffer coordinates. */        /* 401 */
-            mapStartX = renderW - mapW - UIS(14);
-            mapStartY = uiBandTop - mapH;
-            if (mapStartY < itemsBot) mapStartY = itemsBot;   /* 上界：别顶到画面顶部 */
-            if (mapStartY + mapH + 2 > renderH) mapStartY = renderH - mapH - 2;
-            if (mapStartX < 0) mapStartX = 0;
-            if (mapStartY < 0) mapStartY = 0;
-        }
+        const int captionScale=isFullscreen && renderH>=900?2:1;
+        const int margin=(UIS(14)*renderW+winW-1)/winW;
+        const int itemsBottom=(UIS(115)*renderH+winH-1)/winH;
+        const int uiBandTop=renderH-UIS(152)*renderH/winH;
+        const int vertical=uiBandTop-itemsBottom-FONT_H*captionScale-8;
+        const int horizontal=renderW/3;
+        const int maxCellH=vertical/MAP_HEIGHT,maxCellW=horizontal/MAP_WIDTH;
+        if(cellSize>maxCellH)cellSize=maxCellH;
+        if(cellSize>maxCellW)cellSize=maxCellW;
+        if(cellSize<2)return; /* Preserve HUD on an unusually tiny target. */
+
+        mapW=MAP_WIDTH*cellSize;mapH=MAP_HEIGHT*cellSize;
+        mapStartX=renderW-mapW-margin;
+        mapStartY=uiBandTop-mapH;
+
     }
 
     if (mapFullScreen) {
@@ -223,6 +186,21 @@ void RenderMap(void) {
            另外全屏地图现在**不耗电**（游戏也暂停），所以标 FREE 而不是数字。 */
 
         char label[80];
+        if(!mapFullScreen) {
+            int scale=isFullscreen && renderH>=900?2:1;
+            MapStatusText(label,sizeof label,0);
+            if((TextSmallLiteralWidth(label)-2)*scale>mapW)
+                MapStatusTextMode(label,sizeof label,0,1);
+            if((TextSmallLiteralWidth(label)-2)*scale>mapW)scale=1;
+            UiTrimSmallText(label,mapW+2);
+            const int tx=mapStartX,ty=mapStartY-FONT_H*scale-4;
+            const int tw=(TextSmallLiteralWidth(label)-2)*scale;
+            for(int y=ty-2;y<ty+FONT_H*scale+2;y++)
+                for(int x=tx-2;x<tx+tw+2;x++)PutPixelBlend(x,y,0,0.76f);
+            UiDrawLiteralAtScale((tx*winW+renderW-1)/renderW,
+                                 (ty*winH+renderH-1)/renderH,label,0xCFDAE5u,scale);
+            return;
+        }
         MapStatusText(label,sizeof(label),mapFullScreen);
         if(TextWidthRaw(label)>renderW-4)
             MapStatusTextMode(label,sizeof(label),mapFullScreen,1);
