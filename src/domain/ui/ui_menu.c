@@ -1068,8 +1068,7 @@ static void DrawGenericMenuRows(MenuGeo g, int sel, int popupOpen, const int* id
             RECT row=RowRect(g,i);
             row.left+=UIS(6); row.right-=UIS(6);
             if (it && it->value==&pitchLookEnabled) {
-                /* The warning remains in the accessible label, and is shown
-                 * without abbreviation in the modal BEFORE the user commits. */
+                /* The accessible label includes the input hint. The modal adds Home. */
                 char line[104];
                 snprintf(line,sizeof line,"%s: %s",Transl(it->name),Transl(it->options[*it->value?1:0]));
                 UiFitSettingLine(row,line,c,0);

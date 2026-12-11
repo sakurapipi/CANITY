@@ -531,8 +531,8 @@ static void settings_ink_contract(void){
                         settingsPopupOpen=0;
                     }
                     if(settings[ids[i]].value==&pitchLookEnabled){
-                        const char* warning=Tr("Visual artifacts possible","可能出现画面异常");
-                        VERIFY(strstr(UiMenuAccessibleLabel(i),warning)!=NULL);
+                        const char* inputHint=Tr("Mouse Y","鼠标纵向");
+                        VERIFY(strstr(UiMenuAccessibleLabel(i),inputHint)!=NULL);
                         printf("Pitch %s %dx%d: ink [%ld,%ld] inside row [%ld,%ld)\n",
                                lang==LANG_EN?"EN":"ZH",renderW,renderH,ink.left,ink.right,box.left,box.right);
                         settingsPopupOpen=1;popupItem=ids[i];

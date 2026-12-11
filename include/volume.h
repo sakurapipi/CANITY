@@ -1,6 +1,6 @@
 #ifndef CANITY_VOLUME_H
 #define CANITY_VOLUME_H
-#include <stdint.h>
+#include "common.h"
 /* World: XY map coordinates, Z vertical. Mesh color is 0x00RRGGBB.
    Surface 0..20 is a 128px theme tile. 21 solid, 22 emissive, 23 wet.
    Hand vertices are camera-relative, drawn in a separate depth range. */
