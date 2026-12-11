@@ -7,6 +7,7 @@
 #include "run_rewards.h"
 #include "plat.h"
 #include "wallet.h"
+#include "ui.h"
 #include "tactical_tools.h"
 #include "control_effect.h"
 #include <stdio.h>
@@ -72,13 +73,14 @@ int main(void){
  sample.Gamepad.wButtons=0;frame();sample.Gamepad.wButtons=10;frame();C(exitChoiceSelection==1);
  start();g_bindings[ACT_MENU_DOWN]='I';
  kDown(VK_DOWN);frame();C(exitChoiceSelection==1);kUp(VK_DOWN);frame();
+ kDown('I');frame();C(exitChoiceSelection==0);kUp('I');frame();
  kDown('I');frame();C(exitChoiceSelection==1);kUp('I');frame();
  kDown(VK_RETURN);frame();C(exitChoiceConfirm);kUp(VK_RETURN);frame();
  exitChoiceT=.25f;kDown(VK_ESCAPE);frame();C(exitChoiceOpen&&!exitChoiceConfirm);kUp(VK_ESCAPE);frame();
  g_bindings[ACT_MENU_DOWN]=VK_DOWN;
  start();sample.Gamepad.wButtons=8;frame();sample.Gamepad.wButtons=0;frame();
  sample.Gamepad.wButtons=0x1000;frame();C(exitChoiceConfirm&&runInProgress);
- sample.Gamepad.wButtons=0;frame();exitChoiceT=.25f;
+ sample.Gamepad.wButtons=0;frame();exitChoiceT=.60f;
  sample.Gamepad.wButtons=8;frame();C(exitChoiceSelection==1);
  sample.Gamepad.wButtons=0;frame();
  int captures=dailyEscapeCount;sample.Gamepad.wButtons=0x1000;frame();
@@ -90,6 +92,18 @@ int main(void){
  int oldBank=bankGold; focus=0;frame();
  printf("After focus loss: state=%d paused=%d open=%d confirm=%d run=%d bank=%d prior=%d\n",currentState,STATE_PAUSED,exitChoiceOpen,exitChoiceConfirm,runInProgress,bankGold,oldBank);
  C(currentState==STATE_PAUSED && !exitChoiceOpen && runInProgress && bankGold==oldBank);
+ /* Buttons occupy the same row across prompts. A rapid second click
+    must not extract; a click on Back must cancel immediately. */
+ focus=1;start();
+ RECT click; ExitChoiceButtonRect(1,&click);
+ int mx=(click.left+click.right)/2,my=(click.top+click.bottom)/2;
+ CanityMouseClick(mx,my);
+ C(exitChoiceConfirm && runInProgress);
+ exitChoiceT=.24f; CanityMouseClick(mx,my);
+ C(exitChoiceOpen && exitChoiceConfirm && runInProgress);
+ ExitChoiceButtonRect(0,&click);
+ CanityMouseClick((click.left+click.right)/2,(click.top+click.bottom)/2);
+ C(exitChoiceOpen && !exitChoiceConfirm && runInProgress);
  test_single_press_solvent();
  printf("Wrapper-focused exit checks: %d/%d pass\n",checks-failed,checks);
  return failed?1:0;

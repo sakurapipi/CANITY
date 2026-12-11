@@ -536,7 +536,9 @@ static void test_exit_choices_require_confirmation(void) {
     exitChoiceT=.25f;RunExitChoiceKey('1');
     CHECK(exitGoDeeper && !exitChoiceOpen && runInProgress,"option one is always continue, never immediate extraction");
     exitGoDeeper=0;RunExitChoiceOpen();exitChoiceT=.25f;RunExitChoiceKey('2');
-    exitChoiceT=.25f;RunExitChoiceKey('2');
+    exitChoiceT=.24f;RunExitChoiceKey('2');
+    CHECK(exitChoiceConfirm && runInProgress,"a rapid repeat cannot settle this run");
+    exitChoiceT=.60f;RunExitChoiceKey('2');
     CHECK(currentState==STATE_GAMEOVER && !runInProgress && !exitChoiceOpen,"only explicit confirmed extraction ends and settles the run");
     CHECK(eventBonus==previousScore+EventDefinition(EV_FLOOD)->score,"confirming extraction grants the event score once");
     StartFreshTestRun();

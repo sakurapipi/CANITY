@@ -46,7 +46,7 @@ static void TestDailyNoHitExtraction(void) {
     for(int i=0;i<LIGHTBEAST_MAX;i++)lightBeasts[i].active=0;
     LoopClearInputEdges();Update(.008f);
     CHECK(exitChoiceOpen && DailyCurrent()==0,"ready F1 exit grants no premature daily credit");
-    exitChoiceT=.25f;RunExitChoiceKey('2');exitChoiceT=.25f;RunExitChoiceKey('2');
+    exitChoiceT=.25f;RunExitChoiceKey('2');exitChoiceT=.60f;RunExitChoiceKey('2');
     CHECK(currentState==STATE_GAMEOVER && DailyCurrent()==1 && !DailyDone(),
           "confirmed clean F1 extraction records partial daily progress without reward");
     DailyResetProfile();
@@ -81,7 +81,7 @@ static void TestDailyNoHitExtraction(void) {
         CHECK(exitChoiceConfirm && DailyCurrent()==1 && WalletBank()==bankBefore,"merely opening the confirmation grants no daily credit");
         exitChoiceT=.25f;RunExitChoiceKey(VK_SPACE);
         CHECK(exitChoiceOpen && !exitChoiceConfirm && DailyCurrent()==1 && WalletBank()==bankBefore,"canceling the confirmation grants no daily credit");
-        exitChoiceT=.25f;RunExitChoiceKey('2');exitChoiceT=.25f;RunExitChoiceKey('2');
+        exitChoiceT=.25f;RunExitChoiceKey('2');exitChoiceT=.60f;RunExitChoiceKey('2');
         CHECK(currentState==STATE_GAMEOVER && !exitChoiceOpen && DailyCurrent()==(damaged?1:2) &&
               DailyDone()==!damaged,"confirmed extraction counts only a clean floor");
         CHECK(lastRunKept==quote && WalletBank()==bankBefore+quote+(damaged?0:400),

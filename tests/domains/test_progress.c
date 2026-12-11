@@ -613,7 +613,6 @@ extern int SkillSwitchable(int id);
 static void test_keystone_switch_costs_gold(void) {
     extern int bankGold;
     extern int SkillBuy(int id);
-    extern void SkillResetAll(void);
     int savedGold;
     int kid = -1, i;
 
@@ -675,7 +674,6 @@ extern int SkillCounterBackOwned(void);
 extern int SkillCounterKillOwned(void);
 
 static void test_three_archetypes_are_wired(void) {
-    extern void SkillResetAll(void);
     extern int  skillRank[];
     int zero, one;
 
@@ -1266,7 +1264,7 @@ static void test_settlement_bank_achievement(void) {
         CHECK(before<20000 && !g_achievements[index].unlocked,"bank begins below the threshold");
         RunExitChoiceOpen();exitChoiceT=.25f;RunExitChoiceKey('2');
         CHECK(exitChoiceConfirm && WalletBank()==before && !g_achievements[index].unlocked,"confirmation alone does not grant bank achievements");
-        exitChoiceT=.25f;RunExitChoiceKey('2');
+        exitChoiceT=.60f;RunExitChoiceKey('2');
         CHECK(currentState==STATE_GAMEOVER && (!daily || DailyDone()) &&
               g_achievements[index].unlocked,"bank threshold checks include completed Classic and Daily extraction payout");
         CHECK(lastRunKept==quote && WalletBank()==before+quote+extra+325,

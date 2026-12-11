@@ -447,9 +447,8 @@ static void ExtractCurrentRun(void) {
     if(isEndlessRun && lastScore.score>bestEndlessScore)bestEndlessScore=lastScore.score;
     if(!isEndlessRun && lastScore.score>bestMainScore)bestMainScore=lastScore.score;
     if(currentLevel>bestLevel)bestLevel=currentLevel;
-    /* A confirmed early extraction completes this floor as surely as
-       advancing. Credit the daily after settlement, so a newly earned
-       bank reward cannot change this extraction's historical-peak factor. */
+    /* A confirmed early extraction counts as a completed floor. BankSettle
+       stages the daily award after pricing and before the durable save. */
     if(floorTookDamage)floorsNoSanityLoss=0;
     else floorsNoSanityLoss++;
     if(WardenActive() && !WardenCaughtOnFloor())wardenCleanFloors++;
@@ -461,10 +460,15 @@ static void ExtractCurrentRun(void) {
 }
 void RunExitChoiceKey(int key) {
     if(!exitChoiceOpen || currentState!=STATE_PLAYING ||
-       exitChoiceT<(exitChoiceConfirm?.55f:.18f))return;
+       (!exitChoiceConfirm && exitChoiceT<.18f))return;
     if(key==VK_UP || key==VK_DOWN || key==VK_LEFT || key==VK_RIGHT || key==VK_TAB){exitChoiceSelection=1-exitChoiceSelection;uiDirty=1;return;}
     if(exitChoiceConfirm) {
-        if(key=='2' || (key==VK_RETURN && exitChoiceSelection==1)){ExtractCurrentRun();return;}
+        if(key=='2' || (key==VK_RETURN && exitChoiceSelection==1)){
+            /* Block only repeated extraction input. Undo and navigation must
+               remain available even during the double-click protection. */
+            if(exitChoiceT>=.55f)ExtractCurrentRun();
+            return;
+        }
         if(key=='1' || key==VK_ESCAPE || key==VK_SPACE || key==VK_RETURN){
             exitChoiceConfirm=0;exitChoiceSelection=0;exitChoiceT=0;exitPointerVisible=1;ForceCursor(1);uiDirty=1;
         }
