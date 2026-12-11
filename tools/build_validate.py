@@ -239,6 +239,12 @@ else:
 # or compiler successes. Runtime harnesses use the same object files as the EXE.
 prod_obj=dict(zip((s.relative_to(root).as_posix() for s in sources),objects)) if objects_ok else {}
 flags=['-Iinclude','-std=c99','-Wall','-Wextra','-Werror']
+music_cache=cache/'test_music_cache_native.exe'
+if objects_ok and run([GCC,'tests/test_music_cache_native.c',*objects,*flags,*libs,'-o',music_cache],
+                      label='compile native music cache'):
+    for mode in ('files','builtin'):
+        run([music_cache,mode],dict(os.environ,CANITY_AUDIO_DIR=str(root/'music'),CANITY_MUSIC=mode),
+            label='native music cache '+mode,required_output=(b'native music cache: PASS',))
 
 exit_input=cache/'test_exit_input_native.exe'
 exit_objects=[obj for key,obj in prod_obj.items() if key!='src/gamepad.c']

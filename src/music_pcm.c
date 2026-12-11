@@ -11,7 +11,17 @@
 #include "../third_party/minimp3/minimp3_ex.h"
 static SRWLOCK pcmCacheLock=SRWLOCK_INIT;
 
-typedef struct { short* samples; int frames; } PcmTrack;
+typedef struct {
+    short* samples;
+    int frames;
+    uint64_t touched;
+    char path[MAX_PATH*3];
+} PcmTrack;
+/* All six packaged tracks total under 40 MiB at 22.05 kHz stereo s16.
+   Long user tracks may displace older tracks; never evict active playback. */
+#define PCM_CACHE_BUDGET (48u * 1024u * 1024u)
+static size_t pcmCacheBytes;
+static uint64_t pcmCacheOrder;
 static PcmTrack pcmTracks[MUSIC_SCENE_COUNT];
 static volatile LONG requestedScene=-1, requestedGain=0, requestedMood=1000;
 static volatile LONG requestedSeek=-1;
@@ -77,22 +87,55 @@ static int LoadMp3(const char* path,PcmTrack* output){
     free(decoded.buffer);output->samples=samples;output->frames=(int)frames;return 1;
 }
 
+static size_t PcmBytes(const PcmTrack* track) {
+    return (size_t)track->frames * 2 * sizeof(short);
+}
+
+static void PcmEvict(int slot) {
+    PcmTrack* p=&pcmTracks[slot];
+    pcmCacheBytes-=PcmBytes(p);
+    free(p->samples);
+    *p=(PcmTrack){0};
+}
+
 int MusicPcmLoad(int scene,const char* path){
-    if(scene<0 || scene>=MUSIC_SCENE_COUNT || !path)return 0;
-    AcquireSRWLockShared(&pcmCacheLock);int exists=pcmTracks[scene].samples!=NULL;ReleaseSRWLockShared(&pcmCacheLock);
+    if(scene<0 || scene>=MUSIC_SCENE_COUNT || !path || !*path ||
+       strlen(path)>=sizeof(pcmTracks[scene].path))return 0;
+    /* The game thread owns load/select calls. The audio thread only reads and
+       updates playback state under this lock, and never waits for decoding. */
+    AcquireSRWLockExclusive(&pcmCacheLock);
+    PcmTrack* slot=&pcmTracks[scene];
+    int exists=slot->samples && !strcmp(path,slot->path);
+    if(exists)slot->touched=++pcmCacheOrder;
+    ReleaseSRWLockExclusive(&pcmCacheLock);
     if(exists)return 1;
+
     PcmTrack decoded={0};const char* ext=strrchr(path,'.');
     int ok=ext && !_stricmp(ext,".mp3")?LoadMp3(path,&decoded):LoadWave(path,&decoded);
     if(!ok)return 0;
+    size_t bytes=PcmBytes(&decoded);
     AcquireSRWLockExclusive(&pcmCacheLock);
-    if(!pcmTracks[scene].samples){pcmTracks[scene]=decoded;decoded.samples=NULL;}
-    /* Retain only requested/playing buffers plus this next scene. A callback never
-       waits for decoding or observes a buffer being retired by the main thread. */
     int requested=(int)InterlockedCompareExchange(&requestedScene,0,0);
-    for(int i=0;i<MUSIC_SCENE_COUNT;i++)if(i!=scene && i!=requested && i!=playingScene){
-        free(pcmTracks[i].samples);pcmTracks[i].samples=NULL;pcmTracks[i].frames=0;
+    while(pcmCacheBytes-PcmBytes(slot)+bytes>PCM_CACHE_BUDGET){
+        int oldest=-1;
+        for(int i=0;i<MUSIC_SCENE_COUNT;i++){
+            if(i==scene || i==requested || i==playingScene || !pcmTracks[i].samples)continue;
+            if(oldest<0 || pcmTracks[i].touched<pcmTracks[oldest].touched)oldest=i;
+        }
+        if(oldest<0)break;
+        PcmEvict(oldest);
     }
-    ReleaseSRWLockExclusive(&pcmCacheLock);free(decoded.samples);return 1;
+    if(pcmCacheBytes-PcmBytes(slot)+bytes>PCM_CACHE_BUDGET){
+        ReleaseSRWLockExclusive(&pcmCacheLock);free(decoded.samples);return 0;
+    }
+    PcmEvict(scene);
+    strcpy(decoded.path,path);
+    decoded.touched=++pcmCacheOrder;
+    *slot=decoded;
+    pcmCacheBytes+=bytes;
+    /* A successful same-scene replacement can be shorter than the old track. */
+    if(playingScene==scene){cursor=0;seekPending=-1;filterL=filterR=0;}
+    ReleaseSRWLockExclusive(&pcmCacheLock);return 1;
 }
 
 int MusicPcmSelect(int scene) {

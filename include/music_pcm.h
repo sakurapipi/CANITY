@@ -1,6 +1,6 @@
 #ifndef CANITY_MUSIC_PCM_H
 #define CANITY_MUSIC_PCM_H
-/* Immutable PCM is loaded before InitAudio and retained until process exit. */
+/* Native decoded scores use a bounded cache; only the main thread loads files. */
 int MusicPcmLoad(int scene, const char* path);
 int MusicPcmSelect(int scene);
 void MusicPcmGain(float gain);

@@ -102,7 +102,7 @@ int MusicSetTrack(MusicScene scene,const char* path) {
     if(!ready)MusicInit();
     if(scene<0 || scene>=MUSIC_SCENE_COUNT || !path || strlen(path)>=sizeof(tracks[0])) return 0;
     strcpy(tracks[scene],path);
-    /* Decode only the active scene, not the complete album at startup. */
+    /* A per-scene override immediately restarts only the active track. */
     if(scene==currentScene) {lastGain=-1;return active()->api.play(active()->context,path,1);}
     return 1;
 }
@@ -159,6 +159,9 @@ MusicProviderId MusicCurrentProvider(void) {return current;}
 const char* MusicLastError(void) {return errorText;}
 
 void MusicLoadGameTracks(void) {
+    const char* mode=getenv("CANITY_MUSIC");
+    int builtin=mode && !strcmp(mode,"builtin");
+    if(builtin)MusicUseProvider(MUSIC_BUILTIN);
     static const wchar_t* names[]={L"menu",L"explore",L"chase",L"safe",L"victory",L"defeat"};
     wchar_t base[MAX_PATH*3];DWORD n=GetModuleFileNameW(NULL,base,(DWORD)(sizeof(base)/sizeof(base[0])));
     if(!n || n>=sizeof(base)/sizeof(base[0])){MusicUseProvider(MUSIC_BUILTIN);return;}
@@ -178,9 +181,12 @@ void MusicLoadGameTracks(void) {
         }
     }
     /* 没有 music 文件夹时用内置程序化配乐；CANITY_MUSIC=builtin/files 可强制选择。 */
-    const char* mode=getenv("CANITY_MUSIC");
-    if(mode && !strcmp(mode,"builtin")) {MusicUseProvider(MUSIC_BUILTIN);return;}
-    MusicUseProvider(found?MUSIC_LOCAL:MUSIC_BUILTIN);
+    /* This runs before InitAudio and before the first window. Decode packaged
+       scene tracks in the startup phase, never at a normal scene boundary.
+       A failed load keeps its original decoder/MCI/procedural fallback. */
+    if(!builtin && found)for(int i=0;i<MUSIC_SCENE_COUNT;++i)
+        if(tracks[i][0])MusicPcmLoad(i,tracks[i]);
+    if(!builtin)MusicUseProvider(found?MUSIC_LOCAL:MUSIC_BUILTIN);
 }
 
 int MusicCanCalibrate(void) {return current==MUSIC_LOCAL && AudioOutputLatencySeconds()>0 && !strcmp(tracks[currentScene],loadedPcmTracks[currentScene]) && MusicPcmAvailable((int)currentScene);}
