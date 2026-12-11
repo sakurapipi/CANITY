@@ -10,6 +10,11 @@
 #include "room_template.h"
 #include "cell_meta.h"
 #include "lockbox.h"
+#include "event_runtime.h"
+#include "mimic.h"
+#include "player_api.h"
+#include "present_api.h"
+#include "protocol.h"
 
 static void test_global_balance_invariants(void) {
     extern int BatteryMax(void);
@@ -1246,6 +1251,45 @@ static void test_room_cost_and_single_commit(void) {
     CHECK(x==5 && y==5,"sound well still relocates footsteps after leaving the room");
     StartFreshTestRun();
 }
+/* Paired ordinary chests differ only in the room bonus. Drive the actual hold
+ * interaction; the wallet delta must include the covenant multiplier here too. */
+static int covenant_search_gold(int inRoom,int paid) {
+    StartFreshTestRun();
+    RoomPropReset();HatchReset();CellMetaReset();EventClearFloor();
+    memset(worldMap,0,sizeof worldMap);
+    memset(monHunters,0,sizeof monHunters);
+    MimicReset();
+    dailyMode=trainingMode=campaignMode=isEndlessRun=0;
+    memset(&protocolRun,0,sizeof protocolRun);
+    currentState=STATE_PLAYING;currentLevel=6;
+    posX=10.5f;posY=10.5f;dirX=1;dirY=0;
+    hiddenIn=-1;hideSpotCount=0;hideBlockTimer=0;flashTime=0;
+    exitChoiceOpen=0;breaker.active=0;breakerOpen=0;
+    modShardMul=1;
+    containerCount=1;
+    containers[0]=(Container){.active=1,.content=1,.x=11.3f,.y=10.5f};
+    if(inRoom)cellMeta[10][11].roomId=1;
+    RoomThemeBind();RoomThemeSetMadness(paid);
+    const int prior=WalletRun(),interact=g_bindings[ACT_INTERACT];
+    CanityKeyDown(interact,0);
+    for(int i=0;i<300&&!containers[0].searched;i++)Update(.008f);
+    CanityKeyUp(interact);
+    CHECK(containers[0].searched,"ordinary covenant fixture completes the real search");
+    return WalletRun()-prior;
+}
+
+static void test_covenant_includes_ordinary_room_gold(void) {
+    int room=covenant_search_gold(1,0);
+    int corridor=covenant_search_gold(0,0);
+    int paidRoom=covenant_search_gold(1,1);
+    int paidCorridor=covenant_search_gold(0,1);
+    CHECK(room-corridor==75,"baseline room supplement is unchanged");
+    CHECK(paidRoom-paidCorridor==94,"paid covenant boosts the room supplement by 25 percent, rounded");
+    CHECK(paidCorridor>corridor,"paid covenant still boosts ordinary search money outside rooms");
+    RoomThemeSetMadness(0);
+    StartFreshTestRun();
+}
+
 /* Vault economics are a separate pool, not a multiplier on ordinary crates. */
 static void test_vault_pool_is_bounded_and_persistent(void) {
     int loss=0,even=0,profit=0;
@@ -1416,6 +1460,7 @@ void TestSuite_world(void) {
     test_sound_propagation();
     test_lure_walls_and_daily_modifier();
     test_room_cost_and_single_commit();
+    test_covenant_includes_ordinary_room_gold();
     test_vault_pool_is_bounded_and_persistent();
     TestCandidateDaily();
 }

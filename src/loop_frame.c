@@ -1001,7 +1001,12 @@ static void CompleteHeldContainer(void) {
                     if(supply){size_t used=strlen(vaultMessage);snprintf(vaultMessage+used,sizeof(vaultMessage)-used,"%s",Tr(" / +SUPPLIES"," / 获得物资"));}
                     RoomThemeNotify(vaultMessage);uiDirty=1;return;
                 }
-                if(!trainingMode && !protocolRun.story && CellMetaAt((int)c->x,(int)c->y)->roomId){int reward=(int)((45+fminf(70,currentLevel*5))*EndlessDepthBonus(currentLevel));WalletAddRun(reward);totalGoldEarned+=reward;}
+                if(!trainingMode && !protocolRun.story && CellMetaAt((int)c->x,(int)c->y)->roomId) {
+                    int roomGold=(int)((45+fminf(70,currentLevel*5))*EndlessDepthBonus(currentLevel));
+                    int reward=(int)(roomGold*RoomThemeLootMul()+.5f);
+                    WalletAddRun(reward);
+                    totalGoldEarned+=reward;
+                }
                 if(!trainingMode){int stipend=protocolRun.story?8+(currentLevel-1)*2:(int)((8+fminf(20,currentLevel*2))*BenchCrateGoldMul()*RoomThemeLootMul()+.5f);WalletAddRun(stipend);totalGoldEarned+=stipend;}
         {  hideStreak = 0; }   /* v7：搜过箱子，连躲计数清零 */
         SpawnParticles(c->x, c->y, 2);   /* v2.1：翻箱扬起灰尘 */
