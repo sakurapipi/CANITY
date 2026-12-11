@@ -61,6 +61,19 @@ static const char* optScale[4] = {"HIGH (100%)", "MEDIUM (75%)", "LOW (50%)", "M
 /* Native quality controls effects, not the size of the framebuffer. */
 static const char* optScale[4] = {"HIGH", "MEDIUM", "LOW", "Minimal"};
 #endif
+#ifndef CANITY_WEB
+int presentModeSetting=PRESENT_CPU_ONLY;
+static const char* optPresent[2]={"CPU Only","GPU Combine"};
+const char* SettingsPresentationStatus(void) {
+    switch(PlatPresentRoute()) {
+        case PRESENT_ROUTE_PENDING: return Tr("GPU Combine: checking output","GPU 协同：正在检查");
+        case PRESENT_ROUTE_NATIVE: return Tr("Active: CPU (native 1:1)","当前：CPU（原像素）");
+        case PRESENT_ROUTE_D3D11: return Tr("Active: GPU presentation","当前：GPU 画面合成");
+        case PRESENT_ROUTE_FALLBACK: return Tr("GPU unavailable: CPU fallback","GPU 不可用：已切 CPU");
+        default: return Tr("Active: CPU Only","当前：仅 CPU");
+    }
+}
+#endif
 static const char* optFov[5] = {"66", "75", "85", "95", "105"};
 static const char* optOnOff[2] = {"OFF", "ON"};
 static const char* optReset[1] = {"RESET"};
@@ -91,6 +104,9 @@ SettingItem settings[] = {
     {"Fullscreen",      SET_LIST,   optOnOff,    2, &isFullscreen,      NULL,      0,    0,    0, 1},
     {"Frame Limit",     SET_LIST,   optFps,      5, &fpsCapIndex,       NULL,      0,    0,    0, 1},
     {"Graphics Quality", SET_LIST,  optScale,    4, &renderScaleIndex,  NULL,      0,    0,    0, 1},
+#ifndef CANITY_WEB
+    {"Presentation Mode", SET_LIST,optPresent,   2, &presentModeSetting,NULL,      0,    0,    0, 1},
+#endif
     {"Gamma",           SET_SLIDER, NULL,        0, NULL,               &gammaValue, 0.7f, 1.6f, 0.05f, 1},
     {"Field of View",   SET_LIST,   optFov,      5, &fovIndex,          NULL,      0,    0,    0, 1},
     /* Optional experimental +/-6 degree vertical shear; OFF preserves level rendering. */
@@ -176,6 +192,9 @@ static const int   bindCategoryPages[3] = {SETPAGE_MOVE, SETPAGE_ACT, SETPAGE_ME
 
 /* 当前页包含的设置项下标，返回个数。页 0/2 是目录，没有设置项。 */
 int PageItems(int* out) {
+#ifndef CANITY_WEB
+    presentModeSetting=PlatPresentMode();
+#endif
     if (settingsPage == SETPAGE_ROOT || settingsPage == SETPAGE_BINDDIR) return 0;
     if (settingsPage < 1 || settingsPage > 6) return 0;
     int n = 0;
@@ -194,6 +213,13 @@ void ApplySetting(int item, int value) {
        以前没做判断，靠调用方保证只传列表项；现在显式拦下来。 */
     if (settings[item].kind != SET_LIST || !settings[item].value) return;
     if (value < 0 || value >= settings[item].count) return;
+#ifndef CANITY_WEB
+    if(settings[item].value==&presentModeSetting) {
+        if(!PlatPresentSetMode(value))
+            UiShowActionError(Tr("Could not save presentation mode.","无法保存画面输出模式。"));
+        presentModeSetting=PlatPresentMode();uiDirty=1;return;
+    }
+#endif
     if(settings[item].value==&pitchLookEnabled) {
         RenderSetLookMode(value);SaveGame();return;
     }
@@ -241,6 +267,11 @@ void ApplySetting(int item, int value) {
 void SettingsResetDisplay(void) {
     /* Display-only reset never changes progress, slot, language, bindings or audio. */
     resIndex=RES_AUTO;isFullscreen=0;fpsCapIndex=4;renderScaleIndex=0;
+#ifndef CANITY_WEB
+    if(!PlatPresentSetMode(PRESENT_CPU_ONLY))
+        UiShowActionError(Tr("Could not save presentation mode.","无法保存画面输出模式。"));
+    presentModeSetting=PlatPresentMode();
+#endif
     fovIndex=2;gammaValue=1;gammaBuilt=-1;pitchLookEnabled=0;pitchRatio=0;horizon=0;
     settingsPopupOpen=0;sliderDragging=0;popupItem=-1;popupSelection=0;
 #ifdef CANITY_WEB

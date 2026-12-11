@@ -14,7 +14,7 @@ static struct {
     ID3D11PixelShader *ps;
     ID3D11Buffer *geometry;
     UINT lastGeometry[8];
-    int cw,ch,sw,sh,mode,occluded;
+    int cw,ch,sw,sh,occluded;
     HRESULT lastPresent;
     DXGI_ADAPTER_DESC1 adapter;
     D3D_FEATURE_LEVEL level;
@@ -35,10 +35,16 @@ static void GpuClose(void) {
     if(s_gpu.dll) FreeLibrary(s_gpu.dll);
     memset(&s_gpu,0,sizeof s_gpu);
 }
-static int GpuWanted(void) {
-    wchar_t val[4];
-    return GetEnvironmentVariableW(L"CANITY_GPU_ASSIST",val,4)==1 && val[0]==L'1';
+static int s_presentMode;
+static int s_presentRoute;
+static int s_gpuUnavailable;
+static void GpuRoute(int route) {
+    if(s_presentRoute==route)return;
+    s_presentRoute=route;
+    /* DrawPopupText precedes Present; the existing menu redraw policy supplies
+       the latest status on the next frame, even while selecting modes. */
 }
+
 static int GpuRealAdapter(const DXGI_ADAPTER_DESC1 *d) {
     /* Reject unknown, software and remote drivers, including Basic Render/WARP. */
     return d && d->VendorId && !(d->Flags&(DXGI_ADAPTER_FLAG_SOFTWARE|DXGI_ADAPTER_FLAG_REMOTE))
@@ -163,53 +169,81 @@ static HRESULT GpuCompose(const PlatPresentRect *r,const unsigned int *src,int w
     ID3D11DeviceContext_OMSetRenderTargets(s_gpu.ctx,0,NULL,NULL);
     return S_OK;
 }
-/* A local opt-in receipt players can see without a debugger. Update only on
-   an actual route change. Leave the default, non-experimental title alone. */
-static void GpuStatus(HWND hwnd,int route) {
-    static HWND shownWindow; static int shownRoute;
-    if(hwnd==shownWindow && route==shownRoute)return;
-    wchar_t title[256];
-    int len=GetWindowTextW(hwnd,title,156);
-    if(len>0){
-        wchar_t *suffix=wcsstr(title,L" | Present: ");if(suffix)*suffix=0;
-        const wchar_t *label=route==2?L" | Present: D3D11 assist":
-            route==1?L" | Present: CPU (native 1:1)":L" | Present: CPU (GPU unavailable)";
-        wcscat(title,label);SetWindowTextW(hwnd,title);
-    }
-    shownWindow=hwnd;shownRoute=route;
-}
-static int GpuFailure(HWND hwnd,HRESULT hr) {
+static int GpuFailure(HRESULT hr) {
     char msg[112];
     snprintf(msg,sizeof msg,"CANITY GPU assist unavailable (0x%08lx); using CPU/GDI.\n",(unsigned long)(DWORD)hr);
     OutputDebugStringA(msg);
-    GpuClose(); s_gpu.mode=-1; GpuStatus(hwnd,3); return 0;
+    GpuClose();s_gpuUnavailable=1;GpuRoute(PRESENT_ROUTE_FALLBACK);return 0;
 }
 static int GpuFrame(HWND hwnd,const PlatPresentRect *r,const unsigned int *src,int sw,int sh) {
     HRESULT hr;
-    if(!s_gpu.mode){s_gpu.mode=GpuWanted()?1:-1;}
-    if(s_gpu.mode<0)return 0;
-    /* Direct native DIB blits have better measured 2K tails than an additional
-       14.7 MB CPU->GPU copy. Don't wake the adapter unless it has work to do. */
-    if(r->fullBleed&&r->cw==sw&&r->ch==sh){GpuStatus(hwnd,1);return 0;}
+    if(s_presentMode!=PRESENT_GPU_COMBINE)return 0;
+    if(s_gpuUnavailable)return 0;
+    /* Direct native DIB blits avoid the additional 14.7 MB CPU->GPU copy. */
+    if(r->fullBleed&&r->cw==sw&&r->ch==sh){GpuRoute(PRESENT_ROUTE_NATIVE);return 0;}
     if(!s_gpu.chain) {
         hr=GpuOpen(hwnd,r->cw,r->ch);
-        if(FAILED(hr))return GpuFailure(hwnd,hr);
+        if(FAILED(hr))return GpuFailure(hr);
         OutputDebugStringW(L"CANITY GPU assist (presentation only): ");
-        OutputDebugStringW(s_gpu.adapter.Description); OutputDebugStringW(L"\n");
+        OutputDebugStringW(s_gpu.adapter.Description);OutputDebugStringW(L"\n");
     }
-    GpuStatus(hwnd,2);
     if(s_gpu.occluded) {
         hr=IDXGISwapChain_Present(s_gpu.chain,0,DXGI_PRESENT_TEST);
         if(hr==DXGI_STATUS_OCCLUDED)return 1;
-        if(FAILED(hr))return GpuFailure(hwnd,hr);
+        if(FAILED(hr))return GpuFailure(hr);
         s_gpu.occluded=0;
     }
     hr=GpuCompose(r,src,sw,sh);
-    if(FAILED(hr))return GpuFailure(hwnd,hr);
-    /* Never request vblank or install a rate cap. OS/compositor limits still apply. */
+    if(FAILED(hr))return GpuFailure(hr);
+    /* Never request vblank or install a rate cap; OS/compositor limits still apply. */
     hr=s_gpu.lastPresent=IDXGISwapChain_Present(s_gpu.chain,0,0);
-    if(FAILED(hr))return GpuFailure(hwnd,hr);
+    if(FAILED(hr))return GpuFailure(hr);
     s_gpu.occluded=(hr==DXGI_STATUS_OCCLUDED);
+    GpuRoute(PRESENT_ROUTE_D3D11);
     return 1;
 }
+static void GpuSelectMode(int mode) {
+    GpuClose();s_gpuUnavailable=0;s_presentMode=mode;
+    GpuRoute(mode==PRESENT_GPU_COMBINE?PRESENT_ROUTE_PENDING:PRESENT_ROUTE_CPU);
+}
+static int GpuPreferencePath(wchar_t *path, size_t cap) {
+    wchar_t dir[MAX_PATH];
+    DWORD n=GetEnvironmentVariableW(L"CANITY_DATA_DIR",dir,MAX_PATH);
+    if(!n||n>=MAX_PATH)return 0;
+    int k=swprintf(path,cap,L"%ls\\present-mode.cfg",dir);
+    return k>0&&(size_t)k<cap;
+}
+void PlatPresentLoadPreference(void) {
+    int next=PRESENT_CPU_ONLY;
+    wchar_t path[MAX_PATH];
+    if(GpuPreferencePath(path,MAX_PATH)){
+        HANDLE f=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+        if(f!=INVALID_HANDLE_VALUE){
+            char buf[24];DWORD n=0;
+            if(ReadFile(f,buf,sizeof buf,&n,NULL)&&n==sizeof("gpu-combine\n")-1&&!memcmp(buf,"gpu-combine\n",n))
+                next=PRESENT_GPU_COMBINE;
+            CloseHandle(f);
+        }
+    }
+    GpuSelectMode(next);
+}
+int PlatPresentSetMode(int mode) {
+    if(mode!=PRESENT_CPU_ONLY&&mode!=PRESENT_GPU_COMBINE)return 0;
+    if(mode==s_presentMode)return 1;
+    wchar_t path[MAX_PATH],tmp[MAX_PATH];
+    if(!GpuPreferencePath(path,MAX_PATH))return 0;
+    int n=swprintf(tmp,MAX_PATH,L"%ls.%lu.tmp",path,(unsigned long)GetCurrentProcessId());
+    if(n<=0||n>=MAX_PATH)return 0;
+    HANDLE f=CreateFileW(tmp,GENERIC_WRITE,0,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
+    if(f==INVALID_HANDLE_VALUE)return 0;
+    const char *token=mode==PRESENT_GPU_COMBINE?"gpu-combine\n":"cpu-only\n";
+    DWORD len=(DWORD)strlen(token),out=0;
+    int ok=WriteFile(f,token,len,&out,NULL)&&out==len&&FlushFileBuffers(f);
+    if(!CloseHandle(f))ok=0;
+    if(ok)ok=MoveFileExW(tmp,path,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;
+    if(!ok){DeleteFileW(tmp);return 0;}
+    GpuSelectMode(mode);return 1;
+}
+int PlatPresentMode(void){return s_presentMode;}
+int PlatPresentRoute(void){return s_presentRoute;}
 #undef GPU_DROP

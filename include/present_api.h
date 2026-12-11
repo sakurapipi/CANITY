@@ -42,6 +42,10 @@ extern int showFps;
 extern int fpsCapIndex;
 extern const int fpsCaps[5];
 extern int renderScaleIndex;
+#ifndef CANITY_WEB
+extern int presentModeSetting; /* Menu storage; platform owns the effective route. */
+const char* SettingsPresentationStatus(void);
+#endif
 extern const int renderScales[4];
 extern float mouseSens;
 extern int vignetteOn;

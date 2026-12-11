@@ -315,6 +315,16 @@ if objects_ok and run([GCC,'tests/test_ui_a11y_native.c',*objects,*flags,*ui_a11
         run([ui_a11y],env,label='native UI accessibility regression',cwd=directory,timeout=60,
             evidence_type='production HUD, settings and help rendering with isolated native runtime')
 
+gpu_ui=cache/'test_presentation_settings_native.exe'
+if objects_ok and run([GCC,'tests/test_presentation_settings_native.c',*objects,*flags,
+                       '-Wl,--wrap=UiFitSettingLine,--wrap=PlatShowCursor',*libs,'-o',gpu_ui],
+                      label='compile native presentation settings'):
+    with tempfile.TemporaryDirectory(prefix='native-gpu-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        run([gpu_ui],env,label='native presentation settings',cwd=directory,timeout=60,
+            required_output=(b'Native presentation settings:',),
+            evidence_type='isolated native Windows HWND, bilingual mouse/keyboard, preference reload and fallback route')
+
 hotfix_specs=(
     ('fieldbook_pointer', ('UiDrawLiteralAtScale','UiRow','UiDossierPortrait','DrawEvolutionPortrait','DrawTextWin','PlatShowCursor'),
      'Win32 fieldbook pointer and discovery:', 'hidden real HWND client and screen coordinates, Bilingual Guide and Codex gate'),

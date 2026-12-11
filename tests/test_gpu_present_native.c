@@ -89,11 +89,11 @@ static int run(const PlatPresentRect *r,int w,int h,int count) {
         if(i>=0){sample[i]=elapsed(tick()-t);occ+=(hr==DXGI_STATUS_OCCLUDED);}
     }
     stat("D3D upload+compose+Present+GPU-event",count,occ);ID3D11Query_Release(q);
-    s_gpu.mode=-1;
+    s_presentMode=PRESENT_CPU_ONLY;
     for(int i=-8;i<count;i++){
         int64_t t=tick();PlatPresentFrame(r,src,w,h);GdiFlush();if(i>=0)sample[i]=elapsed(tick()-t);
     }
-    stat("GDI present+flush",count,0);s_gpu.mode=1;
+    stat("GDI present+flush",count,0);s_presentMode=PRESENT_GPU_COMBINE;
     return bad;
 }
 int main(int argc,char**argv) {
@@ -111,37 +111,38 @@ int main(int argc,char**argv) {
     PlatPresentRect a={1,0,0,2560,1440,2560,1440},b={0,0,180,2560,1440,2560,1800};
     PlatPresentRect scaled={0,0,180,2560,1440,2560,1800}, odd={0,0,23,1377,775,1377,821};
     unsigned *s=PlatAcquireTarget(2560,1440);MUST(s);
-    SetEnvironmentVariableW(L"CANITY_GPU_ASSIST",NULL);
-    PlatPresentFrame(&a,s,2560,1440);MUST(!s_gpu.dll&&s_gpu.mode<0);
+    PlatPresentFrame(&a,s,2560,1440);MUST(!s_gpu.dll&&PlatPresentRoute()==PRESENT_ROUTE_CPU);
     DXGI_ADAPTER_DESC1 fake={0};fake.VendorId=0x1414;fake.DeviceId=0x8c;MUST(!GpuRealAdapter(&fake));
     fake.VendorId=0x10de;fake.Flags=DXGI_ADAPTER_FLAG_SOFTWARE;MUST(!GpuRealAdapter(&fake));
     fake.Flags=DXGI_ADAPTER_FLAG_REMOTE;MUST(!GpuRealAdapter(&fake));
     fake.Flags=0;MUST(GpuRealAdapter(&fake));
-    GpuClose();SetEnvironmentVariableW(L"CANITY_GPU_ASSIST",L"1");
-    MUST(!GpuFrame(g_hwnd,&a,s,2560,1440)&&!s_gpu.dll&&s_gpu.mode>0);
+    GpuSelectMode(PRESENT_GPU_COMBINE);
+    MUST(!GpuFrame(g_hwnd,&a,s,2560,1440)&&!s_gpu.dll&&PlatPresentRoute()==PRESENT_ROUTE_NATIVE);
     SetWindowPos(g_hwnd,NULL,0,0,b.cw,b.ch,SWP_NOACTIVATE|SWP_NOZORDER);
     testDll=L"CANITY-absent-D3D11-QA.dll";
     s[0]=0x00a65c31u;PlatPresentFrame(&b,s,2560,1440);GdiFlush();
-    MUST(!s_gpu.dll&&!s_gpu.dev&&s_gpu.mode<0);
+    MUST(!s_gpu.dll&&!s_gpu.dev&&PlatPresentRoute()==PRESENT_ROUTE_FALLBACK);
     if(!hidden){HDC check=GetDC(g_hwnd);COLORREF got=GetPixel(check,b.dx,b.dy);ReleaseDC(g_hwnd,check);
         printf("after forced runtime failure: GDI HWND pixel=%06lx\n",(long)got);
         MUST(got==RGB(0xa6,0x5c,0x31));}
-    testDll=L"d3d11.dll";PlatPresentFrame(&b,s,2560,1440);MUST(s_gpu.mode<0&&!s_gpu.dev);
-    GpuClose();
+    testDll=L"d3d11.dll";PlatPresentFrame(&b,s,2560,1440);MUST(PlatPresentRoute()==PRESENT_ROUTE_FALLBACK&&!s_gpu.dev);
+    GpuSelectMode(PRESENT_GPU_COMBINE);
     int64_t t=tick();MUST(GpuFrame(g_hwnd,&b,s,2560,1440));
     printf("Hardware vendor=%04lx device=%04lx flags=%lu name=%ls feature=0x%x present=0x%08lx startup_ms=%.2f\n",
         (unsigned long)s_gpu.adapter.VendorId,(unsigned long)s_gpu.adapter.DeviceId,(unsigned long)s_gpu.adapter.Flags,
         s_gpu.adapter.Description,s_gpu.level,(unsigned long)(DWORD)s_gpu.lastPresent,elapsed(tick()-t));
+    MUST(PlatPresentRoute()==PRESENT_ROUTE_D3D11);
+    MUST(!GpuFrame(g_hwnd,&a,s,2560,1440)&&PlatPresentRoute()==PRESENT_ROUTE_NATIVE);
     int bad=run(&a,2560,1440,n);bad|=run(&b,2560,1440,n);bad|=run(&scaled,1280,720,n);bad|=run(&odd,947,533,n/2);
     /* Check actual Windows window-fit downscales, both integral and fractional. */
     PlatPresentRect half={1,0,0,1280,720,1280,720}, fit={0,0,3,2235,1257,2235,1263};
     unsigned *large=PlatAcquireTarget(2560,1440);MUST(large);
     for(int y=0;y<1440;y++)for(int x=0;x<2560;x++)large[(size_t)y*2560+x]=sampleColor(x,y);
     bad|=verify(&half,large,2560,1440);bad|=verify(&fit,large,2560,1440);
-    MUST(!GpuFailure(g_hwnd,DXGI_ERROR_DEVICE_REMOVED)&&s_gpu.mode<0&&!s_gpu.dev&&!s_gpu.dll);
+    MUST(!GpuFailure(DXGI_ERROR_DEVICE_REMOVED)&&PlatPresentRoute()==PRESENT_ROUTE_FALLBACK&&!s_gpu.dev&&!s_gpu.dll);
     s=PlatAcquireTarget(2560,1440);s[0]=0x002a61d4u;
     SetWindowPos(g_hwnd,NULL,0,0,b.cw,b.ch,SWP_NOACTIVATE|SWP_NOZORDER);
-    PlatPresentFrame(&b,s,2560,1440);GdiFlush();MUST(!s_gpu.dll&&s_gpu.mode<0);
+    PlatPresentFrame(&b,s,2560,1440);GdiFlush();MUST(!s_gpu.dll&&PlatPresentRoute()==PRESENT_ROUTE_FALLBACK);
     if(!hidden){HDC check=GetDC(g_hwnd);COLORREF got=GetPixel(check,b.dx,b.dy);ReleaseDC(g_hwnd,check);
         printf("after simulated device loss: GDI HWND pixel=%06lx\n",(long)got);
         MUST(got==RGB(0x2a,0x61,0xd4));}

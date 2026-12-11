@@ -353,7 +353,11 @@ extern int bestEndlessScore;
 
 /* 设置表的项数。定义在 game.c，这里给出常量供 .h 里的 extern 使用；
    game.c 里有编译期断言保证它与实际表项数一致。 */
-#define SETTING_COUNT 46   /* Includes objective guidance and display-only reset. */
+#ifdef CANITY_WEB
+#define SETTING_COUNT 46
+#else
+#define SETTING_COUNT 47
+#endif
 /* 按键选项表的项数（None + 数字 + 字母 + 功能键 + 鼠标键） */
 #define OPT_KEY_COUNT 55
 

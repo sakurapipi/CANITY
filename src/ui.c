@@ -497,7 +497,11 @@ MenuGeo GetPopupGeo(void) {
 #ifndef CANITY_WEB
     if(it->value==&resIndex)title=Tr("Render Resolution","渲染分辨率");
 #endif
-    const int titleH=UIS(34)+(it->value==&pitchLookEnabled?TextHeightWin()+UIS(6):0);
+    int statusRows=it->value==&pitchLookEnabled?1:0;
+#ifndef CANITY_WEB
+    if(it->value==&presentModeSetting)statusRows=2;
+#endif
+    const int titleH=UIS(34)+statusRows*(TextHeightWin()+UIS(6));
     MenuGeo g=MakeGeo(title,it->count,UIS(42),UIS(26),UIS(460),titleH,-1);
     if(popupSelection>=g.maxVisibleRows && g.maxVisibleRows>0)
         g.scrollOffset=popupSelection-g.maxVisibleRows+1;
@@ -1074,6 +1078,15 @@ void DrawPopupText(void) {
         UiFitSettingLine(hint,Tr("Visual artifacts possible","可能出现画面异常"),UI_WARN,0);
     }
 
+#ifndef CANITY_WEB
+    if(it->value==&presentModeSetting) {
+        const int h=TextHeightWin(),top=title.bottom+UIS(4);
+        UiFitSettingLine((RECT){title.left,top,title.right,top+h},
+            SettingsPresentationStatus(),PlatPresentRoute()==PRESENT_ROUTE_FALLBACK?UI_WARN:UI_INFO,0);
+        UiFitSettingLine((RECT){title.left,top+h+UIS(3),title.right,p.firstY-UIS(4)},
+            Tr("GPU assists scaling only","GPU 仅辅助缩放与合成"),UI_INK_DIM,0);
+    }
+#endif
     if (it->kind == SET_SLIDER) {
         char val[32];
         int isGamma = (it->fvalue == &gammaValue);

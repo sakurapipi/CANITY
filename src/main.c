@@ -163,6 +163,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     SetUnhandledExceptionFilter(CanityCrashHandler);
     /* Failure leaves the existing built-in music fallback available. */
     PrepareBundledMusic();
+    PlatPresentLoadPreference();
 
     /* v1.8：声明 DPI 感知。
        不声明的话，125%/150% 缩放的笔记本上 Windows 会把窗口"虚拟放大"，

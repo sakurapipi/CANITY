@@ -334,6 +334,10 @@ static const char* MenuLabel(int i) {
             const SettingItem* it = &settings[idx[i]];
             const char* label=Transl(it->name);
 #ifndef CANITY_WEB
+            if(it->value==&presentModeSetting) {
+                snprintf(buf,sizeof buf,"%s: %s",label,Transl(it->options[presentModeSetting]));
+                return buf;
+            }
             if (it->value == &resIndex) {
                 if (resIndex==RES_AUTO)
                     snprintf(buf,sizeof buf,Tr("Render Resolution: Auto (%dx%d)","渲染分辨率：自动（%dx%d）"),renderW,renderH);

@@ -79,6 +79,16 @@ void PlatPresentFrame(const PlatPresentRect* r, const unsigned int* src, int sw,
 /* 进程退出前释放平台资源（DC / 位图 / canvas）。 */
 void PlatShutdown(void);
 
+#ifndef CANITY_WEB
+enum { PRESENT_CPU_ONLY, PRESENT_GPU_COMBINE };
+enum { PRESENT_ROUTE_CPU, PRESENT_ROUTE_PENDING, PRESENT_ROUTE_NATIVE,
+       PRESENT_ROUTE_D3D11, PRESENT_ROUTE_FALLBACK };
+void PlatPresentLoadPreference(void);
+int PlatPresentSetMode(int mode); /* Returns 0 on write failure, with no mode change. */
+int PlatPresentMode(void);
+int PlatPresentRoute(void);
+#endif
+
 /* 当前目标缓冲的指针（网页里 JS 靠它拿 HEAPU8 视图）。 */
 const unsigned int* PlatTargetPtr(void);
 
