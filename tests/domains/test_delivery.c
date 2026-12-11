@@ -17,9 +17,26 @@ static void image(const char* path){
     fprintf(f,"P6\n%d %d\n255\n",renderW,renderH);
     for(int i=0;i<renderW*renderH;i++){unsigned c=pixels[i];unsigned char p[3]={(unsigned char)(c>>16),(unsigned char)(c>>8),(unsigned char)c};fwrite(p,1,3,f);}fclose(f);
 }
+/* Only the RGB relief should change in these startup-baked concealment
+ * points. The f2e4c89 native alpha signatures include their AA/ground contact
+ * mask, so an expanded billboard or extra opaque pixels fail this gate. */
+static void test_themed_hide_alpha_contract(void) {
+    static const uint32_t baseline[7]={
+        0x12fe1943u,0x38ff06d5u,0x24de788fu,0x06cc303fu,
+        0xd4bef43eu,0xb849c591u,0xf2eee07bu
+    };
+    for(int theme=0;theme<7;theme++){
+        const Sprite* s=SpriteGet(SPR_THEME_HIDE_BASE+theme);
+        CHECK(s && s->px && s->w==128 && s->h==128,"hide keeps the native atlas size");
+        uint32_t hash=2166136261u;
+        for(int p=0;p<s->w*s->h;p++)hash=(hash^(s->px[p]>>24))*16777619u;
+        CHECK(hash==baseline[theme],"hide keeps the native alpha/occlusion mask");
+    }
+}
 void TestSuite_delivery(void){
     test_training_supplies_do_not_leak_into_normal_run();
     winW=800;winH=600;renderScaleIndex=0;InitPixels();SpritesInit();CHECK(SpritesReady(),"all sprite assets initialize");
+    test_themed_hide_alpha_contract();
     int ids[]={SPR_MON_HUNTER,SPR_MON_HUNTER2,SPR_MON_HUNTER3,SPR_MON_LIGHT,SPR_MON_LEECH,SPR_MON_SHADE,SPR_MON_SPIDER,SPR_MON_WARDEN_CHASE,SPR_MON_MIMIC,SPR_MON_PARASITE,SPR_PROP_SPIDER,SPR_PROP_CRATE_MIMIC};
     for(unsigned n=0;n<sizeof(ids)/sizeof(ids[0]);n++){
         Sprite* sp=SpriteGet(ids[n]);CHECK(sp && sp->w==512 && sp->h==512,"creature really bakes to 512px");

@@ -6,6 +6,164 @@ static const unsigned lamp[7]={0xC8B58D,0xA6C1CF,0xD26C4F,0xA8DFC0,0x8AE3E8,0xDF
 static void Rivets(float x,float y,int n) {
     for(int i=0;i<n;i++){cvEllipse(x+i*20,y,2,2,0x101719,1);cvEllipse(x+i*20-1,y-1,1,1,0xB3B8A4,.7f);}
 }
+/* Relief for existing concealment shells. This is called once per sprite bake,
+ * never by drawing or interaction code. Details stay on the opaque face and
+ * outside the shared pull/indicator at (168,161), preserving each alpha mask
+ * and the concealment silhouette even in the lowest quality tier. */
+static void HideFastener(float x,float y,unsigned glint) {
+    cvEllipse(x+.55f,y+.6f,2.55f,2.4f,0x11191A,.86f);
+    cvEllipse(x-.3f,y-.45f,1.45f,1.45f,glint,.76f);
+    cvLine(x-.8f,y+.1f,x+.75f,y+.1f,.75f,0x253131,.85f);
+}
+
+static void HideRelief(int theme) {
+    switch(theme) {
+    case 0: /* Chiselled jambs, layered oak panels and hand-forged strap hinges. */
+        cvLine(73,79,73,221,8,0x262524,.8f);
+        cvLine(77,87,77,223,2.3f,0xA18C72,.6f);
+        cvLine(181,76,181,224,8,0x241F1C,.81f);
+        for(int y=79;y<=205;y+=21) {
+            cvLine(69,y,80,y,1.8f,0x302923,.92f);
+            cvLine(176,y-5,188,y-5,1.7f,0x302923,.87f);
+        }
+        for(int x=87;x<=157;x+=18) {
+            cvLine(x,72,x,219,1.9f,0x74553E,.56f);
+            cvLine(x+3,76,x+1,215,1.0f,0x756348,.62f);
+            float top=120+(x%3)*10;
+            cvLine(x+5,top,x+8,top+31,1.25f,0x242424,.76f);
+        }
+        cvPoly((float[]){88,99,140,100,153,106,120,109,88,109},5,0x524E3E,1);
+        cvPoly((float[]){88,191,139,193,154,198,120,201,88,201},5,0x524E3E,1);
+        cvLine(90,100,137,101,1.5f,0xAA946A,.82f);
+        cvLine(90,192,137,194,1.6f,0xAA946A,.80f);
+        HideFastener(95,104,0xA18760);HideFastener(127,104,0xA18760);
+        HideFastener(95,196,0xA18760);HideFastener(127,198,0xA18760);
+        break;
+    case 1: /* Folded-steel door recessed in a box frame; barred vision slot. */
+        cvPolyGrad((float[]){64,49,74,51,74,218,65,225},4,0x8B9998,0x3A484B,.9f);
+        cvPoly((float[]){179,56,190,48,195,224,181,218},4,0x20272A,.94f);
+        cvPoly((float[]){79,62,177,62,177,109,79,109},4,0x15242A,.92f);
+        cvLine(82,65,173,65,2,0x8C9E9F,.7f);
+        cvLine(82,106,173,106,1.85f,0x738889,.86f);
+        for(int i=0;i<6;i++){
+            float x=93+13*i;
+            cvLine(x,73,x,101,4.1f,0x4C6268,1);
+            cvLine(x-1.1f,75,x-1.1f,99,1.1f,0xABBCB8,.85f);
+        }
+        cvPolyGrad((float[]){88,128,164,126,164,203,91,200},4,0x263A41,0x52656A,.89f);
+        cvLine(91,200,162,203,2.2f,0x788C8B,.85f);
+        for(int y=140;y<183;y+=11) {
+            cvLine(99,y,136,y,2.9f,0x1A272B,.85f);
+            cvLine(100,y+2,136,y+2,1.2f,0x829088,.6f);
+        }
+        HideFastener(85,115,0x90A5A3);HideFastener(168,115,0x90A5A3);
+        HideFastener(90,208,0x90A5A3);HideFastener(163,210,0x90A5A3);
+        break;
+    case 2: /* Timber canopy has a fitted fascia and woven inspection grille. */
+        cvPolyGrad((float[]){63,69,128,25,192,68,184,68,128,32,75,69},6,
+                   0x925D49,0x392322,.9f);
+        cvLine(83,69,128,38,2.1f,0xB48059,.6f);
+        cvLine(173,69,128,38,2.1f,0x6A4936,.85f);
+        cvPoly((float[]){87,84,167,84,167,132,87,132},4,0x221619,.84f);
+        for(int x=94;x<166;x+=13) {
+            cvLine(x,87,x,130,2.4f,0x8D6D4D,.9f);
+            cvLine(x+1,88,x+1,128,.75f,0xAC8A66,.86f);
+        }
+        for(int y=94;y<132;y+=11) {
+            cvLine(91,y,164,y,2.25f,0x3A251B,.98f);
+            cvLine(91,y-1,163,y-1,1.05f,0xA78253,.71f);
+        }
+        cvPolyGrad((float[]){93,143,156,143,156,214,93,214},4,0x482D27,0x2C1C21,.97f);
+        cvLine(95,145,153,145,1.5f,0x836047,.84f);
+        cvLine(95,146,95,213,2.0f,0x70543E,.89f);
+        cvLine(95,213,155,213,2.0f,0x19151A,.91f);
+        cvLine(100,151,101,199,1.0f,0x705140,.6f);
+        cvLine(149,154,145,208,1.0f,0x765340,.66f);
+        break;
+    case 3: /* Rail, stitched folds and weighted canvas hem. Retain the cross. */
+        cvLine(66,42,189,42,5.0f,0x3D5B57,.9f);
+        cvLine(68,40,187,40,1.9f,0xBCD0BF,.88f);
+        for(int i=0;i<7;i++) {
+            float x=76+i*16;
+            cvEllipse(x,55,3,3,0x3F5C53,.88f);
+            cvEllipse(x,54,1.25f,1.35f,0xCBD3AF,.7f);
+            cvPolyGrad((float[]){x,58,x+8,57,x+8,207,x+13,217,x+2,215,x+3,162},6,
+                       0xBBC8AE,0x465B52,.48f);
+            cvLine(x+2,65,x+5,216,1.35f,0x354D44,.68f);
+        }
+        cvLine(70,216,184,217,3.2f,0x263B39,.83f);
+        cvLine(72,212,183,213,1.45f,0xADBCA4,.63f);
+        for(int x=73;x<182;x+=5)cvLine(x,214,x+2.6f,214,.82f,0xCDD1B4,.68f);
+        /* Refresh the existing non-emissive identity marking over the fabric. */
+        cvLine(130,82,130,112,5,0x799F91,1);
+        cvLine(116,97,144,97,5,0x799F91,1);
+        break;
+    case 4: /* Gasketed pressure glass, angled shoulder returns and a frost ledge. */
+        cvLine(68,69,89,42,3.9f,0xA2C7C8,.78f);
+        cvLine(169,43,190,66,3.9f,0x284A5C,.92f);
+        cvLine(69,70,69,217,3.75f,0x7295A0,.7f);
+        cvLine(188,68,188,218,7,0x203B4E,.89f);
+        cvEllipse(128,105,38,40,0x3E5961,1);
+        cvEllipse(127,100,35,38,0x94B3B7,1);
+        cvEllipse(128,102,30,34,0x182D3A,1);
+        cvEllipse(128,102,27.25f,30.4f,0x365962,1);
+        cvLine(113,80,103,102,3.5f,0x92B8BE,.65f);
+        cvLine(121,78,111,103,1.6f,0x82ABB2,.68f);
+        cvPoly((float[]){109,120,116,116,125,120,133,115,143,120,146,116,140,126,124,131,115,128},9,
+               0x749CA2,.77f);
+        cvLine(82,157,174,157,2.35f,0x769CAD,.72f);
+        cvLine(84,205,168,205,2.35f,0x172D3C,.94f);
+        HideFastener(84,164,0x97B7B7);HideFastener(84,196,0x97B7B7);
+        HideFastener(169,196,0x97B7B7);
+        break;
+    case 5: /* Cast-iron drum, pipe collars, recessed handwheel, cast seam. */
+        cvEllipse(128,64,51,22,0x665A41,.84f);
+        cvEllipse(128,63,45,16,0x8A7650,.77f);
+        cvPolyGrad((float[]){78,74,174,74,178,198,168,215,91,218,78,209},
+                   6,0x92784E,0x494235,.91f);
+        cvLine(85,78,85,209,3.9f,0xA28E64,.85f);
+        cvLine(172,78,172,210,6.2f,0x3F392D,.92f);
+        cvLine(88,200,167,201,2.8f,0x3A3529,.9f);
+        cvLine(87,198,166,199,1.3f,0xA28B61,.68f);
+        for(int j=0;j<2;j++) {
+            float x=j?207:51,y=j?126:102;
+            cvLine(x-3.7f,y,x-3.7f,211,1.4f,0x9B9571,.95f);
+            cvLine(x+3.7f,y,x+3.7f,213,1.4f,0x2B302B,.95f);
+            for(int k=0;k<2;k++){
+                float yy=y+13+k*57;
+                cvLine(x-5.65f,yy,x+5.65f,yy,5,0x383A2D,1);
+                cvLine(x-4.65f,yy-2,x+4.65f,yy-2,1.25f,0x968862,.92f);
+            }
+        }
+        cvEllipse(128,134,33,37,0x8D7954,1);
+        cvEllipse(128,136,29,34,0x292F2B,1);
+        cvEllipse(128,136,20.5f,24,0xA0996D,1);
+        cvEllipse(128,137,15.4f,17.8f,0x36483E,1);
+        for(int i=0;i<3;i++){
+            const float fx[3]={128,112,144},fy[3]={117,149,149};
+            cvLine(128,137,fx[i],fy[i],4.7f,0xAAA281,1);
+        }
+        cvEllipse(128,136,6.6f,6.6f,0x544B34,1);
+        HideFastener(98,114,0xAB9B72);HideFastener(155,152,0xAB9B72);
+        break;
+    default: /* Organic recess. Back wall and chest-like rib returns, no glow. */
+        cvEllipse(128,144,25,64,0x15191C,.86f);
+        for(int i=0;i<6;i++){
+            float y=64+i*28,scale=(i==0 || i==5)?.62f:1.f;
+            float x=110-23*scale;
+            cvLine(x,y+1,110,y+15,6,0x543333,.89f);
+            cvLine(x,y-2,107,y+11,3,0xB0856B,.81f);
+            cvLine(256-x,y+1,146,y+15,6,0x513130,.89f);
+            cvLine(256-x,y-2,149,y+11,3,0xA37663,.81f);
+        }
+        cvLine(129,79,127,120,3.8f,0x825D57,.82f);
+        cvLine(127,122,123,190,2.4f,0x74504B,.78f);
+        cvLine(116,100,111,115,1.2f,0x9E6654,.62f);
+        cvLine(141,163,145,176,1.0f,0x97624F,.64f);
+        break;
+    }
+}
+
 static void HideShell(int theme) {
     unsigned c=body[theme],a=lamp[theme];
     cvEllipse(128,238,68,9,0x05090B,.7f);
@@ -55,6 +213,7 @@ static void HideShell(int theme) {
         }
         cvLine(128,68,123,208,4,0x572A28,.85f);break;
     }
+    HideRelief(theme);
     cvEllipse(170,164,5,8,0x090F14,1);cvEllipse(168,161,2,3,a,.85f);
 }
 static void SupplyCase(int theme,int state) {
