@@ -1053,6 +1053,7 @@ static void HunterPerceive(Monster* M, float dt) {
                 M->stateTimer = 0.0f;
                 M->sightHold = 0.0f;
                 M->suspTarget = idx;
+                M->huntTimer = 0.0f; /* age of this investigation, not every past clue */
                 M->suspCool = 1.5f;
             } else {
                 M->suspTarget = -1;
@@ -1070,6 +1071,7 @@ static void HunterPerceive(Monster* M, float dt) {
     int seesPlayer=!playerInSafe && hiddenIn<0 && M->sightHold>0;
     if (ProtocolHearingTarget(HunterIndex(M),dt,M->state==1,seesPlayer,M->x,M->y,&traceX,&traceY)) {
         M->tx=traceX;M->ty=traceY;M->suspTarget=-1;
+        M->huntTimer=0;
         M->suspCool=fmaxf(M->suspCool,1.5f);
         M->repath=0;
     }
@@ -1180,7 +1182,8 @@ static int HunterUpdateState(Monster* M, float dt) {
                用户截图「还是在堵门」：原来超时只切到 state=2「原地搜寻」，
                而原地就在玩家旁边，于是它永远堵在那儿。
                现在给它一个「背离玩家 10 格」的撤退目标，走远了再变游荡。 */
-            float ax = M->x - posX, ay = M->y - posY;
+            /* A silent player can move elsewhere; retreat relative to the last cue. */
+            float ax = M->x - M->tx, ay = M->y - M->ty;
             float al = sqrtf(ax * ax + ay * ay);
             if (al < 0.01f) { ax = 1.0f; ay = 0.0f; al = 1.0f; }
             ax /= al; ay /= al;
@@ -1250,9 +1253,12 @@ static void HunterFollowPath(Monster* M, float dt) {
     }
 
 
-    if(M->state==1 && M->pathIdx>=M->pathLen && hiddenIn<0 && !playerInSafe && ultTimer<=0 &&
-       Dist2(M->x,M->y,posX,posY)<4 && HasLOS(M->x,M->y,posX,posY)){
-        float dx=posX-M->x,dy=posY-M->y,d=sqrtf(dx*dx+dy*dy);
+    /* Grid paths end at a cell, not at the exact heard position. Finish only
+       that final leg, never steering towards a nearby, silent player. */
+    if(M->state==1 && M->pathIdx>=M->pathLen &&
+       (int)M->x==(int)M->tx && (int)M->y==(int)M->ty &&
+       HasLOS(M->x,M->y,M->tx,M->ty)){
+        float dx=M->tx-M->x,dy=M->ty-M->y,d=sqrtf(dx*dx+dy*dy);
         if(d>.04f){float step=fminf(d,M->speed*dt*GoldSpeedMul()*fminf(ProtocolHunterMul(M,0),MonsterInGlue(M->x,M->y)?GLUE_MONSTER_MUL:1));
             float nx=M->x+dx/d*step,ny=M->y+dy/d*step;
             if(!Blocked(nx,ny)){M->x=nx;M->y=ny;}

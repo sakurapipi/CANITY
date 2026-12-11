@@ -23,7 +23,10 @@ int EvolutionMimicUpdate(int index, float dt) {
         return 0;
     }
     if (m->state != MIM_ANGRY || m->stun > 0 || hiddenIn >= 0 || m->timer >= 8.4f) {
-        a->phase = 0;
+        if (a->phase) {
+            a->phase = 0;
+            a->timer = a->signal = 0;
+        }
         EvolutionRelease(EVO_MIMIC + index);
         return 0;
     }

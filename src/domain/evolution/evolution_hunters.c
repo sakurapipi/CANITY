@@ -97,6 +97,7 @@ int EvolutionHunterOverride(Monster *actor, float dt) {
             actor->tx = susp[source].x;
             actor->ty = susp[source].y;
             actor->suspTarget = source;
+            actor->huntTimer = 0;
             actor->repath = 0;
             EvolutionHunterHeard(id, source);
             return 0;

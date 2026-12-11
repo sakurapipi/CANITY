@@ -278,6 +278,10 @@ void MimicTick(float dt) {
         m->breathPh += dt * 2.6f;       /* 破绽①：呼吸 */
 
         if (m->stun > 0.0f) {
+            /* Interrupt the armed tongue before the movement guard skips AI.
+               A stopped tell must not resume after the stun without warning. */
+            if (m->state == MIM_ANGRY && evolution.actors[EVO_MIMIC+i].phase)
+                (void)EvolutionMimicUpdate(i,dt);
             m->stun -= dt;
             if (m->stun < 0.0f) m->stun = 0.0f;
         }
