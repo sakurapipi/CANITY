@@ -25,6 +25,8 @@ on:
   push:
     tags:
       - 'v*'
+      # 2.52 Final ships the verified, manually packaged Windows asset.
+      - '!v2.5.2'
   workflow_dispatch:
 
 permissions:
