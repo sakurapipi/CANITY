@@ -258,6 +258,22 @@ if objects_ok and run([GCC,'tests/test_ui_a11y_native.c',*objects,*flags,*ui_a11
         run([ui_a11y],env,label='native UI accessibility regression',cwd=directory,timeout=60,
             evidence_type='production HUD, settings and help rendering with isolated native runtime')
 
+hotfix_specs=(
+    ('bank_selector', (), 'Outside risk selector:', 'production bank input, fresh Classic and draft rollback'),
+    ('shop_pointer', ('PlatFocused','PlatKeyDown','PlatShowCursor','PlatCenterCursor','PlatSetCapture',
+                      'PlatWindowSize','PlatAcquireTarget','FrameRectWin'),
+     'Windows native shop pointer:', 'Win32 messages, presentation scaling and shop card paint'),
+)
+for name,wrappers,receipt,kind in hotfix_specs:
+    hotfix_exe=cache/f'test_{name}_native.exe'
+    hotfix_wrap=['-Wl,--wrap='+key for key in wrappers]
+    if objects_ok and run([GCC,f'tests/test_{name}_native.c',*objects,*flags,*hotfix_wrap,*libs,
+                           '-o',hotfix_exe],label='compile native '+name+' regression'):
+        with tempfile.TemporaryDirectory(prefix='native-'+name+'-',dir=cache) as parent:
+            directory,env=plan20_env(Path(parent),'off')
+            run([hotfix_exe],env,label='native '+name+' regression',cwd=directory,timeout=60,
+                evidence_type=kind,required_output=(receipt.encode('ascii'),))
+
 daily_extraction=cache/'test_daily_extraction_native.exe'
 if objects_ok and run([GCC,'tests/test_daily_extraction_native.c',*objects,*flags,
                        '-Wl,--wrap=DrawTextSmallLiteralWin',*libs,'-o',daily_extraction],
