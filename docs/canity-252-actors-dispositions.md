@@ -9,23 +9,23 @@ The report covers exactly the 78 distinct actor/tool rows in the frozen ledger. 
 
 | ID | Disposition |
 |---|---|
-| A01 | Baseline change found; isolated case not individually rerun |
-| A02 | Baseline change found; isolated case not individually rerun |
-| A03 | Baseline change found; isolated case not individually rerun |
-| A04 | Baseline change found; isolated case not individually rerun |
-| A05 | Baseline change found; isolated case not individually rerun |
-| A06 | Baseline change found; isolated case not individually rerun |
-| A07 | Baseline change found; isolated case not individually rerun |
-| A08 | Baseline change found; isolated case not individually rerun |
-| A09 | Baseline change found; isolated case not individually rerun |
-| A10 | Baseline change found; isolated case not individually rerun |
-| A11 | Baseline change found; isolated case not individually rerun |
-| A12 | Baseline change found; isolated case not individually rerun |
-| A13 | Baseline change found; isolated case not individually rerun |
+| A01 | Baseline change also confirmed by isolated native replay |
+| A02 | Baseline change also confirmed by isolated native replay |
+| A03 | Baseline change also confirmed by isolated native replay |
+| A04 | Baseline change also confirmed by isolated native replay |
+| A05 | Baseline change also confirmed by isolated native replay |
+| A06 | Baseline change also confirmed by isolated native replay |
+| A07 | Baseline change also confirmed by isolated native replay |
+| A08 | Baseline change also confirmed by isolated native replay |
+| A09 | Baseline change also confirmed by isolated native replay |
+| A10 | Baseline change also confirmed by isolated native replay |
+| A11 | Baseline change also confirmed by isolated native replay |
+| A12 | Baseline change also confirmed by isolated native replay |
+| A13 | Baseline change also confirmed by isolated native replay |
 | A14 | Open shared case, track once with E09 |
 | A15 | Baseline change found; isolated case not individually rerun |
 | A16 | New patch: focused native regression |
-| A17 | Baseline change found; isolated case not individually rerun |
+| A17 | Baseline change also confirmed by isolated native replay |
 | A19 | Baseline change found; isolated case not individually rerun |
 | A21 | Baseline change found; isolated case not individually rerun |
 | A22 | Baseline change found; isolated case not individually rerun |
@@ -116,7 +116,9 @@ The report covers exactly the 78 distinct actor/tool rows in the frozen ledger. 
 ## First verification pass
 
 - The original production C99 build (163 sources plus resources/link) passed at snapshot `9dbc438`; the same native test assertions reproduced all five targeted failures.
-- The new builds relinked successfully; the actor suite reached its old telegraph assertion after all six newly added groups passed. The existing telegraph assertion exposed the 9-tile edge bug fixed in the same patch.
+- The patched native executable relinked. Final scoped runtime: actors **498** checks, evolution **52**, localization **17**. The 9-tile boundary, newly reachable far band and 13-tile cutoff passed alongside the new regressions.
 - The supplied baseline had an incompatible test-only declaration of `SkillResetAll` in `test_progress.c`; actor verification compiled a scratch copy without that declaration. The actual Progress test file was not modified by this lane.
 - The independent world suite fails in `test_candidate_daily.c:204` on targetless instant-control assumptions; the actors patch does not purport to resolve that fixture. Localization and evolution suites passed (17 and 52 checks) on the first patched iteration; atlas-wide audit still reports seven inherited missing CJK glyphs, none in the added text.
 
+
+- Reused frozen QA probe entry points on the patched production objects. A01–A13 and A17 showed expected results; A14 still reproduced both sides of E09 (stone and successful pickup: wallet restored but no progress; wrench before pickup: progress credited already). The probes used temporary synthetic profiles and did not launch or modify the game UI.
