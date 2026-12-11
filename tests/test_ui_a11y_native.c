@@ -414,7 +414,9 @@ static void settings_ink_contract(void){
                     MenuGeo g=GetMenuGeo();RECT box=RowRect(g,i);
                     memset(pixels,0,(size_t)renderW*renderH*sizeof(*pixels));
                     UiDrawMenuPages();
-                    RECT ink=ink_bounds(0x008CFF8C,box.top-4,box.bottom+4);
+                    /* Focus ink is now a theme role rather than the old fixed green.
+                       Still require actual ink pixels wholly inside the hit rectangle. */
+                    RECT ink=ink_bounds(UI_EDGE_HOT,box.top-4,box.bottom+4);
                     VERIFY(ink_inside(ink,box));
                     VERIFY(MenuPointerRowAt(g,(box.left+box.right)/2,(box.top+box.bottom)/2)==i);
                     VERIFY(MenuPointerRowAt(g,box.right,(box.top+box.bottom)/2)==-1);
@@ -441,7 +443,7 @@ static void settings_ink_contract(void){
                             DrawPopupPanel();DrawPopupText();
                             RECT warningInk=ink_bounds(UI_WARN,m.panel.top,m.firstY);
                             VERIFY(ink_inside(warningInk,m.panel) && warningInk.bottom<m.firstY);
-                            VERIFY(ink_inside(ink_bounds(0x00A0FFA0,r.top-2,r.bottom+2),r));
+                            VERIFY(ink_inside(ink_bounds(UI_EDGE_HOT,r.top-2,r.bottom+2),r));
                             VERIFY(MenuPointerRowAt(m,(r.left+r.right)/2,(r.top+r.bottom)/2)==v);
                         }
                         settingsPopupOpen=0;
