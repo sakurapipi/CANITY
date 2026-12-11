@@ -64,7 +64,23 @@ int main(int argc,char**argv){
         int edge=0;
         for(int a=0;a<360;a+=5){
             OrbitShot s=Pose(a,tests[j],2.4f,.4f,0);
-            if(a==0)front=s;
+            if(a==0){
+                front=s;
+                /* Fixed stock Hunter fixture: at this height the hand and
+                 * thigh are both on each side of the chest. Do not allow a
+                 * single winning run to erase the original separate tips. */
+                if(j==0 && CreatureReliefMode()==3){
+                    int tips[2]={0,0};
+                    for(int y=885;y<=895;y+=2)for(int x=1185;x<1380;x++){
+                        if(x>=1235 && x<1335)continue;
+                        unsigned rgb=pixels[(size_t)y*renderW+x];
+                        int ink=((rgb>>16)&255)+((rgb>>8)&255)+(rgb&255);
+                        if(ink>140)tips[x>=1335]++;
+                    }
+                    if(tips[0]<42 || tips[1]<42)return 12;
+                    printf("STOCK HANDS 2K %d/%d retained front marks\n",tips[0],tips[1]);
+                }
+            }
             if(a==180)rear=s;
             if(last.area){
                 int d=abs(last.area-s.area);

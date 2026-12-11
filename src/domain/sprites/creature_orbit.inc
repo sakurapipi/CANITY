@@ -4,14 +4,14 @@
  * Each output pixel chooses at most one front-most part before compositing. */
 #include "creature_turn_art.inc"
 
-enum { ORBIT_TRACK=32, ORBIT_LOOKUP=512 };
+enum { ORBIT_TRACK=32, ORBIT_LOOKUP=512, ORBIT_PARTS=5 };
 typedef struct {
     short lo,hi;  /* inclusive stock atlas run, preserved across the turn */
     float radius,bend; /* forward radius and centre in stock pixel units */
     int rigid;
     unsigned paint[ORBIT_TRACK];
 } OrbitSection;
-typedef struct {OrbitSection part[3];} OrbitRow;
+typedef struct {OrbitSection part[ORBIT_PARTS];} OrbitRow;
 static OrbitRow *orbitRows[SPR_COUNT];
 static float orbitRound[ORBIT_LOOKUP+1];
 static unsigned char orbitAngle[65][65];
@@ -53,25 +53,47 @@ static void BakeCreatureOrbit(int id,int family,const Sprite* s) {
         if(y<s->by0 || y>s->by1)continue;
         const unsigned* tex=s->px+(size_t)y*w;
         int x=s->bx0;
+        struct {int lo,hi;} runs[2][4]={0};
+        int count[2]={0,0};
         while(x<=s->bx1){
-            if((tex[x]>>24)<60){x++;continue;}
+            if((tex[x]>>24)<50){x++;continue;}
             int lo=x;
-            while(x<=s->bx1 && (tex[x]>>24)>=60)x++;
+            while(x<=s->bx1 && (tex[x]>>24)>=50)x++;
             int hi=x-1;
-            int j=lo<=mid&&hi>=mid?RELIEF_CENTRE:hi<mid?RELIEF_LEFT:RELIEF_RIGHT;
-            OrbitSection* q=&pack->part[j];
-            /* Neighbouring stock pixels of the same distal run (fingers or
-             * a folded rag) keep the micro-silhouette. Their actual gaps
-             * remain in the front alpha and do not attach to the torso. */
-            if(j!=RELIEF_CENTRE && q->hi>q->lo && lo-q->hi<=w/66){
-                q->hi=(short)hi;
-            }else if(hi-lo>q->hi-q->lo){
-                q->lo=(short)lo;q->hi=(short)hi;
+            if(lo<=mid && hi>=mid){
+                pack->part[RELIEF_CENTRE].lo=(short)lo;
+                pack->part[RELIEF_CENTRE].hi=(short)hi;
+                continue;
+            }
+            int side=lo>mid,n=count[side];
+            /* Nearby finger/prong pixels remain one material component but
+             * preserve their original holes via the sampled front alpha.
+             * An arm beside a thigh has a much larger gap and gets its own
+             * piece, so a hand does not disappear when it overlaps in Y. */
+            if(n && (lo-runs[side][n-1].hi<=w/70 || n==4)){
+                runs[side][n-1].hi=hi;
+            }else{
+                runs[side][n].lo=lo;runs[side][n].hi=hi;count[side]++;
             }
         }
-        for(int j=0;j<3;j++){
+        for(int side=0;side<2;side++){
+            int n=count[side];if(!n)continue;
+            int inner=side==0?n-1:0, outer=side==0?0:n-1;
+            int j=side==0?RELIEF_LEFT:RELIEF_RIGHT;
+            pack->part[j].lo=(short)runs[side][inner].lo;
+            pack->part[j].hi=(short)runs[side][inner].hi;
+            if(n>=2){
+                /* Preserve intermediate linework in the outer arm span.
+                 * Original alpha, not synthetic side pigment, gates holes
+                 * on the painted front half of the section. */
+                pack->part[j+2].lo=(short)runs[side][outer==0?0:1].lo;
+                pack->part[j+2].hi=(short)runs[side][outer==0?n-2:outer].hi;
+            }
+        }
+        for(int j=0;j<ORBIT_PARTS;j++){
             OrbitSection* q=&pack->part[j];
-            if(q->hi<=q->lo)continue;
+            if(!q->hi || q->hi<q->lo)continue;
+            const int pigmentPart=j>2?j-2:j;
             float v=(y+.5f)/h,r=(q->hi-q->lo+1)*.5f;
             float head=OrbitBump(v,marks[family][0],marks[family][1]);
             float rib=OrbitBump(v,marks[family][2],marks[family][3]);
@@ -88,12 +110,12 @@ static void BakeCreatureOrbit(int id,int family,const Sprite* s) {
             if(family<8)q->bend=s->w*(.036f*head+.018f*rib-.021f*hip);
             /* Stock Warden right lamp pole: body curvature must not bend
              * the held rigid object or separate its handle from the grip. */
-            if((family==6 || family==7) && j==RELIEF_RIGHT && v>.35f && v<.84f){
+            if((family==6 || family==7) && pigmentPart==RELIEF_RIGHT && v>.35f && v<.84f){
                 q->bend=s->w*.015f;q->rigid=1;
             }
             unsigned base=NaturalSidePigment(s,y,q->lo,q->hi);
             for(int u=0;u<ORBIT_TRACK;u++)
-                q->paint[u]=CreatureOrbitPigment(base,family,j,y*512/h,u*256/ORBIT_TRACK);
+                q->paint[u]=CreatureOrbitPigment(base,family,pigmentPart,y*512/h,u*256/ORBIT_TRACK);
         }
     }
 }
@@ -131,12 +153,12 @@ static int DrawCreatureOrbit(int id,int x,int y,int w,int h,int light,int zTest,
         float chest=OrbitBump(v,spider?.72f:.47f,spider?.24f:.31f);
         float foot=OrbitClamp((v-(spider?.74f:.70f))/(spider?.26f:.30f));
         float poseY=(v+(breath-signal*.0075f)*chest)*s->h-.5f;
-        OrbitProjected part[3];
+        OrbitProjected part[ORBIT_PARTS];
         int used=0,start=renderW,end=0;
-        for(int j=0;j<3;j++){
-            int leg=j==RELIEF_RIGHT;
-            float stride=j==RELIEF_CENTRE?0:reach[leg]*foot;
-            float heel=j==RELIEF_CENTRE?0:lift[leg]*foot*.062f;
+        for(int j=0;j<ORBIT_PARTS;j++){
+            int leg=j==RELIEF_RIGHT, outer=j>RELIEF_RIGHT;
+            float stride=j==RELIEF_CENTRE||outer?0:reach[leg]*foot;
+            float heel=j==RELIEF_CENTRE||outer?0:lift[leg]*foot*.062f;
             float sample=poseY+(heel-(1-v)*stride*front*.13f)*s->h;
             int row=(int)floorf(sample),next=row+1;
             if(row<s->by0-1||row>s->by1+1)continue;
@@ -146,10 +168,10 @@ static int DrawCreatureOrbit(int id,int x,int y,int w,int h,int light,int zTest,
             if(row>=s->h)row=s->h-1;
             if(next>=s->h)next=s->h-1;
             const OrbitSection* a=&baked[fy>.50f?next:row].part[j];
-            if(a->hi<=a->lo)continue;
+            if(!a->hi || a->hi<a->lo)continue;
             const OrbitSection* b=&baked[fy>.50f?row:next].part[j];
             float lo=a->lo,hi=a->hi,rz=a->radius,bend=a->bend;
-            if(b->hi>b->lo && abs(a->lo-b->lo)+abs(a->hi-b->hi)<s->w/10){
+            if(b->hi && b->hi>=b->lo && abs(a->lo-b->lo)+abs(a->hi-b->hi)<s->w/10){
                 float t=fy>.5f?1-fy:fy;
                 lo+=(b->lo-lo)*t;hi+=(b->hi-hi)*t;rz+=(b->radius-rz)*t;bend+=(b->bend-bend)*t;
             }
@@ -158,7 +180,8 @@ static int DrawCreatureOrbit(int id,int x,int y,int w,int h,int light,int zTest,
             /* A leading foot comes toward the camera; the sole's raster Y is
              * still measured from the same world floor, not the camera. */
             float foreRest=j==RELIEF_CENTRE || a->rigid?0:
-                           (j==RELIEF_LEFT?-.014f:.014f)*(foot+.3f*chest);
+                           ((j==RELIEF_LEFT||j==RELIEF_LEFT+2)?-.014f:.014f)*
+                           (outer?.3f*chest:foot+.3f*chest);
             if(a->rigid)stride=0;
             float advance=(stride*.078f+foreRest)*s->w+bend;
             float midX=centre+sx*(mid*front+advance*yaw);
