@@ -8,6 +8,7 @@ enum { ORBIT_TRACK=32, ORBIT_LOOKUP=512 };
 typedef struct {
     short lo,hi;  /* inclusive stock atlas run, preserved across the turn */
     float radius,bend; /* forward radius and centre in stock pixel units */
+    int rigid;
     unsigned paint[ORBIT_TRACK];
 } OrbitSection;
 typedef struct {OrbitSection part[3];} OrbitRow;
@@ -59,8 +60,14 @@ static void BakeCreatureOrbit(int id,int family,const Sprite* s) {
             int hi=x-1;
             int j=lo<=mid&&hi>=mid?RELIEF_CENTRE:hi<mid?RELIEF_LEFT:RELIEF_RIGHT;
             OrbitSection* q=&pack->part[j];
-            if(hi-lo<=q->hi-q->lo)continue;
-            q->lo=(short)lo;q->hi=(short)hi;
+            /* Neighbouring stock pixels of the same distal run (fingers or
+             * a folded rag) keep the micro-silhouette. Their actual gaps
+             * remain in the front alpha and do not attach to the torso. */
+            if(j!=RELIEF_CENTRE && q->hi>q->lo && lo-q->hi<=w/66){
+                q->hi=(short)hi;
+            }else if(hi-lo>q->hi-q->lo){
+                q->lo=(short)lo;q->hi=(short)hi;
+            }
         }
         for(int j=0;j<3;j++){
             OrbitSection* q=&pack->part[j];
@@ -79,6 +86,11 @@ static void BakeCreatureOrbit(int id,int family,const Sprite* s) {
             q->radius=fmaxf(.9f,fminf(r*k,maxDepth));
             float hip=OrbitBump(v,marks[family][2]+marks[family][3]*1.13f,.13f);
             if(family<8)q->bend=s->w*(.036f*head+.018f*rib-.021f*hip);
+            /* Stock Warden right lamp pole: body curvature must not bend
+             * the held rigid object or separate its handle from the grip. */
+            if((family==6 || family==7) && j==RELIEF_RIGHT && v>.35f && v<.84f){
+                q->bend=s->w*.015f;q->rigid=1;
+            }
             unsigned base=NaturalSidePigment(s,y,q->lo,q->hi);
             for(int u=0;u<ORBIT_TRACK;u++)
                 q->paint[u]=CreatureOrbitPigment(base,family,j,y*512/h,u*256/ORBIT_TRACK);
@@ -145,7 +157,9 @@ static int DrawCreatureOrbit(int id,int x,int y,int w,int h,int light,int zTest,
             float r=(hi-lo+1)*.5f;
             /* A leading foot comes toward the camera; the sole's raster Y is
              * still measured from the same world floor, not the camera. */
-            float foreRest=j==RELIEF_CENTRE?0:(j==RELIEF_LEFT?-.014f:.014f)*(foot+.3f*chest);
+            float foreRest=j==RELIEF_CENTRE || a->rigid?0:
+                           (j==RELIEF_LEFT?-.014f:.014f)*(foot+.3f*chest);
+            if(a->rigid)stride=0;
             float advance=(stride*.078f+foreRest)*s->w+bend;
             float midX=centre+sx*(mid*front+advance*yaw);
             float U=front*r,V=yaw*rz,ext=sqrtf(U*U+V*V), sw=sx*ext;
@@ -215,8 +229,9 @@ static int DrawCreatureOrbit(int id,int x,int y,int w,int h,int light,int zTest,
             if(g_accentOn && r>150 && b>150 && g<110){r=(g_accentCol>>16)&255;g=(g_accentCol>>8)&255;b=g_accentCol&255;}
             /* View-dependent geometry shading; exact palette/front paint
              * remains dominant, while the back and flank share a soft key. */
-            float shade=1.f-(1-fmaxf(0,front))*.145f*(.5f+.5f*fabsf(lat));
-            int l=(int)(light*shade);
+            float azimuth=1.f-(1-fmaxf(0,front))*.145f*(.5f+.5f*fabsf(lat));
+            float roundKey=.94f+.10f*fmaxf(0,look)-.06f*lat;
+            int l=(int)fminf(255.f,light*azimuth*roundKey);
             r=r*l>>8;g=g*l>>8;b=b*l>>8;
             if(mix>.001f){r+=(int)((tr-r)*mix);g+=(int)((tg-g)*mix);b+=(int)((tb-b)*mix);}
             unsigned col=(unsigned)((r<<16)|(g<<8)|b);
