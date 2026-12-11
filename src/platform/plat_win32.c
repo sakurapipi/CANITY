@@ -8,12 +8,14 @@
  *       R2 接输入；R3 接文件与音频。
  * 尚未接管的函数先给出**能编译且行为正确**的实现，不写空壳假成功。
  * ===================================================================== */
+#define CANITY_D3D11_PRESENTER
 #include "common.h"
 #include "plat.h"
 #include "loop_api.h"
 #include "player_api.h"
 #include "world_api.h"
 #include "present_api.h"
+#include "present_gpu.inc"
 
 
 /* ---------------------------------------------------------------------
@@ -170,6 +172,7 @@ void PlatPresentFrame(const PlatPresentRect* r, const unsigned int* src, int sw,
     if (!r || !src || !g_hwnd) return;
     if (r->cw <= 0 || r->ch <= 0) return;
 
+    if (GpuFrame(g_hwnd,r,src,sw,sh)) return;
     HDC hdc = GetDC(g_hwnd);
     if (!hdc) return;
 
@@ -229,6 +232,7 @@ void PlatPresentFrame(const PlatPresentRect* r, const unsigned int* src, int sw,
 }
 
 void PlatShutdown(void) {
+    GpuClose();
     if (s_bufDC)  { DeleteDC(s_bufDC); s_bufDC = NULL; }
     if (s_bufBmp) { DeleteObject(s_bufBmp); s_bufBmp = NULL; }
     if (s_memDC)  { DeleteDC(s_memDC); s_memDC = NULL; }

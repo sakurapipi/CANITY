@@ -121,7 +121,13 @@ typedef struct { LONG x, y; } POINT;
 #define VK_LMENU     0xA4
 #define VK_RMENU     0xA5
 #else
+#ifdef CANITY_D3D11_PRESENTER
+#define COBJMACROS
+#endif
 #include <windows.h>
+#ifdef CANITY_D3D11_PRESENTER
+#include <d3d11.h>
+#endif
 #include <mmsystem.h>
 #endif
 #include <math.h>
