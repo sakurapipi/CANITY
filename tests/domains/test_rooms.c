@@ -5,6 +5,7 @@
 #include "floor_routes.h"
 #include "core_rng.h"
 #include "daily_candidate.h"
+#include "tactical_tools.h"
 
 static void layout_paths(void) {
     for(int version=ROOM_LAYOUT_COMPACT;version<=ROOM_LAYOUT_CURRENT;version++)
@@ -140,9 +141,18 @@ static void borrowed_heart_stops_all_hunters(void) {
           "seeded Lightless Path F4 contains a Borrowed Heart and a second light hunter");
     for(int i=0;i<roomPropCount;i++)
         if(RoomPropIsControl(roomProps[i].kind))RoomThemeInteractFixture(i);
+    smokeBombs=1;tactical.inventory[TOOL_TETHER]=1;
+    throwSelected=TOOL_FIRST_ITEM+TOOL_TETHER;
+    char reason[192];
+    CHECK(!RoomThemeCanActivate(0,reason,sizeof reason) && tactical.inventory[TOOL_TETHER]==1,
+          "a selected direct magnetic tether is not a throwable or an automatic alternate offering");
+    throwSelected=2; /* SMOKE */
+    CHECK(RoomThemeCanActivate(0,reason,sizeof reason),"selected smoke can be offered");
     HatchSetState(0,HATCH_OPENING);
-    CHECK(HatchFireEffect(0) && flares==1 && RoomThemeEventRemaining()==20.f,
-          "paid activation starts exactly one 20-second heart window");
+    throwSelected=0; /* A later selection change cannot divert the latched offering. */
+    CHECK(HatchFireEffect(0) && smokeBombs==0 && flares==2 &&
+          tactical.inventory[TOOL_TETHER]==1 && RoomThemeEventRemaining()==20.f,
+          "only the latched smoke is spent and it starts exactly one 20-second heart window");
     CHECK(lightBeasts[1].stun>=20.f,"activation stops the second light hunter too");
     lightBeasts[1].stun=0.f; /* A restored/newly spawned actor has not yet inherited the window. */
     RoomThemeTick(.1f);

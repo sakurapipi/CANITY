@@ -36,6 +36,7 @@ static int openingTarget[MAX_HATCHES];
 
 static int FleshOffering(int item) {
     return item>=0 && item<ITEM_SLOT_COUNT &&
+        item!=TOOL_FIRST_ITEM+TOOL_TETHER &&
         item!=TOOL_FIRST_ITEM+TOOL_REVEAL && item!=TOOL_FIRST_ITEM+TOOL_TRACE &&
         InventoryCount(item)>0;
 }
