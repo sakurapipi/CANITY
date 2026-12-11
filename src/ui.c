@@ -1089,13 +1089,22 @@ static const char *WallPreviewOutputStatus(int route) {
     }
 }
 
-const char *UiWallPreviewStatus(int route) {
-    switch(route){
-        case PLAT_GPU_WALL_PENDING:return Tr("Walls: no result yet","墙面：等待游戏画面");
-        case PLAT_GPU_WALL_ACTIVE:return Tr("Last walls: GPU active","上帧墙面：GPU 生效");
-        case PLAT_GPU_WALL_FALLBACK:return Tr("Last walls: CPU fallback","上帧墙面：CPU 回退");
-        default:return Tr("Walls: CPU only","墙面：仅用 CPU");
+UiWallDiagnostic UiWallPreviewStatus(int route,int disposition) {
+    /* Require a completed, active receipt before claiming any GPU wall pixels. */
+    if(route==PLAT_GPU_WALL_ACTIVE){
+        if(disposition==PLAT_GPU_WALL_DISP_FAST)
+            return (UiWallDiagnostic){Tr("GPU-only wall spans","部分墙面：仅用 GPU"),UI_ACCENT};
+        if(disposition==PLAT_GPU_WALL_DISP_VERIFY)
+            return (UiWallDiagnostic){Tr("Walls: CPU+GPU check","上帧墙面：CPU+GPU 核对"),UI_ACCENT};
+        return (UiWallDiagnostic){Tr("Walls: result unknown","墙面：结果未确认"),UI_WARN};
     }
+    if(route!=PLAT_GPU_WALL_OFF && disposition==PLAT_GPU_WALL_DISP_REPLAY)
+        return (UiWallDiagnostic){Tr("Last walls: CPU redraw","上帧墙面：CPU 重绘"),UI_WARN};
+    if(route==PLAT_GPU_WALL_FALLBACK)
+        return (UiWallDiagnostic){Tr("Last walls: CPU fallback","上帧墙面：CPU 回退"),UI_WARN};
+    if(route==PLAT_GPU_WALL_PENDING)
+        return (UiWallDiagnostic){Tr("Walls: no result yet","墙面：等待游戏画面"),UI_INFO};
+    return (UiWallDiagnostic){Tr("Walls: CPU only","墙面：仅用 CPU"),UI_INFO};
 }
 #endif
 
@@ -1116,11 +1125,10 @@ void DrawPopupText(void) {
         const int output=PlatPresentRoute();
         const unsigned outputInk=output==PRESENT_ROUTE_FALLBACK?UI_WARN:UI_INFO;
         if(PlatGpuWallPreviewEnabled()) {
-            const int wall=PlatGpuWallRoute(),wallY=top+h+UIS(3),noteY=wallY+h+UIS(3);
-            const unsigned wallInk=wall==PLAT_GPU_WALL_FALLBACK?UI_WARN:
-                wall==PLAT_GPU_WALL_ACTIVE?UI_ACCENT:UI_INFO;
+            const int wallY=top+h+UIS(3),noteY=wallY+h+UIS(3);
+            const UiWallDiagnostic wall=UiWallPreviewStatus(PlatGpuWallRoute(),PlatGpuWallDisposition());
             UiFitSettingLine((RECT){title.left,top,title.right,top+h},WallPreviewOutputStatus(output),outputInk,0);
-            UiFitSettingLine((RECT){title.left,wallY,title.right,wallY+h},UiWallPreviewStatus(wall),wallInk,0);
+            UiFitSettingLine((RECT){title.left,wallY,title.right,wallY+h},wall.text,wall.color,0);
             UiFitSettingLine((RECT){title.left,noteY,title.right,p.firstY-UIS(4)},
                 Tr("Other scene layers: CPU","其余画面由 CPU 绘制"),UI_INK_DIM,0);
         } else {

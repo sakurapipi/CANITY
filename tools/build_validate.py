@@ -343,7 +343,7 @@ if objects_ok and run([GCC,'tests/test_ui_a11y_native.c',*objects,*flags,*ui_a11
 
 gpu_ui=cache/'test_presentation_settings_native.exe'
 if objects_ok and run([GCC,'tests/test_presentation_settings_native.c',*objects,*flags,
-                       '-Wl,--wrap=UiFitSettingLine,--wrap=PlatShowCursor,--wrap=PlatGpuWallPreviewEnabled,--wrap=PlatGpuWallRoute',
+                       '-Wl,--wrap=UiFitSettingLine,--wrap=PlatShowCursor,--wrap=PlatGpuWallPreviewEnabled,--wrap=PlatGpuWallRoute,--wrap=PlatGpuWallDisposition',
                        *libs,'-o',gpu_ui],
                       label='compile native presentation settings'):
     with tempfile.TemporaryDirectory(prefix='native-gpu-',dir=cache) as parent:

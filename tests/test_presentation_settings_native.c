@@ -14,11 +14,12 @@
 #include "wall_combine.h"
 
 static int passed,failed,activeLine,cpuChoice,gpuChoice;
-static int previewOn,testWallRoute,wallLine,outputLine;
+static int previewOn,testWallRoute,testDisposition,wallLine,outputLine;
 static const char *expectedWall,*expectedOutput;
 /* Mock only the completed wall receipt here. Hardware execution has a separate gate. */
 int __wrap_PlatGpuWallPreviewEnabled(void){return previewOn;}
 int __wrap_PlatGpuWallRoute(void){return testWallRoute;}
+int __wrap_PlatGpuWallDisposition(void){return testDisposition;}
 #define CHECK(x) do{if(x)++passed;else{++failed;fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);}}while(0)
 static RECT popupBox;
 static int examining, popupPaintLines;
@@ -86,8 +87,8 @@ void DrawPopupPanel(void);
 /* Optional, caller-owned evidence of the actual production popup. */
 static void capturePopup(void){
     if(!getenv("CANITY_CAPTURE_POPUP"))return;
-    char name[96];snprintf(name,sizeof name,"%s-%s-%dx%d-%d-%d.bmp",previewOn?"wall":"popup",
-        g_lang==LANG_ZH?"zh":"en",winW,winH,PlatPresentRoute(),testWallRoute);
+    char name[96];snprintf(name,sizeof name,"%s-%s-%dx%d-%d-%d-%d.bmp",previewOn?"wall":"popup",
+        g_lang==LANG_ZH?"zh":"en",winW,winH,PlatPresentRoute(),testWallRoute,testDisposition);
     FILE *f=fopen(name,"wb");if(!f){CHECK(0);return;}
     BITMAPINFOHEADER h={0};BITMAPFILEHEADER head={0};
     h.biSize=sizeof h;h.biWidth=renderW;h.biHeight=-renderH;h.biPlanes=1;h.biBitCount=32;h.biCompression=BI_RGB;
@@ -104,14 +105,21 @@ static void showPopup(void){
     capturePopup();
     CHECK(activeLine==1&&cpuChoice==1&&gpuChoice==1);
 }
-static void showWallPopup(int wall,int presenter){
-    previewOn=1;testWallRoute=wall;
-    switch(wall){
-        case PLAT_GPU_WALL_PENDING:expectedWall=Tr("Walls: no result yet","墙面：等待游戏画面");break;
-        case PLAT_GPU_WALL_ACTIVE:expectedWall=Tr("Last walls: GPU active","上帧墙面：GPU 生效");break;
-        case PLAT_GPU_WALL_FALLBACK:expectedWall=Tr("Last walls: CPU fallback","上帧墙面：CPU 回退");break;
-        default:expectedWall=Tr("Walls: CPU only","墙面：仅用 CPU");break;
-    }
+/* Explicit expectations rather than deriving text from the route API:
+   tests combine a stale success disposition with pending and CPU routes. */
+enum { WALL_OFF,WALL_WAIT,WALL_CHECK,WALL_GPU,WALL_REPLAY,WALL_FALLBACK,WALL_UNKNOWN };
+static void showWallPopup(int wall,int disposition,int presenter,int expected){
+    static const struct { const char *en,*zh; } labels[]={
+        [WALL_OFF]={"Walls: CPU only","墙面：仅用 CPU"},
+        [WALL_WAIT]={"Walls: no result yet","墙面：等待游戏画面"},
+        [WALL_CHECK]={"Walls: CPU+GPU check","上帧墙面：CPU+GPU 核对"},
+        [WALL_GPU]={"GPU-only wall spans","部分墙面：仅用 GPU"},
+        [WALL_REPLAY]={"Last walls: CPU redraw","上帧墙面：CPU 重绘"},
+        [WALL_FALLBACK]={"Last walls: CPU fallback","上帧墙面：CPU 回退"},
+        [WALL_UNKNOWN]={"Walls: result unknown","墙面：结果未确认"},
+    };
+    previewOn=1;testWallRoute=wall;testDisposition=disposition;
+    expectedWall=g_lang==LANG_ZH?labels[expected].zh:labels[expected].en;
     switch(presenter){
         case PRESENT_ROUTE_PENDING:expectedOutput=Tr("Output: checking GPU","输出：正在检测 GPU");break;
         case PRESENT_ROUTE_NATIVE:expectedOutput=Tr("Output: CPU 1:1","输出：CPU（1:1）");break;
@@ -137,7 +145,7 @@ static void showWallPopup(int wall,int presenter){
         wallLine=popupPaintLines=0;examining=1;UiDrawFrameStats();examining=0;
         CHECK(popupPaintLines==1&&wallLine==1);
     }
-    expectedWall=expectedOutput=NULL;previewOn=0;testWallRoute=PLAT_GPU_WALL_OFF;
+    expectedWall=expectedOutput=NULL;previewOn=0;testWallRoute=PLAT_GPU_WALL_OFF;testDisposition=PLAT_GPU_WALL_DISP_NONE;
 }
 static void present(int w,int h){
     RECT c={0};CHECK(GetClientRect(window,&c));
@@ -193,12 +201,20 @@ int main(int argc,char **argv){
         CHECK(strstr(UiMenuAccessibleLabel(row),lang==LANG_ZH?cpu_zh:"CPU Only")!=NULL);
         for(int i=0;i<row;i++)key(VK_DOWN);
         key(VK_RETURN);CHECK(settingsPopupOpen&&popupSelection==PRESENT_CPU_ONLY);
-        showPopup();showWallPopup(PLAT_GPU_WALL_OFF,PRESENT_ROUTE_CPU);key(VK_DOWN);key(VK_RETURN);
+        showPopup();
+        showWallPopup(PLAT_GPU_WALL_OFF,PLAT_GPU_WALL_DISP_FAST,PRESENT_ROUTE_CPU,WALL_OFF);
+        key(VK_DOWN);key(VK_RETURN);
         CHECK(!settingsPopupOpen&&PlatPresentMode()==PRESENT_GPU_COMBINE&&fileIs(prefs,"gpu-combine\n"));
         CHECK(resIndex==res&&renderScaleIndex==quality&&fpsCapIndex==cap&&fpsCaps[cap]==0);
-        key(VK_RETURN);CHECK(settingsPopupOpen);showPopup();showWallPopup(PLAT_GPU_WALL_PENDING,PRESENT_ROUTE_PENDING);key(VK_ESCAPE);
+        key(VK_RETURN);CHECK(settingsPopupOpen);showPopup();
+        showWallPopup(PLAT_GPU_WALL_PENDING,PLAT_GPU_WALL_DISP_FAST,PRESENT_ROUTE_PENDING,WALL_WAIT);
+        key(VK_ESCAPE);
         present(w,h);CHECK(PlatPresentRoute()==PRESENT_ROUTE_NATIVE);
-        key(VK_RETURN);CHECK(settingsPopupOpen);showPopup();showWallPopup(PLAT_GPU_WALL_ACTIVE,PRESENT_ROUTE_NATIVE);key(VK_ESCAPE);
+        key(VK_RETURN);CHECK(settingsPopupOpen);showPopup();
+        showWallPopup(PLAT_GPU_WALL_ACTIVE,PLAT_GPU_WALL_DISP_VERIFY,PRESENT_ROUTE_NATIVE,WALL_CHECK);
+        showWallPopup(PLAT_GPU_WALL_ACTIVE,PLAT_GPU_WALL_DISP_FAST,PRESENT_ROUTE_NATIVE,WALL_GPU);
+        showWallPopup(PLAT_GPU_WALL_ACTIVE,PLAT_GPU_WALL_DISP_NONE,PRESENT_ROUTE_NATIVE,WALL_UNKNOWN);
+        key(VK_ESCAPE);
         CHECK(SetWindowPos(window,NULL,0,0,1024,768,SWP_NOZORDER|SWP_NOACTIVATE));
         /* WM_SIZE can replace the backing DIB. Render at the requested
            independent resolution, then scale that actual buffer to the client. */
@@ -214,7 +230,9 @@ int main(int argc,char **argv){
         if(argc>1&&!strcmp(argv[1],"fallback"))CHECK(route==PRESENT_ROUTE_FALLBACK);
         printf("language %d %dx%d: selected GPU Combine, effective route %d\n",lang,w,h,route);
         CHECK(strstr(UiMenuAccessibleLabel(row),lang==LANG_ZH?gpu_zh:"GPU Combine")!=NULL);
-        click(RowRect(GetMenuGeo(),row));CHECK(settingsPopupOpen);showPopup();showWallPopup(PLAT_GPU_WALL_FALLBACK,route);
+        click(RowRect(GetMenuGeo(),row));CHECK(settingsPopupOpen);showPopup();
+        showWallPopup(PLAT_GPU_WALL_FALLBACK,PLAT_GPU_WALL_DISP_FAST,route,WALL_FALLBACK);
+        showWallPopup(PLAT_GPU_WALL_FALLBACK,PLAT_GPU_WALL_DISP_REPLAY,route,WALL_REPLAY);
         click(RowRect(GetPopupGeo(),PRESENT_CPU_ONLY));
         CHECK(!settingsPopupOpen&&PlatPresentMode()==PRESENT_CPU_ONLY&&fileIs(prefs,"cpu-only\n"));
         present(w,h);CHECK(PlatPresentRoute()==PRESENT_ROUTE_CPU);

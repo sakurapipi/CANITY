@@ -6,7 +6,6 @@
 #include "present_api.h"
 #ifndef CANITY_WEB
 #include "wall_combine.h"
-#include "ui_theme.h"
 #endif
 
 void UiDrawFrameStats(void) {
@@ -19,12 +18,11 @@ void UiDrawFrameStats(void) {
         width=DrawTextSmallWidth(label)+2*pad;
     }
 #ifndef CANITY_WEB
-    const int preview=PlatGpuWallPreviewEnabled();
-    const int route=preview?PlatGpuWallRoute():PLAT_GPU_WALL_OFF;
-    const char *wall=preview?UiWallPreviewStatus(route):NULL;
+    const UiWallDiagnostic wall=PlatGpuWallPreviewEnabled()?
+        UiWallPreviewStatus(PlatGpuWallRoute(),PlatGpuWallDisposition()):(UiWallDiagnostic){0};
     const int wallH=renderH>=540?24:12;
-    if(wall) {
-        const int requested=(TextSmallLiteralWidth(wall)-2)*(wallH/FONT_H)+2*pad;
+    if(wall.text) {
+        const int requested=(TextSmallLiteralWidth(wall.text)-2)*(wallH/FONT_H)+2*pad;
         const int cap=winW-UIS(9)*2;
         if(requested>width)width=requested<cap?requested:cap;
         height+=wallH+pad;
@@ -35,11 +33,9 @@ void UiDrawFrameStats(void) {
     BlendRectWin(x,y,x+width,y+height,0x101922,.84f);
     DrawTextSmallLiteralWin(x+pad,y+pad,label,0xdde5eb);
 #ifndef CANITY_WEB
-    if(wall) {
+    if(wall.text) {
         const int y0=y+FONT_H+2*pad;
-        const unsigned ink=route==PLAT_GPU_WALL_FALLBACK?UI_WARN:
-            route==PLAT_GPU_WALL_ACTIVE?UI_ACCENT:0xdde5eb;
-        UiFitSettingLine((RECT){x+pad,y0,x+width-pad,y0+wallH},wall,ink,-1);
+        UiFitSettingLine((RECT){x+pad,y0,x+width-pad,y0+wallH},wall.text,wall.color,-1);
     }
 #endif
     UiTrack(x,y,width,height,"frame stats");
