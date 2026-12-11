@@ -267,6 +267,14 @@ static void BakeItemEcho(const ItemBakeContext* bake) {
         cvEllipse(c + 10, cy + 30, 8.0f, 6.0f, metLo, 0.45f);           /* 球面暗部 */
 
         /* 球上一个发光的缝 —— "它在响" */
+        /* Recessed ceramic resonator with an asymmetrical turned-metal rim.
+         * Retain both prongs and the cyan signal bar as the item tells. */
+        cvEllipse(c,cy+20,20,15,0xAFADA0,1);
+        cvEllipse(c+1,cy+21,17,12,0x546469,1);
+        cvEllipse(c+1,cy+21,13,9,0x2D4349,1);
+        cvLine(c-21,cy-49,c-24,cy+7,2.5f,0xBCC2B6,.82f);
+        cvLine(c+22,cy-49,c+25,cy+7,2.0f,0xCCD1C2,.75f);
+        cvLine(c-10,cy+40,c+10,cy+37,1.5f,0x293D43,1);
         cvLine(c - 12, cy + 20, c + 12, cy + 20, 3.0f, 0x00A0E8FFu, 0.9f);
 
 

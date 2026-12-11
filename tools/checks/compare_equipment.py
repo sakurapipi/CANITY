@@ -12,13 +12,13 @@ def captures(folder):
         dims=(int(w),int(h))
         raw=(folder/(k+'.bgra')).read_bytes()
         assert len(raw)==dims[0]*dims[1]*4
-        mode='RGBA' if k.startswith('wrench-') else 'RGBX'
+        mode='RGBA' if k.startswith(('wrench-','prop-')) else 'RGBX'
         records[k] = Image.frombytes(mode,dims,raw,'raw','BGRA' if mode=='RGBA' else 'BGRX')
     return records
 
 def compare(before,after,repeat):
     original,candidate,repeated=map(captures,(before,after,repeat))
-    assert len(original)==len(candidate)==len(repeated)==14
+    assert len(original)==len(candidate)==len(repeated)==17
     assert set(original)==set(candidate)==set(repeated)
     for key in candidate:
         a,b,c=original[key],candidate[key],repeated[key]
@@ -37,10 +37,16 @@ def compare(before,after,repeat):
                 solid=ma.filter(ImageFilter.MinFilter(3)) if mode=='inner' else ImageChops.invert(ma.filter(ImageFilter.MaxFilter(3)))
                 assert ImageChops.multiply(solid,ImageChops.difference(ma,mb)).getextrema()[1]<40,(key,mode)
             print(f'{key}: bounds within one source pixel; alpha coverage delta <1%; open jaw')
+        elif key.startswith('prop-'):
+            assert a.size==b.size
+            aa,ab=a.getchannel('A'),b.getchannel('A')
+            assert aa.getbbox()==ab.getbbox()
+            assert abs(sum(aa.getdata())-sum(ab.getdata()))/sum(aa.getdata())<.01
+            assert a.tobytes()!=b.tobytes()
         else:
             assert a.size==b.size,(key,a.size,b.size)
             assert a.tobytes()!=b.tobytes(),key
-    print('14 fresh repeat images exact; both wrench-jaw holes, 2K output, seven room type sheets and 800x600 English/Chinese cases verified.')
+    print('17 fresh repeat images exact, including three equipment sprites; both wrench-jaw holes, 2K output, seven room type sheets and 800x600 English/Chinese cases verified.')
     return original,candidate
 
 def make_sheet(original,candidate,output):
@@ -71,9 +77,33 @@ def make_sheet(original,candidate,output):
         im.thumbnail((624,153),Image.Resampling.LANCZOS)
         out.paste(im,(x+12,864))
     out.save(output)
+    props=Image.new('RGB',(900,520),'#17242d')
+    pd=ImageDraw.Draw(props)
+    for i,(k,title) in enumerate([('prop-echo','Echo resonator'),('prop-phase','Active phase beacon'),
+                                   ('prop-phase-folded','Folded phase beacon')]):
+        box=original[k].getchannel('A').getbbox()
+        pd.text((i*300+12,12),title+'  /  before then after',fill='#dce5e6')
+        for j,collection in enumerate((original,candidate)):
+            im=collection[k].crop(box)
+            factor=min(200/im.width,215/im.height)
+            im=im.resize((int(im.width*factor),int(im.height*factor)),Image.Resampling.LANCZOS)
+            props.paste(im,(i*300+(300-im.width)//2,39+j*239),im.getchannel('A'))
+    props.save(output.with_name('Secondary-equipment-AB.png'))
+def verify_rotation(candidate, reference):
+    def poses(folder):
+        return [line for line in (folder/'results.txt').read_text().splitlines() if line.startswith('POSE ')]
+    a,b=poses(candidate),poses(reference)
+    assert len(a)==len(b)==24,(len(a),len(b))
+    assert len({line.split()[3] for line in a[:12]})==12  # Actual distinct 2K poses.
+    assert len({line.split()[3] for line in a[12:]})==12
+    assert a==b,'Visible pixel drift on the same sprite after rotation optimization.'
+    print('24/24 full-frame hashes exact on identical art with old/new rotation.')
+
 if __name__=='__main__':
     p=argparse.ArgumentParser()
     for a in ('before','after','repeat','output'): p.add_argument(a,type=Path)
+    p.add_argument('--rotation-reference',type=Path,help='same art with baseline DrawSpriteRot')
     args=p.parse_args()
     original,candidate=compare(args.before,args.after,args.repeat)
     make_sheet(original,candidate,args.output)
+    if args.rotation_reference: verify_rotation(args.after,args.rotation_reference)

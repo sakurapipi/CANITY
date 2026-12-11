@@ -353,11 +353,26 @@ static void BakePhaseBeacon(int sprite,int deployed) {
         cvEllipse(128,75,67,45,0x466576,1);
         cvEllipse(128,75,56,35,0x19282f,1);
         cvEllipse(128,75,45,22,0x347872,1);
+        /* Recessed coil casing, dark side and rounded cast edge. Only the
+         * existing core produces a signal; this relief changes no glow. */
+        cvEllipse(128,111,32,3,0x233F4B,.95f);
+        cvLine(80,55,104,43,2.4f,0x97A5A7,.9f);
+        cvLine(103,43,148,44,2.3f,0x7E9699,.88f);
+        cvLine(173,55,185,73,2.2f,0x223E4B,.9f);
+        cvLine(95,158,55,216,3.4f,0x93A4AA,.84f);
+        cvLine(162,159,202,215,3.4f,0x2A4452,.92f);
+        cvLine(44,183,212,183,2.0f,0x82929B,.75f);
         cvLine(128,68,128,147,13,cell,1);
         Lamp(128,77,15,cell,1);
     } else {
         float housing[]={44,152,68,83,116,56,177,67,217,116,193,190,158,212,73,200};
         cvPolyGrad(housing,8,0x8397A4,0x26323f,1);
+        float face[]={70,90,116,61,174,73,198,103,150,128,69,149};
+        float returnFace[]={198,103,211,118,188,182,154,206,150,128};
+        cvPolyGrad(face,6,0xABB3AD,0x526975,.9f);
+        cvPolyGrad(returnFace,5,0x526873,0x293F4A,.9f);
+        cvLine(71,90,117,64,2,0xCFD5C4,.83f);
+        cvLine(117,64,173,76,2,0xA1B5B6,.86f);
         cvLine(75,144,181,92,12,0x223339,1);
         cvLine(77,145,178,95,5,cell,1);
         cvLine(90,184,185,145,5,0xd49761,.9f);

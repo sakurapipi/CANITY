@@ -59,6 +59,12 @@ int main(int argc,char **argv) {
     const Sprite *held=SpriteGet(SPR_WRENCH),*strike=SpriteGet(SPR_WRENCH_STRIKE);
     dump(argv[1],"wrench-rest",held->px,held->w,held->h);
     dump(argv[1],"wrench-strike",strike->px,strike->w,strike->h);
+    const int propIDs[]={SPR_ITEM_ECHO,SPR_PROP_PHASE,SPR_PHASE_PROJECTILE};
+    const char *propNames[]={"prop-echo","prop-phase","prop-phase-folded"};
+    for(int i=0;i<3;i++){
+        const Sprite *sp=SpriteGet(propIDs[i]);
+        dump(argv[1],propNames[i],sp->px,sp->w,sp->h);
+    }
     hiddenIn=-1;bobPhase=0.f;throwSelected=-1;
     for(int phase=0;phase<=3;phase+=3) {
         const char *name=phase?"strike-screen":"rest-screen";
