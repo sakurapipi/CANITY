@@ -1,6 +1,7 @@
 #include "progression.h"
 /* Wrench charge -> swing -> contact; private per-swing and key state. */
 #include "common.h"
+#include "loop_private.h"
 #include "protocol.h"
 #include "tutorial.h"
 #include "lockbox.h"
@@ -241,12 +242,19 @@ void WrenchKnockUpdate(float dt) {
 
     int down = ActionIsDown(ACT_CANCEL_CHARGE);
 
-    if (resetInputState || !wrenchInit || lockActive || isCharging) {
-        wrenchPrev = down;
-        wrenchCharge = 0.0f;
-        wrenchArmed = 0;          /* 上闩：先松开才有效 */
-        wrenchInit = 1;
+    if (lockActive || isCharging) {
+        WrenchConsumeCancelPress();
+        wrenchPrev=down;
+        wrenchInit=1;
         return;
+    }
+    if (resetInputState || !wrenchInit) {
+        int fresh=LoopStoryFreshPress(ACT_CANCEL_CHARGE);
+        wrenchPrev=down && !fresh;
+        wrenchCharge=0.0f;
+        wrenchArmed=fresh || !down;
+        wrenchInit=1;
+        if(!fresh)return;
     }
 
     /* 只要处于"没按住"，就把闩打开 */

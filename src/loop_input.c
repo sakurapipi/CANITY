@@ -119,11 +119,46 @@ typedef char actionNamesSizeCheck[(ACT_COUNT == (int)(sizeof(actionNames) / size
 int keys[256] = {0};
 int keyPressed[256] = {0};
 
+enum { STORY_INPUT_FENCED=2 };
+static unsigned char storyHeld[256];
+
+static int StoryKeyCode(int vk) {
+    return vk>=VK_NUMPAD0 && vk<=VK_NUMPAD9?'0'+vk-VK_NUMPAD0:vk;
+}
+
+static int PhysicalKeyDown(int vk) {
+    return PlatKeyDown(vk) || (vk>='0' && vk<='9' && PlatKeyDown(VK_NUMPAD0+vk-'0'));
+}
+
+int LoopStoryInputBlocked(int vk) {
+    vk=StoryKeyCode(vk);
+    return vk>0 && vk<256 && storyHeld[vk];
+}
+
+void LoopReleaseStoryInput(int vk) {
+    vk=StoryKeyCode(vk);
+    if(vk>0 && vk<256 && storyHeld[vk] && !PhysicalKeyDown(vk))storyHeld[vk]=0;
+}
+
+int LoopStoryFreshPress(int action) {
+    return resetInputState==STORY_INPUT_FENCED && action>=0 && action<ACT_COUNT &&
+        !LoopStoryInputBlocked(g_bindings[action]) && IsActionPressed((ActionId)action);
+}
+
+void LoopFenceStoryInput(void) {
+    LoopClearInputEdges();
+    LoopCancelTransientInput();
+    /* Only keys already down at the film boundary need a release. A new input
+       on the very next gameplay frame remains available. */
+    for(int vk=1;vk<256;vk++)storyHeld[vk]=(unsigned char)!!PhysicalKeyDown(vk);
+    resetInputState=STORY_INPUT_FENCED;
+}
+
 static int IsActionDown(ActionId act) {
     if (GamepadActionDown(act)) return 1;
     if ((unsigned)act >= (unsigned)ACT_COUNT) return 0;
     int vk = g_bindings[act];
-    if (vk <= 0 || vk >= 256) return 0;
+    if (vk <= 0 || vk >= 256 || LoopStoryInputBlocked(vk)) return 0;
     if (vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON) {
         return PlatKeyDown(vk);
     }
@@ -179,8 +214,11 @@ void PollInput(void) {
     for (int a = 0; a < ACT_COUNT; a++) {
         int vk = g_bindings[a];
         if (vk <= 0 || vk > 255) continue;
-        int down = PlatKeyDown(vk);
-        if(vk>='0' && vk<='9')down=down || PlatKeyDown(VK_NUMPAD0+vk-'0');
+        int down=PhysicalKeyDown(vk);
+        if(LoopStoryInputBlocked(vk)){
+            if(!down)LoopReleaseStoryInput(vk);
+            down=0;
+        }
         /* The exit modal already consumes native/browser key-down messages.
            Do not replay that same physical edge through its gamepad queue. */
         if (down && !prevDown[vk] && !(currentState==STATE_PLAYING && exitChoiceOpen))

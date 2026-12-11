@@ -319,6 +319,7 @@ void StartGame(void) {
     CalibResetRun();
     pawnCd=0;retaliateT=0;ghostStillT=0;
     PlayerResetSprintGrace();
+    int leavingStory=protocolRun.story!=0;
     LoopClearInputEdges();
     LoopCancelTransientInput();
 
@@ -415,5 +416,5 @@ void StartGame(void) {
     if (protocolRun.story) {
         ProtocolCinematicStart();
         SaveStoryEntry();
-    }
+    } else if(leavingStory)LoopFenceStoryInput();
 }

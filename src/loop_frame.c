@@ -1274,9 +1274,9 @@ static int UpdateThrowInput(float dt) {
     static int mouseLeftPrev = -1;
     static int mouseRightPrev = -1;
     if (resetInputState) {
+        mouseLeftPrev=ActionIsDown(ACT_THROW) && !LoopStoryFreshPress(ACT_THROW);
+        mouseRightPrev=ActionIsDown(ACT_CANCEL_CHARGE) && !LoopStoryFreshPress(ACT_CANCEL_CHARGE);
         resetInputState = 0;
-        mouseLeftPrev = ActionIsDown(ACT_THROW);
-        mouseRightPrev = ActionIsDown(ACT_CANCEL_CHARGE);
         isCharging = 0;
         mouseCharge = 0.0f;
     }

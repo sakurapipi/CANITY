@@ -445,6 +445,7 @@ void CanityMouseWheel(int delta, int mx, int my) {
  * ================================================================== */
 /* Shared release path: browser keyup must not depend on Win32 messages. */
 void CanityKeyUp(int vk) {
+    LoopReleaseStoryInput(vk);
     if(vk==VK_TAB)ReleaseHeldMap();
     if(vk==lockIgnoreVK)lockIgnoreVK=0;
     if(vk>=0 && vk<256)keys[vk]=0;
@@ -1442,13 +1443,10 @@ static int DispatchKey(int vk, int repeat, int menuAction) {
     if((vk!=P20_RESCUE_KEY && (vk!=VK_SHIFT || !RescueShortcutNeedsShift())) ||
        currentState!=STATE_PLAYING || ProtocolCinematicActive())Plan20CancelRescueQuote();
     if (ProtocolCinematicActive()) {
-        if (!repeat && (vk==VK_ESCAPE || vk==VK_RETURN || vk==VK_SPACE)) {
-            ProtocolCinematicSkip();
-            LoopClearInputEdges();
-            resetInputState=1;
-        }
+        if (!repeat && (vk==VK_ESCAPE || vk==VK_RETURN || vk==VK_SPACE))ProtocolCinematicSkip();
         return 0;
     }
+    if(menuAction<0 && LoopStoryInputBlocked(vk))return 0;
     if(LoopRunReplacementPending()){
         if(!repeat){if(vk==VK_ESCAPE || vk=='N')LoopResolveRunReplacement(0);else if(vk=='Y')LoopResolveRunReplacement(1);else if(vk==VK_LEFT || vk==VK_RIGHT || vk==VK_TAB){LoopToggleRunReplacement();}else if(vk==VK_RETURN || vk==VK_SPACE)LoopResolveRunReplacement(LoopRunReplacementChoice());}return 0;
     }
@@ -1904,7 +1902,10 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
             NativeMouseBindingDown(VK_MBUTTON);
             return 0;
 
+        case WM_RBUTTONUP: CanityKeyUp(VK_RBUTTON); return 0;
+        case WM_MBUTTONUP: CanityKeyUp(VK_MBUTTON); return 0;
         case WM_LBUTTONUP:
+            CanityKeyUp(VK_LBUTTON);
             if(currentState==STATE_BANK) {CanityMouseRelease();PlatSetCapture(0);return 0;}
             /* 2026-11-05：松开要通知锁盘 —— 过载的判定就发生在这一刻 */
             if (lockActive) {

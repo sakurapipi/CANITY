@@ -4,6 +4,7 @@
 #include "story_layout.h"
 #include "state.h"
 #include "loop_api.h"
+#include "loop_private.h"
 #include "tutorial.h"
 #include "monster_rules.h"
 #include "entity.h"
@@ -358,16 +359,29 @@ const char *ProtocolObjective(void) {
     return LangTr("Reach the powered exit","前往已供电的出口");
 }
 
-void ProtocolCinematicStart(void){filmKind=0;film=10;}
-void ProtocolCinematicTransition(int ending){
-    filmKind=ending?2:1;
-    film=ending?20:8;
+static void BeginCinematic(int kind,float duration){
+    LoopClearInputEdges();
+    LoopCancelTransientInput();
+    filmKind=kind;film=duration;uiDirty=1;
+}
+static void EndCinematic(void){
+    film=0;
+    LoopFenceStoryInput();
     uiDirty=1;
 }
+void ProtocolCinematicStart(void){BeginCinematic(0,10);}
+void ProtocolCinematicTransition(int ending){BeginCinematic(ending?2:1,ending?20:8);}
 int ProtocolCinematicActive(void){return film>0;}
-int ProtocolCinematicSkip(void){if(film<=0)return 0;film=0;return 1;}
+int ProtocolCinematicSkip(void){
+    if(film<=0)return 0;
+    EndCinematic();return 1;
+}
 void ProtocolCinematicTick(float dt){
-    if (film>0) {film=fmaxf(0,film-dt);uiDirty=1;return;}
+    if (film>0) {
+        if(dt>=film)EndCinematic();
+        else {film-=dt;uiDirty=1;}
+        return;
+    }
     messageTime=fmaxf(0,messageTime-dt);
     if (currentState==STATE_PLAYING) TickMissionTrial(dt);
     if (currentState==STATE_PLAYING && ProtocolPeacefulStory() &&

@@ -2690,6 +2690,7 @@ static void ContinueSavedRun(int fromCheckpoint) {
     battery=isfinite(battery)?fminf((float)BatteryMax(),fmaxf(0,battery)):(float)BatteryMax();
     stamina=isfinite(stamina)?fminf(StaminaMax(),fmaxf(0,stamina)):StaminaMax();
     ResumeRestoredRun();
+    if(protocolRun.story)LoopFenceStoryInput();
     RestoreRunProgress(fromCheckpoint);
     PrototypeRestore(&g_save.candidateRun.trial);
     EconomyStateImport(&g_save.candidateRun.ledger);
