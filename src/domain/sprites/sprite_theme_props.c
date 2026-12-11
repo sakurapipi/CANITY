@@ -249,6 +249,63 @@ static void SupplyCase(int theme,int state) {
     if(state==2){cvEllipse(128,177,8,10,0xBCAC79,1);cvPoly((float[]){117,177,139,177,139,195,117,195},4,0x8F7651,1);}
     if(state==1)cvEllipse(129,152,42,12,0x060C13,1);
 }
+/* Surface/side relief on the existing breaker, shared by both power states.
+ * Leave the switch wells, LED, medical/frost stripe, and bolt row untouched. */
+static void BreakerRelief(int theme) {
+    static const unsigned rim[7]={0xAB9374,0x839D9C,0x9C6D50,0xAABEA6,0x78AABD,0xAA8F58,0xA7876E};
+    static const unsigned side[7]={0x4F4438,0x374C56,0x50332E,0x4B645C,0x264A5B,0x584631,0x5C433A};
+    unsigned g=rim[theme],s=side[theme];
+    /* Left-lit flange + shadow return deliberately occupy only the old face. */
+    cvPolyGrad((float[]){69,63,77,65,77,207,69,219},4,g,s,.86f);
+    cvPoly((float[]){179,66,187,60,196,218,179,209},4,s,.92f);
+    cvLine(178,69,178,203,1.5f,g,.63f);
+    cvPolyGrad((float[]){74,212,177,212,193,223,70,223},4,s,0x1C2426,.9f);
+    cvLine(77,213,175,213,1.5f,g,.77f);
+    HideFastener(75,218,g);HideFastener(180,218,g);
+
+    switch(theme) {
+    case 0: /* Mortared inset and oak shoe. */
+        for(int y=81;y<213;y+=20){cvLine(69,y,77,y,1.3f,0x201E20,.9f);cvLine(181,y+4,188,y+4,1.3f,0x201E20,.9f);}
+        cvLine(84,204,171,204,2.2f,0xA58463,.75f);
+        break;
+    case 1: /* Lapped valve panels: pressed ventilation in the plinth. */
+        for(int x=93;x<=151;x+=14){
+            cvLine(x,198,x+9,198,2.4f,0x151E25,.9f);
+            cvLine(x,200,x+9,200,1.1f,0x637C82,.76f);
+        }
+        cvLine(84,116,171,116,1.9f,g,.58f);
+        break;
+    case 2: /* Carved walnut corners, no lettering or sacrificial icon. */
+        for(int y=138;y<204;y+=20){cvLine(70,y,76,y+5,1.5f,g,.73f);cvLine(181,y+5,191,y,1.5f,g,.73f);}
+        cvLine(84,116,172,116,2.2f,g,.60f);
+        break;
+    case 3: /* Rounded join reads as enamel; grease seal above controls. */
+        cvLine(83,121,171,121,2.3f,0x426155,.9f);
+        cvLine(83,123,171,123,1.1f,0x95AD94,.78f);
+        cvLine(177,177,177,199,2.4f,0x334D43,.81f);
+        break;
+    case 4: /* Layered frost along the foot, not an emissive state cue. */
+        cvPoly((float[]){83,204,88,198,98,203,110,198,121,203,136,199,147,205,164,203,172,207,83,207},
+               10,0x477184,.67f);
+        cvLine(93,206,158,206,1.3f,0x79A5AF,.7f);
+        break;
+    case 5: /* Thermal fins along the left riser and heavy cast bottom cap. */
+        for(int y=159;y<=197;y+=8){
+            cvLine(50,y,57,y,2.5f,0x3D392C,.95f);
+            cvLine(50,y+2,57,y+2,1.25f,g,.85f);
+        }
+        cvLine(88,203,169,203,1.7f,0x968463,.62f);
+        break;
+    default: /* Ribs converge on the housing instead of floating over it. */
+        for(int i=0;i<5;i++){
+            float y=79+i*27;
+            cvLine(71,y-2,96,y+7-i*2,1.55f,g,.91f);
+            cvLine(72,y+3,95,y+13-i*2,2.3f,0x4C3030,.9f);
+        }
+        break;
+    }
+}
+
 static void BreakerCabinet(int theme,int on) {
     unsigned c=body[theme],a=lamp[theme];
     if(theme==6)cvEllipse(129,138,74,98,0x624138,1);
@@ -264,6 +321,7 @@ static void BreakerCabinet(int theme,int on) {
     } else if(theme==6) {
         for(int i=0;i<5;i++)cvLine(70,79+i*27,97,90+i*25,7,0xB39F7E,1);
     }
+    BreakerRelief(theme);
     for(int i=0;i<3;i++) {
         cvPoly((float[]){102+i*21,129,115+i*21,129,115+i*21,186,102+i*21,186},4,0x718E89,1);
         cvLine(108+i*21,on?145:174,115+i*21,on?134:183,5,on?a:0x8B6860,1);

@@ -33,10 +33,34 @@ static void test_themed_hide_alpha_contract(void) {
         CHECK(hash==baseline[theme],"hide keeps the native alpha/occlusion mask");
     }
 }
+/* Breaker cladding must leave both their footprint and which pixels
+ * signal the on/off state alone. The original switching region includes the
+ * LED and the three throw levers; everything else is cosmetic. */
+static void test_themed_breaker_art_contract(void) {
+    static const uint32_t mask[7]={
+        0xb1258da8u,0xb1258da8u,0xb1258da8u,0xb1258da8u,
+        0xb1258da8u,0x849b5d2bu,0x76653312u
+    };
+    for(int theme=0;theme<7;theme++){
+        const Sprite* off=SpriteGet(SPR_THEME_BREAKER_BASE+theme*2);
+        const Sprite* on=SpriteGet(SPR_THEME_BREAKER_BASE+theme*2+1);
+        CHECK(off && on && off->px && on->px && off->w==128 && off->h==128 &&
+              on->w==128 && on->h==128,"both breaker states keep the native atlas size");
+        uint32_t offAlpha=2166136261u,onAlpha=offAlpha,state=offAlpha;
+        for(int p=0;p<128*128;p++){
+            offAlpha=(offAlpha^(off->px[p]>>24))*16777619u;
+            onAlpha=(onAlpha^(on->px[p]>>24))*16777619u;
+            state=(state^(unsigned)(off->px[p]!=on->px[p]))*16777619u;
+        }
+        CHECK(offAlpha==mask[theme] && onAlpha==mask[theme],"breaker keeps both alpha masks");
+        CHECK(state==0x31aa2c99u,"breaker preserves the original switching cue region");
+    }
+}
 void TestSuite_delivery(void){
     test_training_supplies_do_not_leak_into_normal_run();
     winW=800;winH=600;renderScaleIndex=0;InitPixels();SpritesInit();CHECK(SpritesReady(),"all sprite assets initialize");
     test_themed_hide_alpha_contract();
+    test_themed_breaker_art_contract();
     int ids[]={SPR_MON_HUNTER,SPR_MON_HUNTER2,SPR_MON_HUNTER3,SPR_MON_LIGHT,SPR_MON_LEECH,SPR_MON_SHADE,SPR_MON_SPIDER,SPR_MON_WARDEN_CHASE,SPR_MON_MIMIC,SPR_MON_PARASITE,SPR_PROP_SPIDER,SPR_PROP_CRATE_MIMIC};
     for(unsigned n=0;n<sizeof(ids)/sizeof(ids[0]);n++){
         Sprite* sp=SpriteGet(ids[n]);CHECK(sp && sp->w==512 && sp->h==512,"creature really bakes to 512px");
