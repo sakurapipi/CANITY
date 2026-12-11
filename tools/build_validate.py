@@ -254,12 +254,17 @@ if objects_ok and run([GCC,'tools/checks/evolution_shape_probe.c',*objects,*flag
 motion=cache/'test_creature_motion_native.exe'
 if objects_ok and run([GCC,'tests/bench_creature_depth.c',*objects,*flags,*libs,'-o',motion],
                       label='compile native two-and-a-half-D creature motion'):
-    with tempfile.TemporaryDirectory(prefix='native-creature-motion-',dir=cache) as parent:
-        directory,env=plan20_env(Path(parent),'off')
-        env['CANITY_CREATURE_RELIEF']='1'
-        run([motion],env,label='native two-and-a-half-D creature motion',cwd=directory,timeout=45,
-            required_output=(b'PASS native-art-route 10 views 10 relief 1 raster 2560x1440',),
-            evidence_type='native 2K motion/occlusion/grounding; fixture timings are not performance acceptance')
+    for mode in (2,1):
+        with tempfile.TemporaryDirectory(prefix='native-creature-motion-',dir=cache) as parent:
+            directory,env=plan20_env(Path(parent),'off')
+            env['CANITY_CREATURE_RELIEF']=str(mode)
+            receipts=(b'PASS native-art-route 10 views 10 relief 1 raster 2560x1440',
+                      b'CREATURE MODE '+str(mode).encode('ascii'))
+            if mode==2:
+                receipts+=(b'GAIT max-step',)
+            run([motion],env,label='native two-and-a-half-D creature motion '+str(mode),cwd=directory,timeout=45,
+                required_output=receipts,
+                evidence_type='native 2K motion/occlusion/grounding; fixture timings are not performance acceptance')
 
 music_cache=cache/'test_music_cache_native.exe'
 if objects_ok and run([GCC,'tests/test_music_cache_native.c',*objects,*flags,*libs,'-o',music_cache],
