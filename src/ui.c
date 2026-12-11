@@ -504,10 +504,7 @@ MenuGeo GetPopupGeo(void) {
 #ifndef CANITY_WEB
     if(it->value==&presentModeSetting) {
         statusRows=2;
-        if(PlatGpuWallPreviewEnabled()) {
-            title=Tr("GPU Wall Preview","GPU 墙面实验");
-            statusRows=3;
-        }
+        if(PlatGpuWallPreviewEnabled()) statusRows=3;
     }
 #endif
     const int titleH=UIS(34)+statusRows*(TextHeightWin()+UIS(6));

@@ -183,7 +183,11 @@ static int CombinePreviewProfileIsolated(void) {
 }
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow) {
-    if(!CombinePreviewProfileIsolated())return 71;
+    /* The normal Windows release uses the standard save path. Keep the
+       old opt-in preview namespace fail-closed, never required for play. */
+    wchar_t previewProfile[8];
+    if(GetEnvironmentVariableW(L"CANITY_PLAN20_PROFILE",previewProfile,8)==1 &&
+       previewProfile[0]==L'1' && !CombinePreviewProfileIsolated())return 71;
     SetUnhandledExceptionFilter(CanityCrashHandler);
     /* Failure leaves the existing built-in music fallback available. */
     PrepareBundledMusic();
@@ -285,7 +289,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     RegisterClass(&wc);
 
-    g_hwnd = CreateWindowEx(0, CLASS_NAME, "CANITY | " CANITY_DISPLAY_VERSION,
+    g_hwnd = CreateWindowEx(0, CLASS_NAME, "CANITY " CANITY_DISPLAY_VERSION,
                             WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME,   /* v1.8：保留最大化按钮（原来被 ~WS_MAXIMIZEBOX 禁掉） */
                             CW_USEDEFAULT, CW_USEDEFAULT, 816, 639,
                             NULL, NULL, hInstance, NULL);

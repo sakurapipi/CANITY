@@ -1,4 +1,4 @@
-/* Experimental wall compute, independent of presentation and player data.
+/* Opt-in GPU Combine walls, independent of presentation and player data.
  * A new device/size/atlas verifies original CPU spans before permitting
  * deferred spans. Finish is all-or-nothing and never copies a failed frame:
  * the renderer replays any deferred columns before later game layers. */
@@ -64,7 +64,13 @@ static int WallEnv(const wchar_t *name) {
     return n==1&&s[0]>=L'1'&&s[0]<=L'6'?(int)(s[0]-L'0'):0;
 }
 int PlatGpuWallPreviewEnabled(void) {
-    if(s_wallEnabled<0)s_wallEnabled=WallEnv(L"CANITY_GPU_WALL_PREVIEW")==1;
+    /* Normal startup exposes the already fail-closed wall path. Actual
+       hardware work still requires the player's GPU Combine selection. */
+    if(s_wallEnabled<0){
+        wchar_t mode[4];
+        DWORD n=GetEnvironmentVariableW(L"CANITY_GPU_WALL_PREVIEW",mode,4);
+        s_wallEnabled=!(n==1&&mode[0]==L'0');
+    }
     return s_wallEnabled;
 }
 int PlatGpuWallRoute(void) {
