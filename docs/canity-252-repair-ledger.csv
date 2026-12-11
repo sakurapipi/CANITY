@@ -1,351 +1,351 @@
 ﻿原清单序号,分组,原编号,负责人,状态,证据
-1,主代理（6 项）,R01,root,待验证,
-2,主代理（6 项）,R02,root,待验证,
-3,主代理（6 项）,R03,root,待验证,
-4,主代理（6 项）,R04,root,待验证,
-5,主代理（6 项）,R06,root,待验证,
-6,主代理（6 项）,R07,root,待验证,
-7,世界、移动与撤离（34 项）,W01,world,待验证,
-8,世界、移动与撤离（34 项）,W02,world,待验证,
-9,世界、移动与撤离（34 项）,W03,world,待验证,
-10,世界、移动与撤离（34 项）,W04,world,待验证,
-11,世界、移动与撤离（34 项）,W05,world,待验证,
-12,世界、移动与撤离（34 项）,W06,world,待验证,
-13,世界、移动与撤离（34 项）,W08,world,待验证,
-14,世界、移动与撤离（34 项）,W09,world,待验证,
-15,世界、移动与撤离（34 项）,W10,world,待验证,
-16,世界、移动与撤离（34 项）,W11,world,待验证,
-17,世界、移动与撤离（34 项）,W12,world,待验证,
-18,世界、移动与撤离（34 项）,W13,world,待验证,
-19,世界、移动与撤离（34 项）,W14,world,待验证,
-20,世界、移动与撤离（34 项）,W15,world,待验证,
-21,世界、移动与撤离（34 项）,W16,world,待验证,
-22,世界、移动与撤离（34 项）,W17,world,待验证,
-23,世界、移动与撤离（34 项）,W18,world,待验证,
-24,世界、移动与撤离（34 项）,W19,world,待验证,
-25,世界、移动与撤离（34 项）,W20,world,待验证,
-26,世界、移动与撤离（34 项）,W21,world,待验证,
-27,世界、移动与撤离（34 项）,W22,world,待验证,
-28,世界、移动与撤离（34 项）,W24,world,待验证,
-29,世界、移动与撤离（34 项）,W26,world,待验证,
-30,世界、移动与撤离（34 项）,W27,world,待验证,
-31,世界、移动与撤离（34 项）,W28,world,待验证,
-32,世界、移动与撤离（34 项）,W30,world,待验证,
-33,世界、移动与撤离（34 项）,W31,world,待验证,
-34,世界、移动与撤离（34 项）,W32,world,待验证,
-35,世界、移动与撤离（34 项）,W34,world,待验证,
-36,世界、移动与撤离（34 项）,W37,world,待验证,
-37,世界、移动与撤离（34 项）,W40,world,待验证,
-38,世界、移动与撤离（34 项）,W41,world,待验证,
-39,世界、移动与撤离（34 项）,W42,world,待验证,
-40,世界、移动与撤离（34 项）,W43,world,待验证,
-41,怪物、道具、状态（78 项）,A01,actors,待验证,
-42,怪物、道具、状态（78 项）,A02,actors,待验证,
-43,怪物、道具、状态（78 项）,A03,actors,待验证,
-44,怪物、道具、状态（78 项）,A04,actors,待验证,
-45,怪物、道具、状态（78 项）,A05,actors,待验证,
-46,怪物、道具、状态（78 项）,A06,actors,待验证,
-47,怪物、道具、状态（78 项）,A07,actors,待验证,
-48,怪物、道具、状态（78 项）,A08,actors,待验证,
-49,怪物、道具、状态（78 项）,A09,actors,待验证,
-50,怪物、道具、状态（78 项）,A10,actors,待验证,
-51,怪物、道具、状态（78 项）,A11,actors,待验证,
-52,怪物、道具、状态（78 项）,A12,actors,待验证,
-53,怪物、道具、状态（78 项）,A13,actors,待验证,
-54,怪物、道具、状态（78 项）,A14,actors,待验证,
-55,怪物、道具、状态（78 项）,A15,actors,待验证,
-56,怪物、道具、状态（78 项）,A16,actors,待验证,
-57,怪物、道具、状态（78 项）,A17,actors,待验证,
-58,怪物、道具、状态（78 项）,A19,actors,待验证,
-59,怪物、道具、状态（78 项）,A21,actors,待验证,
-60,怪物、道具、状态（78 项）,A22,actors,待验证,
-61,怪物、道具、状态（78 项）,A23,actors,待验证,
-62,怪物、道具、状态（78 项）,A24,actors,待验证,
-63,怪物、道具、状态（78 项）,A25,actors,待验证,
-64,怪物、道具、状态（78 项）,A26,actors,待验证,
-65,怪物、道具、状态（78 项）,A27,actors,待验证,
-66,怪物、道具、状态（78 项）,A28,actors,待验证,
-67,怪物、道具、状态（78 项）,A29,actors,待验证,
-68,怪物、道具、状态（78 项）,A30,actors,待验证,
-69,怪物、道具、状态（78 项）,A31,actors,待验证,
-70,怪物、道具、状态（78 项）,A32,actors,待验证,
-71,怪物、道具、状态（78 项）,A33,actors,待验证,
-72,怪物、道具、状态（78 项）,A34,actors,待验证,
-73,怪物、道具、状态（78 项）,A35,actors,待验证,
-74,怪物、道具、状态（78 项）,A36,actors,待验证,
-75,怪物、道具、状态（78 项）,A38,actors,待验证,
-76,怪物、道具、状态（78 项）,A39,actors,待验证,
-77,怪物、道具、状态（78 项）,A41,actors,待验证,
-78,怪物、道具、状态（78 项）,A42,actors,待验证,
-79,怪物、道具、状态（78 项）,A43,actors,待验证,
-80,怪物、道具、状态（78 项）,A44,actors,待验证,
-81,怪物、道具、状态（78 项）,A46,actors,待验证,
-82,怪物、道具、状态（78 项）,A47,actors,待验证,
-83,怪物、道具、状态（78 项）,A48,actors,待验证,
-84,怪物、道具、状态（78 项）,A49,actors,待验证,
-85,怪物、道具、状态（78 项）,A50,actors,待验证,
-86,怪物、道具、状态（78 项）,A51,actors,待验证,
-87,怪物、道具、状态（78 项）,A52,actors,待验证,
-88,怪物、道具、状态（78 项）,A53,actors,待验证,
-89,怪物、道具、状态（78 项）,A55,actors,待验证,
-90,怪物、道具、状态（78 项）,A56,actors,待验证,
-91,怪物、道具、状态（78 项）,A57,actors,待验证,
-92,怪物、道具、状态（78 项）,A58,actors,待验证,
-93,怪物、道具、状态（78 项）,A59,actors,待验证,
-94,怪物、道具、状态（78 项）,A60,actors,待验证,
-95,怪物、道具、状态（78 项）,A61,actors,待验证,
-96,怪物、道具、状态（78 项）,A62,actors,待验证,
-97,怪物、道具、状态（78 项）,A63,actors,待验证,
-98,怪物、道具、状态（78 项）,A64,actors,待验证,
-99,怪物、道具、状态（78 项）,A65,actors,待验证,
-100,怪物、道具、状态（78 项）,A66,actors,待验证,
-101,怪物、道具、状态（78 项）,A67,actors,待验证,
-102,怪物、道具、状态（78 项）,A68,actors,待验证,
-103,怪物、道具、状态（78 项）,A70,actors,待验证,
-104,怪物、道具、状态（78 项）,A71,actors,待验证,
-105,怪物、道具、状态（78 项）,A72,actors,待验证,
-106,怪物、道具、状态（78 项）,A73,actors,待验证,
-107,怪物、道具、状态（78 项）,A74,actors,待验证,
-108,怪物、道具、状态（78 项）,A75,actors,待验证,
-109,怪物、道具、状态（78 项）,A76,actors,待验证,
-110,怪物、道具、状态（78 项）,A77,actors,待验证,
-111,怪物、道具、状态（78 项）,A78,actors,待验证,
-112,怪物、道具、状态（78 项）,A79,actors,待验证,
-113,怪物、道具、状态（78 项）,A80,actors,待验证,
-114,怪物、道具、状态（78 项）,A81,actors,待验证,
-115,怪物、道具、状态（78 项）,A82,actors,待验证,
-116,怪物、道具、状态（78 项）,A83,actors,待验证,
-117,怪物、道具、状态（78 项）,A84,actors,待验证,
-118,怪物、道具、状态（78 项）,A85,actors,待验证,
-119,经济、结算、进度（65 项）,E01,progress,待验证,
-120,经济、结算、进度（65 项）,E02,progress,待验证,
-121,经济、结算、进度（65 项）,E03,progress,待验证,
-122,经济、结算、进度（65 项）,E04,progress,待验证,
-123,经济、结算、进度（65 项）,E05,progress,待验证,
-124,经济、结算、进度（65 项）,E06,progress,待验证,
-125,经济、结算、进度（65 项）,E07,progress,待验证,
-126,经济、结算、进度（65 项）,E10,progress,待验证,
-127,经济、结算、进度（65 项）,E11,progress,待验证,
-128,经济、结算、进度（65 项）,E13,progress,待验证,
-129,经济、结算、进度（65 项）,E14,progress,待验证,
-130,经济、结算、进度（65 项）,E15,progress,待验证,
-131,经济、结算、进度（65 项）,E16,progress,待验证,
-132,经济、结算、进度（65 项）,E17,progress,待验证,
-133,经济、结算、进度（65 项）,E18,progress,待验证,
-134,经济、结算、进度（65 项）,E19,progress,待验证,
-135,经济、结算、进度（65 项）,E20,progress,待验证,
-136,经济、结算、进度（65 项）,E21,progress,待验证,
-137,经济、结算、进度（65 项）,E22,progress,待验证,
-138,经济、结算、进度（65 项）,E24,progress,待验证,
-139,经济、结算、进度（65 项）,E28,progress,待验证,
-140,经济、结算、进度（65 项）,E29,progress,待验证,
-141,经济、结算、进度（65 项）,E30,progress,待验证,
-142,经济、结算、进度（65 项）,E31,progress,待验证,
-143,经济、结算、进度（65 项）,E33,progress,待验证,
-144,经济、结算、进度（65 项）,E34,progress,待验证,
-145,经济、结算、进度（65 项）,E35,progress,待验证,
-146,经济、结算、进度（65 项）,E36,progress,待验证,
-147,经济、结算、进度（65 项）,E37,progress,待验证,
-148,经济、结算、进度（65 项）,E38,progress,待验证,
-149,经济、结算、进度（65 项）,E40,progress,待验证,
-150,经济、结算、进度（65 项）,E41,progress,待验证,
-151,经济、结算、进度（65 项）,E42,progress,待验证,
-152,经济、结算、进度（65 项）,E45,progress,待验证,
-153,经济、结算、进度（65 项）,E46,progress,待验证,
-154,经济、结算、进度（65 项）,E47,progress,待验证,
-155,经济、结算、进度（65 项）,E49,progress,待验证,
-156,经济、结算、进度（65 项）,E50,progress,待验证,
-157,经济、结算、进度（65 项）,E51,progress,待验证,
-158,经济、结算、进度（65 项）,E52,progress,待验证,
-159,经济、结算、进度（65 项）,E53,progress,待验证,
-160,经济、结算、进度（65 项）,E55,progress,待验证,
-161,经济、结算、进度（65 项）,E56,progress,待验证,
-162,经济、结算、进度（65 项）,E57,progress,待验证,
-163,经济、结算、进度（65 项）,E58,progress,待验证,
-164,经济、结算、进度（65 项）,E59,progress,待验证,
-165,经济、结算、进度（65 项）,E60,progress,待验证,
-166,经济、结算、进度（65 项）,E61,progress,待验证,
-167,经济、结算、进度（65 项）,E62,progress,待验证,
-168,经济、结算、进度（65 项）,E63,progress,待验证,
-169,经济、结算、进度（65 项）,E64,progress,待验证,
-170,经济、结算、进度（65 项）,E65,progress,待验证,
-171,经济、结算、进度（65 项）,E66,progress,待验证,
-172,经济、结算、进度（65 项）,E67,progress,待验证,
-173,经济、结算、进度（65 项）,E68,progress,待验证,
-174,经济、结算、进度（65 项）,E69,progress,待验证,
-175,经济、结算、进度（65 项）,E71,progress,待验证,
-176,经济、结算、进度（65 项）,E72,progress,待验证,
-177,经济、结算、进度（65 项）,E73,progress,待验证,
-178,经济、结算、进度（65 项）,E74,progress,待验证,
-179,经济、结算、进度（65 项）,E75,progress,待验证,
-180,经济、结算、进度（65 项）,E76,progress,待验证,
-181,经济、结算、进度（65 项）,E77,progress,待验证,
-182,经济、结算、进度（65 项）,E78,progress,待验证,
-183,经济、结算、进度（65 项）,E79,progress,待验证,
-184,存档、迁移（38 项）,SAVE01,save,待验证,
-185,存档、迁移（38 项）,SAVE02,save,待验证,
-186,存档、迁移（38 项）,SAVE03,save,待验证,
-187,存档、迁移（38 项）,SAVE04,save,待验证,
-188,存档、迁移（38 项）,SAVE05,save,待验证,
-189,存档、迁移（38 项）,SAVE06,save,待验证,
-190,存档、迁移（38 项）,SAVE07,save,待验证,
-191,存档、迁移（38 项）,SAVE08,save,待验证,
-192,存档、迁移（38 项）,SAVE09,save,待验证,
-193,存档、迁移（38 项）,SAVE10,save,待验证,
-194,存档、迁移（38 项）,SAVE11,save,待验证,
-195,存档、迁移（38 项）,SAVE12,save,待验证,
-196,存档、迁移（38 项）,SAVE13,save,待验证,
-197,存档、迁移（38 项）,SAVE14,save,待验证,
-198,存档、迁移（38 项）,SAVE15,save,待验证,
-199,存档、迁移（38 项）,SAVE16,save,待验证,
-200,存档、迁移（38 项）,SAVE17,save,待验证,
-201,存档、迁移（38 项）,SAVE20,save,待验证,
-202,存档、迁移（38 项）,SAVE21,save,待验证,
-203,存档、迁移（38 项）,SAVE23,save,待验证,
-204,存档、迁移（38 项）,SAVE24,save,待验证,
-205,存档、迁移（38 项）,SAVE25,save,待验证,
-206,存档、迁移（38 项）,SAVE26,save,待验证,
-207,存档、迁移（38 项）,SAVE27,save,待验证,
-208,存档、迁移（38 项）,SAVE28,save,待验证,
-209,存档、迁移（38 项）,SAVE29,save,待验证,
-210,存档、迁移（38 项）,SAVE30,save,待验证,
-211,存档、迁移（38 项）,SAVE31,save,待验证,
-212,存档、迁移（38 项）,SAVE32,save,待验证,
-213,存档、迁移（38 项）,SAVE34,save,待验证,
-214,存档、迁移（38 项）,SAVE35,save,待验证,
-215,存档、迁移（38 项）,SAVE36,save,待验证,
-216,存档、迁移（38 项）,SAVE37,save,待验证,
-217,存档、迁移（38 项）,SAVE38,save,待验证,
-218,存档、迁移（38 项）,SAVE39,save,待验证,
-219,存档、迁移（38 项）,SAVE40,save,待验证,
-220,存档、迁移（38 项）,SAVE41,save,待验证,
-221,存档、迁移（38 项）,SAVE42,save,待验证,
-222,正式 Web（53 项）,W01,web,待验证,
-223,正式 Web（53 项）,W02,web,待验证,
-224,正式 Web（53 项）,W03,web,待验证,
-225,正式 Web（53 项）,W04,web,待验证,
-226,正式 Web（53 项）,W05,web,待验证,
-227,正式 Web（53 项）,W06,web,待验证,
-228,正式 Web（53 项）,W07,web,待验证,
-229,正式 Web（53 项）,W08,web,待验证,
-230,正式 Web（53 项）,W09,web,待验证,
-231,正式 Web（53 项）,W10,web,待验证,
-232,正式 Web（53 项）,W11,web,待验证,
-233,正式 Web（53 项）,W12,web,待验证,
-234,正式 Web（53 项）,W13,web,待验证,
-235,正式 Web（53 项）,W14,web,待验证,
-236,正式 Web（53 项）,W15,web,待验证,
-237,正式 Web（53 项）,W16,web,待验证,
-238,正式 Web（53 项）,W17,web,待验证,
-239,正式 Web（53 项）,W18,web,待验证,
-240,正式 Web（53 项）,W19,web,待验证,
-241,正式 Web（53 项）,W20,web,待验证,
-242,正式 Web（53 项）,W21,web,待验证,
-243,正式 Web（53 项）,W23,web,待验证,
-244,正式 Web（53 项）,W24,web,待验证,
-245,正式 Web（53 项）,W25,web,待验证,
-246,正式 Web（53 项）,W26,web,待验证,
-247,正式 Web（53 项）,W27,web,待验证,
-248,正式 Web（53 项）,W28,web,待验证,
-249,正式 Web（53 项）,W29,web,待验证,
-250,正式 Web（53 项）,W30,web,待验证,
-251,正式 Web（53 项）,W31,web,待验证,
-252,正式 Web（53 项）,W32,web,待验证,
-253,正式 Web（53 项）,W33,web,待验证,
-254,正式 Web（53 项）,W34,web,待验证,
-255,正式 Web（53 项）,W35,web,待验证,
-256,正式 Web（53 项）,W36,web,待验证,
-257,正式 Web（53 项）,W37,web,待验证,
-258,正式 Web（53 项）,W38,web,待验证,
-259,正式 Web（53 项）,W39,web,待验证,
-260,正式 Web（53 项）,W40,web,待验证,
-261,正式 Web（53 项）,W41,web,待验证,
-262,正式 Web（53 项）,W42,web,待验证,
-263,正式 Web（53 项）,W43,web,待验证,
-264,正式 Web（53 项）,W44,web,待验证,
-265,正式 Web（53 项）,W45,web,待验证,
-266,正式 Web（53 项）,W46,web,待验证,
-267,正式 Web（53 项）,W47,web,待验证,
-268,正式 Web（53 项）,W48,web,待验证,
-269,正式 Web（53 项）,W49,web,待验证,
-270,正式 Web（53 项）,W50,web,待验证,
-271,正式 Web（53 项）,W51,web,待验证,
-272,正式 Web（53 项）,W53,web,待验证,
-273,正式 Web（53 项）,W54,web,待验证,
-274,正式 Web（53 项）,W55,web,待验证,
-275,界面、训练、控制器（10 项）,1,ui,待验证,
-276,界面、训练、控制器（10 项）,2,ui,待验证,
-277,界面、训练、控制器（10 项）,3,ui,待验证,
-278,界面、训练、控制器（10 项）,4,ui,待验证,
-279,界面、训练、控制器（10 项）,5,ui,待验证,
-280,界面、训练、控制器（10 项）,6,ui,待验证,
-281,界面、训练、控制器（10 项）,7,ui,待验证,
-282,界面、训练、控制器（10 项）,9,ui,待验证,
-283,界面、训练、控制器（10 项）,10,ui,待验证,
-284,界面、训练、控制器（10 项）,11,ui,待验证,
-285,界面、训练第二批（7 项）,1,ui,待验证,
-286,界面、训练第二批（7 项）,2,ui,待验证,
-287,界面、训练第二批（7 项）,3,ui,待验证,
-288,界面、训练第二批（7 项）,4,ui,待验证,
-289,界面、训练第二批（7 项）,5,ui,待验证,
-290,界面、训练第二批（7 项）,6,ui,待验证,
-291,界面、训练第二批（7 项）,7,ui,待验证,
-292,界面、结算第三批（3 项）,M01,ui,待验证,
-293,界面、结算第三批（3 项）,M02,progress,待验证,
-294,界面、结算第三批（3 项）,M03,ui,待验证,
-295,Windows 原生显示第四批（9 项）,N01,ui,待验证,
-296,Windows 原生显示第四批（9 项）,N02,ui,待验证,
-297,Windows 原生显示第四批（9 项）,N03,ui,待验证,
-298,Windows 原生显示第四批（9 项）,N04,ui,待验证,
-299,Windows 原生显示第四批（9 项）,N05,ui,待验证,
-300,Windows 原生显示第四批（9 项）,N06,ui,待验证,
-301,Windows 原生显示第四批（9 项）,N07,ui,待验证,
-302,Windows 原生显示第四批（9 项）,N08,ui,待验证,
-303,Windows 原生显示第四批（9 项）,N09,ui,待验证,
-304,Windows 输入与模式第五批（6 项）,U01,ui,待验证,
-305,Windows 输入与模式第五批（6 项）,U02,ui,待验证,
-306,Windows 输入与模式第五批（6 项）,U03,ui,待验证,
-307,Windows 输入与模式第五批（6 项）,U04,ui,待验证,
-308,Windows 输入与模式第五批（6 项）,U06,ui,待验证,
-309,Windows 输入与模式第五批（6 项）,U07,ui,待验证,
-310,Windows 音频与结算第六批（3 项）,UI-V1,ui,待验证,
-311,Windows 音频与结算第六批（3 项）,UI-V2,ui,待验证,
-312,Windows 音频与结算第六批（3 项）,UI-V3,ui,待验证,
-313,Windows 剧情与替换确认（6 项）,UI-R701,root,待验证,
-314,Windows 剧情与替换确认（6 项）,UI-R702,root,待验证,
-315,Windows 剧情与替换确认（6 项）,UI-R703,root,待验证,
-316,Windows 剧情与替换确认（6 项）,UI-R704,root,待验证,
-317,Windows 剧情与替换确认（6 项）,UI-R705,root,待验证,
-318,Windows 剧情与替换确认（6 项）,UI-R706,ui,待验证,
-319,Windows 安全屋、节奏与技能第八批（3 项）,UI-R801,ui,待验证,
-320,Windows 安全屋、节奏与技能第八批（3 项）,UI-R802,ui,待验证,
-321,Windows 安全屋、节奏与技能第八批（3 项）,UI-R803,ui,待验证,
-322,Windows 银行与冷启动第九批（2 项）,UI-R901,progress,待验证,
-323,Windows 银行与冷启动第九批（2 项）,UI-R902,ui,待验证,
-324,Windows 手柄焦点第十批（3 项）,UI-R1001,ui,待验证,
-325,Windows 手柄焦点第十批（3 项）,UI-R1002,ui,待验证,
-326,Windows 手柄焦点第十批（3 项）,UI-R1003,ui,待验证,
-327,Classic 世界与撤离补充（12 项）,W44,world,待验证,
-328,Classic 世界与撤离补充（12 项）,W45,world,待验证,
-329,Classic 世界与撤离补充（12 项）,W46,world,待验证,
-330,Classic 世界与撤离补充（12 项）,W47,world,待验证,
-331,Classic 世界与撤离补充（12 项）,W48,world,待验证,
-332,Classic 世界与撤离补充（12 项）,W49,world,待验证,
-333,Classic 世界与撤离补充（12 项）,W50,world,待验证,
-334,Classic 世界与撤离补充（12 项）,W51,world,待验证,
-335,Classic 世界与撤离补充（12 项）,W52,world,待验证,
-336,Classic 世界与撤离补充（12 项）,W53,world,待验证,
-337,Classic 世界与撤离补充（12 项）,W54,world,待验证,
-338,Classic 世界与撤离补充（12 项）,W55,world,待验证,
-339,Windows 显示与复入第十一批（2 项）,UI-R1101,ui,待验证,
-340,Windows 显示与复入第十一批（2 项）,UI-R1102,ui,待验证,
-341,Windows shop discount（1 项）,UI-R1201,ui,待验证,
-342,Windows tutorial graduation and retry（1 项）,UI-R1301,ui,待验证,
-343,Windows in-run accessibility（2 项）,UI-R1401,ui,待验证,
-344,Windows in-run accessibility（2 项）,UI-R1402,ui,待验证,
-345,Windows skill search（2 项）,UI-R1501,ui,待验证,
-346,Windows skill search（2 项）,UI-R1502,ui,待验证,
-347,Windows achievements（2 项）,UI-R1601,ui,待验证,
-348,Windows achievements（2 项）,UI-R1602,ui,待验证,
-349,Windows flashlight input（1 项）,UI-R1701,ui,待验证,
-350,Windows mouse slider cancel（1 项）,UI-R1801,ui,待验证,
+1,主代理（6 项）,R01,root,既有修复已复测,原生最低画质、中文状态实际保留改绑 Y，且不显示英文 MAP FREE/CLOSE。
+2,主代理（6 项）,R02,root,既有改动，仅源码核对,Current source has translated controls / updated placement / measured legend width; isolated same-scenario replay not claimed.
+3,主代理（6 项）,R03,root,本轮有改动，待原场景复测,Radio box repositioned and measured to avoid truncation; original in-game subtitle route still needs interactive replay.
+4,主代理（6 项）,R04,root,本轮修复并验证,Headless Edge exact integrated snapshot b26afd1 at 1280×720 and 1600×900: first two lesson hints and headings complete; checkpoint and crosshair remain visible. Native fixture covers longer hints.
+5,主代理（6 项）,R06,root,既有修复已复测,800×600 最低画质原生渲染与全部中文字幕字形对照，图例末行完整。
+6,主代理（6 项）,R07,root,本轮修复并验证,"Integrated native geometry captures at 1503×829 and 800×600; level, threat, and sanity fit without intersections."
+7,世界、移动与撤离（34 项）,W01,world,既有修复已复测,Windows 原生：静止 40 帧实位移、速度和 Warden 察觉均为 0（probe）。
+8,世界、移动与撤离（34 项）,W02,world,既有修复已复测,Windows 原生：蓄搜期间 Shift+W 位移 0，没记冲刺，体力未扣（probe）。
+9,世界、移动与撤离（34 项）,W03,world,既有修复已复测,Windows 原生：猎手看到进柜时，最终提示保留 IT SAW YOU HIDE（probe）。
+10,世界、移动与撤离（34 项）,W04,world,既有修复已复测,Windows 原生：面对柜子 0.2 与 0.6 格均可选柜子索引 0（probe）；使用归一角度判定。
+11,世界、移动与撤离（34 项）,W05,world,既有修复已复测,Windows 原生：跨层同索引新柜正常，破损标记清空（probe）。
+12,世界、移动与撤离（34 项）,W06,world,既有修复已复测,Windows 原生：旧档消耗 4 次后新局计数为 0（probe）。
+13,世界、移动与撤离（34 项）,W08,world,既有修复已复测,Windows 原生：ECHO ARCHIVE 过门，理智 35→54、电量 6→41，与提示一致（probe2）。
+14,世界、移动与撤离（34 项）,W09,world,既有修复已复测,Windows 原生：同一路线伤害和被发现标记在新层清零（probe2）。
+15,世界、移动与撤离（34 项）,W10,world,既有修复已复测,Windows 原生：隔墙视线 0 的追逐者未锁到柜子，搜柜计时为 0（probe2）。
+16,世界、移动与撤离（34 项）,W11,world,既有修复已复测,Windows 原生：350 个布局的复核中未发现隔墙目标；箱子/开关选择均要求视线（probe）。
+17,世界、移动与撤离（34 项）,W12,world,既有修复已复测,Windows 原生：SECOND WIND 耗到 0 后仍能在宽限时间冲刺，约 2.98 秒（probe2）。
+18,世界、移动与撤离（34 项）,W13,world,既有修复已复测,Windows 原生：10% 角色加成全摇 41.8、半摇 20.9（probe2）。
+19,世界、移动与撤离（34 项）,W14,world,既有修复已复测,Windows 原生：战役 C3、C5 从真实配电箱求最远出口，样本 56/56、53/53 格；各扫 100 种子无旧版近门错误（probe3）。
+20,世界、移动与撤离（34 项）,W15,world,既有修复已复测,Windows 原生：战役五章共 500 布局，没有配电箱落在实际出生点 15 格以内（probe3）。
+21,世界、移动与撤离（34 项）,W16,world,既有修复已复测,Windows 原生：连通下一层后，前层烟和胶均已清除（probe3）。
+22,世界、移动与撤离（34 项）,W17,world,既有修复已复测,Windows 原生：同一 DEBT VAULTS 保险丝箱对照 34G/34G，移除旧结算阶段二乘（probe5）。
+23,世界、移动与撤离（34 项）,W18,world,既有修复已复测,Windows 原生：单层战役安全屋 SHORTCUT 不可用，也不扣次数（probe5）。
+24,世界、移动与撤离（34 项）,W19,world,既有修复已复测,Windows 原生：战役内容 10 真实箱子给金币而不误给瓶子（probe5）。
+25,世界、移动与撤离（34 项）,W20,world,本轮修复并验证,用户快照已保护库存上限，但新开满载箱会重新计时旧的 +BOTTLE。完全相同的长按原生回归修前失败、修后 4 项通过。`817cede`。
+26,世界、移动与撤离（34 项）,W21,world,既有修复已复测,Windows 原生冷续玩：C3 配电箱仍通电，Warden 当下及 5 秒后仍活跃（probe5 cold）。
+27,世界、移动与撤离（34 项）,W22,world,既有修复已复测,Windows 原生：相同视线下，1 号和 2 号猎手均获取柜坐标并搜 5 秒（probe8）。
+28,世界、移动与撤离（34 项）,W24,world,本轮修复并验证,用户快照已防止近旁箱子导致误扣修理费；补齐家具/非主题舱门抢提示时不可免费钻破柜。同一原生夹具修前失败、修后 5 项通过，单独靠近仍按 400G 修理。`817cede`。
+29,世界、移动与撤离（34 项）,W26,world,既有修复已复测,Windows 原生：柜中拒绝相位传送，距离 0，仍有原充能，提示先离开（probe9）。
+30,世界、移动与撤离（34 项）,W27,world,既有修复已复测,Windows 原生：第 4–6 次实际扣款与 HUD 都是 1490、2309、3579（probe10）。
+31,世界、移动与撤离（34 项）,W28,world,既有修复已复测,Windows 原生：差 0.4 电量仍明确显示 NEED 20 BATTERY; HAVE 19.60（probe10）。
+32,世界、移动与撤离（34 项）,W30,world,既有修复已复测,Windows 原生：同一 F12 种子 1 搜到 6 枚真实保险丝、通电并有 Warden，提取或继续均计干净层 2→3、发成就（warden-exit-check）。此前两层的计数是专为复核设的夹具。
+33,世界、移动与撤离（34 项）,W31,world,既有修复已复测,Windows 原生：Endless F18/36/54 的 LIGHT FUSES 立即及下层均 7→6；Classic 对照 4→3（probe13）。
+34,世界、移动与撤离（34 项）,W32,world,本轮修复并验证,Windows 原生：F18/36/54/72 每层均为 CRAMPED 10 / 普通 11 / RICH 12，保留 7 枚必要保险丝；修前 RICH 和普通均 12，F72 三者均 12。主题宝箱不能填平词条预算，异常补给箱仍保留位置。`41eca91`。
+35,世界、移动与撤离（34 项）,W34,world,既有修复已复测,原生计时真实快搜 0.833 秒；HUD 和搜索完成共用 HeldInteractionSeconds，不再显示旧 1.10 秒固定分母（probe14、ui_hud.c）。
+36,世界、移动与撤离（34 项）,W37,world,既有修复已复测,Windows 原生：原目标由 27.73 出界至 28.13 格，无论是否有备选怪物，门归封闭、体力留 80、位置不变（probe17）。当前操作先校准两个继电器，再长按一次中央装置，开门动画锁住目标；旧 RC2 文档的“双长按”不是本候选版操作。
+37,世界、移动与撤离（34 项）,W40,world,既有修复已复测,Windows 原生：Automatic 画 9 格路径，Basic 无路径但保留目标 HUD，Off 去掉该 HUD（probeguide）。
+38,世界、移动与撤离（34 项）,W41,world,既有修复已复测,Windows 原生：LAST TOOL 仅提前第二只猎手 10 秒，F4/F6 第三只保持 108/100 秒（probehunt）。
+39,世界、移动与撤离（34 项）,W42,world,既有修复已复测,原 QA 伪装拟态保险丝箱冷档复测：拟态仍有 1 只原生实例，.85 秒搜索触发伏击并扣理智 25，不再形成无主隐形箱（probecoldmimic）。
+40,世界、移动与撤离（34 项）,W43,world,既有修复已复测,Windows 原生：同一活动拟态 72 帧位移 0.5280→0.6072，正好 +15%（probefastdaily）。
+41,怪物、道具、状态（78 项）,A01,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+42,怪物、道具、状态（78 项）,A02,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+43,怪物、道具、状态（78 项）,A03,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+44,怪物、道具、状态（78 项）,A04,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+45,怪物、道具、状态（78 项）,A05,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+46,怪物、道具、状态（78 项）,A06,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+47,怪物、道具、状态（78 项）,A07,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+48,怪物、道具、状态（78 项）,A08,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+49,怪物、道具、状态（78 项）,A09,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+50,怪物、道具、状态（78 项）,A10,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+51,怪物、道具、状态（78 项）,A11,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+52,怪物、道具、状态（78 项）,A12,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+53,怪物、道具、状态（78 项）,A13,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+54,怪物、道具、状态（78 项）,A14,actors,本轮修复并验证,"New patch: original probe and focused native regressions, including cold save/continue; count once globally with E09"
+55,怪物、道具、状态（78 项）,A15,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+56,怪物、道具、状态（78 项）,A16,actors,本轮修复并验证,New patch: focused native regression
+57,怪物、道具、状态（78 项）,A17,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+58,怪物、道具、状态（78 项）,A19,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+59,怪物、道具、状态（78 项）,A21,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+60,怪物、道具、状态（78 项）,A22,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+61,怪物、道具、状态（78 项）,A23,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+62,怪物、道具、状态（78 项）,A24,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+63,怪物、道具、状态（78 项）,A25,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+64,怪物、道具、状态（78 项）,A26,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+65,怪物、道具、状态（78 项）,A27,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+66,怪物、道具、状态（78 项）,A28,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+67,怪物、道具、状态（78 项）,A29,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+68,怪物、道具、状态（78 项）,A30,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+69,怪物、道具、状态（78 项）,A31,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+70,怪物、道具、状态（78 项）,A32,actors,本轮修复并验证,New patch: focused native regression
+71,怪物、道具、状态（78 项）,A33,actors,本轮修复并验证,Native actor/text assertions; validation applies to the corrected wording.
+72,怪物、道具、状态（78 项）,A34,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+73,怪物、道具、状态（78 项）,A35,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+74,怪物、道具、状态（78 项）,A36,actors,本轮修复并验证,"Baseline restored three bands; new patch preserves 9-tile mid threshold, tests 12/13 and aligns documentation"
+75,怪物、道具、状态（78 项）,A38,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+76,怪物、道具、状态（78 项）,A39,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+77,怪物、道具、状态（78 项）,A41,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+78,怪物、道具、状态（78 项）,A42,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+79,怪物、道具、状态（78 项）,A43,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+80,怪物、道具、状态（78 项）,A44,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+81,怪物、道具、状态（78 项）,A46,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+82,怪物、道具、状态（78 项）,A47,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+83,怪物、道具、状态（78 项）,A48,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+84,怪物、道具、状态（78 项）,A49,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+85,怪物、道具、状态（78 项）,A50,actors,本轮修复并验证,New patch: focused native regression
+86,怪物、道具、状态（78 项）,A51,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+87,怪物、道具、状态（78 项）,A52,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+88,怪物、道具、状态（78 项）,A53,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+89,怪物、道具、状态（78 项）,A55,actors,既有改动，仅源码核对,Baseline change found; no completed directly comparable replay
+90,怪物、道具、状态（78 项）,A56,actors,既有改动，仅源码核对,Baseline change found; no completed directly comparable replay
+91,怪物、道具、状态（78 项）,A57,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+92,怪物、道具、状态（78 项）,A58,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+93,怪物、道具、状态（78 项）,A59,actors,既有改动，仅源码核对,Baseline change found; no completed directly comparable replay
+94,怪物、道具、状态（78 项）,A60,actors,既有改动，仅源码核对,Baseline change found; no completed directly comparable replay
+95,怪物、道具、状态（78 项）,A61,actors,既有改动，仅源码核对,Baseline change found; no completed directly comparable replay
+96,怪物、道具、状态（78 项）,A62,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+97,怪物、道具、状态（78 项）,A63,actors,本轮有改动，待原场景复测,New patch: native text assertions or source review (see below)
+98,怪物、道具、状态（78 项）,A64,actors,既有改动，仅源码核对,Baseline change found; no completed directly comparable replay
+99,怪物、道具、状态（78 项）,A65,actors,既有改动，仅源码核对,Baseline change found; no completed directly comparable replay
+100,怪物、道具、状态（78 项）,A66,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+101,怪物、道具、状态（78 项）,A67,actors,既有改动，仅源码核对,Baseline change found; no completed directly comparable replay
+102,怪物、道具、状态（78 项）,A68,actors,既有改动，仅源码核对,Baseline change found; no completed directly comparable replay
+103,怪物、道具、状态（78 项）,A70,actors,本轮修复并验证,New patch: focused native regression
+104,怪物、道具、状态（78 项）,A71,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+105,怪物、道具、状态（78 项）,A72,actors,本轮修复并验证,Native actor/text assertions; validation applies to the corrected wording.
+106,怪物、道具、状态（78 项）,A73,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+107,怪物、道具、状态（78 项）,A74,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+108,怪物、道具、状态（78 项）,A75,actors,既有改动，仅源码核对,Baseline change found; no completed directly comparable replay
+109,怪物、道具、状态（78 项）,A76,actors,既有修复已复测,Baseline change also confirmed by isolated native replay
+110,怪物、道具、状态（78 项）,A77,actors,本轮修复并验证,New patch: focused native regression
+111,怪物、道具、状态（78 项）,A78,actors,既有改动，仅源码核对,Baseline change found; no completed directly comparable replay
+112,怪物、道具、状态（78 项）,A79,actors,既有改动，仅源码核对,Baseline change found; no completed directly comparable replay
+113,怪物、道具、状态（78 项）,A80,actors,既有改动，仅源码核对,Baseline change found; no completed directly comparable replay
+114,怪物、道具、状态（78 项）,A81,actors,既有改动，仅源码核对,Baseline change found; no completed directly comparable replay
+115,怪物、道具、状态（78 项）,A82,actors,既有改动，仅源码核对,Baseline change found; no completed directly comparable replay
+116,怪物、道具、状态（78 项）,A83,actors,本轮修复并验证,Native actor/text assertions; validation applies to the corrected wording.
+117,怪物、道具、状态（78 项）,A84,actors,既有改动，仅源码核对,Baseline change found; no completed directly comparable replay
+118,怪物、道具、状态（78 项）,A85,actors,既有改动，仅源码核对,Baseline change found; no completed directly comparable replay
+119,经济、结算、进度（65 项）,E01,progress,既有改动，仅源码核对,"DailyMarkDone rolls bank, completion, date and streak back on failure; DailyTick retries. Exact same-run retry not replayed."
+120,经济、结算、进度（65 项）,E02,progress,既有改动，仅源码核对,BankSettleWithBonus prices the run before staging DailyObserve(DQ_ESCAPE); clean/damaged no-hit quote also passed in the native probe.
+121,经济、结算、进度（65 项）,E03,progress,既有改动，仅源码核对,ExtractCurrentRun updates best level and mode score before transactional settlement.
+122,经济、结算、进度（65 项）,E04,progress,既有改动，仅源码核对,RewardCandidateUsable and ApplyInstantSkill both enforce BottleCap for flares.
+123,经济、结算、进度（65 项）,E05,progress,既有改动，仅源码核对,Shard Bag and Pack Rat credit actual wallet increase to totalGoldEarned; no wallet saturation overshoot.
+124,经济、结算、进度（65 项）,E06,progress,既有改动，仅源码核对,ShopStockSnapshot records current floor offers and discount; RestoreRunProgress restores them. Exact cold scenario not rerun.
+125,经济、结算、进度（65 项）,E07,progress,既有改动，仅源码核对,Same-floor ShopStockSnapshot persists per-row cooldown; new floor resets it. Exact cold scenario not rerun.
+126,经济、结算、进度（65 项）,E10,progress,既有改动，仅源码核对,ShopServiceStatus identifies unavailability in Daily/campaign.
+127,经济、结算、进度（65 项）,E11,progress,既有改动，仅源码核对,Shortcut availability explicitly excludes non-Endless final floors and boss floors.
+128,经济、结算、进度（65 项）,E13,progress,既有改动，仅源码核对,UpdatePreflight no longer erases previous hunt mask during pause; new runs reset positional hunt-state separately.
+129,经济、结算、进度（65 项）,E14,progress,既有改动，仅源码核对,Early extraction score includes mimicsEscapedThisRun times MIM_SCORE_BONUS.
+130,经济、结算、进度（65 项）,E15,progress,既有改动，仅源码核对,"Both normal descent and early payout use WardenCaughtOnFloor, not generalized damage, for clean-floor credit."
+131,经济、结算、进度（65 项）,E16,progress,本轮修复并验证,The baseline removed the rich-crate 1.8x factor but stripped the global Debt Collector multiplier too; now neutral and RICH exit rewards match while GREED retains its stated bonus. Breaker shares helper and compiled; only exit was numerically exercised.
+132,经济、结算、进度（65 项）,E17,progress,既有改动，仅源码核对,"RunFuseLess contributes a 0.9 multiplier for documented crate, breaker and exit paths."
+133,经济、结算、进度（65 项）,E18,progress,既有改动，仅源码核对,MED KIT and NERVE SHOT use RunSanityGainMul.
+134,经济、结算、进度（65 项）,E19,progress,既有改动，仅源码核对,"HUD renders the actual ACT_SWING binding used by ultimate activation, not Q literal."
+135,经济、结算、进度（65 项）,E20,progress,既有修复已复测,"Confirmed via native world suite: picking STATIC SHOCK changes only armed state, no target cannot consume it, explicit activation applies correct mixed-duration effect and is spent once."
+136,经济、结算、进度（65 项）,E21,progress,既有改动，仅源码核对,InitializeRunScene resets ultimate use; SaveRunProgress capture and restore persists use in the same run. Cold exact trigger not rerun.
+137,经济、结算、进度（65 项）,E22,progress,既有改动，仅源码核对,PursuitCredit sidecar persists engaged/quiet/armed/cooldown and validates the same floor.
+138,经济、结算、进度（65 项）,E24,progress,既有改动，仅源码核对,GenerateLevel records unique modifiers in modsSeenMask/count and restores per-run history.
+139,经济、结算、进度（65 项）,E28,progress,既有改动，仅源码核对,Un-discountable special row is moved to a different discount row when replacing row 4.
+140,经济、结算、进度（65 项）,E29,progress,既有改动，仅源码核对,Both rendered shop countdown and action feedback now use rounded-up cooldown.
+141,经济、结算、进度（65 项）,E30,progress,既有改动，仅源码核对,CompleteHeldContainer increments searchedCount and runSearched only when the event cache claim succeeds.
+142,经济、结算、进度（65 项）,E31,progress,既有改动，仅源码核对,HeldInteractionSeconds applies search multipliers only to search interactions; breaker keeps base duration.
+143,经济、结算、进度（65 项）,E33,progress,既有改动，仅源码核对,Recovery detail displays two decimal places for actual fractional gain.
+144,经济、结算、进度（65 项）,E34,progress,既有改动，仅源码核对,Death score and best records are computed before BankSettle instead of after save.
+145,经济、结算、进度（65 项）,E35,progress,既有改动，仅源码核对,Result menu includes score in the defeat receipt and fallback. No manual render assertion this round.
+146,经济、结算、进度（65 项）,E36,progress,既有改动，仅源码核对,Spider web captures call CatchCountBumpRun; result path reads CatchCountThisRun.
+147,经济、结算、进度（65 项）,E37,progress,既有改动，仅源码核对,"Achievement threshold uses floorf(ThreatValue()+small tolerance), not raw truncation. Exact 23-purchase sequence not rerun."
+148,经济、结算、进度（65 项）,E38,progress,既有改动，仅源码核对,UNDER THE WARDEN flag uses WardenWatching rather than generic chase status.
+149,经济、结算、进度（65 项）,E40,progress,既有改动，仅源码核对,LoopClearPurchaseConfirmations invalidates a pending refund when leaving or changing surfaces/selection.
+150,经济、结算、进度（65 项）,E41,progress,既有改动，仅源码核对,"SkillResetAll snapshots ranks/keystone and rolls back bank and state on failed write. Native progress smoke checks cover normal reset, not the original lock."
+151,经济、结算、进度（65 项）,E42,progress,既有改动，仅源码核对,"Run-upgrade purchase, Bench purchase and Bench refund take wallet/state snapshots and revert failed writes; no-success message for failure/empty state."
+152,经济、结算、进度（65 项）,E45,progress,既有修复已复测,Original training recovery cabinet exercised via normal in-game interaction on the 9dbc438 native objects. 361 frames at 120 Hz with the flashlight on: battery 55.000 to 61.017 in original cabinet; 3/3 checks.
+153,经济、结算、进度（65 项）,E46,progress,既有改动，仅源码核对,HushTick consumes recovery only when stamina is below capacity.
+154,经济、结算、进度（65 项）,E47,progress,本轮修复并验证,Actual permanent skill description now makes the existing Daily and B-17 exclusion explicit in both languages; no balance change. Checked the real UI description provider.
+155,经济、结算、进度（65 项）,E49,progress,既有改动，仅源码核对,WalletPreviewSettle uses integer percentages and positive half-up rounding.
+156,经济、结算、进度（65 项）,E50,progress,既有改动，仅源码核对,Settlement marker and payout staged to one primary commit with pending/retry UI. Exact injected split-write failure not repeated.
+157,经济、结算、进度（65 项）,E51,progress,既有改动，仅源码核对,Preview and settlement cap available bank headroom; documented quote excludes unrelated subsequent achievements.
+158,经济、结算、进度（65 项）,E52,progress,既有改动，仅源码核对,HUD divides crank timer by the same skill/bench-adjusted duration as the completion path.
+159,经济、结算、进度（65 项）,E53,progress,既有改动，仅源码核对,LoopCancelTransientInput clears crank timer and charging context when leaving input. Exact hot-vs-cold setup not replayed.
+160,经济、结算、进度（65 项）,E55,progress,本轮修复并验证,"Real extraction-confirmation drawing receives a separate expiry warning after date roll, while estimate/cancel remain available; red/green draw-call probe."
+161,经济、结算、进度（65 项）,E56,progress,既有改动，仅源码核对,"UpdatePlayableTimers stops when sanity is already depleted, before incrementing runTime or granting achievements."
+162,经济、结算、进度（65 项）,E57,progress,本轮有改动，待原场景复测,"Character dossier now says selected by default, Daily uses Survivor; mode behavior unchanged. Compiled actual UI C99; fresh visual capture not taken."
+163,经济、结算、进度（65 项）,E58,progress,既有改动，仅源码核对,ProtocolActivate accepts fractional sanity above cost (e.g. 4.75 for cost 4) while still forbidding spending all sanity at exact equality.
+164,经济、结算、进度（65 项）,E59,progress,既有改动，仅源码核对,Role multiplier applied before flat +0.5 s per Ability Tuning rank.
+165,经济、结算、进度（65 项）,E60,progress,本轮修复并验证,"Actual EN/ZH skill descriptions state 2.5x passive loss at zero battery, preserving behavior. Checked real UI description provider."
+166,经济、结算、进度（65 项）,E61,progress,既有改动，仅源码核对,Empty character node set returns separate -2 path; no false next-floor restriction.
+167,经济、结算、进度（65 项）,E62,progress,本轮修复并验证,"Quiet preparation is tracked on actual displacement, not key intent. Native wall fixture holds a real wall for three seconds and verifies quiet starts on first actual departure."
+168,经济、结算、进度（65 项）,E63,progress,本轮修复并验证,An already completed Daily replay still shows its selected modifier and active restrictions at opening. Isolated profile fixture exercised the real StartGame notice.
+169,经济、结算、进度（65 项）,E64,progress,既有改动，仅源码核对,Daily-clear bonus stages into the atomic settlement save; failures leave pending settlement with retry instead of marking payout finished. Exact write failure not repeated.
+170,经济、结算、进度（65 项）,E65,progress,既有改动，仅源码核对,"Daily modifier description uses gold tier, not threat tier."
+171,经济、结算、进度（65 项）,E66,progress,既有改动，仅源码核对,Rhythm Finish submits positive gold to DailyObserve(DQ_COLLECT) before leaving the overlay. Exact cold window-close replay not repeated.
+172,经济、结算、进度（65 项）,E67,progress,既有改动，仅源码核对,Recovery panel shows remaining rhythm gold budget for the current floor.
+173,经济、结算、进度（65 项）,E68,progress,既有改动，仅源码核对,"Light Fuses immediately reduces current fusesNeeded when applicable, with 2-fuse floor, instead of offering an unusable final-floor-only future benefit."
+174,经济、结算、进度（65 项）,E69,progress,既有改动，仅源码核对,Deep Dividend now specifies base powered-exit gold rather than the entire mixed payout.
+175,经济、结算、进度（65 项）,E71,progress,既有修复已复测,Overload blows set run/floor damage in source; native clean/damaged extraction regression confirms qualifying floors settle atomically. No new natural overload route run.
+176,经济、结算、进度（65 项）,E72,progress,既有改动，仅源码核对,CARRY description distinguishes Standard throwables; tactical tool capacity remains separate.
+177,经济、结算、进度（65 项）,E73,progress,既有改动，仅源码核对,Real generic hunter capture also calls BestiaryNoteFloor. Exact 5-floor natural replay not repeated.
+178,经济、结算、进度（65 项）,E74,progress,既有改动，仅源码核对,Bestiary floor seen mask is persisted and rebound to saved floor. Exact repeated-Continue case not repeated.
+179,经济、结算、进度（65 项）,E75,progress,既有改动，仅源码核对,Permanent menu purchase invokes AchCheckSkillNodes immediately.
+180,经济、结算、进度（65 项）,E76,progress,既有改动，仅源码核对,B-17 end-of-run banking calls AchCheckBankAfterSettlement; exact story run not rerun.
+181,经济、结算、进度（65 项）,E77,progress,既有改动，仅源码核对,Light-beast actual tracking marks discovery through detector reporting; original real-sight matched pair was not replayed.
+182,经济、结算、进度（65 项）,E78,progress,既有改动，仅源码核对,Bank risk UI labels base estimate and explains Daily adjustments.
+183,经济、结算、进度（65 项）,E79,progress,既有改动，仅源码核对,"Direct tactical collisions reach throwHitCountRun, without adding near-area effects. Exact ECHO MARKSMAN run not repeated."
+184,存档、迁移（38 项）,SAVE01,save,既有改动，仅源码核对,Baseline candidate Removed one-million carry ceiling in save/load; high-carry native regression.
+185,存档、迁移（38 项）,SAVE02,save,既有改动，仅源码核对,Baseline candidate RestoreRunInventory uses current BottleCap rather than differing hard-coded item ceilings; dynamic-upgrade scenario not rerun in this lane yet.
+186,存档、迁移（38 项）,SAVE03,save,既有改动，仅源码核对,Baseline candidate RestoreRunProgress persists run-wide searches separately from floor count; native regression.
+187,存档、迁移（38 项）,SAVE04,save,既有改动，仅源码核对,"Baseline candidate CaptureRunProgress and CatchCountRestore preserve both counters; native regression checks totals, not damage and award separately."
+188,存档、迁移（38 项）,SAVE05,save,既有改动，仅源码核对,Baseline candidate Tactical shot array cleared before RestoreEvolutionChunks now; original projectile-impact flow not rerun.
+189,存档、迁移（38 项）,SAVE06,save,既有改动，仅源码核对,"Baseline candidate Recovery/bounty counter is in run chunk; native regression checks value, not later achievement award."
+190,存档、迁移（38 项）,SAVE07,save,既有改动，仅源码核对,Baseline candidate Settings-only capture now stores difficultyPlus1; original training settings flow not rerun.
+191,存档、迁移（38 项）,SAVE08,save,既有改动，仅源码核对,Baseline candidate Run chunk restores rhythm cooldown after CalibResetRun; native regression.
+192,存档、迁移（38 项）,SAVE09,save,既有改动，仅源码核对,"Baseline candidate Restores escaped-Mimic counter; native regression checks counter, not Endless score."
+193,存档、迁移（38 项）,SAVE10,save,本轮修复并验证,"Verified on modern Windows The product manifest selects UTF-8 for native narrow paths; the real save and cold Continue paths passed with ASCII, CJK and emoji directories on WCG66. Older Windows remains a gap."
+194,存档、迁移（38 项）,SAVE11,save,既有改动，仅源码核对,Baseline candidate Stable legacy refund saturates at available bank headroom; preview still rejects overflow. Near-ceiling legacy case not rerun.
+195,存档、迁移（38 项）,SAVE12,save,既有改动，仅源码核对,Baseline candidate Same-day migrated Daily with missing rule stream now re-seeds by its saved day and floor; original multi-process stock comparison not rerun.
+196,存档、迁移（38 项）,SAVE13,save,既有改动，仅源码核对,"Baseline candidate Hard cap 999 no longer applies to Endless; 1,000-floor synthetic repro not rerun."
+197,存档、迁移（38 项）,SAVE14,save,既有改动，仅源码核对,Baseline candidate Slot choice save failure sets SAVE_ERR_SLOT_CHOICE and settings banner handles it; original read-sharing case not rerun.
+198,存档、迁移（38 项）,SAVE15,save,本轮修复并验证,Repair candidate Track successful backup selection through load and show an amber warning on title/pause without treating recovery as write failure.
+199,存档、迁移（38 项）,SAVE16,save,既有改动，仅源码核对,Baseline candidate Settings is now included in save-failure banner; original read-sharing case not rerun.
+200,存档、迁移（38 项）,SAVE17,save,既有改动，仅源码核对,"Baseline candidate When a preference exists, invalid files in other slots cannot supersede it by timestamp."
+201,存档、迁移（38 项）,SAVE20,save,既有改动，仅源码核对,Baseline candidate VkName supplies F1–F12 and save loader accepts keys with names; physical F8 not used.
+202,存档、迁移（38 项）,SAVE21,save,既有改动，仅源码核对,Baseline candidate Run progress chunk captures and restores story trial; timing/role interaction owned by root.
+203,存档、迁移（38 项）,SAVE23,save,既有改动，仅源码核对,Baseline candidate Smoke/glue pools capture and restore; native regression.
+204,存档、迁移（38 项）,SAVE24,save,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+205,存档、迁移（38 项）,SAVE25,save,既有改动，仅源码核对,Baseline candidate Native WM_CLOSE retries without destroying window on save failure; original GUI case not rerun by this lane.
+206,存档、迁移（38 项）,SAVE26,save,既有改动，仅源码核对,Baseline candidate Selected tactical item persists independently of stock; native regression.
+207,存档、迁移（38 项）,SAVE27,save,既有改动，仅源码核对,"Baseline candidate In-run achievement credit, unlock and progress roll back on write failure; successful receipt follows write."
+208,存档、迁移（38 项）,SAVE28,save,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+209,存档、迁移（38 项）,SAVE29,save,既有改动，仅源码核对,"Baseline candidate Autosave ticks before state-specific returns, with cinematic/rhythm guards."
+210,存档、迁移（38 项）,SAVE30,save,既有改动，仅源码核对,Baseline candidate; progression cross-check New shop roll resets old product cooldowns; same-floor native stock can still restore its countdown.
+211,存档、迁移（38 项）,SAVE31,save,本轮修复并验证,Isolated native production-object inputs/render validation. Rows 299 and 343 share a single cue correction.
+212,存档、迁移（38 项）,SAVE32,save,本轮修复并验证,Isolated native production-object inputs/render validation. Rows 299 and 343 share a single cue correction.
+213,存档、迁移（38 项）,SAVE34,save,既有改动，仅源码核对,Baseline candidate Player status snapshot restores timed slow after ClearFx; original Scavenger movement repro not rerun by this lane.
+214,存档、迁移（38 项）,SAVE35,save,既有改动，仅源码核对,Baseline candidate Wrench cooldown in same-floor snapshot; native regression.
+215,存档、迁移（38 项）,SAVE36,save,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+216,存档、迁移（38 项）,SAVE37,save,既有改动，仅源码核对,"Baseline candidate Echo ring and mark snapshots captured/restored separately; native regression checks actual saved marker record, not rendered map."
+217,存档、迁移（38 项）,SAVE38,save,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+218,存档、迁移（38 项）,SAVE39,save,本轮修复并验证,"Partial baseline, repair candidate Baseline preserved hide count but left the quiet timer process-local; repair adds backwards-readable same-floor quiet history and native regression."
+219,存档、迁移（38 项）,SAVE40,save,既有修复已复测,"Same original paid F2 QA save, separate-process Continue and normal held-E: 153→167G, chest searched."
+220,存档、迁移（38 项）,SAVE41,save,既有改动，仅源码核对,"Baseline candidate Run chunk preserves ghostStillT; native regression checks history, not full one-hit-from-defeat Breath Sync flow."
+221,存档、迁移（38 项）,SAVE42,save,既有改动，仅源码核对,Baseline candidate New run clamps stamina after clearing the previous run's cards; original two-mode rollover not rerun by this lane.
+222,正式 Web（53 项）,W01,web,既有改动，仅源码核对,Invalid import UI passed on title; original live-play case is now unavailable because controls are hidden.
+223,正式 Web（53 项）,W02,web,既有修复已复测,Passed keyboard map close on baseline and candidate.
+224,正式 Web（53 项）,W03,web,既有改动，仅源码核对,Source: Web mouse-look gate rejects input while full map is open; keyboard map route did not change yaw. No dedicated mouse-delta case.
+225,正式 Web（53 项）,W04,web,既有修复已复测,Passed at simulated 667×320: the same Saves control opens and closes its drawer.
+226,正式 Web（53 项）,W05,web,既有修复已复测,Passed desktop 800×600: touch navigation buttons are hidden rather than overlaid by save tools.
+227,正式 Web（53 项）,W06,web,既有修复已复测,Passed desktop 800×600: real menu track decodes and soundtrack duration exceeds the 16 s fallback.
+228,正式 Web（53 项）,W07,web,既有修复已复测,Passed actual browser fullscreen; native-only resolution selector is no longer exposed on Web.
+229,正式 Web（53 项）,W08,web,本轮修复并验证,Fixed residual options/labels; actual EN language settings transition verified.
+230,正式 Web（53 项）,W09,web,既有修复已复测,Passed accessible title menu selected-option announcements via the live status element. Full screen-reader device test pending.
+231,正式 Web（53 项）,W10,web,既有修复已复测,"Passed: 29.95 FPS on the candidate at 30 FPS, 29.99 on the incoming snapshot."
+232,正式 Web（53 项）,W11,web,既有修复已复测,Passed actual desktop mouse tree pan on snapshot and candidate.
+233,正式 Web（53 项）,W12,web,既有修复已复测,Passed simulated swipe from non-action canvas into the start card: no entry until a genuine tap.
+234,正式 Web（53 项）,W13,web,既有修复已复测,Passed a normally restricted fullscreen iframe: denial label remains visible.
+235,正式 Web（53 项）,W14,web,既有修复已复测,Passed mouse handoff while portrait: touch-only rotate cover disappears.
+236,正式 Web（53 项）,W15,web,既有改动，仅源码核对,Source: Phase button resolves ACT_PHASE_TELE from current bindings instead of emitting fixed Q. Rebind flow pending.
+237,正式 Web（53 项）,W16,web,既有改动，仅源码核对,Source: export removes download anchor and revokes its object URL. Repeated real-download timing pending.
+238,正式 Web（53 项）,W17,web,既有改动，仅源码核对,Source: skill search has a native input and a composition-aware text path. Physical keyboard/IME behavior pending.
+239,正式 Web（53 项）,W18,web,既有改动，仅源码核对,Source: help-book search consumes letter keys before normal navigation in text mode; complete CRANK WALK lookup pending.
+240,正式 Web（53 项）,W19,web,既有改动，仅源码核对,Source: help manual right-pane text is separately scrollable. Original cut line and small-window reading pending.
+241,正式 Web（53 项）,W20,web,既有改动，仅源码核对,Source: Web Quit publishes a reason and invites manual tab close only after successful save. Normal quit route pending.
+242,正式 Web（53 项）,W21,web,既有改动，仅源码核对,Source: slot writes compare the current slot copy before writing; exact two-tab stale edit not rerun.
+243,正式 Web（53 项）,W23,web,本轮修复并验证,"Fixed and passed normal desktop play, trapped Escape reproduced on incoming snapshot."
+244,正式 Web（53 项）,W24,web,既有修复已复测,Passed simulated rotating live training run: game pauses and stays paused while the rotate cover is visible.
+245,正式 Web（53 项）,W25,web,既有修复已复测,"Passed normal offline start: exploratory soundtrack falls back to 16 seconds, reconnect restores the decoded 72-second soundtrack while the game is still active."
+246,正式 Web（53 项）,W26,web,既有改动，仅源码核对,Source: unavailable-storage errors are caught by the UI and shown via the live region. Sandboxed iframe export pending.
+247,正式 Web（53 项）,W27,web,既有改动，仅源码核对,Source: routed clicks call LockClick for the lock overlay. Original training-lock route pending.
+248,正式 Web（53 项）,W28,web,既有改动，仅源码核对,Source: training buttons moved away from the upper instruction area; narrow layouts pending. Related fixed-height tutorial R04 tracked separately.
+249,正式 Web（53 项）,W29,web,既有改动，仅源码核对,Source: actual guided state now exposes a touch Practice arena shortcut. Full entry/exit route pending.
+250,正式 Web（53 项）,W30,web,本轮修复并验证,Edge 960×540 模拟触屏，正常选 SLING 并长按/释放 Throw：库存 3→2，提示从鼠标右键改成实际 Throw 操作。Windows 提示不变。
+251,正式 Web（53 项）,W31,web,既有修复已复测,Passed held touch drag in Threat Bank: caption changes while finger is still held. Outside-release behaviour was not rechecked.
+252,正式 Web（53 项）,W32,web,既有改动，仅源码核对,Mechanism passed: picker is reset after selection. Real quota rejection and same-file retry not replayed.
+253,正式 Web（53 项）,W33,web,本轮修复并验证,Edge 960×540：携带资金说明原先末行压到契约标题；修复后两者至少间隔 62 像素，触控滑杆仍可正常拖动。
+254,正式 Web（53 项）,W34,web,既有改动，仅源码核对,Source: import freezes further writes and immediately reloads; actual active-run save tools hidden. Valid import plus reload not rerun.
+255,正式 Web（53 项）,W35,web,既有改动，仅源码核对,"Source: touch Cancel throw action is connected, uses current binding. Live SLING inventory conservation pending."
+256,正式 Web（53 项）,W36,web,既有改动，仅源码核对,Source: shop card rendering dedicates and trims a current price line. Original paid purchase pending.
+257,正式 Web（53 项）,W37,web,既有改动，仅源码核对,Source: touch Arm decoy is an independent action from character ability. Part of original training route pending.
+258,正式 Web（53 项）,W38,web,本轮修复并验证,Fixed and passed first unclicked mouse movement and first return swipe in real browser.
+259,正式 Web（53 项）,W39,web,既有改动，仅源码核对,Mechanism passed: Windows download link opens a separate tab. Full local popup/navigation flow pending.
+260,正式 Web（53 项）,W40,web,既有改动，仅源码核对,Source: calibration explicitly suspends timing and music when unfocused. Real iframe PCM/visibility comparison pending.
+261,正式 Web（53 项）,W41,web,既有改动，仅源码核对,Source: muted SFX returns before music duck is requested. Real gain/PCM test pending.
+262,正式 Web（53 项）,W42,web,既有改动，仅源码核对,Source: recovery card rendering splits details and status into separate lines. Original Chinese 960×540 layout pending.
+263,正式 Web（53 项）,W43,web,既有改动，仅源码核对,"Source: cinematic no longer advertises live touch-look state, allowing canvas interactions; full story intro tap pending."
+264,正式 Web（53 项）,W44,web,既有改动，仅源码核对,Source: HUD normalizes sanity by actual maximum. Lumen 110 → 100% route pending.
+265,正式 Web（53 项）,W45,web,既有改动，仅源码核对,"Source: dedicated, remap-aware Ultimate touch control. Real phase/ultimate contrast in F8 pending."
+266,正式 Web（53 项）,W46,web,本轮有改动，待原场景复测,Fixed shared visual layer; normal menu-to-tree browser route proved desktop absent and touch grid on left. Original paid in-run tree flow pending.
+267,正式 Web（53 项）,W47,web,既有改动，仅源码核对,Source: active calibration now follows wall-clock intervals after playback starts. Original controlled foreground-stall run pending.
+268,正式 Web（53 项）,W48,web,既有改动，仅源码核对,Source: hide and leave prompts draw the current Interact binding. Real remapped Z route pending.
+269,正式 Web（53 项）,W49,web,既有改动，仅源码核对,Source: touch menu dispatch sends logical menu actions instead of a legacy physical key. Original skill draft and charging station route pending.
+270,正式 Web（53 项）,W50,web,既有改动，仅源码核对,Source: result handler accepts logical Cancel as well as Confirm. Original two result paths pending.
+271,正式 Web（53 项）,W51,web,既有改动，仅源码核对,"Source: a separate Space-based Rhythm action is available while hiding, independent of Dodge binding. Live remapped case pending."
+272,正式 Web（53 项）,W53,web,既有改动，仅源码核对,Source: rhythm controls reject new activation against a current non-rhythm frame even if browser CSS was stale. End-of-chart timing test pending.
+273,正式 Web（53 项）,W54,web,既有改动，仅源码核对,Source: touch achievement category buttons and touch-mode setup now route directly to the category function. Original exact view route pending.
+274,正式 Web（53 项）,W55,web,既有改动，仅源码核对,Mechanism passed: save chrome disappears entirely in an active game. Original Endless F3 HUD screenshots not replayed.
+275,界面、训练、控制器（10 项）,1,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+276,界面、训练、控制器（10 项）,2,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+277,界面、训练、控制器（10 项）,3,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+278,界面、训练、控制器（10 项）,4,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+279,界面、训练、控制器（10 项）,5,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+280,界面、训练、控制器（10 项）,6,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+281,界面、训练、控制器（10 项）,7,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+282,界面、训练、控制器（10 项）,9,ui,既有修复已复测,Original native UI-extra fixture replayed against production objects: rebind keys or keyboard focus visibility verified.
+283,界面、训练、控制器（10 项）,10,ui,既有修复已复测,Original native UI-extra fixture replayed against production objects: rebind keys or keyboard focus visibility verified.
+284,界面、训练、控制器（10 项）,11,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+285,界面、训练第二批（7 项）,1,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+286,界面、训练第二批（7 项）,2,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+287,界面、训练第二批（7 项）,3,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+288,界面、训练第二批（7 项）,4,ui,本轮修复并验证,Edge 普通设置菜单：鼠标点 SFX 行打开，点击滑轨改变值，Esc 恢复；真正的按住拖动也改变值。
+289,界面、训练第二批（7 项）,5,ui,既有修复已复测,同一场景视觉对照；原渲染墙面均值 19.593，Gamma 1.60 后 21.628。
+290,界面、训练第二批（7 项）,6,ui,既有修复已复测,Edge 实际运行显示 FPS 46、24.5/29.2ms 和有效分辨率，非原先的全零叠层。
+291,界面、训练第二批（7 项）,7,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+292,界面、结算第三批（3 项）,M01,ui,既有修复已复测,Windows 原生 Classic 正常结算路径：点空白保留结果，点显式按钮才回到菜单，金额不变。
+293,界面、结算第三批（3 项）,M02,progress,本轮修复并验证,Native input regression: repeat guard remains on submission but cannot trap cancellation.
+294,界面、结算第三批（3 项）,M03,ui,既有修复已复测,真实 Win32 文件共享锁：失败不离开结算、主档字节不变；解锁后 Enter 重试持久化，冷读与无阻塞对照均为银行 3120G，无重复奖励。
+295,Windows 原生显示第四批（9 项）,N01,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+296,Windows 原生显示第四批（9 项）,N02,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+297,Windows 原生显示第四批（9 项）,N03,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+298,Windows 原生显示第四批（9 项）,N04,ui,本轮修复并验证,Isolated native production-object inputs/render validation. Rows 299 and 343 share a single cue correction.
+299,Windows 原生显示第四批（9 项）,N05,ui,本轮修复并验证,Isolated native production-object inputs/render validation. Rows 299 and 343 share a single cue correction.
+300,Windows 原生显示第四批（9 项）,N06,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+301,Windows 原生显示第四批（9 项）,N07,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+302,Windows 原生显示第四批（9 项）,N08,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+303,Windows 原生显示第四批（9 项）,N09,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+304,Windows 输入与模式第五批（6 项）,U01,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+305,Windows 输入与模式第五批（6 项）,U02,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+306,Windows 输入与模式第五批（6 项）,U03,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+307,Windows 输入与模式第五批（6 项）,U04,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+308,Windows 输入与模式第五批（6 项）,U06,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+309,Windows 输入与模式第五批（6 项）,U07,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+310,Windows 音频与结算第六批（3 项）,UI-V1,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+311,Windows 音频与结算第六批（3 项）,UI-V2,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+312,Windows 音频与结算第六批（3 项）,UI-V3,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+313,Windows 剧情与替换确认（6 项）,UI-R701,root,本轮修复并验证,Native framebuffer or production render/input regression; R04 additionally tested in browser when referenced in Web report.
+314,Windows 剧情与替换确认（6 项）,UI-R702,root,本轮修复并验证,Native framebuffer or production render/input regression; R04 additionally tested in browser when referenced in Web report.
+315,Windows 剧情与替换确认（6 项）,UI-R703,root,既有修复已复测,Native 9-check controller harness uses real input dispatch with simulated XInput; no physical controller.
+316,Windows 剧情与替换确认（6 项）,UI-R704,root,本轮修复并验证,Native framebuffer or production render/input regression; R04 additionally tested in browser when referenced in Web report.
+317,Windows 剧情与替换确认（6 项）,UI-R705,root,既有修复已复测,Native 9-check controller harness uses real input dispatch with simulated XInput; no physical controller.
+318,Windows 剧情与替换确认（6 项）,UI-R706,ui,本轮有改动，待原场景复测,Event card no longer renders over the pause panel; synthetic geometry baseline also passed; exact original scene still needs replay.
+319,Windows 安全屋、节奏与技能第八批（3 项）,UI-R801,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+320,Windows 安全屋、节奏与技能第八批（3 项）,UI-R802,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+321,Windows 安全屋、节奏与技能第八批（3 项）,UI-R803,ui,本轮修复并验证,Isolated native production-object inputs/render validation. Rows 299 and 343 share a single cue correction.
+322,Windows 银行与冷启动第九批（2 项）,UI-R901,progress,既有修复已复测,原生输入：ESC 回滚预览、更改不会冷读；Enter 保存后的比例冷读保留，银行余额不被预览扣除。
+323,Windows 银行与冷启动第九批（2 项）,UI-R902,ui,既有修复已复测,原生检查确认文案是电量单位/秒，实际升级计费从 10 到 8。
+324,Windows 手柄焦点第十批（3 项）,UI-R1001,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+325,Windows 手柄焦点第十批（3 项）,UI-R1002,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+326,Windows 手柄焦点第十批（3 项）,UI-R1003,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+327,Classic 世界与撤离补充（12 项）,W44,world,既有修复已复测,Windows 原生 Classic F3：Grid Surge 剩 .492/.042 秒时显示 1 秒而非恒定 2 秒（probeclassicphase-natural g）。
+328,Classic 世界与撤离补充（12 项）,W45,world,既有修复已复测,Windows 原生 Classic F3：Whisper 英文说明和实际方位均说 KEEP AWAY，不再引导接近高伤区域（同 probe w）。
+329,Classic 世界与撤离补充（12 项）,W46,world,既有修复已复测,Windows 原生 Classic F3：三个 Gold Resonance 警告分别持续 1.99997、2.00043、1.99951 秒（同 probe r）。
+330,Classic 世界与撤离补充（12 项）,W47,world,既有修复已复测,Windows 原生 Classic F6 同一烧锁动作：契约前后归一噪音 15→20.25，步声 8→10.8（probecovnoise）。
+331,Classic 世界与撤离补充（12 项）,W48,world,既有修复已复测,Windows 原生 Classic F1 在通电门 1.217 格的软件画面只有 STEP INTO THE LIGHT，无“按空格开始”；继续走进入选择（probeexitrest）。
+332,Classic 世界与撤离补充（12 项）,W49,world,既有修复已复测,Windows 原生冷档：Classic 和 Endless 在同帧后退时清除隐藏继续锁，重新靠近必须再确认，已发金币不重复（probegatechoice）。
+333,Classic 世界与撤离补充（12 项）,W50,world,既有修复已复测,Windows 原生 Classic 浓雾开/关同一诱饵实测 85.5/95.0，与听力 -10% 一致（probefoghearing）。
+334,Classic 世界与撤离补充（12 项）,W51,world,既有修复已复测,Windows 原生：真实结算后购买 CARTO 2，在同一柜子朝向猎手/背向的渲染分别显示 AHEAD / 6.3 CELLS、BEHIND / 6.3 CELLS（carto-gate）。
+335,Classic 世界与撤离补充（12 项）,W52,world,本轮修复并验证,普通 Classic F6 同一房内箱无契约 115G，契约收益修前 126G→修后 145G；外箱 40/51G 及另付锁奖励 70G 未变。说明限定普通宝箱金币，独立密库奖池不变。`36c03ee`。
+336,Classic 世界与撤离补充（12 项）,W53,world,本轮修复并验证,用户快照已锁住选中供品，但磁力牵引仍被错误当成投掷物。修后选中直接使用的磁力牵引不消耗、不换扣别物；正常选烟即使开门中换选择也只扣烟，20 秒效果不变。7 项原生复核通过。`d68642c`。
+337,Classic 世界与撤离补充（12 项）,W54,world,既有修复已复测,Windows 原生 Classic F5 四类输入对照，走路 0.60、冲刺/搜索/手摇 1.20（probeevent5 s）。
+338,Classic 世界与撤离补充（12 项）,W55,world,既有修复已复测,Windows 原生 Classic F4 低电进门 1.718→0.855（含正常帧耗电），灯下一帧仍亮（probeevent5 b 31 4 1.95）。
+339,Windows 显示与复入第十一批（2 项）,UI-R1101,ui,本轮修复并验证,Isolated native production-object inputs/render validation. Rows 299 and 343 share a single cue correction.
+340,Windows 显示与复入第十一批（2 项）,UI-R1102,ui,本轮修复并验证,Isolated native production-object inputs/render validation. Rows 299 and 343 share a single cue correction.
+341,Windows shop discount（1 项）,UI-R1201,ui,既有修复已复测,原生批量生成 347 层供货；出现 Beacon 的每间商店均把折扣保留给其他普通商品。
+342,Windows tutorial graduation and retry（1 项）,UI-R1301,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+343,Windows in-run accessibility（2 项）,UI-R1401,ui,本轮修复并验证,Isolated native production-object inputs/render validation. Rows 299 and 343 share a single cue correction.
+344,Windows in-run accessibility（2 项）,UI-R1402,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+345,Windows skill search（2 项）,UI-R1501,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+346,Windows skill search（2 项）,UI-R1502,ui,本轮修复并验证,Isolated native production-object inputs/render validation. Rows 299 and 343 share a single cue correction.
+347,Windows achievements（2 项）,UI-R1601,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+348,Windows achievements（2 项）,UI-R1602,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+349,Windows flashlight input（1 项）,UI-R1701,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
+350,Windows mouse slider cancel（1 项）,UI-R1801,ui,既有改动，仅源码核对,UI lane matched a baseline change; original scenario not individually certified.
