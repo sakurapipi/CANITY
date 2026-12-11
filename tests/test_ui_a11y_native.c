@@ -19,6 +19,9 @@
 
 static int assertions, failures, cues, context, queries, noMatch, skillDescription, skillPrice, eventY;
 static int testWidth=1280, testHeight=720;
+typedef struct { int x,y,w,h,seen; } HudGeometry;
+static HudGeometry hudLine[3];
+static int hudProbe;
 #define VERIFY(x) do { ++assertions; if (!(x)) { ++failures; fprintf(stderr,"line %d: %s\n",__LINE__,#x); } } while(0)
 
 int __wrap_PlatFocused(void){return 1;}
@@ -32,6 +35,15 @@ unsigned* __wrap_PlatAcquireTarget(int w,int h){
 }
 void __real_DrawTextWin(int x,int y,const char *text,unsigned color);
 void __wrap_DrawTextWin(int x,int y,const char *text,unsigned color){
+    if(hudProbe){
+        int i=!strncmp(text,"LEVEL ",6)?0:!strncmp(text,"THREAT ",7)?1:
+              !strncmp(text,"SANITY:",7)?2:-1;
+        if(i>=0){
+            const int w=(TextWidthWin(text)*winW+renderW-1)/renderW;
+            const int h=(TextHeightWin()*winH+renderH-1)/renderH;
+            hudLine[i]=(HudGeometry){x,y,w,h,1};
+        }
+    }
     if(!strcmp(text,"COST 1300"))++skillPrice;
     if(!strncmp(text,"MASH H",6) || !strncmp(text,"WAIT ",5))++cues;
     __real_DrawTextWin(x,y,text,color);
@@ -120,6 +132,28 @@ static void details_contract(void){
     VERIFY(eventY<0 || eventY>=pause.panel.bottom);
 }
 
+static void campaign_header_contract(void){
+    const int w=testWidth,h=testHeight,quality=renderScaleIndex,prev=campaignMode,stage=campaignStage,level=currentLevel;
+    const GameState state=currentState;
+    campaignMode=1;campaignStage=2;currentLevel=4;carryGold=1931;currentState=STATE_PLAYING;
+    const int sizes[][3]={{1503,829,0},{800,600,0},{800,600,3}};
+    for(unsigned n=0;n<sizeof sizes/sizeof sizes[0];n++){
+        testWidth=sizes[n][0];testHeight=sizes[n][1];renderScaleIndex=sizes[n][2];
+        InitPixels();SyncWindowSize();memset(hudLine,0,sizeof hudLine);hudProbe=1;
+        DrawHUD();hudProbe=0;
+        for(int i=0;i<3;i++){
+            HudGeometry a=hudLine[i];
+            VERIFY(a.seen && a.x>=0 && a.x+a.w<=winW && a.y>=0 && a.y+a.h<=winH);
+            for(int j=0;j<i;j++){
+                const HudGeometry b=hudLine[j];
+                VERIFY(a.x+a.w<=b.x || b.x+b.w<=a.x || a.y+a.h<=b.y || b.y+b.h<=a.y);
+            }
+        }
+    }
+    testWidth=w;testHeight=h;renderScaleIndex=quality;campaignMode=prev;campaignStage=stage;currentLevel=level;currentState=state;
+    InitPixels();SyncWindowSize();
+}
+
 int main(void){
     g_lang=LANG_EN;
     InitPixels();SyncWindowSize();
@@ -141,6 +175,7 @@ int main(void){
     rhythm_contract();
     details_contract();
     display_contract();
+    campaign_header_contract();
     printf("Windows native UI regression: %d/%d pass\n",assertions-failures,assertions);
     return failures?1:0;
 }

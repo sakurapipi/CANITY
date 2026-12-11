@@ -43,6 +43,7 @@
 #include "run_economy.h"
 #include "lockbox.h"   /* v3.0 锁盘 */   /* v2.7 改造树 */
 #include "ui_theme.h"
+#include "ui_archive.h"
 #include "sprites.h"
 #include "relics.h"
 #include "loop_api.h"
@@ -97,110 +98,67 @@ static HudBarLayout HudBuildBarLayout(void) {
     return layout;
 }
 
-static void DrawHudRunHeader(int effDetail) {
+typedef struct {int left,right,x,y,row;} HudHeaderLayout;
+
+static int HudHeaderWidth(const char *text) {
+    const int width=renderW>0?renderW:1;
+    return (TextWidthWin(Transl(text))*winW+width-1)/width;
+}
+static int HudHeaderField(HudHeaderLayout *g,const char *text,unsigned color) {
+    const int width=HudHeaderWidth(text);
+    if(g->x>g->left && g->x+width>g->right) {
+        g->x=g->left;
+        g->y+=g->row;
+    }
+    if(width>g->right-g->left) {
+        const int space=g->right-g->left;
+        const int height=UiDossierMeasure(text,space);
+        UiDossierText(text,g->left,g->y,space,g->y+height,color);
+        g->y+=height;
+        g->x=g->left;
+        return 0;
+    }
+    DrawTextWin(g->x,g->y,text,color);
+    g->x+=width+UIS(14);
+    return 1;
+}
+
+static int DrawHudRunHeader(int effDetail) {
     char buf[96];
-
-    /* ------------------------------------------------------------------ */
-    /* HUD 详细度                                                        */
-    /* ------------------------------------------------------------------ */
-    /* 三档（设置里的 HUD Detail）：
-         0 Minimal —— 只留必须实时知道的：数值、电量体力、状态效果
-         1 Normal  —— 加：投掷物数量（有库存时才显示）、SAFE ZONE 短提示
-         2 Full    —— 加：投掷物数量常驻、SAFE ZONE 常驻
-       词条横幅在任何档位都只在进关后 5 秒出现（levelBanner 控制），
-       因为它是「一次性信息」，常驻反而是噪音。 */
-
-    /* ==================================================================
-     * 2026-11-08（第 10 轮）：**HUD 精简**
-     * ------------------------------------------------------------------
-     * 玩家原话：「左上角太多数值了，新手看不懂」。
-     * 常驻只留 4 项（LEVEL / GOLD / SANITY / THREAT>0），
-     * 按住 Tab 临时展开完整 HUD —— 信息没删，只是默认不糊在脸上。
-     * ================================================================ */
-
-    int goldRowEnd = 0;   /* v2.4.90 顶行金币栏的右边界 */
-    sprintf(buf, Tr("LEVEL %d", "第 %d 层"), currentLevel);
-        if (campaignMode) {
-            char cb[64];
-            sprintf(cb, Tr("  CAMPAIGN %d/5 %s", "  战役 %d/5 %s"),
-                    campaignStage + 1, campaignName(campaignStage));
-            strncat(buf, cb, sizeof(buf) - strlen(buf) - 1);
-        }
-        if (dailyMode) {
-            char db[48];
-            sprintf(db, Tr("  DAILY %d", "  每日 %d"), dailySeed % 10000);
-            strncat(buf, db, sizeof(buf) - strlen(buf) - 1);
-        }
-    DrawTextWin(UIS(20), UIS(18), buf, 0x0000FF00u);
-
-    /* ===== v2.4.90 **LEVEL 右边显示当前持有的黄金** =====
-       用户要求：「在 level one 的右边新增 1 个 UI 显示当前持有的黄金数量。」
-       放在 LEVEL 同一行紧右边，不新增行 ——
-       顶部每一行都很贵，能并到既有行就并。
-
-       格式：GOLD 12345
-       颜色：暖金 0xFFC040（和 LEVEL 的绿色、词条的橙色都区分开）
-       宽度不够时退化成 G12.3k 这种缩写。 */
-    {
-
-        static char gbuf[48];
-        int gx0 = UIS(20) + TextWidthWin(buf) + UIS(16);
-
-        if (carryGold >= 1000000)
-            snprintf(gbuf, sizeof(gbuf), "GOLD %.1fM", (double)carryGold / 1000000.0);
-        else if (carryGold >= 10000)
-            snprintf(gbuf, sizeof(gbuf), "GOLD %.1fk", (double)carryGold / 1000.0);
-        else
-            snprintf(gbuf, sizeof(gbuf), Tr("GOLD %d", "黄金 %d"), carryGold);
-
-        /* 放不下就缩成 G12345 */
-        if (gx0 + TextWidthWin(gbuf) > winW - UIS(12)) {
-            snprintf(gbuf, sizeof(gbuf), "G%d", carryGold);
-        }
-        DrawTextWin(gx0, UIS(18), gbuf, UI_GOLD);
-
-        /* ===== v6：金币右边再挂一个 THREAT =====
-           威胁值是这套设计的核心反馈 —— 玩家必须随时看到
-           "我点得越多，怪越凶"。所以它和金币同一行，紧挨着。
-
-           颜色：正常灰青；超过 12 时用品红呼吸（警告） */
-        {
-            static char tbuf[32];
-            float tv = ThreatValue();
-            int tx0 = gx0 + TextWidthWin(gbuf) + UIS(14);
-            /* 2026-11-08：**威胁为 0 时不显示** —— 开局那个 THREAT 0.0
-               对新玩家没有任何决策价值，还占着第一行。
-               注意：这里**不能 return**（那会把整个 DrawHUD 退掉，
-               SANITY / FUSES / 状态条全都不画了 —— 实测截图为证）。 */
-            static const char* roman[4]={"I","II","III","IV"};
-            snprintf(tbuf,sizeof(tbuf),Tr("THREAT %s %.1f","威胁 %s %.1f"),roman[CurrentRunThreatTier()],(double)tv);
-            int threatWidth=TextWidthWin(tbuf);
-            if(tx0+threatWidth>winW-UIS(12)) {
-                DrawTextWin(UIS(20),UIS(43),tbuf,ThreatTierColor(CurrentRunThreatTier()));
-                goldRowEnd=winW;
-            } else {
-                DrawTextWin(tx0,UIS(18),tbuf,ThreatTierColor(CurrentRunThreatTier()));
-                goldRowEnd=tx0+threatWidth+UIS(14);
-            }
-
-        }
+    const int fbH=renderH>0?renderH:1;
+    const int fontH=(TextHeightWin()*winH+fbH-1)/fbH;
+    const int left=UIS(20),right=winW-UIS(12),top=UIS(18);
+    HudHeaderLayout g={left,right,left,top,fontH+UIS(4)};
+    snprintf(buf,sizeof buf,Tr("LEVEL %d","第 %d 层"),currentLevel);
+    HudHeaderField(&g,buf,0x0000FF00u);
+    if(campaignMode) {
+        snprintf(buf,sizeof buf,Tr("CAMPAIGN %d/5 %s","战役 %d/5 %s"),
+                 campaignStage+1,campaignName(campaignStage));
+        if(HudHeaderWidth(buf)>right-left) {
+            snprintf(buf,sizeof buf,Tr("CAMPAIGN %d/5","战役 %d/5"),campaignStage+1);
+            HudHeaderField(&g,buf,0x0000FF00u);
+            HudHeaderField(&g,campaignName(campaignStage),0x0000FF00u);
+        } else HudHeaderField(&g,buf,0x0000FF00u);
     }
-
-    /* 当前词条：常驻显示在 LEVEL 那一行的右边 —— **不新增一行**。
-       词条是难度曲线的一部分（HUNTED 怪更快、LEAKY 理智掉更快），
-       玩家看不见就不知道自己在被什么惩罚。
-       用暗橙色区分于绿色的 LEVEL。
-       详细说明（"THE THING MOVES FASTER"）仍然只在进关 5 秒的横幅里出现，
-       常驻的是「提醒」，横幅是「解释」。 */
-    /* 2026-11-08：**hudDetail 三档真正生效**。
-       词条改变规则（怪更快 / 理智掉更快），Normal 起显示。 */
-    if (effDetail >= 1 && levelMod >= 0 && levelMod < MOD_COUNT) {
-        int lx = goldRowEnd;
-        sprintf(buf, "%s", modNames[levelMod]);
-        DrawTextWin(lx, UIS(18), buf, 0x00C08040u);
+    if(dailyMode) {
+        snprintf(buf,sizeof buf,Tr("DAILY %d","每日 %d"),dailySeed%10000);
+        HudHeaderField(&g,buf,0x0000FF00u);
     }
+    if(carryGold>=1000000)snprintf(buf,sizeof buf,"GOLD %.1fM",(double)carryGold/1000000.0);
+    else if(carryGold>=10000)snprintf(buf,sizeof buf,"GOLD %.1fk",(double)carryGold/1000.0);
+    else snprintf(buf,sizeof buf,Tr("GOLD %d","黄金 %d"),carryGold);
+    HudHeaderField(&g,buf,UI_GOLD);
+
+    static const char* roman[]={"I","II","III","IV"};
+    const int tier=CurrentRunThreatTier();
+    snprintf(buf,sizeof buf,Tr("THREAT %s %.1f","威胁 %s %.1f"),roman[tier],(double)ThreatValue());
+    HudHeaderField(&g,buf,ThreatTierColor(tier));
+
+    if(effDetail>=1 && levelMod>=0 && levelMod<MOD_COUNT &&
+       g.x+HudHeaderWidth(modNames[levelMod])<=g.right)
+        HudHeaderField(&g,modNames[levelMod],0x00C08040u);
     {
-        int hy = UIS(18) + 5 * (TextHeightWin() + UIS(4));
+        const int hy = g.y + 5*g.row;
         if (dailyMode) {
 
             if (!DailyCanProgress()) {
@@ -229,7 +187,7 @@ static void DrawHudRunHeader(int effDetail) {
         for (int i = 0; i < LEECH_MAX; i++) if (leeches[i].active && leeches[i].draining) dg = 1;
         if (dg) DrawTextCenterWin(winW / 2, UIS(18), "DRAIN", 0x00FF3030u);
     }
-
+    return g.x==g.left?g.y:g.y+g.row;
 }
 
 static int DrawHudFloorEvent(int y,int effDetail) {
@@ -262,15 +220,15 @@ static int DrawHudFloorEvent(int y,int effDetail) {
     return 2*row;
 }
 
-static void DrawHudVitalsAndStatus(int effDetail) {
+static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
     char buf[96];
     /* v2.9：左列改用文字高累加，不再写死 18/52/86 ——
        1080p 下原来 LEVEL 15..80 和 SANITY 44..109 压 36px（报告 严重 #3）。 */
-    int hudTH = TextHeightWin();
+    const int fbH=renderH>0?renderH:1;
+    const int hudTH=(TextHeightWin()*winH+fbH-1)/fbH;
     /* v2.9：**左上角暗底已彻底删除**（用户要求）。
        那块半透明黑边界很硬，在左上角看起来像一块阴影/渲染错误。
        对比度已由文字颜色本身解决（都提到 4.8:1 以上），不再需要底衬。 */
-    int hudY1 = UIS(18) + hudTH + UIS(4);
     sprintf(buf, Tr("SANITY: %.0f%%", "理智值：%.0f%%"),100.0*sanity/fmaxf(1.0f,SanityMax()));
     DrawTextWin(UIS(20), hudY1, buf, (sanity < 30.0f) ? 0x00FF3C3Cu : 0x0000FFFFu);
     int hudY2 = hudY1 + hudTH + UIS(4);
@@ -1409,8 +1367,8 @@ void DrawHUD(void) {
     /* Keep this order: later units intentionally overlay earlier drawing. */
     if (currentState == STATE_PLAYING && !isMapOpen) DrawCrosshair();
     int effDetail = keys[VK_TAB] ? 2 : hudDetail;
-    DrawHudRunHeader(effDetail);
-    DrawHudVitalsAndStatus(effDetail);
+    const int vitalsY=DrawHudRunHeader(effDetail);
+    DrawHudVitalsAndStatus(effDetail,vitalsY);
     DrawHudInventory();
     DrawHudWorldHints();
     HudBarLayout bars = HudBuildBarLayout();
