@@ -370,9 +370,13 @@ static void rhythm_cover_status_contract(int language,int compact,const char *ta
     CalibResetRun();
     LoopClearInputEdges();
     currentState=STATE_PLAYING;g_lang=language;hiddenIn=0;
+    const int savedResolution=resIndex;
     isFullscreen=0;renderScaleIndex=compact?3:0;
     testWidth=compact?800:2560;testHeight=compact?600:1440;
+    for(int i=0;i<RES_COUNT;i++)
+        if(resolutions[i][0]==testWidth && resolutions[i][1]==testHeight){resIndex=i;break;}
     InitPixels();SyncWindowSize();
+    VERIFY(renderW==testWidth && renderH==testHeight);
     sanity=22;battery=10;stamina=40;
     RenderFrame();
     VERIFY(cover_status_panel_pixel());
@@ -415,8 +419,8 @@ static void rhythm_cover_status_contract(int language,int compact,const char *ta
     VERIFY(cover_status_panel_pixel());
     rhythm_frame_capture(tag,"exit");
     hiddenIn=-1;CalibResetRun();LoopClearInputEdges();
-    g_lang=LANG_EN;
-    printf("Rhythm cover HUD: %s backing %dx%d, client %dx%d\n",tag,renderW,renderH,winW,winH);
+    g_lang=LANG_EN;resIndex=savedResolution;
+    printf("Rhythm cover HUD: %s backing %dx%d, client %dx%d\n",tag,renderW,renderH,clientW,clientH);
 }
 
 static void rhythm_cover_status_all(void){
