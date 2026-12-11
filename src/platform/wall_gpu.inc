@@ -458,6 +458,29 @@ static int WallBlitSpans(const unsigned *packed,const WallCombineColumn *columns
     }
     return 1;
 }
+static int WallCheckNative(const unsigned *packed,const WallCombineColumn *columns,unsigned *cpu,int w) {
+    /* Fast uses very sparse CPU canaries. Scan those columns directly,
+       not 40-plus short comparisons for every scanline and no wall fill. */
+    unsigned native=s_wall.valid-s_wall.deferred;
+    if(!native)return 1;
+    if(native>s_wall.valid/8u)return WallBlitSpans(packed,columns,cpu,w,0);
+    for(int x=s_wall.left;x<s_wall.right;++x){
+        const WallCombineColumn *c=columns+x;
+        if(!(c->flags&WALL_COMBINE_VALID)||(c->flags&WALL_COMBINE_DEFERRED))continue;
+        const unsigned *src=WallWord(packed,x,c->top);
+        const unsigned *dest=cpu+(size_t)c->top*w+x;
+        const unsigned step=s_wall.layout.sections[(unsigned)x>>s_wall.layout.shift].width;
+        /* With x != 0, do not form a pointer over one-past at the last row. */
+        unsigned n=(unsigned)c->end-c->top;
+        for(unsigned y=0;y<n;++y){
+            unsigned a=dest[(size_t)y*w],b=src[(size_t)y*step];
+            if(a!=b){
+                s_wall.badX=x;s_wall.badY=c->top+(int)y;s_wall.expected=a;s_wall.actual=b;return 0;
+            }
+        }
+    }
+    return 1;
+}
 int PlatGpuWallFinish(const WallCombineColumn *cols,unsigned *cpu,int w,int h) {
     if(!s_wall.pending)return 0;
     s_wall.pending=0;
@@ -487,8 +510,7 @@ int PlatGpuWallFinish(const WallCombineColumn *cols,unsigned *cpu,int w,int h) {
     unsigned first=*WallWord(data,s_wall.left,cols[s_wall.left].top);
     /* Verification only reads columns the CPU actually wrote, but any
        disagreement invalidates the entire submission before a GPU write. */
-    int compared=s_wall.deferred!=s_wall.valid;
-    int ok=!compared||WallBlitSpans(data,cols,cpu,w,0);
+    int ok=WallCheckNative(data,cols,cpu,w);
     const double checkMs=WallMs(start)-readMs;
     if(s_wallTest==2&&ok){
         int i=s_wall.left;
