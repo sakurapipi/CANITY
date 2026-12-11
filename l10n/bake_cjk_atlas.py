@@ -26,6 +26,8 @@ SCALES = (1, 2, 3, 4)
 THRESHOLD = 96
 WEIGHT = 500                  # Medium
 EXTRA = "，。！？；：、（）【】「」《》“”‘’…—·×÷±℃°※→←↑↓★☆■□●○◆◇％＋－＝"
+# Retain this shipped bitmap for compatibility with the pre-output-settings atlas.
+EXTRA += "\u60ca"
 
 
 def strip_comments_and_collect(text: str) -> set[str]:
