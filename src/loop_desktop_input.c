@@ -1791,6 +1791,24 @@ static LRESULT WindowSizeChanged(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lPa
             return 0;
 }
 
+/* These actions require the same event edge as their keyboard bindings.
+ * Movement, interaction, item slots and the throw/wrench pair still use
+ * PollInput. Left click remains pointer control in menus and overlays. */
+static int NativeMouseBindingDown(int vk) {
+    if (currentState==STATE_SETTINGS && rebindingAct>=0) {
+        CanityKeyDown(vk,0);
+        return 1;
+    }
+    if (currentState==STATE_PLAYING) {
+        if (lockActive || calibActive || TacticalPanelOpen() || ProtocolCinematicActive()) return 0;
+        if (exitChoiceOpen && vk==VK_LBUTTON) return 0;
+        if (!exitChoiceOpen && vk!=g_bindings[ACT_PAUSE] &&
+            vk!=g_bindings[ACT_MAP] && vk!=g_bindings[ACT_FLASHLIGHT]) return 0;
+    } else if (vk==VK_LBUTTON) return 0;
+    CanityKeyDown(vk,0);
+    return 1;
+}
+
 LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
     switch (uMsg) {
         case WM_CHAR: if(currentState==STATE_HELP){HelpBookText((unsigned)wParam);return 0;}break;
@@ -1875,18 +1893,15 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
         case WM_MOUSEWHEEL: return WindowMouseWheel(hwnd, uMsg, wParam, lParam);
 
         case WM_LBUTTONDOWN:
-            if(ProtocolCinematicSkip())return 0;
+            if(ProtocolCinematicSkip() || NativeMouseBindingDown(VK_LBUTTON))return 0;
             return WindowLeftDown(hwnd, uMsg, wParam, lParam);
 
         case WM_RBUTTONDOWN:
-            if (currentState == STATE_SETTINGS && rebindingAct >= 0) {
-                RebindConsumeKey(VK_RBUTTON);
-            }
+            NativeMouseBindingDown(VK_RBUTTON);
             return 0;
 
         case WM_MBUTTONDOWN:
-            if (currentState == STATE_SETTINGS && rebindingAct >= 0) RebindConsumeKey(VK_MBUTTON);
-            else if(currentState!=STATE_PLAYING)CanityKeyDown(VK_MBUTTON,0);
+            NativeMouseBindingDown(VK_MBUTTON);
             return 0;
 
         case WM_LBUTTONUP:

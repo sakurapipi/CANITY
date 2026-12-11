@@ -15,6 +15,7 @@
 #include "tactical_tools.h"
 #include "ui.h"
 #include "ui_menu.h"
+#include "wrench.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -126,6 +127,103 @@ static void rebind_contract(void){
     VERIFY(rebindingAct<0 && g_bindings[ACT_MAP]=='P' && tactical.key[1]=='I');
 }
 
+static void mouse_rebinding_contract(void){
+    int saved[ACT_COUNT];
+    memcpy(saved,g_bindings,sizeof saved);
+    currentState=STATE_PLAYING;
+    isMapOpen=mapFullScreen=0;
+    CanityKeyDown(VK_TAB,0);
+    VERIFY(isMapOpen && !mapFullScreen);
+    CanityKeyUp(VK_TAB);
+    VERIFY(!isMapOpen && !mapFullScreen);
+    CanityKeyDown(VK_ESCAPE,0);
+    VERIFY(currentState==STATE_PAUSED);
+    CanityKeyDown(VK_ESCAPE,1);
+    VERIFY(currentState==STATE_PAUSED);
+    CanityKeyUp(VK_ESCAPE);
+    CanityKeyDown(VK_ESCAPE,0);
+    VERIFY(currentState==STATE_PLAYING);
+    CanityKeyUp(VK_ESCAPE);
+
+    /* Settings capture and ordinary gameplay both use actual Win32 dispatch. */
+    currentState=STATE_SETTINGS; rebindingAct=ACT_MAP; rebindConflict=-1;
+    WindowProc(NULL,WM_MBUTTONDOWN,0,0);
+    VERIFY(rebindingAct<0 && g_bindings[ACT_MAP]==VK_MBUTTON);
+    currentState=STATE_PLAYING;
+    WindowProc(NULL,WM_MBUTTONDOWN,0,0);
+    VERIFY(isMapOpen && mapFullScreen);
+    WindowProc(NULL,WM_MBUTTONUP,0,0);
+    WindowProc(NULL,WM_MBUTTONDOWN,0,0);
+    VERIFY(!isMapOpen && !mapFullScreen);
+    WindowProc(NULL,WM_MBUTTONUP,0,0);
+
+    g_bindings[ACT_THROW]='T';
+    g_bindings[ACT_PAUSE]=VK_RBUTTON;
+    WindowProc(NULL,WM_RBUTTONDOWN,0,0);
+    VERIFY(currentState==STATE_PAUSED);
+    g_bindings[ACT_MENU_CANCEL]=VK_RBUTTON;
+    WindowProc(NULL,WM_RBUTTONUP,0,0);
+    WindowProc(NULL,WM_RBUTTONDOWN,0,0);
+    VERIFY(currentState==STATE_PLAYING);
+    WindowProc(NULL,WM_RBUTTONUP,0,0);
+
+    g_bindings[ACT_CANCEL_CHARGE]='J';
+    g_bindings[ACT_FLASHLIGHT]=VK_LBUTTON;
+    flashlightOn=0;battery=80;
+    WindowProc(NULL,WM_LBUTTONDOWN,0,0);
+    VERIFY(flashlightOn);
+    WindowProc(NULL,WM_LBUTTONUP,0,0);
+    WindowProc(NULL,WM_LBUTTONDOWN,0,0);
+    VERIFY(!flashlightOn);
+    WindowProc(NULL,WM_LBUTTONUP,0,0);
+
+    const char *wrench=NULL,*ultimate=NULL;
+    for(int j=0;j<SETTING_COUNT;j++){
+        if(settings[j].value==&g_bindings[ACT_CANCEL_CHARGE])wrench=settings[j].name;
+        if(settings[j].value==&g_bindings[ACT_SWING])ultimate=settings[j].name;
+    }
+    VERIFY(wrench && !strcmp(wrench,"Wrench / Cancel Throw"));
+    VERIFY(ultimate && !strcmp(ultimate,"Run Ultimate"));
+    memcpy(g_bindings,saved,sizeof saved);
+    LoopClearInputEdges();
+}
+
+static void cancel_throw_edge_contract(void){
+    const int savedThrow=g_bindings[ACT_THROW],savedWrench=g_bindings[ACT_CANCEL_CHARGE];
+    const float dt=1.f/120.f;
+    currentState=STATE_PLAYING;
+    isMapOpen=mapFullScreen=0;
+    throwCd=wrenchCd=wrenchSwingT=0;
+    g_bindings[ACT_THROW]='U';g_bindings[ACT_CANCEL_CHARGE]='Y';
+    LoopClearInputEdges();LoopCancelTransientInput();
+    Update(dt);
+    CanityKeyDown('U',0);
+    for(int i=0;i<8;i++)Update(dt);
+    VERIFY(isCharging);
+    CanityKeyDown('Y',0);
+    Update(dt);
+    VERIFY(!isCharging);
+    for(int i=0;i<8;i++)Update(dt);
+    VERIFY(wrenchCharge==0);
+    CanityKeyUp('Y');CanityKeyUp('U');Update(dt);
+    VERIFY(wrenchSwingT==0 && wrenchCd==0);
+    CanityKeyDown('Y',0);
+    for(int i=0;i<8;i++)Update(dt);
+    VERIFY(wrenchCharge>0);
+    CanityKeyUp('Y');Update(dt);
+    VERIFY(wrenchSwingT>0 && wrenchCd>0);
+
+    /* Same-frame press of both bindings gives cancellation ownership too. */
+    wrenchSwingT=wrenchCd=throwCd=0;
+    CanityKeyDown('U',0);CanityKeyDown('Y',0);Update(dt);
+    VERIFY(!isCharging);
+    for(int i=0;i<8;i++)Update(dt);
+    CanityKeyUp('Y');CanityKeyUp('U');Update(dt);
+    VERIFY(wrenchSwingT==0 && wrenchCd==0);
+    g_bindings[ACT_THROW]=savedThrow;g_bindings[ACT_CANCEL_CHARGE]=savedWrench;
+    LoopClearInputEdges();LoopCancelTransientInput();
+}
+
 static void rhythm_contract(void){
     currentState=STATE_SAFEHOUSE;
     shopPage=SHP_REST;shopRow=4;
@@ -196,6 +294,8 @@ int main(void){
            perception.flicker==1);
     rhythm_contract();
     rebind_contract();
+    mouse_rebinding_contract();
+    cancel_throw_edge_contract();
     details_contract();
     display_contract();
     campaign_header_contract();

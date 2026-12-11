@@ -10,6 +10,7 @@ void WrenchStartSwing(float charge);
 void WrenchSwingStartForTest(float charge);
 void WrenchTick(float dt);
 void WrenchKnockUpdate(float dt);
+void WrenchConsumeCancelPress(void);
 
 
 /* Per-floor wrench usage state. */

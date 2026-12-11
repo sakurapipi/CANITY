@@ -229,17 +229,24 @@ static int wrenchInit = 0;
    拿鼠标点进游戏 → 松开 → 之后才是真正的一挥。 */
 static int wrenchArmed = 1;
 
+void WrenchConsumeCancelPress(void) {
+    wrenchPrev=1;
+    wrenchArmed=0;
+    wrenchCharge=0;
+}
+
 void WrenchKnockUpdate(float dt) {
 
 
 
-    int down = (!lockActive) && (!isCharging) && ActionIsDown(ACT_CANCEL_CHARGE);
+    int down = ActionIsDown(ACT_CANCEL_CHARGE);
 
-    if (resetInputState || !wrenchInit) {
+    if (resetInputState || !wrenchInit || lockActive || isCharging) {
         wrenchPrev = down;
         wrenchCharge = 0.0f;
         wrenchArmed = 0;          /* 上闩：先松开才有效 */
         wrenchInit = 1;
+        return;
     }
 
     /* 只要处于"没按住"，就把闩打开 */

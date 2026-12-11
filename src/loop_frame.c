@@ -1299,6 +1299,7 @@ static int UpdateThrowInput(float dt) {
            于是在箱子旁边按住左键时，投掷蓄力被这一行直接取消掉，
            看起来就是「扳手在箱子附近用不了」。 */
         if (mouseRightNow && !mouseRightPrev) {
+            WrenchConsumeCancelPress();
             isCharging = 0;
             mouseCharge = 0.0f;
         } else if (mouseLeftNow) {
