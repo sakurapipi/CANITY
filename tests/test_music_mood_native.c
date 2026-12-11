@@ -55,7 +55,41 @@ static int signatures(void){
     printf("Original motifs normalized correlations %.3f / %.3f; crisis starts within 167 ms\n",ab/sqrt(aa*bb),bc/sqrt(bb*cc));
     return 1;
 }
+/* Optional QA export of the actual pipeline, not a recording of user audio. */
+static void put_word(FILE* f,unsigned v,int bytes){
+    while(bytes--){fputc((int)(v&255u),f);v>>=8;}
+}
+static int preview(const char* path,const char* tracks){
+    static const struct { float ratio;int chunks; } script[]={
+        {.90f,125},{.68f,150},{.48f,150},{.28f,200},{.20f,100}
+    };
+    unsigned frames=0;
+    for(unsigned s=0;s<sizeof script/sizeof *script;s++)frames+=CHUNK*script[s].chunks;
+    FILE *f=fopen(path,"wb");if(!f)return 0;
+    fwrite("RIFF",1,4,f);put_word(f,36+4*frames,4);fwrite("WAVEfmt ",1,8,f);
+    put_word(f,16,4);put_word(f,1,2);put_word(f,2,2);put_word(f,MUSIC_MOOD_RATE,4);
+    put_word(f,4*MUSIC_MOOD_RATE,4);put_word(f,4,2);put_word(f,16,2);
+    fwrite("data",1,4,f);put_word(f,4*frames,4);
+    MusicInit();MusicSetMasterVolume(.80f);
+    ready_track(tracks,MUSIC_MENU,"menu");ready_track(tracks,MUSIC_EXPLORE,"explore");
+    MusicSetScene(MUSIC_EXPLORE);
+    (void)blocks(30,NULL);
+    for(unsigned s=0;s<sizeof script/sizeof *script;s++) {
+        set_sanity(script[s].ratio);
+        if(s==4)MusicSetScene(MUSIC_MENU);
+        for(int c=0;c<script[s].chunks;c++){
+            float l[CHUNK]={0},r[CHUNK]={0};
+            MusicTick(.02f);MusicProcMix(l,r,CHUNK);MusicPcmMix(l,r,CHUNK);MusicMoodMix(l,r,CHUNK);
+            for(int i=0;i<CHUNK;i++){
+                put_word(f,(unsigned)(int)(fmaxf(-1,fminf(1,l[i]))*32767),2);
+                put_word(f,(unsigned)(int)(fmaxf(-1,fminf(1,r[i]))*32767),2);
+            }
+        }
+    }
+    MusicShutdown();return fclose(f)==0;
+}
 int main(int argc,char **argv){
+    if(argc==3)return preview(argv[2],argv[1])?0:2;
     if(argc!=2)return 2;
     CHECK(MusicMoodTier(0,70,100)==0); CHECK(MusicMoodTier(0,69.99f,100)==1);
     CHECK(MusicMoodTier(1,50,100)==1); CHECK(MusicMoodTier(1,49.99f,100)==2);
