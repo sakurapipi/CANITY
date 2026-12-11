@@ -37,11 +37,61 @@ static int saveFrame(const char* dir,int i,SpriteBox b) {
     if(x0<0 || y0<0 || x0+dim>=renderW || y0+dim>=renderH)return 0;
     char path[1024];snprintf(path,sizeof path,"%s/pose-%02d.ppm",dir,i);
     FILE* f=fopen(path,"wb");if(!f)return 0;fprintf(f,"P6\n%d %d\n255\n",dim,dim);
-    for(int y=0;y<dim;y++)for(int x=0;x<dim;x++){
-        unsigned p=pixels[(size_t)(y0+y)*renderW+x0+x];
-        unsigned char rgb[3]={(unsigned char)(p>>16),(unsigned char)(p>>8),(unsigned char)p};fwrite(rgb,1,3,f);
+    unsigned char row[MAX_SCREEN*3];
+    if(dim>MAX_SCREEN){fclose(f);return 0;}
+    for(int y=0;y<dim;y++){
+        for(int x=0;x<dim;x++){
+            unsigned p=pixels[(size_t)(y0+y)*renderW+x0+x];
+            row[x*3]=(unsigned char)(p>>16);row[x*3+1]=(unsigned char)(p>>8);row[x*3+2]=(unsigned char)p;
+        }
+        if(fwrite(row,3,(size_t)dim,f)!=(size_t)dim){fclose(f);return 0;}
     }
     return fclose(f)==0;
+}
+static int soleDistance(SpriteBox b) {
+    int left=b.baseY-b.height/5,right=left;
+    for(int y=left;y<=b.baseY;y++)for(int x=b.centerX-60;x<=b.centerX+60;x++)
+        if(nearInk(pixels[(size_t)y*renderW+x])){
+            if(x<b.centerX && y>left)left=y;
+            if(x>b.centerX && y>right)right=y;
+        }
+    return abs(left-right);
+}
+static uint32_t gaitFrame(float x,float yy,float heading,int step,int* sole,const char* dir) {
+    fill();g_timeSec=40+step/60.0;
+    SpriteBox b=ProjectSprite(x,yy,0,.86f);
+    DrawTrackedCreature(EVO_HUNTER,SPR_MON_HUNTER,x,yy,.86f,heading,0,0,0,1);
+    *sole=soleDistance(b);
+    /* The central chest image times the reversal. Comparing complete frame
+     * hashes would mistake tiny breath fluctuations for instantaneous turns. */
+    uint32_t sum=0,count=0;
+    for(int y=b.baseY-b.height*3/5;y<b.baseY-b.height/3;y++)
+       for(int px=0;px<128;px++){
+           unsigned rgb=pixels[(size_t)y*renderW+b.centerX+px-64];
+           if(nearInk(rgb)){sum+=px;count++;}
+       }
+    if(dir && (step%2==0) && !saveFrame(dir,step+20,b))exit(14);
+    return count?sum*100/count:0;
+}
+static int gaitChecks(const char* dir) {
+    int sole,maxSole=0,settled=0,jump=0;
+    uint32_t last=0;float x=posX+2.44f;
+    evolution.actors[EVO_HUNTER].signal=0;
+    for(int i=0;i<154;i++){
+        /* Straight approach, realistic simulation cadence; rendered at 60 Hz.
+         * Hold in contact, then reverse away; include a two-frame frame skip. */
+        if(i<=46 && !(i&1))x-=.019f;
+        if(i>94 && i<130 && !(i&1))x+=.021f;
+        uint32_t centroid=gaitFrame(x,posY, i<95?3.14159265f:0,i,&sole,dir);
+        if(i>12&&i<50&&sole>maxSole)maxSole=sole;
+        if(i>=74&&i<=94&&sole>settled)settled=sole;
+        if(i>=95 && i<107){int change=abs((int)centroid-(int)last);if(change>jump)jump=change;}
+        last=centroid;
+    }
+    /* The visible alternation of planted/lifted candidates must settle
+     * after stopping; no continually running feet at player contact. */
+    printf("GAIT max-step %d px settled %d px max-turn-step %.2f px\n",maxSole,settled,jump/100.f);
+    return maxSole>=7 && settled<=2 && jump<1200;
 }
 int main(int argc,char**argv){
     winW=2560;winH=1440;resIndex=6;renderScaleIndex=0;
@@ -72,6 +122,7 @@ int main(int argc,char**argv){
         saved++;
     }
     if(heights[0]>=heights[1] || heights[1]>=heights[9])return 3;
+    if(CreatureReliefMode()==2 && !gaitChecks(argc>1?argv[1]:NULL))return 12;
     if(CreatureReliefEnabled() && (hashes[4]==hashes[5] || hashes[7]==hashes[8] ||
         widths[6]>=widths[1] || hashes[2]==hashes[3]))return 4;
     /* Exact wall-depth gate even for off-centre projection. */
@@ -90,5 +141,6 @@ int main(int argc,char**argv){
         if(f>=6)printf("SAMPLE %.6f\n",1e3*(end.QuadPart-start.QuadPart)/fq.QuadPart);
     }
     printf("PASS native-art-route %d views %d relief %d raster %dx%d\n",10,saved,CreatureReliefEnabled(),renderW,renderH);
+    printf("CREATURE MODE %d\n",CreatureReliefMode());
     return 0;
 }

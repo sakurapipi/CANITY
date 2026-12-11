@@ -403,6 +403,78 @@ static void ArtTrackSample(int slot,float x,float y,float* heading,float* phase,
      * leg merely because a render frame lies between two simulation ticks. */
     if(*activity>0)*activity=.82f;
 }
+/* Continuous locomotion is tied to world travel, never to elapsed seconds.
+ * Heading is presentation-only. At zero speed the swing eases toward a
+ * standing posture. Scene breaks and teleports restart contact tracking. */
+typedef struct {
+    float x,y,phase,heading,wanted,speed,moveTime,settle;
+    double last;
+    int valid,seed,level;
+} ArtGait;
+static ArtGait creatureGaits[EVO_ACTORS];
+static void ArtGaitSample(int slot,float x,float y,float* heading,float* phase,float* activity){
+    ArtGait* a=&creatureGaits[slot];
+    float dt=(float)(g_timeSec-a->last);
+    float dx=x-a->x,dy=y-a->y,d2=dx*dx+dy*dy;
+    int primary=slot<EVO_LIGHT+2, movingAllowed=*activity>0;
+    EvoActor* ev=&evolution.actors[slot];
+    int armed=0;
+    float aim=0;
+    if(ev->phase && slot==EVO_WARDEN){
+        armed=1;aim=ev->phase==1?ev->aimX:atan2f(ev->aimY,ev->aimX);
+    }else if(ev->phase && (slot==EVO_MIMIC || slot==EVO_MIMIC+1 ||
+                           slot==EVO_LIGHT || slot==EVO_LIGHT+1)){
+        float ax=ev->aimX,ay=ev->aimY;
+        if(slot>=EVO_LIGHT && slot<EVO_LIGHT+2 && ev->phase==1){ax-=x;ay-=y;}
+        armed=fabsf(ax)+fabsf(ay)>.05f;
+        if(armed)aim=atan2f(ay,ax);
+    }
+    if(!isfinite(*heading))*heading=0;
+    if(slot==EVO_WARDEN && WardenActive())*heading=WardenRenderHeading();
+    if(!a->valid || a->seed!=roomSeedUsed || a->level!=currentLevel ||
+       !isfinite(dt) || dt<0 || dt>.4f || d2>.81f){
+        *a=(ArtGait){.x=x,.y=y,.heading=*heading,.wanted=*heading,.last=g_timeSec,
+                     .valid=1,.seed=roomSeedUsed,.level=currentLevel};
+    }else if(dt>0){
+        const float elapsed=fminf(dt,.08f);
+        a->moveTime+=elapsed;
+        if(d2>.00000004f){
+            float distance=sqrtf(d2);
+            float raw=fminf(4.2f,distance/fmaxf(.005f,a->moveTime));
+            a->speed+=(raw-a->speed)*fminf(1.f,(a->moveTime+.012f)*10.f);
+            if(movingAllowed){
+                a->wanted=atan2f(dy,dx);
+                /* approx. .90 world units per complete left/right cycle */
+                a->phase+=distance*2.3271f;
+                if(a->phase>=2.0943951f)a->phase-=2.0943951f;
+            }
+            a->moveTime=0;
+            a->x=x;a->y=y;
+        }else if(a->moveTime>.035f){
+            a->speed=fmaxf(0,a->speed-elapsed*10.f);
+        }
+        if(primary && a->moveTime>.07f && movingAllowed && !ev->phase)a->wanted=*heading;
+        if(!movingAllowed)a->wanted=a->heading;
+        if(armed)a->wanted=aim;
+        float error=a->wanted-a->heading;
+        if(error>3.14159265f)error-=6.2831853f;
+        if(error< -3.14159265f)error+=6.2831853f;
+        float cap=elapsed*(armed?14.f:9.f);
+        a->heading+=fmaxf(-cap,fminf(cap,error*.55f));
+        if(a->heading>3.14159265f)a->heading-=6.2831853f;
+        if(a->heading< -3.14159265f)a->heading+=6.2831853f;
+        float amount=movingAllowed?fminf(1.f,a->speed*.56f):0;
+        if(!armed)amount*=1.f-.48f*fminf(1.f,fabsf(error)/2.2f);
+        a->settle+=(amount-a->settle)*fminf(1.f,elapsed*(amount>a->settle?15.f:18.f));
+        if(a->settle<.003f)a->settle=0;
+        a->last=g_timeSec;
+    }
+    *heading=a->heading;*phase=a->phase;*activity=a->settle;
+}
+static void ArtMotionSample(int slot,float x,float y,float* heading,float* phase,float* activity){
+    if(CreatureReliefMode()==2)ArtGaitSample(slot,x,y,heading,phase,activity);
+    else ArtTrackSample(slot,x,y,heading,phase,activity);
+}
 static void ArtView(float wx,float wy,float facing,float* yaw,float* front){
     float dx=posX-wx,dy=posY-wy,d2=dx*dx+dy*dy;
     if(!isfinite(d2)||d2<1e-8f||!isfinite(facing)){*yaw=0;*front=1;return;}
@@ -413,7 +485,7 @@ static void ArtView(float wx,float wy,float facing,float* yaw,float* front){
 void DrawTrackedCreature(int slot,int spr,float wx,float wy,float halfH,float heading,
                          float phase,unsigned tint,float tintMix,float activity) {
     if(CreatureReliefEnabled() && slot>=0 && slot<EVO_ACTORS)
-        ArtTrackSample(slot,wx,wy,&heading,&phase,&activity);
+        ArtMotionSample(slot,wx,wy,&heading,&phase,&activity);
     DrawCreatureActor(spr,wx,wy,halfH,1,1,heading,phase,tint,tintMix,activity);
 }
 
@@ -569,7 +641,7 @@ void DrawBakedPropArt(int spr, float wx, float wy, float baseZ, float halfH, flo
             int px=dx-(int)(sp->bx0*scale),py=dy-(int)(sp->by0*scale);
             if(spr==SPR_PROP_SPIDER && CreatureReliefEnabled()){
                 float heading=atan2f(posY-wy,posX-wx),yaw,front;
-                ArtTrackSample(EVO_SPIDER,wx,wy,&heading,&pose.stride,&pose.activity);
+                ArtMotionSample(EVO_SPIDER,wx,wy,&heading,&pose.stride,&pose.activity);
                 ArtView(wx,wy,heading,&yaw,&front);
                 DrawSpriteRelief(spr,px,py,fullW,fullH,localLight,1,s.ty,0,0,&pose,yaw,front);
             }else DrawSpriteCreature(spr,px,py,fullW,fullH,localLight,1,1,s.ty,0,0,&pose);
@@ -646,9 +718,12 @@ void DrawCreatureActor(int spr,float wx,float wy,float halfH,float lightK,
             /* The same authored plate across the front/quarter/profile arc:
              * perspective changes continuously, not at the old 60 degree seam.
              * Rear uses the authored side plate, not the face painted backwards. */
-            int rear=front<-.30f;
-            use=spr+2*rear+(((int)(stride*3.f))&1);
-            mirror=rear && yaw<0;
+            if(CreatureReliefMode()==1){
+                int rear=front<-.30f;
+                use=spr+2*rear+(((int)(stride*3.f))&1);
+                mirror=rear && yaw<0;
+            } /* Volume mode uses one structural pose. No snapped frame or
+                 flipped shoulder when the camera crosses a rear quadrant. */
         }else{
             Monster model;memset(&model,0,sizeof(model));model.facing=facing;model.walkPhase=stride;
             MonsterSpriteSelect(spr,wx,wy,&model,&use,&mirror,&frame);
@@ -664,7 +739,7 @@ void DrawCreatureActor(int spr,float wx,float wy,float halfH,float lightK,
        Dist2(wx,wy,lightBeasts[1].x,lightBeasts[1].y)<.0001f){
         signal=fminf(1,evolution.actors[EVO_LIGHT+1].signal);
     }
-    SpritePose pose={(float)g_timeSec+spr*.27f,stride,fminf(1,activity+signal*.4f),mirror,signal};
+    SpritePose pose={(float)g_timeSec+spr*.27f,stride,CreatureReliefMode()==2?activity:fminf(1,activity+signal*.4f),mirror,signal};
     if(relief)
         DrawSpriteRelief(use,box.centerX-size/2,box.baseY-size,size,size,light,zTest,box.ty,tint,tintMix,&pose,yaw,front);
     else DrawSpriteCreature(use,box.centerX-size/2,box.baseY-size,size,size,light,1,zTest,box.ty,tint,tintMix,&pose);
@@ -689,7 +764,13 @@ static void DrawBeastSprite(Monster* m,unsigned int eyeColor,int baseSpr){
     float halfH=.86f,tintMix=0;unsigned int tint=0;
     if(bossLevel && m==Hunter0())halfH=1.45f;
     if(m->stun>0){tint=0xFFFFFF;tintMix=fminf(.75f,m->stun/MONSTER_STUN*.75f);}
-    DrawCreatureActor(sprite,m->x,m->y,halfH,1,1,m->facing,m->walkPhase,tint,tintMix,m->stun>0?0:m->state==1?1:.35f);
+    float heading=m->facing,phase=m->walkPhase,activity=m->stun>0?0:m->state==1?1:.35f;
+    if(CreatureReliefMode()==2){
+        int slot=m==Hunter0()?EVO_HUNTER:m==Hunter1()?EVO_HUNTER+1:
+                 m==Hunter2()?EVO_HUNTER+2:EVO_LIGHT+(m==&lightBeast2);
+        ArtGaitSample(slot,m->x,m->y,&heading,&phase,&activity);
+    }
+    DrawCreatureActor(sprite,m->x,m->y,halfH,1,1,heading,phase,tint,tintMix,activity);
 }
 
 
