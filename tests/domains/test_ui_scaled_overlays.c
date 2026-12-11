@@ -9,12 +9,7 @@
 #include "../../src/domain/ui/ui_overlay.h"
 #include "../../src/domain/render/map_markers.h"
 
-static int painted_text(unsigned int *actual,const char *text,int small,unsigned int ink,int fromY) {
-    int w=small?DrawTextSmallWidth(text)-2:TextWidthWin(text);
-    int h=small?FONT_H:TextHeightWin();
-    memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
-    if(small) DrawTextSmallWin(0,0,text,ink);
-    else DrawTextWin(0,0,text,ink);
+static int painted_mask(unsigned int *actual,int w,int h,unsigned int ink,int fromY) {
     if(w<=0 || h<=0 || w>renderW || h>renderH)return 0;
     for(int y=fromY;y+h<=renderH;y++) for(int x=0;x+w<=renderW;x++) {
         int match=1;
@@ -23,6 +18,19 @@ static int painted_text(unsigned int *actual,const char *text,int small,unsigned
         if(match)return 1;
     }
     return 0;
+}
+static int painted_text(unsigned int *actual,const char *text,int small,unsigned int ink,int fromY) {
+    int w=small?DrawTextSmallWidth(text)-2:TextWidthWin(text);
+    int h=small?FONT_H:TextHeightWin();
+    memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
+    if(small) DrawTextSmallWin(0,0,text,ink);
+    else DrawTextWin(0,0,text,ink);
+    return painted_mask(actual,w,h,ink,fromY);
+}
+static int painted_literal_scale(unsigned int *actual,const char *text,int scale,unsigned ink,int fromY) {
+    memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
+    UiDrawLiteralAtScale(0,0,text,ink,scale);
+    return painted_mask(actual,(TextSmallLiteralWidth(text)-2)*scale,FONT_H*scale,ink,fromY);
 }
 
 
@@ -156,8 +164,8 @@ void TestUiScaledOverlays(void) {
         CHECK(actual!=NULL,"scaled overlay fixture can snapshot framebuffer");
         currentState=STATE_SAFEHOUSE;UiLayoutBegin();UiDrawCalibration();
         memcpy(actual,pixels,bytes);
-        CHECK(painted_text(actual,"EXIT",1,UI_ACCENT,renderH*2/3),
-              "calibration draws the entire EXIT word in the low quality footer");
+        CHECK(painted_literal_scale(actual,"EXIT",2,UI_ACCENT,renderH*2/3),
+              "native quality choice preserves the entire enlarged EXIT footer glyphs");
         currentState=STATE_PLAYING;memset(pixels,0,bytes);UiLayoutBegin();DrawHUD();
         memcpy(actual,pixels,bytes);
         CHECK(painted_text(actual,"RUN",0,0x00A0A0A0u,renderH*2/3),
