@@ -6,6 +6,9 @@ typedef struct {
 } PostMask;
 static PostMask postMask[256];
 static int postSpeck[256];
+#ifdef CANITY_POST_SSE2
+static __m128 postKeepV[256], postVeinV[256];
+#endif
 static void PrepareActivePost(void) {
     float stress=perception.stress,crisis=perception.contamination;
     float beat=.5f+.5f*sinf((float)g_timeSec*6.0f);
@@ -19,6 +22,10 @@ static void PrepareActivePost(void) {
         m->shade=1-edge*dark/256.0f;
         m->keepR=1-blood;m->keepG=1-blood*.9f;m->keepB=1-blood*.85f;
         m->addR=145*blood;m->veinR=45*vein;m->veinG=32*vein;m->veinB=28*vein;
+#ifdef CANITY_POST_SSE2
+        postKeepV[i]=_mm_setr_ps(m->keepB,m->keepG,m->keepR,0);
+        postVeinV[i]=_mm_setr_ps(m->veinB,m->veinG,m->veinR,0);
+#endif
         postSpeck[i]=(int)(((i-128)/128.0f)*grain);
     }
 }
