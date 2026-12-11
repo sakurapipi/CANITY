@@ -15,7 +15,7 @@ static int passed,failed,activeLine,cpuChoice,gpuChoice;
 static RECT popupBox;
 static HWND window;
 #define CHECK(x) do{if(x)++passed;else{++failed;fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);}}while(0)
-static const char *cpu_zh="\xe4\xbb\x85 CPU",*gpu_zh="GPU \xe5\x8d\x8f\xe5\x90\x8c";
+static const char *cpu_zh="\xe4\xbb\x85\xe7\x94\xa8 CPU",*gpu_zh="CPU + GPU \xe5\x8d\x8f\xe5\x90\x8c";
 void __real_UiFitSettingLine(RECT rect,const char *s,unsigned ink,int align);
 void __wrap_UiFitSettingLine(RECT rect,const char *s,unsigned ink,int align){
     if(!strcmp(s,SettingsPresentationStatus()))++activeLine;
