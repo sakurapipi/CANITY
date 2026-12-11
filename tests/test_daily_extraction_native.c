@@ -18,6 +18,10 @@
 #include "lockbox.h"
 #include "control_effect.h"
 #include "lang.h"
+#include "economy.h"
+#include "present_api.h"
+#include "shop.h"
+#include "upgrade_run.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -159,6 +163,45 @@ static void check_training_recovery(void){
     CHECK(hiddenIn==1 && battery>before+5.9f);
     printf("Training recovery: %.3f -> %.3f\n",(double)before,(double)battery);
 }
+static void check_bank_consent_and_bar_gain(void){
+    ResetRunModeFlags();
+    currentState=STATE_MAIN_MENU;bankGold=5700;bankCarryPct=10;bankRiskPlan=0;
+    SaveGame();CHECK(g_saveState==1);
+    LoopBeginBankEdit();currentState=STATE_BANK;
+    CanityKeyDown(VK_RIGHT,0);int draft=bankCarryPct;
+    CHECK(draft>10 && currentState==STATE_BANK);
+    CanityKeyDown(VK_ESCAPE,0);
+    CHECK(currentState==STATE_MAIN_MENU && bankCarryPct==10 && bankRiskPlan==0);
+    LoadSettings();CHECK(bankCarryPct==10 && bankRiskPlan==0);
+    LoopBeginBankEdit();currentState=STATE_BANK;
+    CanityKeyDown(VK_RIGHT,0);CanityKeyDown(VK_RETURN,0);
+    CHECK(currentState==STATE_BANK && bankCarryPct==draft && g_saveState==1);
+    CanityKeyDown(VK_RIGHT,0);CanityKeyDown(VK_ESCAPE,0);
+    LoadSettings();
+    CHECK(currentState==STATE_MAIN_MENU && bankCarryPct==draft && WalletBank()==5700);
+
+    CHECK(strstr(RunUpgDesc(RUN_UPG_MINIMAP),"battery units/sec"));
+    RunUpgSetLevel(RUN_UPG_MINIMAP,0);
+    CHECK(RunUpgMapDrainPct()==10);
+    RunUpgSetLevel(RUN_UPG_MINIMAP,1);
+    CHECK(RunUpgMapDrainPct()==8);
+    RunUpgSetLevel(RUN_UPG_MINIMAP,0);
+}
+static void check_beacon_shop_discount(void){
+    ResetRunModeFlags();
+    hiddenIn=0;playerInSafe=1;hideSpots[0].active=1;hideSpots[0].kind=1;
+    int beacons=0;
+    for(int floor=3;floor<350;floor++){
+        currentLevel=floor;ShopOpen(floor);
+        ShopStockSnapshot stock;ShopCaptureStock(&stock);
+        CHECK(stock.floor==floor);
+        if(stock.offers[3]!=8)continue;
+        beacons++;
+        CHECK(stock.discountRow>=0 && stock.discountRow<3 && stock.discount>0);
+    }
+    CHECK(beacons>0);
+}
+
 int main(void){
     if(!getenv("CANITY_DATA_DIR"))return 2;
     srand(1234);InitPixels();InitAchievements();
@@ -170,6 +213,8 @@ int main(void){
     check_daily_gold_scope();
     check_silent_land_wall();
     check_training_recovery();
+    check_bank_consent_and_bar_gain();
+    check_beacon_shop_discount();
     g_lang=LANG_EN;
     CHECK(strstr(SkillDisplayDescription(SK_DECOY),"Not available in Daily or B-17."));
     CHECK(strstr(SkillDisplayDescription(SK_METAB),"passive loss is 2.5x."));

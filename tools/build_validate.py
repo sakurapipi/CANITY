@@ -258,6 +258,15 @@ if objects_ok and run([GCC,'tests/test_ui_a11y_native.c',*objects,*flags,*ui_a11
         run([ui_a11y],env,label='native UI accessibility regression',cwd=directory,timeout=60,
             evidence_type='production HUD, settings and help rendering with isolated native runtime')
 
+daily_extraction=cache/'test_daily_extraction_native.exe'
+if objects_ok and run([GCC,'tests/test_daily_extraction_native.c',*objects,*flags,
+                       '-Wl,--wrap=DrawTextSmallLiteralWin',*libs,'-o',daily_extraction],
+                      label='compile native economy and daily extraction regression'):
+    with tempfile.TemporaryDirectory(prefix='native-daily-extraction-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        run([daily_extraction],env,label='native economy and daily extraction regression',cwd=directory,timeout=60,
+            evidence_type='native economy and controls; isolated synthetic profile')
+
 trials=cache/'test_plan20_prototypes.exe'
 trial_ok=objects_ok and run([GCC,'tests/plan20_prototypes_native.c',*objects,*flags,*libs,'-o',trials],
                             label='compile Plan20 runtime harness')
