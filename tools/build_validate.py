@@ -143,6 +143,22 @@ else:
 if args.build_only:finish()
 
 # Each executable is run only after its own successful compilation.
+# Windows 10 version 1903 and later support a per-process UTF-8 ACP.
+# Link the exact game resource so the test cannot pass by relying on host ACP.
+if os.name=='nt' and sys.getwindowsversion().build>=18362 and game_ok:
+    unicode_save=cache/'test_save_unicode.exe'
+    if run([GCC,'tests/test_save_unicode_native.c',*objects,res_o,*compile_flags,*libs,'-o',unicode_save],
+           label='compile native Unicode save'):
+        for case,marker in (('ASCII','plain'),('CJK','\u4e2d\u6587'),('emoji','\U0001f317')):
+            with tempfile.TemporaryDirectory(prefix='runtime-save-'+marker+'-',dir=cache) as temp:
+                env=dict(os.environ,CANITY_DATA_DIR=temp,CANITY_DATA_DIR_AUTO='0',
+                         CANITY_QA_SAVE_UNICODE='1',CANITY_PLAN20_PROFILE='0',
+                         APPDATA=temp,LOCALAPPDATA=temp,TEMP=temp,TMP=temp)
+                if run([unicode_save,'write'],env,label='native Unicode save and backup '+case,
+                       required_output=(b'Unicode save and backup: PASS',)):
+                    run([unicode_save,'cold-load'],env,label='native Unicode cold Continue '+case,
+                        required_output=(b'Unicode cold Continue: PASS',))
+
 smoke=cache/'test_canity.exe'
 if run([GCC,*test_canity_sources(root),'-Iinclude','-std=c99','-Wall','-Wextra','-o',smoke,'-lm'],label='compile offline contracts'):
     run([smoke],label='offline contracts')

@@ -13,7 +13,7 @@ Baseline: local repair snapshot 9dbc438 (v2.5.1 tag 7fbeb27 plus already-present
 | SAVE07 | Baseline candidate | Settings-only capture now stores difficultyPlus1; original training settings flow not rerun. |
 | SAVE08 | Baseline candidate | Run chunk restores rhythm cooldown after CalibResetRun; native regression. |
 | SAVE09 | Baseline candidate | Restores escaped-Mimic counter; native regression checks counter, not Endless score. |
-| SAVE10 | Open | The native save path uses ANSI environment and filesystem APIs; wide path migration needs native path and legacy compatibility validation. |
+| SAVE10 | Verified on modern Windows | The product manifest selects UTF-8 for native narrow paths; the real save and cold Continue paths passed with ASCII, CJK and emoji directories on WCG66. Older Windows remains a gap. |
 | SAVE11 | Baseline candidate | Stable legacy refund saturates at available bank headroom; preview still rejects overflow. Near-ceiling legacy case not rerun. |
 | SAVE12 | Baseline candidate | Same-day migrated Daily with missing rule stream now re-seeds by its saved day and floor; original multi-process stock comparison not rerun. |
 | SAVE13 | Baseline candidate | Hard cap 999 no longer applies to Endless; 1,000-floor synthetic repro not rerun. |
@@ -51,3 +51,7 @@ Baseline: local repair snapshot 9dbc438 (v2.5.1 tag 7fbeb27 plus already-present
 - SAVE39: Accepted the old run-progress chunk prefix as before and appended only the elapsed quiet clock without adding another chunk; reset appropriately when the save does not correspond to the current floor. Native tests verify retained 6.75 seconds and a third hide still triggers the Scavenger.
 - Fixed a separate regression in the user's local render-cap change (do not count as another one of the prior 350). Windows long is 32-bit: 480,000 × 100 × 100 before division produced a 50,503-pixel cap, reducing an 800×600 framebuffer to 259×194. Fixed by widening the multiplication to int64_t; the snapshot now passes the save-slot display test at both 100% and 75%.
 - Full combined native gate is separate: baseline needed a stale SkillResetAll declaration removed in progress tests and had unrelated pre-existing partition/runtime gates; integration remains responsible for verifying all domains. No push or production profile tested.
+
+## SAVE10 native path verification
+
+On the native WCG66 OS with system ACP 936, the same production-object harness linked against the previous game manifest saved and continued normally in ASCII and Chinese test folders. The non-ACP emoji folder failed on its first save with Windows error 123. The only change in the comparison binary was the manifest's process UTF-8 code page. Its ACP was 65001, and all three disjoint test directories durably saved both primary and backup, then recovered 230G on F1 via a separate process. The checked-in dedicated test was also linked to the exact updated game resource and passed all three controls. This does not claim support for every sub-system path, paths beyond MAX_PATH or Windows versions older than Windows 10 version 1903. The validation gate links the application resource and uses fresh temporary profiles.
