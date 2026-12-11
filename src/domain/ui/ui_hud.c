@@ -677,6 +677,9 @@ static void DrawHudWorldHints(void) {
 }
 
 static void DrawHudSafeHints(void) {
+    /* The historical anchor can land inside RUN/LIGHT at 720p backing. */
+    const int anchor=UIS(424),lane=winH*62/100;
+    const int hintY=anchor<lane?anchor:lane;
     /* v2.5：站在安全区里 → 屏幕下方给一行提示（用户要求的那行字） */
     /* 2026-11-16（用户：躲进藏身点时提示字幕被覆盖、且多数没价值）：
        藏身状态下这两条提示（顶部"空格：开始校准"、左侧"T：商店 / 空格：校准"）
@@ -686,7 +689,7 @@ static void DrawHudSafeHints(void) {
     if (playerInSafe && currentState==STATE_PLAYING && PlayerInsidePoweredExitSafety()) {
         if(!PlayerAtExit()){
             char hint[72];snprintf(hint,sizeof hint,"%s",Tr("STEP INTO THE LIGHT","走进光柱"));
-            const int x=UIS(20),y=UIS(424),px=UIS(6),py=UIS(3);
+            const int x=UIS(20),y=hintY,px=UIS(6),py=UIS(3);
             const HudCaption caption=HudFitCaption(hint,HudCaptionRight()-x-px,HudCaptionScale());
             BlendRectWin(x-px,y-py,x+caption.width+px,y+caption.height+py,UI_BG_PANEL,.90f);
             HudPaintCaption(x,y,hint,caption,UI_ACCENT);
@@ -723,7 +726,7 @@ static void DrawHudSafeHints(void) {
                 ? Tr("STEP INTO THE LIGHT", "走进光柱")
                 : Tr("FIND COVER FOR SUPPLIES","进入藏身点后打开补给");
             int sx = UIS(20);
-            int sy = UIS(424);
+            int sy = hintY;
             int sw = TextWidthWin(shopHint);
             BlendRectWin(sx - UIS(6), sy - UIS(3), sx + sw + UIS(6),
                          sy + TextHeightWin() + UIS(3), 0x000A0E14, 0.90f);
