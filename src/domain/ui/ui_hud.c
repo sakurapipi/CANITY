@@ -72,6 +72,44 @@ static const char* themeNames[THEME_COUNT] = {
     "BRICK", "PRISON", "HELL", "WARD", "ICE VAULT", "RUST WORKS", "FLESH CAVE"
 };
 
+typedef struct { int scale,width,height; } HudCaption;
+
+/* Secondary HUD labels use the bitmap atlas at an integer backing scale.
+   Fit in window coordinates (which can be larger than the framebuffer). */
+static int HudCaptionScale(void) {
+    return renderH>=1080?3:renderH>=540?2:1;
+}
+
+static int HudCaptionWidth(const char *text,int scale) {
+    return ((TextSmallLiteralWidth(text)-2)*scale*winW+renderW-1)/renderW;
+}
+
+static int HudCaptionHeight(int scale) {
+    return (FONT_H*scale*winH+renderH-1)/renderH;
+}
+
+static HudCaption HudFitCaption(char *text,int width,int scale) {
+    if(width<=0){text[0]=0;return (HudCaption){0};}
+    while(scale>1 && HudCaptionWidth(text,scale)>width)--scale;
+    if(HudCaptionWidth(text,scale)>width)UiTrimSmallText(text,width*renderW/winW+2);
+    return (HudCaption){scale,HudCaptionWidth(text,scale),HudCaptionHeight(scale)};
+}
+
+/* A corner map owns the right third, including the frame and its inset. */
+static int HudCaptionRight(void) {
+    return isMapOpen && !mapFullScreen?winW*2/3-UIS(14)-UIS(6):winW-UIS(12);
+}
+
+static int HudCaptionCenteredX(int width,int right) {
+    int x=(winW-width)/2;
+    if(x+width>right)x=right-width;
+    return x;
+}
+
+static void HudPaintCaption(int x,int y,const char *text,HudCaption t,unsigned color) {
+    if(t.width>0)UiDrawLiteralAtScale(x,y,text,color,t.scale);
+}
+
 typedef struct HudBarLayout {
     int barW, barH, labelX, barX, rowGap, y1, y2;
 } HudBarLayout;
@@ -195,19 +233,17 @@ static int DrawHudRunHeader(int effDetail) {
 static int DrawHudFloorEvent(int y,int effDetail) {
     const EventDef *event=EventDefinition(levelEvent);
     if(!event)return 0;
-    int x=UIS(20),pad=UIS(6),row=TextHeightWin()+UIS(4),maxWidth=winW*47/100;
-    int fit=(maxWidth-2*pad)*renderW/(winW>0?winW:1);
-    int textHeight=(FONT_H*winH+renderH-1)/(renderH>0?renderH:1);
+    const int x=UIS(20),pad=UIS(6),scale=HudCaptionScale(),width=winW*47/100-2*pad;
+    const int row=HudCaptionHeight(scale)+UIS(4);
     char title[120];
     const char *name=Tr(event->nameEn,event->nameZh);
     snprintf(title,sizeof title,Tr("EVENT: %s","特殊事件：%s"),name);
-    if(TextSmallLiteralWidth(title)>fit)
+    if(HudCaptionWidth(title,scale)>width)
         snprintf(title,sizeof title,Tr("EVENT: %s","特殊事件：%s"),Tr(event->shortEn,event->shortZh));
-    UiTrimSmallText(title,fit);
-    int width=TextSmallLiteralWidth(title)*winW/(renderW>0?renderW:1)+2*pad;
-    BlendRectWin(x,y,x+width,y+row,UI_BG_PANEL,.76f);
+    const HudCaption header=HudFitCaption(title,width,scale);
+    BlendRectWin(x,y,x+header.width+2*pad,y+row,UI_BG_PANEL,.76f);
     BlendRectWin(x,y,x+UIS(2),y+row,event->color,.95f);
-    DrawTextSmallLiteralWin(x+pad,y+(row-textHeight)/2,title,event->color);
+    HudPaintCaption(x+pad,y+(row-header.height)/2,title,header,event->color);
 
     const char *line=EventPhaseLine();
     if(!line && (EventElapsed()<2.5f || (isMapOpen && effDetail>=1)))
@@ -215,10 +251,9 @@ static int DrawHudFloorEvent(int y,int effDetail) {
     if(!line)return row;
     char detail[300];
     snprintf(detail,sizeof detail,"%s",line);
-    UiTrimSmallText(detail,fit);
-    int detailWidth=TextSmallLiteralWidth(detail)*winW/(renderW>0?renderW:1)+2*pad;
-    BlendRectWin(x,y+row,x+detailWidth,y+2*row,UI_BG_PANEL,.70f);
-    DrawTextSmallLiteralWin(x+pad,y+row+(row-textHeight)/2,detail,UI_INK);
+    const HudCaption body=HudFitCaption(detail,width,scale);
+    BlendRectWin(x,y+row,x+body.width+2*pad,y+2*row,UI_BG_PANEL,.70f);
+    HudPaintCaption(x+pad,y+row+(row-body.height)/2,detail,body,UI_INK);
     return 2*row;
 }
 
@@ -378,22 +413,17 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
                         snprintf(skill,sizeof skill,Tr("%s  %s","%s  %s"),key,name);
                         effect[0]=0;
                     }
-                    x+=TextWidthWin(wb)+UIS(13);
-                    int width=winW*73/100-x-UIS(6);
-                    unsigned color=remaining>0?0x92dcb3u:protocolRun.cooldown>0?0x00806060u:0x0060d0ffu;
-                    if (width>UIS(12) && TextWidthWin(skill)<=width) {
-                        DrawTextWin(x,y,skill,color);
-                    } else if (width>UIS(12)) {
-                        while (skill[0] && TextMediumLiteralWidth(skill)>width) {
-                            size_t i=strlen(skill)-1;
-                            while (i && ((unsigned char)skill[i]&0xc0)==0x80) i--;
-                            skill[i]=0;
+                    x+=HudCaptionWidth(wb,TextScale())+UIS(13);
+                    const int right=HudCaptionRight(),avail=winW*73/100;
+                    const int width=(avail<right?avail:right)-x-UIS(6);
+                    const unsigned color=remaining>0?0x92dcb3u:protocolRun.cooldown>0?0x00806060u:0x0060d0ffu;
+                    if(width>UIS(12)){
+                        const HudCaption label=HudFitCaption(skill,width,TextScale());
+                        HudPaintCaption(x,y+(HudCaptionHeight(TextScale())-label.height)/2,skill,label,color);
+                        if(effect[0]){
+                            const HudCaption caption=HudFitCaption(effect,width,HudCaptionScale());
+                            HudPaintCaption(x,y-caption.height-UIS(4),effect,caption,color);
                         }
-                        DrawTextMediumLiteralWin(x,y+(TextHeightWin()-TextMediumLiteralHeight())/2,skill,color);
-                    }
-                    if (width>UIS(12) && effect[0]) {
-                        UiTrimSmallText(effect,width);
-                        DrawTextSmallLiteralWin(x,y-FONT_H-UIS(4),effect,color);
                     }
                 }
             }
@@ -654,8 +684,13 @@ static void DrawHudSafeHints(void) {
        所以藏身时直接不画；出柜子再照常显示。 */
     if (hiddenIn >= 0) return;
     if (playerInSafe && currentState==STATE_PLAYING && PlayerInsidePoweredExitSafety()) {
-        if(!PlayerAtExit())DrawTextSmallLiteralWin(UIS(20),UIS(424),
-            Tr("STEP INTO THE LIGHT","走进光柱"),UI_ACCENT);
+        if(!PlayerAtExit()){
+            char hint[72];snprintf(hint,sizeof hint,"%s",Tr("STEP INTO THE LIGHT","走进光柱"));
+            const int x=UIS(20),y=UIS(424),px=UIS(6),py=UIS(3);
+            const HudCaption caption=HudFitCaption(hint,HudCaptionRight()-x-px,HudCaptionScale());
+            BlendRectWin(x-px,y-py,x+caption.width+px,y+caption.height+py,UI_BG_PANEL,.90f);
+            HudPaintCaption(x,y,hint,caption,UI_ACCENT);
+        }
         return;
     }
     if (playerInSafe && currentState == STATE_PLAYING) {
@@ -1090,19 +1125,19 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
                          (g_lang == LANG_ZH) ? "连按" : "MASH",
                          VkName(g_bindings[ACT_DODGE]), (double)t);
             {
-                int tw = TextWidthWin(wbuf);
-                unsigned int col = atFloor ? 0x00A0A0A0u : 0x00FFE060u;
-                /* 2026-11-06（用户实测）：**放到准星上方**。
-                   原来在 winH/2 + 46，正好和底部的
-                   「HOLD E SEARCH」/「PULL -> ...」撞在一起叠字。 */
-                DrawTextWin((winW - tw) / 2, winH / 2 - UIS(64), wbuf, col);
-                if (qteHint) {
-                    const char* detail=atFloor
+                const int right=HudCaptionRight(),width=right-UIS(20),y=winH/2-UIS(64);
+                const unsigned col=atFloor?0x00A0A0A0u:0x00FFE060u;
+                const HudCaption timerLine=HudFitCaption(wbuf,width,TextScale());
+                HudPaintCaption(HudCaptionCenteredX(timerLine.width,right),y,wbuf,timerLine,col);
+                if(qteHint){
+                    char detail[96];snprintf(detail,sizeof detail,"%s",atFloor
                         ? Tr("THE WEB WILL WEAR OFF","蛛网将自行消散")
-                        : Tr("QUICK PRESSES SHORTEN THE WEB","快速连按可缩短束缚");
-                    int smallW=TextSmallLiteralWidth(detail)*winW/(renderW>0?renderW:1);
-                    if(smallW<=winW-UIS(12))
-                        DrawTextSmallLiteralWin((winW-smallW)/2,winH/2-UIS(91),detail,col);
+                        : Tr("QUICK PRESSES SHORTEN THE WEB","快速连按可缩短束缚"));
+                    const HudCaption caption=HudFitCaption(detail,width,HudCaptionScale());
+                    const int x=HudCaptionCenteredX(caption.width,right),pad=UIS(6);
+                    const int top=y-caption.height-UIS(8);
+                    BlendRectWin(x-pad,top-UIS(3),x+caption.width+pad,top+caption.height+UIS(3),UI_BG_PANEL,.90f);
+                    HudPaintCaption(x,top,detail,caption,col);
                 }
             }
         }
@@ -1242,16 +1277,20 @@ static void DrawHudChargeHints(const HudBarLayout* layout) {
 
 
         if (runUltimate >= 0 && currentState == STATE_PLAYING) {
-            const char* nm = (runUltimate < INRUN_COUNT)
-                ? inRunDefs[runUltimate].name : "?";
-            char ub[64];
-            if (!ultUsed) snprintf(ub,sizeof ub,"%s: %s",VkName(g_bindings[ACT_SWING]),nm);
-            else          sprintf(ub, "%s USED", nm);
-            UiTrimSmallText(ub,winW/3);
-            int uw = TextSmallLiteralWidth(ub);
-            int y=winH-UIS(138)-TextHeightWin()-UIS(8)-FONT_H;
-            DrawTextSmallLiteralWin(winW-UIS(24)-uw,y,ub,
-                        ultUsed ? 0x00606060u : UI_ACCENT);
+            const InRunDef *def=runUltimate<INRUN_COUNT?&inRunDefs[runUltimate]:NULL;
+            const char *nm=def?Tr(def->name,def->nameZh):"?";
+            char ub[80];
+            if(!ultUsed)snprintf(ub,sizeof ub,"%s: %s",VkName(g_bindings[ACT_SWING]),nm);
+            else snprintf(ub,sizeof ub,Tr("%s USED","%s 已用"),nm);
+            /* Dock below the inventory when possible. Lower backing resolutions
+               enlarge its window footprint; use the free middle-bottom lane then. */
+            const int bottom=winH-UIS(14);
+            const int above=winH-UIS(120)+2*HudCaptionHeight(TextScale())+UIS(8);
+            const int scale=HudCaptionScale(),stacked=bottom-HudCaptionHeight(scale)>=above+UIS(3);
+            const int right=stacked?winW-UIS(24):winW*2/3-UIS(20);
+            const HudCaption caption=HudFitCaption(ub,winW/3-UIS(24),scale);
+            HudPaintCaption(right-caption.width,bottom-caption.height,ub,caption,
+                            ultUsed?UI_INK_DIM:UI_ACCENT);
         }
     }
 }
@@ -1396,10 +1435,12 @@ void DrawHUD(void) {
         if (hint) {
             char line[192];
             snprintf(line,sizeof line,"%s",hint);
-            UiTrimSmallText(line,winW*3/5);
-            int tw=TextSmallLiteralWidth(line),x=(winW-tw)/2,y=winH*56/100;
-            BlendRectWin(x-UIS(8),y-UIS(5),x+tw+UIS(8),y+FONT_H+UIS(5),UI_BG_PANEL,.96f);
-            DrawTextSmallLiteralWin(x,y,line,color);
+            const int pad=UIS(8),right=HudCaptionRight()-pad,limit=right-UIS(12);
+            const int width=winW*3/5,py=UIS(5);
+            const HudCaption caption=HudFitCaption(line,width<limit?width:limit,HudCaptionScale());
+            const int x=HudCaptionCenteredX(caption.width,right),y=winH*56/100;
+            BlendRectWin(x-pad,y-py,x+caption.width+pad,y+caption.height+py,UI_BG_PANEL,.96f);
+            HudPaintCaption(x,y,line,caption,color);
         }
     }
 }
