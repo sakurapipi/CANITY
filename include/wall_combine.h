@@ -2,8 +2,7 @@
    No save/wire/network ABI; field positions intentionally match HLSL uint[12]. */
 #ifndef CANITY_WALL_COMBINE_H
 #define CANITY_WALL_COMBINE_H
-#include <stdint.h>
-#include <stddef.h>
+#include "common.h"
 
 enum { WALL_COMBINE_EDGE=128, WALL_COMBINE_MIPS=5, WALL_COMBINE_ARCH=7 };
 enum { WALL_COMBINE_VALID=1, WALL_COMBINE_ARCHITECTURE=2, WALL_COMBINE_BLOOD=4,

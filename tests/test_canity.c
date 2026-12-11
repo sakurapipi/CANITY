@@ -671,9 +671,13 @@ static void test_stable_visuals_and_input(void) {
     /* 锁盘与藏身/拾取提示不能同屏叠加。 */
     check(contains(game, "containers[hoverIndex].locked && !lockActive && hiddenIn < 0"),
           "a hidden player must leave cover before opening a locked box");
-    check(contains(ui, "if (lockActive) return;") &&
-          contains(ui, "锁盘打开时不画任何拾取/藏身 toast"),
-          "lock overlay must suppress hiding/pickup HUD and toasts");
+    {
+        const char* overlay=read_file("src/domain/ui/ui_overlay.c");
+        const char* toast=strstr(overlay,"void DrawPickupToast(void)");
+        check(toast && contains(toast,"if (lockActive || calibActive) return;"),
+              "lock and rhythm overlays must suppress hiding/pickup toasts");
+        free((void*)overlay);
+    }
     {
         const char* music_src = read_file("src/music.c");
         const char* calib_src = read_file("src/loop_calibration.c");

@@ -1086,23 +1086,6 @@ static const char *WallPreviewOutputStatus(int route) {
     }
 }
 
-UiWallDiagnostic UiWallPreviewStatus(int route,int disposition) {
-    /* Require a completed, active receipt before claiming any GPU wall pixels. */
-    if(route==PLAT_GPU_WALL_ACTIVE){
-        if(disposition==PLAT_GPU_WALL_DISP_FAST)
-            return (UiWallDiagnostic){Tr("GPU-only wall spans","部分墙面：仅用 GPU"),UI_ACCENT};
-        if(disposition==PLAT_GPU_WALL_DISP_VERIFY)
-            return (UiWallDiagnostic){Tr("Walls: CPU+GPU check","上帧墙面：CPU+GPU 核对"),UI_ACCENT};
-        return (UiWallDiagnostic){Tr("Walls: result unknown","墙面：结果未确认"),UI_WARN};
-    }
-    if(route!=PLAT_GPU_WALL_OFF && disposition==PLAT_GPU_WALL_DISP_REPLAY)
-        return (UiWallDiagnostic){Tr("Walls: CPU redraw used","墙面：已用 CPU 补绘"),UI_WARN};
-    if(route==PLAT_GPU_WALL_FALLBACK)
-        return (UiWallDiagnostic){Tr("Last walls: CPU fallback","上帧墙面：CPU 回退"),UI_WARN};
-    if(route==PLAT_GPU_WALL_PENDING)
-        return (UiWallDiagnostic){Tr("Walls: no result yet","墙面：等待游戏画面"),UI_INFO};
-    return (UiWallDiagnostic){Tr("Walls: CPU only","墙面：仅用 CPU"),UI_INFO};
-}
 #endif
 
 void DrawPopupText(void) {

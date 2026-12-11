@@ -1,5 +1,10 @@
 {
   "schema": 1,
-  "description": "v2.5.0 RC2 has no grandfathered budget exceptions",
-  "limits": []
+  "description": "Measured architecture debt from the already published v2.5.2 (e6aa499); limits prevent further growth and do not certify compliance with the target budgets.",
+  "limits": [
+    {"rule":"domain_cost","target":"render","max_value":2847},
+    {"rule":"domain_cost","target":"ui","max_value":2669},
+    {"rule":"file_lines","target":"src/render.c","max_value":2654},
+    {"rule":"file_lines","target":"src/save.c","max_value":2827}
+  ]
 }

@@ -2,7 +2,6 @@
  * A new device/size/atlas verifies original CPU spans before permitting
  * deferred spans. Finish is all-or-nothing and never copies a failed frame:
  * the renderer replays any deferred columns before later game layers. */
-#include <stdarg.h>
 #include "wall_combine_shader.inc"
 #define WALL_RELEASE(p) do { if(p){(p)->lpVtbl->Release(p);(p)=NULL;} }while(0)
 #ifndef CANITY_GPU_WALL_RUNTIME_DLL

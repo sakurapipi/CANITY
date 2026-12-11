@@ -983,3 +983,9 @@ System language	系统语言	settings-language
 Presentation Mode	画面输出	gpu-present
 CPU Only	仅用 CPU	gpu-present
 GPU Combine	CPU + GPU 协同	gpu-present
+Contract + starting gold set the minimum tier.	契约和初始携带金币决定最低档位。	inline-ui_menu.c
+Spending later cannot lower that tier.	开局后花钱不会降低这个档位。	inline-ui_menu.c
+Gold is taken at departure.	出发时扣除携带金币。	inline-ui_menu.c
+The contract minimum still applies at 0 gold.	不携带金币也受契约最低档约束。	inline-ui_menu.c
+Spending cannot lower your starting tier.	开局后花钱不会降低初始档位。	inline-ui_menu.c
+The contract minimum applies at 0 gold.	不携带金币也受契约最低档约束。	inline-ui_menu.c

@@ -6,11 +6,11 @@
 
 一款以探索、声音、光线与资源取舍为核心的第一人称像素恐怖逃生游戏，使用 C99 编写。
 
-**当前正式版 CANITY 2.52（v2.5.2）。** 使用 v47 存档，升级前请备份旧档。
+**当前正式版 CANITY 2.5.2 终极版。** 使用 v47 存档，升级前请备份旧档。
 
-[下载 Windows x64 正式版](https://github.com/sakurapipi/CANITY/releases/download/v2.5.2/CANITY-2.52-Final-Windows-x64.zip) · [双语发布说明与校验文件](https://github.com/sakurapipi/CANITY/releases/tag/v2.5.2) · [网页版与手机试玩](https://sakurapipi.github.io/CANITY/)
+[下载 Windows x64 正式版](https://github.com/sakurapipi/CANITY/releases/download/v2.5.2-ultimate/CANITY_v2.5.2_ultimate_win64.zip) · [双语发布说明与校验文件](https://github.com/sakurapipi/CANITY/releases/tag/v2.5.2-ultimate) · [网页版与手机试玩](https://sakurapipi.github.io/CANITY/)
 
-Windows 包完整解压后双击 `canity.exe`，保留同目录的 `music/`。此包未签名，默认使用 CPU 渲染。支持 Direct3D 11 的设备可在「设置 → 显示 → 画面输出」选择 GPU Combine，加速部分墙面。加速不可用时由 CPU 接管。
+Windows 包完整解压后双击 `canity.exe`，保留同目录的 `music/`。此包未签名，默认使用 CPU 渲染。支持 Direct3D 11 的设备可在「设置 → 显示 → 画面输出」选择 GPU Combine，加速部分墙面。部分机型可能不支持 GPU Combine。加速不可用时由 CPU 接管。
 
 ## v2.5.1 玩法更新
 

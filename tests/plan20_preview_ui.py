@@ -15,8 +15,15 @@ class PreviewUi(unittest.TestCase):
         header = source("include/common.h")
         version = re.search(r'^#define CANITY_VERSION_STR "([^"]+)"', header, re.M)[1]
         self.assertRegex(version, r"^\d+\.\d+\.\d+$")
-        self.assertIn('#define CANITY_DISPLAY_VERSION "v" CANITY_VERSION_STR', header)
-        self.assertRegex(source("src/main.c"), r'CreateWindowEx\(0, CLASS_NAME, "CANITY \| " CANITY_DISPLAY_VERSION')
+        display = re.search(r'^#define CANITY_DISPLAY_VERSION (.+)$', header, re.M)[1]
+        if display == '"v" CANITY_VERSION_STR':
+            title_prefix = 'CANITY | '
+        else:
+            major, minor, patch = version.split(".")
+            self.assertEqual(display, f'"{major}.{minor}{patch} Final"')
+            title_prefix = 'CANITY '
+        self.assertIn(f'CreateWindowEx(0, CLASS_NAME, "{title_prefix}" CANITY_DISPLAY_VERSION',
+                      source("src/main.c"))
         menu = source("src/domain/ui/ui_menu.c")
         self.assertGreaterEqual(menu.count("CANITY_DISPLAY_VERSION,UI_INK_DIM)"), 2)
         resource = source("res/canity.rc")
@@ -34,8 +41,9 @@ class PreviewUi(unittest.TestCase):
                 if "\t" in line and not line.startswith("#"))}
         generated = source("src/lang_table.inc")
         facts = ["STARTING MIN.", "ON DEATH AT THIS TIER", "%d%% of remaining run gold",
-                 "Contract and starting gold set a tier floor. Spending cannot lower it.",
-                 "Gold is taken at departure. Zero gold still uses the contract minimum."]
+                 "Contract + starting gold set the minimum tier.",
+                 "Spending later cannot lower that tier.", "Gold is taken at departure.",
+                 "The contract minimum still applies at 0 gold."]
         for en in facts:
             self.assertIn(f'Tr("{en}","{tbl[en]}")', ui)
             self.assertIn(f'{{ "{en}", "{tbl[en]}" }}', generated)
@@ -47,7 +55,7 @@ class PreviewUi(unittest.TestCase):
         self.assertIn("ThreatTierLabel(tier)", bank)
         # Match the real wallet's death branch, not a separate design formula.
         wallet = source("src/wallet.c").split("int WalletPreviewSettle(", 1)[1].split("return gain;", 1)[0]
-        self.assertRegex(wallet, r'carryGold > 0 \? carryGold : 0\) \* \(ThreatTierRefundPercent\(CurrentRunThreatTier\(\)\)')
+        self.assertRegex(wallet, r'carryGold > 0 \? carryGold : 0\) \* ThreatTierRefundPercent\(CurrentRunThreatTier\(\)\)')
         atlas = set(re.findall(r'U\+([0-9A-F]+) ', source("src/cjk_glyphs.c")))
         self.assertFalse({f'{ord(c):04X}' for en in facts for c in tbl[en] if ord(c) > 127} - atlas)
 

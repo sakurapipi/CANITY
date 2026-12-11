@@ -56,20 +56,21 @@ void __wrap_DrawTextWin(int x,int y,const char *text,unsigned color){
         }
     }
     if(!strcmp(text,"COST 1300"))++skillPrice;
-    if(!strncmp(text,"MASH H",6) || !strncmp(text,"WAIT ",5))++cues;
     __real_DrawTextWin(x,y,text,color);
 }
 void __real_DrawTextSmallLiteralWin(int x,int y,const char *text,unsigned color);
 void __wrap_DrawTextSmallLiteralWin(int x,int y,const char *text,unsigned color){
-    if(subtitleProbe && !strcmp(text,Tr("QUICK PRESSES SHORTEN THE WEB","快速连按可缩短束缚")))
-        subtitleInkBox=(RECT){x,y,x+TextSmallLiteralWidth(text),y+FONT_H};
-    if(!strcmp(text,"QUICK PRESSES SHORTEN THE WEB"))++context;
 
     __real_DrawTextSmallLiteralWin(x,y,text,color);
 }
 
 void __real_UiDrawLiteralAtScale(int,int,const char*,unsigned,int);
 void __wrap_UiDrawLiteralAtScale(int x,int y,const char *text,unsigned color,int scale){
+    if(!strcmp(text,"QUICK PRESSES SHORTEN THE WEB"))++context;
+    if(!strncmp(text,"MASH H",6) || !strncmp(text,"WAIT ",5))++cues;
+    if(subtitleProbe && !strcmp(text,Tr("QUICK PRESSES SHORTEN THE WEB","快速连按可缩短束缚")))
+        subtitleInkBox=(RECT){x,y,x+((TextSmallLiteralWidth(text)-2)*scale*winW+renderW-1)/renderW,
+                             y+(FONT_H*scale*winH+renderH-1)/renderH};
     if(!strcmp(text,"SEARCH: SILENTQQQ") || !strcmp(text,"SEARCH: SILENT"))++queries;
     if(!strcmp(text,"NO MATCHING SKILL"))++noMatch;
     if(rhythmProbe){
