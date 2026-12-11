@@ -70,6 +70,30 @@ static int exactly(const char *s){
     for(int i=0;i<n;i++)if(!strcmp(words[i].label,s))return 1;
     return 0;
 }
+static void VerifyGoodGlyph(void) {
+    const char *good=g_lang==LANG_ZH?"良好":"GOOD";
+    const Caption *mark=NULL;
+    for(int i=0;i<n;i++)if(!strcmp(words[i].label,good)){mark=&words[i];break;}
+    CHECK(mark!=NULL);
+    if(!mark || g_lang!=LANG_ZH)return; /* Captions already checked English ink and bounds. */
+    if(mark->r.left<0 || mark->r.top<0 || mark->r.right>renderW || mark->r.bottom>renderH)return;
+    const int cell=FONT_H*mark->scale;
+    for(const char *p=mark->label;*p;){
+        const int index=p==mark->label?0:1;
+        const unsigned cp=CjkDecodeOne(&p);
+        const unsigned long long *rows=CjkRows(cp,mark->scale);
+        CHECK(rows!=NULL);
+        if(!rows)continue;
+        const int x0=mark->r.left+index*cell,y0=mark->r.top;
+        int bitmapInk=0,matched=0;
+        for(int y=0;y<cell;y++)for(int x=0;x<cell;x++){
+            if(!(rows[y]&(1ull<<(cell-1-x))))continue;
+            bitmapInk++;
+            matched+=pixels[(size_t)(y0+y)*renderW+x0+x]==mark->color;
+        }
+        CHECK(bitmapInk>0 && matched==bitmapInk);
+    }
+}
 static void Captions(void) {
     n=0;RenderFrame();
     CHECK(n>=9 && words[0].scale>=2);
@@ -127,8 +151,23 @@ int main(int argc,char **argv) {
     }
     CHECK(calibActive && CalibCombo()==1);
     phase=2;Captions();CHECK(zh?exactly("精准"):(exactly("PERF")||exactly("PERFECT")));
-    Capture(out,"rhythm-hit");tap(VK_ESCAPE);CHECK(!calibActive && hiddenIn>=0);
-    printf("RHYTHM %dx%d %s title=%dpx ready/lead-in/note-hit/escape; %d assertions %d failures\n",
+    Capture(out,"rhythm-hit");
+    int goodLane=-1;
+    for(int f=0;f<3000 && calibActive && goodLane<0;f++){
+        CalibTick(1.f/240.f);
+        for(int i=0;i<CalibNoteCount() && calibActive;i++){
+            const float offset=CalibNoteOffset(i);
+            if(offset>=.14f && offset<=.16f){
+                const int lane=CalibNoteLane(i);
+                tap("QWER"[lane]);
+                if(CalibLaneJudgement(lane)==1){goodLane=lane;break;}
+            }
+        }
+    }
+    CHECK(calibActive && goodLane>=0 && CalibCombo()>=2);
+    Captions();VerifyGoodGlyph();Capture(out,"rhythm-good");
+    tap(VK_ESCAPE);CHECK(!calibActive && hiddenIn>=0);
+    printf("RHYTHM %dx%d %s title=%dpx ready/lead-in/perfect/good/escape; %d assertions %d failures\n",
            renderW,renderH,zh?"zh":"en",title,checks,errors);
     ShutdownWorkers();return errors?1:0;
 }
