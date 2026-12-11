@@ -1189,10 +1189,6 @@ static void CompleteHeldBreaker(void) {
                 }
 }
 
-static float HeldInteractionSeconds(int kind) {
-    return kind==1 || kind==3 ? SEARCH_TIME*RunSearchTimeMul()*BenchSearchTimeMul() : SEARCH_TIME;
-}
-
 static void UpdateHeldInteraction(float dt) {
     static int previousKind, previousIndex;
     if (hoverKind!=previousKind || hoverIndex!=previousIndex) holdTimer=0;

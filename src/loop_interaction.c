@@ -11,6 +11,12 @@
 #include "hatch.h"
 #include "map_rooms.h"
 #include "room_theme.h"
+#include "skills.h"
+#include "run_economy.h"
+
+float HeldInteractionSeconds(int kind) {
+    return kind==1 || kind==3 ? SEARCH_TIME*RunSearchTimeMul()*BenchSearchTimeMul() : SEARCH_TIME;
+}
 
 /* Devices cannot be operated through the enclosing room wall. */
 static int RoomDeviceVisible(float x,float y) {

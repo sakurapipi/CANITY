@@ -6,5 +6,6 @@
 
 enum { INTERACT_STORY_DEVICE = 5 };
 void InteractionRefreshTargets(void);
+float HeldInteractionSeconds(int kind);
 
 #endif

@@ -4,6 +4,7 @@
  * 入口：TestSuite_world()
  */
 #include "../test_common.h"
+#include "interaction.h"
 #include "decoy_runtime.h"
 #include "core_rng.h"
 #include "hints.h"
