@@ -359,7 +359,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         int cap = fpsCaps[fpsCapIndex];
         int minimized = PlatMinimized();
         int active = (currentState == STATE_PLAYING) && !minimized && PlatFocused();
-        int doRender = DesktopFrameReady(&pacer, active, cap, clock, uiDirty);
+        int presentationDirty = !minimized && PlatPresentNeedsFrame();
+        int doRender = DesktopFrameReady(&pacer, active, cap, clock, uiDirty || presentationDirty);
 
         if (doRender) {
             /* 最小化时只清脏标记，避免 uiDirty 常挂导致忙等空转 */

@@ -25,7 +25,9 @@ static const GUID gpu_iid_factory={0x7b7166ec,0x21c7,0x44ae,{0xb2,0x1a,0xc9,0xae
 static const GUID gpu_iid_tex={0x6f15aaf2,0xd208,0x4e89,{0x9a,0xb4,0x48,0x95,0x35,0xd3,0x4f,0x9c}};
 #define GPU_DROP(p) do { if(p){ (p)->lpVtbl->Release(p); (p)=NULL; } } while(0)
 
+static void GpuWarmCancel(void);
 static void GpuClose(void) {
+    GpuWarmCancel();
     if(s_gpu.ctx) ID3D11DeviceContext_ClearState(s_gpu.ctx);
     GPU_DROP(s_gpu.srv); GPU_DROP(s_gpu.tex); GPU_DROP(s_gpu.geometry);
     GPU_DROP(s_gpu.ps); GPU_DROP(s_gpu.vs); GPU_DROP(s_gpu.rtv); GPU_DROP(s_gpu.back);
@@ -37,12 +39,15 @@ static void GpuClose(void) {
 }
 static int s_presentMode;
 static int s_presentRoute;
-static int s_gpuUnavailable;
+static int s_gpuUnavailable, s_retryCount, s_routeDirty, s_wantsGpu;
+static ULONGLONG s_retryAt;
+#ifndef CANITY_GPU_NOW
+#define CANITY_GPU_NOW() GetTickCount64()
+#endif
 static void GpuRoute(int route) {
     if(s_presentRoute==route)return;
-    s_presentRoute=route;
-    /* DrawPopupText precedes Present; the existing menu redraw policy supplies
-       the latest status on the next frame, even while selecting modes. */
+    s_presentRoute=route;s_routeDirty=1;
+    /* Status text is drawn before Present, so request the next idle draw. */
 }
 
 static int GpuRealAdapter(const DXGI_ADAPTER_DESC1 *d) {
@@ -53,24 +58,84 @@ static int GpuRealAdapter(const DXGI_ADAPTER_DESC1 *d) {
 #ifndef CANITY_GPU_RUNTIME_DLL
 #define CANITY_GPU_RUNTIME_DLL L"d3d11.dll"
 #endif
-static HRESULT GpuOpen(HWND hwnd,int cw,int ch) {
-    IDXGIDevice1 *dx=NULL; IDXGIAdapter *ad=NULL; IDXGIAdapter1 *ad1=NULL; IDXGIFactory *fac=NULL;
+/* Device/driver startup can take hundreds of milliseconds on hybrid laptops.
+   A worker has NO HWND and owns a fresh, unpublished device/context. The
+   window thread keeps drawing the same CPU framebuffer while initialization
+   runs. Only that thread creates/resizes the swapchain and presents.
+   Separate caller/worker references allow cancel/exit without a join, and
+   the live guard bounds cold starts even if the player toggles modes rapidly. */
+typedef struct {
+    LONG refs, ready;
+    const wchar_t *runtime;
+    HRESULT hr;
+    HMODULE dll;
+    ID3D11Device *dev;
+    ID3D11DeviceContext *ctx;
+    IDXGIFactory *factory;
+    DXGI_ADAPTER_DESC1 adapter;
+    D3D_FEATURE_LEVEL level;
+} GpuWarm;
+static GpuWarm *s_warm;
+static LONG s_warmLive;
+static void GpuWarmRelease(GpuWarm *w) {
+    if(!w||InterlockedDecrement(&w->refs))return;
+    GPU_DROP(w->factory);GPU_DROP(w->ctx);GPU_DROP(w->dev);
+    if(w->dll)FreeLibrary(w->dll);
+    HeapFree(GetProcessHeap(),0,w);
+}
+static void GpuWarmCancel(void) {
+    GpuWarm *w=s_warm;s_warm=NULL;GpuWarmRelease(w);
+}
+static DWORD WINAPI GpuWarmWorker(void *arg) {
+    GpuWarm *w=(GpuWarm*)arg;
+    IDXGIDevice1 *dx=NULL; IDXGIAdapter *ad=NULL; IDXGIAdapter1 *ad1=NULL;
     const D3D_FEATURE_LEVEL levels[]={D3D_FEATURE_LEVEL_11_0,D3D_FEATURE_LEVEL_10_1,D3D_FEATURE_LEVEL_10_0};
     union { FARPROC raw; PFN_D3D11_CREATE_DEVICE fn; } create;
     HRESULT hr=E_FAIL;
-    s_gpu.dll=LoadLibraryExW(CANITY_GPU_RUNTIME_DLL,NULL,LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if(!s_gpu.dll)return hr;
-    create.raw=GetProcAddress(s_gpu.dll,"D3D11CreateDevice");
-    if(!create.raw)return hr;
+#ifdef CANITY_GPU_WARM_TEST_BEGIN
+    CANITY_GPU_WARM_TEST_BEGIN();
+#endif
+    w->dll=LoadLibraryExW(w->runtime,NULL,LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if(!w->dll)goto out;
+    create.raw=GetProcAddress(w->dll,"D3D11CreateDevice");
+    if(!create.raw)goto out;
     hr=create.fn(NULL,D3D_DRIVER_TYPE_HARDWARE,NULL,D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-         levels,(UINT)(sizeof levels/sizeof levels[0]),D3D11_SDK_VERSION,&s_gpu.dev,&s_gpu.level,&s_gpu.ctx);
+         levels,(UINT)(sizeof levels/sizeof levels[0]),D3D11_SDK_VERSION,&w->dev,&w->level,&w->ctx);
     if(FAILED(hr))goto out;
-    hr=ID3D11Device_QueryInterface(s_gpu.dev,&gpu_iid_dxdev,(void**)&dx); if(FAILED(hr))goto out;
+    hr=ID3D11Device_QueryInterface(w->dev,&gpu_iid_dxdev,(void**)&dx); if(FAILED(hr))goto out;
     hr=IDXGIDevice1_GetAdapter(dx,&ad); if(FAILED(hr))goto out;
     hr=IDXGIAdapter_QueryInterface(ad,&gpu_iid_ad1,(void**)&ad1); if(FAILED(hr))goto out;
-    hr=IDXGIAdapter1_GetDesc1(ad1,&s_gpu.adapter); if(FAILED(hr))goto out;
-    if(!GpuRealAdapter(&s_gpu.adapter)){hr=DXGI_ERROR_UNSUPPORTED;goto out;}
-    hr=IDXGIAdapter_GetParent(ad,&gpu_iid_factory,(void**)&fac); if(FAILED(hr))goto out;
+    hr=IDXGIAdapter1_GetDesc1(ad1,&w->adapter); if(FAILED(hr))goto out;
+    if(!GpuRealAdapter(&w->adapter)){hr=DXGI_ERROR_UNSUPPORTED;goto out;}
+    hr=IDXGIAdapter_GetParent(ad,&gpu_iid_factory,(void**)&w->factory);
+out:
+    GPU_DROP(ad1);GPU_DROP(ad);GPU_DROP(dx);w->hr=hr;
+    InterlockedExchange(&w->ready,1);
+    GpuWarmRelease(w);InterlockedExchange(&s_warmLive,0);return 0;
+}
+static HRESULT GpuOpen(HWND hwnd,int cw,int ch) {
+    IDXGIFactory *fac=NULL;HRESULT hr;
+    if(!s_warm) {
+        if(InterlockedCompareExchange(&s_warmLive,1,0)!=0)return S_FALSE;
+        GpuWarm *w=HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof *w);
+        if(!w){InterlockedExchange(&s_warmLive,0);return E_OUTOFMEMORY;}
+        w->refs=2;w->runtime=CANITY_GPU_RUNTIME_DLL;
+        HANDLE task=CreateThread(NULL,0,GpuWarmWorker,w,0,NULL);
+        if(!task){
+            hr=HRESULT_FROM_WIN32(GetLastError());GpuWarmRelease(w);GpuWarmRelease(w);
+            InterlockedExchange(&s_warmLive,0);return hr;
+        }
+        CloseHandle(task);s_warm=w;return S_FALSE;
+    }
+    if(!InterlockedCompareExchange(&s_warm->ready,0,0))return S_FALSE;
+    hr=s_warm->hr;
+    if(FAILED(hr)){GpuWarmCancel();return hr;}
+    fac=s_warm->factory;s_warm->factory=NULL;
+    s_gpu.dll=s_warm->dll;s_warm->dll=NULL;
+    s_gpu.dev=s_warm->dev;s_warm->dev=NULL;
+    s_gpu.ctx=s_warm->ctx;s_warm->ctx=NULL;
+    s_gpu.level=s_warm->level;s_gpu.adapter=s_warm->adapter;
+    GpuWarmCancel();
     DXGI_SWAP_CHAIN_DESC sc={0};
     sc.BufferDesc.Width=(UINT)cw; sc.BufferDesc.Height=(UINT)ch;
     sc.BufferDesc.Format=DXGI_FORMAT_B8G8R8A8_UNORM; sc.SampleDesc.Count=1;
@@ -85,7 +150,7 @@ static HRESULT GpuOpen(HWND hwnd,int cw,int ch) {
     if(FAILED(hr))goto out;
     s_gpu.cw=cw; s_gpu.ch=ch;
 out:
-    GPU_DROP(fac); GPU_DROP(ad1); GPU_DROP(ad); GPU_DROP(dx); return hr;
+    GPU_DROP(fac);return hr;
 }
 static HRESULT GpuBack(int cw,int ch) {
     HRESULT hr;
@@ -173,16 +238,29 @@ static int GpuFailure(HRESULT hr) {
     char msg[112];
     snprintf(msg,sizeof msg,"CANITY GPU assist unavailable (0x%08lx); using CPU/GDI.\n",(unsigned long)(DWORD)hr);
     OutputDebugStringA(msg);
-    GpuClose();s_gpuUnavailable=1;GpuRoute(PRESENT_ROUTE_FALLBACK);return 0;
+    GpuClose();s_gpuUnavailable=1;s_retryAt=0;
+    /* Do not retry missing runtimes/unsupported hardware or driver bugs.
+       DEVICE_REMOVED/RESET may be transient (sleep, adapter change, TDR).
+       At most two automatic attempts per explicit selection, never per frame. */
+    if((hr==DXGI_ERROR_DEVICE_REMOVED||hr==DXGI_ERROR_DEVICE_RESET)&&s_retryCount<2) {
+        s_retryAt=CANITY_GPU_NOW()+(s_retryCount?4000:1000);
+        ++s_retryCount;
+    }
+    GpuRoute(PRESENT_ROUTE_FALLBACK);return 0;
 }
 static int GpuFrame(HWND hwnd,const PlatPresentRect *r,const unsigned int *src,int sw,int sh) {
     HRESULT hr;
     if(s_presentMode!=PRESENT_GPU_COMBINE)return 0;
-    if(s_gpuUnavailable)return 0;
     /* Direct native DIB blits avoid the additional 14.7 MB CPU->GPU copy. */
-    if(r->fullBleed&&r->cw==sw&&r->ch==sh){GpuRoute(PRESENT_ROUTE_NATIVE);return 0;}
+    if(r->fullBleed&&r->cw==sw&&r->ch==sh){s_wantsGpu=0;GpuRoute(PRESENT_ROUTE_NATIVE);return 0;}
+    s_wantsGpu=1;
+    if(s_gpuUnavailable){
+        if(!s_retryAt||CANITY_GPU_NOW()<s_retryAt){GpuRoute(PRESENT_ROUTE_FALLBACK);return 0;}
+        s_gpuUnavailable=0;s_retryAt=0;
+    }
     if(!s_gpu.chain) {
         hr=GpuOpen(hwnd,r->cw,r->ch);
+        if(hr==S_FALSE){GpuRoute(PRESENT_ROUTE_PENDING);return 0;}
         if(FAILED(hr))return GpuFailure(hr);
         OutputDebugStringW(L"CANITY GPU assist (presentation only): ");
         OutputDebugStringW(s_gpu.adapter.Description);OutputDebugStringW(L"\n");
@@ -203,7 +281,7 @@ static int GpuFrame(HWND hwnd,const PlatPresentRect *r,const unsigned int *src,i
     return 1;
 }
 static void GpuSelectMode(int mode) {
-    GpuClose();s_gpuUnavailable=0;s_presentMode=mode;
+    GpuClose();s_gpuUnavailable=0;s_retryAt=0;s_retryCount=0;s_wantsGpu=0;s_presentMode=mode;
     GpuRoute(mode==PRESENT_GPU_COMBINE?PRESENT_ROUTE_PENDING:PRESENT_ROUTE_CPU);
 }
 static int GpuPreferencePath(wchar_t *path, size_t cap) {
@@ -246,4 +324,13 @@ int PlatPresentSetMode(int mode) {
 }
 int PlatPresentMode(void){return s_presentMode;}
 int PlatPresentRoute(void){return s_presentRoute;}
+int PlatPresentNeedsFrame(void) {
+    /* Settings/paused menus render on demand; no polling frame storm while
+       the worker (or a cancelled predecessor) is preparing a device. */
+    if(s_routeDirty){s_routeDirty=0;return 1;}
+    if(!s_wantsGpu||s_presentMode!=PRESENT_GPU_COMBINE||s_gpu.chain)return 0;
+    if(s_gpuUnavailable)return s_retryAt&&CANITY_GPU_NOW()>=s_retryAt;
+    if(s_warm)return InterlockedCompareExchange(&s_warm->ready,0,0)!=0;
+    return !InterlockedCompareExchange(&s_warmLive,0,0);
+}
 #undef GPU_DROP

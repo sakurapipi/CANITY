@@ -66,7 +66,7 @@ int presentModeSetting=PRESENT_CPU_ONLY;
 static const char* optPresent[2]={"CPU Only","GPU Combine"};
 const char* SettingsPresentationStatus(void) {
     switch(PlatPresentRoute()) {
-        case PRESENT_ROUTE_PENDING: return Tr("Checking GPU output","GPU 协同：正在检查");
+        case PRESENT_ROUTE_PENDING: return Tr("CPU active: checking GPU","当前：CPU（正在检查 GPU）");
         case PRESENT_ROUTE_NATIVE: return Tr("Active: CPU (native 1:1)","当前：CPU（原像素 1:1）");
         case PRESENT_ROUTE_D3D11: return Tr("Active: GPU presentation","当前：GPU 画面合成");
         case PRESENT_ROUTE_FALLBACK: return Tr("GPU unavailable: use CPU","GPU 不可用：已切回 CPU");

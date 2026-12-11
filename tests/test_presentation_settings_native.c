@@ -159,6 +159,10 @@ int main(int argc,char **argv){
            independent resolution, then scale that actual buffer to the client. */
         renderW=winW=w;renderH=winH=h;pixels=PlatAcquireTarget(w,h);CHECK(pixels!=NULL);
         present(w,h);
+        DWORD deadline=GetTickCount()+10000;
+        while(PlatPresentRoute()==PRESENT_ROUTE_PENDING && (LONG)(deadline-GetTickCount())>0){
+            Sleep(2);if(PlatPresentNeedsFrame())present(w,h);
+        }
         int route=PlatPresentRoute();
         CHECK(route==PRESENT_ROUTE_D3D11||route==PRESENT_ROUTE_FALLBACK);
         if(argc>1&&!strcmp(argv[1],"hardware"))CHECK(route==PRESENT_ROUTE_D3D11);

@@ -5,6 +5,15 @@
 #include "common.h"
 static const wchar_t *testDll=L"d3d11.dll";
 #define CANITY_GPU_RUNTIME_DLL testDll
+static ULONGLONG testNow=10000;
+#define CANITY_GPU_NOW() testNow
+static HANDLE entered,startupGate;
+static volatile LONG coldJobs;
+static void holdStartup(void){
+    InterlockedIncrement(&coldJobs);SetEvent(entered);
+    WaitForSingleObject(startupGate,10000);
+}
+#define CANITY_GPU_WARM_TEST_BEGIN() holdStartup()
 #include "../src/platform/plat_win32.c"
 HWND g_hwnd;
 int winW,winH;
@@ -96,6 +105,21 @@ static int run(const PlatPresentRect *r,int w,int h,int count) {
     stat("GDI present+flush",count,0);s_presentMode=PRESENT_GPU_COMBINE;
     return bad;
 }
+static int awaitRoute(const PlatPresentRect *r,unsigned *s,int w,int h,int wanted){
+    DWORD start=GetTickCount();
+    do{
+        PlatPresentFrame(r,s,w,h);
+        if(PlatPresentRoute()==wanted)return 1;
+        Sleep(2);
+    }while((DWORD)(GetTickCount()-start)<10000);
+    return 0;
+}
+static int sameGdiPixel(const PlatPresentRect *r,COLORREF expected){
+    HDC check=GetDC(g_hwnd);COLORREF got=GetPixel(check,r->dx,r->dy);
+    ReleaseDC(g_hwnd,check);
+    if(got!=expected)fprintf(stderr,"Expected RGB %06lx, sampled %06lx\n",(unsigned long)expected,(unsigned long)got);
+    return got==expected;
+}
 int main(int argc,char**argv) {
     int n=argc>1?atoi(argv[1]):80;
     MUST(n>=4&&n<=256); QueryPerformanceFrequency(&frequency); MUST(timeBeginPeriod(1)==TIMERR_NOERROR);
@@ -116,18 +140,53 @@ int main(int argc,char**argv) {
     fake.VendorId=0x10de;fake.Flags=DXGI_ADAPTER_FLAG_SOFTWARE;MUST(!GpuRealAdapter(&fake));
     fake.Flags=DXGI_ADAPTER_FLAG_REMOTE;MUST(!GpuRealAdapter(&fake));
     fake.Flags=0;MUST(GpuRealAdapter(&fake));
+    entered=CreateEventW(NULL,TRUE,FALSE,NULL);startupGate=CreateEventW(NULL,TRUE,FALSE,NULL);
+    MUST(entered&&startupGate);
     GpuSelectMode(PRESENT_GPU_COMBINE);
     MUST(!GpuFrame(g_hwnd,&a,s,2560,1440)&&!s_gpu.dll&&PlatPresentRoute()==PRESENT_ROUTE_NATIVE);
     SetWindowPos(g_hwnd,NULL,0,0,b.cw,b.ch,SWP_NOACTIVATE|SWP_NOZORDER);
+    /* The cold worker is deliberately held. Mode switches, real window pixels,
+       native fast path and changing client dimensions must progress without
+       waiting on it. No worker is allowed to touch the HWND. */
+    const int64_t first=tick();
+    s[0]=0x00934a18u;PlatPresentFrame(&b,s,2560,1440);GdiFlush();
+    double kickoffMs=elapsed(tick()-first);
+    MUST(PlatPresentRoute()==PRESENT_ROUTE_PENDING&&!s_gpu.dev);
+    MUST(WaitForSingleObject(entered,2000)==WAIT_OBJECT_0&&coldJobs==1);
+    if(!hidden)MUST(sameGdiPixel(&b,RGB(0x93,0x4a,0x18)));
+    (void)PlatPresentNeedsFrame();MUST(!PlatPresentNeedsFrame());
+    const DWORD windowed=WS_OVERLAPPEDWINDOW|(hidden?0:WS_VISIBLE);
+    const DWORD borderless=WS_POPUP|(hidden?0:WS_VISIBLE);
+    RECT size={0,0,947,533};MUST(AdjustWindowRectEx(&size,windowed,FALSE,WS_EX_NOACTIVATE));
+    SetWindowLongPtr(g_hwnd,GWL_STYLE,(LONG_PTR)windowed);
+    MUST(SetWindowPos(g_hwnd,NULL,0,0,size.right-size.left,size.bottom-size.top,SWP_NOACTIVATE|SWP_NOZORDER|SWP_FRAMECHANGED));
+    RECT client;MUST(GetClientRect(g_hwnd,&client)&&client.right==947&&client.bottom==533);
+    PlatPresentRect small={1,0,0,947,533,947,533};PlatPresentFrame(&small,s,2560,1440);GdiFlush();
+    MUST(!s_gpu.dev&&coldJobs==1&&PlatPresentRoute()==PRESENT_ROUTE_PENDING);
+    SetWindowLongPtr(g_hwnd,GWL_STYLE,(LONG_PTR)borderless);
+    MUST(SetWindowPos(g_hwnd,NULL,0,0,b.cw,b.ch,SWP_NOACTIVATE|SWP_NOZORDER|SWP_FRAMECHANGED));
+    MUST(GetClientRect(g_hwnd,&client)&&client.right==b.cw&&client.bottom==b.ch);
+    GpuSelectMode(PRESENT_CPU_ONLY);PlatPresentFrame(&b,s,2560,1440);
+    MUST(!s_warm&&!s_gpu.dev&&PlatPresentRoute()==PRESENT_ROUTE_CPU);
+    GpuSelectMode(PRESENT_GPU_COMBINE);
+    for(int q=0;q<10;++q)MUST(!GpuFrame(g_hwnd,&b,s,2560,1440)&&PlatPresentRoute()==PRESENT_ROUTE_PENDING);
+    MUST(coldJobs==1);
+    MUST(!GpuFrame(g_hwnd,&a,s,2560,1440)&&PlatPresentRoute()==PRESENT_ROUTE_NATIVE);
+    SetEvent(startupGate);
+    DWORD drain=GetTickCount();
+    while(InterlockedCompareExchange(&s_warmLive,0,0)&&(DWORD)(GetTickCount()-drain)<10000)Sleep(2);
+    MUST(!InterlockedCompareExchange(&s_warmLive,0,0)&&!s_warm&&!s_gpu.dev&&coldJobs==1);
+    printf("Held driver startup: CPU HWND frames/selection/resize/native continue; cancellation discarded old device; jobs=%ld first_CPU_ms=%.2f\n",(long)coldJobs,kickoffMs);
     testDll=L"CANITY-absent-D3D11-QA.dll";
     s[0]=0x00a65c31u;PlatPresentFrame(&b,s,2560,1440);GdiFlush();
+    MUST(awaitRoute(&b,s,2560,1440,PRESENT_ROUTE_FALLBACK));GdiFlush();
     MUST(!s_gpu.dll&&!s_gpu.dev&&PlatPresentRoute()==PRESENT_ROUTE_FALLBACK);
     if(!hidden){HDC check=GetDC(g_hwnd);COLORREF got=GetPixel(check,b.dx,b.dy);ReleaseDC(g_hwnd,check);
         printf("after forced runtime failure: GDI HWND pixel=%06lx\n",(long)got);
         MUST(got==RGB(0xa6,0x5c,0x31));}
     testDll=L"d3d11.dll";PlatPresentFrame(&b,s,2560,1440);MUST(PlatPresentRoute()==PRESENT_ROUTE_FALLBACK&&!s_gpu.dev);
     GpuSelectMode(PRESENT_GPU_COMBINE);
-    int64_t t=tick();MUST(GpuFrame(g_hwnd,&b,s,2560,1440));
+    int64_t t=tick();MUST(awaitRoute(&b,s,2560,1440,PRESENT_ROUTE_D3D11));
     printf("Hardware vendor=%04lx device=%04lx flags=%lu name=%ls feature=0x%x present=0x%08lx startup_ms=%.2f\n",
         (unsigned long)s_gpu.adapter.VendorId,(unsigned long)s_gpu.adapter.DeviceId,(unsigned long)s_gpu.adapter.Flags,
         s_gpu.adapter.Description,s_gpu.level,(unsigned long)(DWORD)s_gpu.lastPresent,elapsed(tick()-t));
@@ -146,9 +205,23 @@ int main(int argc,char**argv) {
     if(!hidden){HDC check=GetDC(g_hwnd);COLORREF got=GetPixel(check,b.dx,b.dy);ReleaseDC(g_hwnd,check);
         printf("after simulated device loss: GDI HWND pixel=%06lx\n",(long)got);
         MUST(got==RGB(0x2a,0x61,0xd4));}
-    PlatShutdown();DestroyWindow(g_hwnd);g_hwnd=NULL;UnregisterClassA(wc.lpszClassName,wc.hInstance);
+    LONG starts=coldJobs;
+    for(int i=0;i<64;++i){testNow+=15;MUST(!GpuFrame(g_hwnd,&b,s,2560,1440));}
+    MUST(coldJobs==starts&&PlatPresentRoute()==PRESENT_ROUTE_FALLBACK);
+    testNow+=40;
+    MUST(awaitRoute(&b,s,2560,1440,PRESENT_ROUTE_D3D11)&&coldJobs==starts+1);
+    bad|=verify(&b,s,2560,1440); /* exact same GDI RGB after the actual device rebuild */
+    MUST(!GpuFailure(DXGI_ERROR_DEVICE_RESET));
+    testNow+=3999;MUST(!GpuFrame(g_hwnd,&b,s,2560,1440)&&coldJobs==starts+1);
+    testNow+=1;MUST(awaitRoute(&b,s,2560,1440,PRESENT_ROUTE_D3D11)&&coldJobs==starts+2);
+    MUST(!GpuFailure(DXGI_ERROR_DEVICE_REMOVED));testNow+=600000;
+    MUST(!GpuFrame(g_hwnd,&b,s,2560,1440)&&PlatPresentRoute()==PRESENT_ROUTE_FALLBACK&&coldJobs==starts+2);
+    MUST(!GpuFrame(g_hwnd,&a,s,2560,1440)&&PlatPresentRoute()==PRESENT_ROUTE_NATIVE);
+    MUST(!GpuFrame(g_hwnd,&b,s,2560,1440)&&PlatPresentRoute()==PRESENT_ROUTE_FALLBACK);
+    printf("Two automatically recreated hardware devices on simulated transient loss; third loss stays CPU. Final cold-start count=%ld\n",(long)coldJobs);
+    PlatShutdown();CloseHandle(entered);CloseHandle(startupGate);DestroyWindow(g_hwnd);g_hwnd=NULL;UnregisterClassA(wc.lpszClassName,wc.hInstance);
     MUST(hidden||(SetThreadDesktop(olddesk)&&CloseDesktop(desk)));
     timeEndPeriod(1);
-    printf("default CPU, missing runtime immediate/sticky GDI fallback, software+remote rejection, simulated device-loss/latching: OK\n");
+    printf("default CPU, missing runtime immediate/sticky GDI fallback, software+remote rejection, simulated device loss/immediate GDI/deferred real recovery: OK\n");
     return bad;
 }

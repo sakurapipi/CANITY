@@ -87,6 +87,7 @@ void PlatPresentLoadPreference(void);
 int PlatPresentSetMode(int mode); /* Returns 0 on write failure, with no mode change. */
 int PlatPresentMode(void);
 int PlatPresentRoute(void);
+int PlatPresentNeedsFrame(void); /* poll async backend only for an idle native window */
 #endif
 
 /* 当前目标缓冲的指针（网页里 JS 靠它拿 HEAPU8 视图）。 */

@@ -4,10 +4,19 @@
 **CPU Only** is the default, never opens the D3D11 driver, and retains software/GDI.
 **GPU Combine** still draws the scene, sprites, UI and effects on the CPU. It lets a
 real hardware D3D11 device scale and compose the finished frame, only when needed.
-A native 1:1 framebuffer goes straight to GDI without uploading to the GPU. Driver
-unavailability or runtime failure latches CPU fallback for the session; choosing
-CPU Only and then GPU Combine retries. The menu displays the effective route, which
-can differ from the saved selection.
+A native 1:1 framebuffer goes straight to GDI without uploading to the GPU.
+A scaled/letterboxed frame can start one background hardware-device initialization;
+identical full-quality frames continue on CPU while it is pending. The window thread
+alone creates or resizes the swapchain when the device is ready. The Windows-selected
+hardware adapter is used; software/remote adapters are rejected. A removed/reset
+device immediately falls back on CPU, then can recover automatically after 1 s and
+4 s (at most two automatic attempts per explicit selection). Missing runtimes,
+unsupported adapters, other driver errors, or failures after the retry budget
+stay on CPU until the player changes modes. Switching back to CPU during a cold
+start does not join the driver thread or borrow a stale device later.
+The menu shows the effective route, which can differ from the saved selection;
+an idle menu refreshes when a pending device finishes, without drawing a stream
+of frames just to poll it.
 
 The standalone `present-mode.cfg` is saved atomically under the active local data
 directory and is shared across slots in that directory. Neither choosing a mode nor
