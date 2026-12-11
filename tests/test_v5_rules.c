@@ -61,6 +61,34 @@ int main(void) {
         }
         for(int other=0;other<theme;other++)EXPECT(signatures[theme]!=signatures[other]);
     }
+    /* Contracts on the actual 2x2 bake path, not on sub-samples the renderer
+       never uses. All 7x3 materials tile; one wall detail per family remains
+       visible in that real atlas rather than being lost in the downsample. */
+    for(int theme=0;theme<7;theme++){
+        int widthDistinct=0,span=0,first=(int)RoomMaterialSample(theme,0,0,0);
+        for(int surface=0;surface<3;surface++)for(int y=0;y<128;y+=2)for(int x=0;x<128;x+=2){
+            unsigned c=RoomMaterialSample(theme,x,y,surface);
+            EXPECT(c==RoomMaterialSample(theme,x-128,y+128,surface));
+            EXPECT(c==RoomMaterialSample(theme,x+1,y+1,surface));
+            EXPECT(c<0x1000000u);
+            if(!surface && c!=RoomMaterialSample(theme,x^64,y^64,0))widthDistinct++;
+            if(!surface && (int)c!=first)span++;
+        }
+        EXPECT(widthDistinct>0 && span>1000);
+    }
+    EXPECT(RoomMaterialSample(-7,10,-6,99)==RoomMaterialSample(0,10,-6,0));
+    /* Chapter cues retain their original authored colours, even where
+       neutral backing relief crosses the lines, paint, or hazard stripes. */
+    for(int x=0;x<128;x+=2)for(int y=0;y<128;y+=2){
+        int u=x&63,v=y&63;
+        if((v==24 || v==26) && u%16<10)EXPECT(StoryMaterialSample(1,x,y,1)==0xa77c4eu);
+        if(u>=8 && u<=56 && ((v>=16 && v<=18) || (v>=36 && v<=38 && u<42)))
+            EXPECT(StoryMaterialSample(2,x,y,0)==0x916bcbu);
+        if(v>=39 && v<49)
+            EXPECT(StoryMaterialSample(3,x,y,0)==((u+v)%16<8?0xcaa034u:0x292622u));
+        if(u>=4 && u<12)
+            EXPECT(StoryMaterialSample(3,x,y,1)==((u+v)%16<8?0xcaa034u:0x292622u));
+    }
     /* Every floor cell in every rotated room must connect to its first cell. */
     for(int id=0;id<ROOM_TEMPLATE_COUNT;id++)for(int rotation=0;rotation<4;rotation++){
         RoomTemplate room;EXPECT(RoomTemplateRotate(id,rotation,&room));
