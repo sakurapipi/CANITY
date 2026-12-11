@@ -911,6 +911,7 @@ static void DrawExitChoice(void) {
     }
     char hint[128];
     int estimate=BankPreviewGain(1),fit=right-first.left-UIS(14);
+    int dailyExpired=exitChoiceConfirm && dailyMode && dailySeed>0 && !DailyCanProgress();
     if(exitChoiceConfirm)
         snprintf(hint,sizeof(hint),Tr("EST. %d GOLD / ACHIEVEMENTS MAY CHANGE IT",
                                      "预计%d金币 / 成就可能影响结算"),estimate);
@@ -920,7 +921,10 @@ static void DrawExitChoice(void) {
         snprintf(hint,sizeof(hint),Tr("EST. %d GOLD","预计%d金币"),estimate);
     UiTrimSmallText(hint,fit);
     DrawTextSmallLiteralWin(first.left,last.bottom+UIS(12),hint,UI_INK);
-    DrawTextSmallLiteralWin(first.left,last.bottom+row,Tr("CLICK / TAP TO CHOOSE  |  ENTER: SELECT","支持点击与触控  |  回车选择"),UI_INK_DIM);
+    if(dailyExpired)
+        DrawTextSmallLiteralWin(first.left,last.bottom+row,Tr("DAILY REWARD EXPIRED","每日奖励已过期"),UI_WARN);
+    else
+        DrawTextSmallLiteralWin(first.left,last.bottom+row,Tr("CLICK / TAP TO CHOOSE  |  ENTER: SELECT","支持点击与触控  |  回车选择"),UI_INK_DIM);
 }
 
 /* ===== v6 **技能树（列表式，整体重写）** =====
