@@ -67,7 +67,7 @@ def main():
     with (out/'raw.csv').open('w',newline='') as ff,(out/'rounds.csv').open('w',newline='') as rf:
         cw,rw=csv.writer(ff),csv.writer(rf)
         cw.writerow(['scene','hwnd','round','arm','frame','phase','swing',*COLUMNS])
-        rw.writerow(['scene','hwnd','round','arm','order','frame_hash','start_unix','end_unix','cold_p99_ms','warm_p99_ms'])
+        rw.writerow(['scene','hwnd','round','arm','order','frame_hash','start_unix','end_unix','cold_p99_ms','warm_p99_ms','boot_target_ms','boot_assets_ms','boot_level_ms','boot_setup_ms','boot_total_ms','first_frame_ms'])
         for scene,hwnd in product(*[list(map(int,x.split(','))) for x in [args.scenes,args.hwnd]]):
             for rnd in range(args.rounds):
                 for order,i in enumerate(range(len(arms)) if rnd%2==0 else reversed(range(len(arms)))):
@@ -82,12 +82,14 @@ def main():
                         result=subprocess.run(cmd,cwd=d,env=e,timeout=max(90,args.warm),capture_output=True)
                         t1=time.time()
                     if result.returncode:raise RuntimeError((cmd,result.returncode,result.stdout[:200],result.stderr[:400]))
-                    rec,*lines,digest=result.stdout.decode().strip().splitlines()
+                    rec,*lines,boot,digest=result.stdout.decode().strip().splitlines()
                     expected=['SCENE',str(scene),str(hwnd),'2560','1440','2560',str(1800 if hwnd==2 else 1440),str(int(hwnd!=2))]
                     receipt=rec.split()
                     if receipt[:8]!=expected or receipt[-1]!='0':raise RuntimeError(rec)
                     if scene_identity.setdefault((scene,hwnd),rec)!=rec:raise RuntimeError(f'scene mismatch: {rec}')
                     if hashes.setdefault((scene,hwnd,i),digest)!=digest:raise RuntimeError(f'frame hash mismatch within one arm: {digest}')
+                    boot=boot.split()
+                    if len(boot)!=6 or boot[0]!='BOOT':raise RuntimeError(f'bad boot timing receipt: {boot}')
                     if len(lines)!=args.cycle+args.gap+args.warm:raise RuntimeError('wrong sample count')
                     phase_ms=[[],[],[]]
                     for n,line in enumerate(lines):
@@ -100,7 +102,7 @@ def main():
                             allstats.setdefault((scene,hwnd,i,ph,'all',metric),[]).append(v)
                             if scene:allstats.setdefault((scene,hwnd,i,ph,'swing' if int(swing) else 'idle',metric),[]).append(v)
                     cold,warm=summary(phase_ms[0]),summary(phase_ms[2])
-                    rw.writerow([scene,hwnd,rnd,i,order,digest.removeprefix('HASH '),t0,t1,cold[3],warm[3]])
+                    rw.writerow([scene,hwnd,rnd,i,order,digest.removeprefix('HASH '),t0,t1,cold[3],warm[3],*boot[1:],phase_ms[0][0]])
                     print('scene',scene,'hwnd',hwnd,'arm',i,'round',rnd,'cold/warm [n p50 p95 p99 max 1%low]',cold[:6],warm[:6],flush=True)
                     ff.flush();rf.flush()
     with (out/'summary.csv').open('w',newline='') as ff:

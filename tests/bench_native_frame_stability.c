@@ -113,14 +113,17 @@ int main(int argc,char **argv) {
     if(fi<0)return 8;
     fpsCapIndex=fi;resIndex=6;winW=2560;winH=1440;renderScaleIndex=0;
     rng_world_seed(252);RunRngSeed(252);
-    InitPixels();SpritesInit();GenerateThemeTextures(0);BuildShadeTables();InitWorkers();
-    LoopQueueStart(START_NORMAL,0);StartGame();
+    const int64_t boot=counter();
+    InitPixels();const int64_t surface=counter();
+    SpritesInit();GenerateThemeTextures(0);BuildShadeTables();const int64_t assets=counter();
+    InitWorkers();LoopQueueStart(START_NORMAL,0);StartGame();const int64_t level=counter();
     sanity=scene?3.0f:SanityMax();vignetteOn=1;showFps=0;
     if(scene&&!encounter())return 9;
     ApplySetting(key,0);
     int cw,ch;PlatWindowSize(&cw,&ch);
     if(currentState!=STATE_PLAYING||renderW!=2560||renderH!=1440||!pixels||cw!=2560||ch!=(hwnd==2?1800:1440))return 10;
     PlatPresentRect pr=PresentRectForClient(cw,ch);
+    const int64_t prepared=counter();
     printf("SCENE %d %d %d %d %d %d %d %d %016" PRIx64 " %.6f %.6f %d\n",scene,hwnd,renderW,renderH,cw,ch,pr.fullBleed,
         roomSeedUsed,hash(worldMap,sizeof(worldMap)),(double)posX,(double)posY,fpsCaps[fpsCapIndex]);
     typedef struct{double elapsed,world,hand,eye,gdi,flush,between;int stage,swing;} Record;
@@ -143,6 +146,8 @@ int main(int argc,char **argv) {
     for(int n=0;n<cycle+gap+frames;n++)
         printf("%d,%d,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f\n",n,rec[n].stage,rec[n].swing,rec[n].elapsed,rec[n].world,
             rec[n].hand,rec[n].eye,rec[n].gdi,rec[n].flush,rec[n].between);
+    printf("BOOT %.6f %.6f %.6f %.6f %.6f\n",
+        ms(surface-boot),ms(assets-surface),ms(level-assets),ms(prepared-level),ms(prepared-boot));
     printf("HASH %016" PRIx64 "\n",hash(pixels,(size_t)renderW*renderH*sizeof(*pixels)));
     ShutdownWorkers();
     if(g_hwnd){DestroyWindow(g_hwnd);g_hwnd=NULL;}
