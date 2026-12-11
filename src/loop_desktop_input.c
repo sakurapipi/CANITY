@@ -212,14 +212,12 @@ if (currentState == STATE_HUB) {
                 return;
             }
 
-            for (int i = p.scrollOffset; i < p.count && i < p.scrollOffset + p.maxVisibleRows; i++) {
-                RECT r = RowRect(p, i);
-                if (mx >= r.left && mx <= r.right && my >= r.top && my <= r.bottom) {
-                    ApplySetting(popupItem, i);
-                    settingsPopupOpen = 0;
-                    uiDirty = 1;
-                    return;
-                }
+            int choice=MenuPointerRowAt(p,mx,my);
+            if(choice>=0) {
+                ApplySetting(popupItem,choice);
+                settingsPopupOpen=0;
+                uiDirty=1;
+                return;
             }
             /* 点击面板外关闭 */
             if (mx < p.panel.left || mx > p.panel.right || my < p.panel.top || my > p.panel.bottom) {
@@ -228,14 +226,10 @@ if (currentState == STATE_HUB) {
             }
             return;
         }
-        MenuGeo g = GetMenuGeo();
-        for (int i = g.scrollOffset; i < g.count && i < g.scrollOffset + g.maxVisibleRows; i++) {
-            RECT r = RowRect(g, i);
-            if (mx >= r.left && mx <= r.right && my >= r.top && my <= r.bottom) {
-                settingsSelection = i;
-                ActivateSettingRow();
-                return;
-            }
+        int row=MenuPointerRowAt(GetMenuGeo(),mx,my);
+        if(row>=0){
+            settingsSelection=row;
+            ActivateSettingRow();
         }
         return;
     }
@@ -1781,7 +1775,10 @@ static LRESULT WindowSizeChanged(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lPa
                 if (nw != clientW || nh != clientH) {
                     clientW = nw;
                     clientH = nh;
-                    InitPixels();
+                    /* Explicit presets are independent of the client. Resizing
+                       a window must not throw away the 2K frame and its caches. */
+                    if (resIndex==RES_AUTO) InitPixels();
+                    SyncWindowSize();
                     ApplyFov();
                     uiDirty = 1;
                 }

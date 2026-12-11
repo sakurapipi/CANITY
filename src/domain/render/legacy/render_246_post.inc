@@ -5,7 +5,10 @@ static void RenderPostBandLegacy246(int y0,int y1) {
     float stress=perception.stress,crisis=perception.contamination;
     float beat=.5f+.5f*sinf((float)g_timeSec*6.0f);
     int radius=1+(int)(stress*3),dark=(int)(256*perception.vignette);
-    int doll=(ArtStyleDoll()&&craftTex!=NULL);
+    const int quality=RenderCosmeticQuality();
+    const float grain=quality < 2 ? perception.grain/(1+quality) : 0.0f;
+    const int dollFrame=ArtStyleDoll();
+    const int doll=dollFrame && craftTex!=NULL;
     for(int y=y0;y<y1;y++){
         unsigned int* row=pixels+(size_t)y*renderW;
         uint32_t noise=perception.seed^(uint32_t)(y*7919+107);
@@ -25,10 +28,10 @@ static void RenderPostBandLegacy246(int y0,int y1) {
                 b=(int)(b*(1-blur)+blur*((a&255)+(d&255)+(u&255)+(v&255))*.25f);
             }
             noise=noise*1664525u+1013904223u;
-            int speck=vignetteOn?(int)((((int)(noise>>24)-128)/128.0f)*perception.grain):0;
+            int speck=vignetteOn?(int)((((int)(noise>>24)-128)/128.0f)*grain):0;
             float blood=vignetteOn?(stress*edge*.52f+crisis*(.10f+beat*.12f)):0;
-            float vein=((x+veinOffset+128)%57<2 && (noise&128))?crisis*edge*.6f:0;
-            if(vignetteOn && stress>.12f && edge>.48f){
+            float vein=(quality<2 && (x+veinOffset+128)%57<2 && (noise&128))?crisis*edge*.6f:0;
+            if(quality<2 && vignetteOn && stress>.12f && edge>.48f){
                 /* Red/cyan ink separation on the border; preserve central navigation. */
                 int ink=((x/11+y/23)%7==0)?(int)(stress*14):0;
                 r+=ink;b+=ink/3;g-=ink/2;
@@ -53,6 +56,10 @@ static void RenderPostBandLegacy246(int y0,int y1) {
             }
             row[x]=(unsigned)(r<<16|g<<8|b);
         }
+#ifdef CANITY_WEB
         if(doll)CraftFrameRow(y,row);
+#else
+        if(dollFrame)CraftFrameRow(y,row);
+#endif
     }
 }

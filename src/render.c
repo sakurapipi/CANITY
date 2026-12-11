@@ -1924,7 +1924,10 @@ static void RenderPostBand(int y0,int y1) {
     float beat=.5f+.5f*sinf((float)g_timeSec*6.0f);
     float blind=fmaxf(0,fminf(1,FxStrength(FX_BLIND)));
     int radius=1+(int)(stress*3),dark=(int)(256*perception.vignette);
-    int doll=(ArtStyleDoll()&&craftTex!=NULL);
+    const int quality=RenderCosmeticQuality();
+    const float grain=quality < 2 ? perception.grain/(1+quality) : 0.0f;
+    const int dollFrame=ArtStyleDoll();
+    const int doll=dollFrame && craftTex!=NULL;
     for(int y=y0;y<y1;y++){
         unsigned int* row=pixels+(size_t)y*renderW;
         uint32_t noise=perception.seed^(uint32_t)(y*7919+107);
@@ -1944,10 +1947,10 @@ static void RenderPostBand(int y0,int y1) {
                 b=(int)(b*(1-blur)+blur*((a&255)+(d&255)+(u&255)+(v&255))*.25f);
             }
             noise=noise*1664525u+1013904223u;
-            int speck=(int)((((int)(noise>>24)-128)/128.0f)*perception.grain);
+            int speck=(int)((((int)(noise>>24)-128)/128.0f)*grain);
             float blood=vignetteOn?(stress*edge*.52f+crisis*(.10f+beat*.12f)):0;
-            float vein=((x+veinOffset+128)%57<2 && (noise&128))?crisis*edge*.6f:0;
-            if(vignetteOn && stress>.12f && edge>.48f){
+            float vein=(quality<2 && (x+veinOffset+128)%57<2 && (noise&128))?crisis*edge*.6f:0;
+            if(quality<2 && vignetteOn && stress>.12f && edge>.48f){
                 /* Red/cyan ink separation on the border; preserve central navigation. */
                 int ink=((x/11+y/23)%7==0)?(int)(stress*14):0;
                 r+=ink;b+=ink/3;g-=ink/2;
@@ -1975,7 +1978,11 @@ static void RenderPostBand(int y0,int y1) {
             }
             row[x]=(unsigned)(r<<16|g<<8|b);
         }
+#ifdef CANITY_WEB
         if(doll)CraftFrameRow(y,row);
+#else
+        if(dollFrame)CraftFrameRow(y,row);
+#endif
     }
 }
 
@@ -1983,7 +1990,7 @@ static void RenderPostBand(int y0,int y1) {
 /* v2.1：落地阴影。全项目只有抛出的光球有假阴影，怪物/箱子全都没有，
    于是所有东西都像"浮在地面上"。这里在精灵脚下压一个扁椭圆。 */
 static void DrawGroundShadow(int cx, int cyFloor, int halfW, float ty) {
-    if (halfW < 2) return;
+    if (halfW < 2 || RenderCosmeticQuality() >= 3) return;
     int rx = halfW;
     int ry = halfW / 3;
     if (ry < 1) ry = 1;

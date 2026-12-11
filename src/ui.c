@@ -492,7 +492,11 @@ MenuGeo GetPopupGeo(void) {
         g.rowH = contentH;
         return g;
     }
-    MenuGeo g=MakeGeo(it->name,it->count,UIS(42),UIS(26),UIS(460),UIS(34),-1);
+    const char *title=it->name;
+#ifndef CANITY_WEB
+    if(it->value==&resIndex)title=Tr("Render Resolution","渲染分辨率");
+#endif
+    MenuGeo g=MakeGeo(title,it->count,UIS(42),UIS(26),UIS(460),UIS(34),-1);
     if(popupSelection>=g.maxVisibleRows && g.maxVisibleRows>0)
         g.scrollOffset=popupSelection-g.maxVisibleRows+1;
     return g;

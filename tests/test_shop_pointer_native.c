@@ -98,7 +98,8 @@ int main(void){
     LoopQueueStart(START_NORMAL,0);StartGame();
     CHECK(currentState==STATE_PLAYING);
     /* Start opened a fresh isolated slot; Win32 messages are dispatched without a visible HWND. */
-    configure(1920,1080,2);pause_checks();shop_checks();
+    resIndex=2; /* Explicit 1280x720 rendered on a larger client. */
+    configure(1920,1080,2);CHECK(renderW==1280 && renderH==720);pause_checks();shop_checks();
     configure(3840,960,3);
     PlatPresentRect wide=PresentRectForClient(clientWidth,clientHeight);
     CHECK(wide.dx>0);pause_checks();shop_checks();

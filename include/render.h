@@ -10,6 +10,9 @@
 
 /* ---- 内部分辨率与像素缓冲 ---- */
 extern int renderW, renderH;
+/* Windows quality controls cosmetic effects; Web keeps legacy render scaling. */
+int RenderCosmeticQuality(void);
+void RenderRefreshCosmeticDetail(void);
 extern int pixelBudget;      /* v1.9：动态像素预算 */
 extern int pitchLookEnabled;  /* Optional vertical look; disabled by default. */
 extern float pitchRatio;     /* [-1, 1], comfortable vertical shear up to +/-6 degrees. */

@@ -1392,34 +1392,70 @@ static void test_selected_profile_updates_display(void){
     char alternate[MAX_PATH],backup[MAX_PATH+16];
     ResetRunModeFlags();currentState=STATE_MAIN_MENU;SaveTestClearReadOnly();g_saveSlot=0;
     resIndex=0;isFullscreen=0;renderScaleIndex=0;fovIndex=2;
-    SaveGame();CHECK(g_saveState==1,"save primary with full render scale");
+    SaveGame();CHECK(g_saveState==1,"save primary with 800x600 and high visual quality");
     SavePathForSlot(0,2,alternate,sizeof alternate);snprintf(backup,sizeof backup,"%s.bak",alternate);
     CHECK(PlatPathExists(alternate)==0 && PlatDeletePath(backup)>=0,"discard prior fixture's shadow in isolated slot");
     CHECK(SaveSelectSlot(2),"prepare second profile through slot API");
-    resIndex=0;isFullscreen=0;renderScaleIndex=1;fovIndex=3;SaveGame();
+    resIndex=6;isFullscreen=0;renderScaleIndex=1;fovIndex=3;SaveGame();
     CHECK(g_saveState==1 && SaveSelectSlot(0),"save alternate and return to primary");
     winW=800;winH=600;dirX=1;dirY=0;
-    /* Test explicit profile quality, not the performance cap. */
+    /* A previous budget must not silently override an explicit native resolution. */
     const int oldBudget=pixelBudget;
     pixelBudget=800*600;
     InitPixels();ApplyFov();const float oldPlane=planeY;
-    CHECK(renderW==800 && renderH==600 && renderScaleIndex==0,"primary profile has active 100 percent");
-    int row=-1;
-    for(int i=0;i<SETTING_COUNT;i++)if(settings[i].value==&g_saveSlot){row=i;break;}
-    CHECK(row>=0,"find actual Profile Slot row");
+    CHECK(renderW==800 && renderH==600 && renderScaleIndex==0,"primary profile restores exact pixels and high quality");
+    int row=-1,qualityRow=-1;
+    for(int i=0;i<SETTING_COUNT;i++){
+        if(settings[i].value==&g_saveSlot)row=i;
+        if(settings[i].value==&renderScaleIndex)qualityRow=i;
+    }
+    CHECK(row>=0 && qualityRow>=0,"find the actual profile and quality settings");
     currentState=STATE_SETTINGS;ApplySetting(row,2);
-    CHECK(g_saveSlot==2 && renderScaleIndex==1 && fovIndex==3,"Settings applies target values");
-    CHECK(renderW==600 && renderH==450,"changing profiles immediately rebuilds the active framebuffer");
+    CHECK(g_saveSlot==2 && resIndex==6 && renderScaleIndex==1 && fovIndex==3,"Settings applies independent target values");
+    CHECK(renderW==2560 && renderH==1440,"changing profiles immediately rebuilds the exact 2K framebuffer");
     CHECK(fabsf(planeY-oldPlane)>0.01f,"changing profiles immediately rebuilds camera projection");
+    ApplySetting(qualityRow,3);
+    CHECK(g_saveState==1 && renderScaleIndex==3 && renderW==2560 && renderH==1440,
+          "changing native quality on the same profile saves without changing its resolution");
     ApplySetting(row,0);
-    CHECK(g_saveSlot==0 && renderW==800 && renderH==600 && fabsf(planeY-oldPlane)<0.001f,
-          "switching back restores active framebuffer and projection");
+    CHECK(g_saveSlot==0 && resIndex==0 && renderScaleIndex==0 && renderW==800 && renderH==600 &&
+          fabsf(planeY-oldPlane)<0.001f,"switching back restores independent preferences and projection");
     currentState=STATE_MAIN_MENU;
     CHECK(PlatDeletePath(alternate)==0 && PlatDeletePath(backup)>=0,"clear temporary test profile");
     pixelBudget=oldBudget;
 #endif
 }
 
+
+static void test_display_preferences_keep_pending_run(void){
+#ifndef CANITY_WEB
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;SaveTestClearReadOnly();g_saveSlot=0;
+    clear_meta();resIndex=0;renderScaleIndex=0;isFullscreen=0;
+    LoopQueueStart(START_NORMAL,0);StartFreshTestRun();
+    carryGold=135;
+    SaveGame();
+    CHECK(g_saveState==1 && SaveHasPendingRun(),"display test has a real pending run");
+    const int expectedFloor=currentLevel;
+    const float savedX=posX,savedY=posY;
+    ResetRunModeFlags();currentState=STATE_SETTINGS;
+    int resRow=-1,qualityRow=-1,fullscreenRow=-1;
+    for(int i=0;i<SETTING_COUNT;i++){
+        if(settings[i].value==&resIndex)resRow=i;
+        if(settings[i].value==&renderScaleIndex)qualityRow=i;
+        if(settings[i].value==&isFullscreen)fullscreenRow=i;
+    }
+    CHECK(resRow>=0 && qualityRow>=0 && fullscreenRow>=0,"Actual display settings are available");
+    ApplySetting(fullscreenRow,1);ApplySetting(resRow,5);ApplySetting(qualityRow,3);
+    CHECK(g_saveState==1 && SaveHasPendingRun() && isFullscreen && renderW==1920 && renderH==1080,
+          "1080p and low quality apply in fullscreen without discarding the pending run");
+    currentState=STATE_MAIN_MENU;resIndex=RES_AUTO;renderScaleIndex=0;isFullscreen=0;carryGold=0;
+    CHECK(LoadSettings() && resIndex==5 && renderScaleIndex==3 && isFullscreen,
+          "resolution, quality and fullscreen reload independently from disk");
+    ContinueRun();
+    CHECK(currentLevel==expectedFloor && fabsf(posX-savedX)<.01f && fabsf(posY-savedY)<.01f && carryGold==135,
+          "loading display settings did not alter the saved map position or carry");
+#endif
+}
 
 static void test_selected_profile_survives_plain_close(void){
 #ifndef CANITY_WEB
@@ -1748,6 +1784,7 @@ void TestSuite_save(void) {
     test_duplicate_chunk_primary_protection();
     test_p30_profile_preservation();
     test_selected_profile_updates_display();
+    test_display_preferences_keep_pending_run();
     test_selected_profile_survives_plain_close();
     test_recovery_error_stays_in_its_slot();
     test_hub_purchase_requires_durable_save();

@@ -1117,67 +1117,40 @@ void ApplyDisplayMode(void) {
      * ================================================================ */
     uiDirty = 1;
 #else
-    if (isFullscreen) {
-        winW = GetSystemMetrics(SM_CXSCREEN);
-        winH = GetSystemMetrics(SM_CYSCREEN);
-    } else {
-        if(resIndex<0 || resIndex>=RES_COUNT)resIndex=RES_AUTO;
-        if(resIndex==RES_AUTO){
-            RECT wa;SystemParametersInfo(SPI_GETWORKAREA,0,&wa,0);
-            winW=wa.right-wa.left;winH=wa.bottom-wa.top;
-        }else{winW=resolutions[resIndex][0];winH=resolutions[resIndex][1];}
-    }
-    InitPixels();
-
-    if (!g_hwnd) return;
-
-    /* v1.8：不再去掉 WS_MAXIMIZEBOX —— 这里是启动时真正生效的地方，
-       原来把最大化按钮禁掉了（标题栏那个按钮是灰的）。 */
-    DWORD style = WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME;
-    if (isFullscreen) {
-        SetWindowLongPtr(g_hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
-        SetWindowPos(g_hwnd, HWND_TOP, 0, 0, winW, winH, SWP_FRAMECHANGED);
-        /* v2.9：**窗口真的变成全屏尺寸之后**再算一次渲染分辨率。
-           原来 InitPixels() 在 SetWindowPos 之前调用，那时候 GetClientRect
-           还是旧的 800x600 → 全屏后渲染分辨率停在 800x600 不涨，
-           既糊又让 HALFTONE 把 800x600 放大到 1080p（那一步特别慢）。 */
-        InitPixels();
-        SyncWindowSize();
-        uiDirty = 1;
-    } else {
-        /* 保留 WS_VISIBLE：否则切分辨率后窗口会消失 */
-        SetWindowLongPtr(g_hwnd, GWL_STYLE, style | WS_VISIBLE);
-
-        /* v1.8：自动适配屏幕 ——
-           ① 用**工作区**（扣掉任务栏）而不是整块屏幕
-           ② 窗口比工作区大就等比缩到 88%，任何机器都放得下
-           ③ 只改窗口尺寸，不改 winW/winH（内部逻辑分辨率不变，靠呈现拉伸） */
-        RECT wa;
-        SystemParametersInfo(SPI_GETWORKAREA, 0, &wa, 0);
-        int availW = wa.right - wa.left;
-        int availH = wa.bottom - wa.top;
-
-        int cw2 = winW, ch2 = winH;
-        int maxW = (int)(availW * 0.88f), maxH = (int)(availH * 0.88f);
-        if (cw2 > maxW || ch2 > maxH) {
-            float s = (float)maxW / (float)cw2;
-            float s2 = (float)maxH / (float)ch2;
-            if (s2 < s) s = s2;
-            cw2 = (int)(cw2 * s);
-            ch2 = (int)(ch2 * s);
-            if (cw2 < 320) cw2 = 320;
-            if (ch2 < 240) ch2 = 240;
+    if(resIndex < 0 || resIndex >= RES_COUNT) resIndex = RES_AUTO;
+    if (g_hwnd) {
+        /* The borderless window follows the monitor, not the render preset.
+           Keep the requested render size separate from the fitted client. */
+        MONITORINFO mi = {0};
+        mi.cbSize = sizeof(mi);
+        if (!GetMonitorInfo(MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTONEAREST), &mi)) {
+            mi.rcMonitor = (RECT){0,0,GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN)};
+            if (!SystemParametersInfo(SPI_GETWORKAREA,0,&mi.rcWork,0)) mi.rcWork=mi.rcMonitor;
         }
-
-        RECT rect = {0, 0, cw2, ch2};
-        AdjustWindowRect(&rect, style, FALSE);
-        int w = rect.right - rect.left, h = rect.bottom - rect.top;
-        int x = wa.left + (availW - w) / 2;
-        int y = wa.top + (availH - h) / 2;
-        if (x < wa.left) x = wa.left;
-        if (y < wa.top) y = wa.top;
-        SetWindowPos(g_hwnd, HWND_TOP, x, y, w, h, SWP_FRAMECHANGED);
+        if (isFullscreen) {
+            RECT m = mi.rcMonitor;
+            SetWindowLongPtr(g_hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+            SetWindowPos(g_hwnd, HWND_TOP, m.left,m.top,m.right-m.left,m.bottom-m.top,SWP_FRAMECHANGED);
+        } else {
+            DWORD style = WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME;
+            RECT wa = mi.rcWork;
+            int aw = wa.right-wa.left, ah = wa.bottom-wa.top;
+            int w = resIndex==RES_AUTO ? aw : resolutions[resIndex][0];
+            int h = resIndex==RES_AUTO ? ah : resolutions[resIndex][1];
+            double scale = fmin(1.0, fmin(.88*aw/w, .88*ah/h));
+            RECT rect = {0,0,(int)fmax(1,w*scale),(int)fmax(1,h*scale)};
+            AdjustWindowRect(&rect,style,FALSE);
+            w=rect.right-rect.left; h=rect.bottom-rect.top;
+            SetWindowLongPtr(g_hwnd,GWL_STYLE,style | WS_VISIBLE);
+            SetWindowPos(g_hwnd,HWND_TOP,wa.left+(aw>w?(aw-w)/2:0),wa.top+(ah>h?(ah-h)/2:0),
+                         w,h,SWP_FRAMECHANGED);
+        }
     }
+    /* The final client now exists (or is supplied by the isolated harness).
+       Resize the raster only after setting the window. */
+    InitPixels();
+    SyncWindowSize();
+    ApplyFov();
     firstMouseMove = 1;
     uiDirty = 1;
 #endif
@@ -1452,25 +1425,13 @@ void HitTestMenu(int mx, int my) {
 
     if (currentState == STATE_SETTINGS) {
         if (settingsPopupOpen) {
-            if (settings[popupItem].kind == SET_SLIDER) return;   /* 滑块没有行可高亮 */
-            MenuGeo p = GetPopupGeo();
-            for (int i = 0; i < p.count; i++) {
-                RECT r = RowRect(p, i);
-                if (mx >= r.left && mx <= r.right && my >= r.top && my <= r.bottom) {
-                    if (popupSelection != i) { popupSelection = i; uiDirty = 1; }
-                    return;
-                }
-            }
+            if (popupItem<0 || popupItem>=SETTING_COUNT || settings[popupItem].kind==SET_SLIDER)return;
+            int row=MenuPointerRowAt(GetPopupGeo(),mx,my);
+            if(row>=0 && popupSelection!=row){popupSelection=row;uiDirty=1;}
             return;
         }
-        MenuGeo g = GetMenuGeo();
-        for (int i = g.scrollOffset; i < g.count && i < g.scrollOffset + g.maxVisibleRows; i++) {
-            RECT r = RowRect(g, i);
-            if (mx >= r.left && mx <= r.right && my >= r.top && my <= r.bottom) {
-                if (settingsSelection != i) { settingsSelection = i; uiDirty = 1; }
-                return;
-            }
-        }
+        int row=MenuPointerRowAt(GetMenuGeo(),mx,my);
+        if(row>=0 && settingsSelection!=row){settingsSelection=row;uiDirty=1;}
         return;
     }
 

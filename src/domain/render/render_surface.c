@@ -83,7 +83,7 @@ static unsigned int CraftHash(int x, int y) {
 static void BuildCraftTex(void) {
     free(craftTex);
     craftTex = NULL;
-    if (!ArtStyleDoll() || renderW <= 0 || renderH <= 0) return;
+    if (!ArtStyleDoll() || RenderCosmeticQuality() >= 3 || renderW <= 0 || renderH <= 0) return;
     craftTex = (unsigned char*)malloc((size_t)renderW * renderH);
     if (!craftTex) return;
     for (int y = 0; y < renderH; y++) {
@@ -157,7 +157,51 @@ void CraftFrameRow(int y, unsigned int* row) {
 
 /* 按当前设置重新分配内部渲染缓冲 */
 
+int RenderCosmeticQuality(void) {
+#ifdef CANITY_WEB
+    return 0;
+#else
+    return renderScaleIndex >= 0 && renderScaleIndex < 4 ? renderScaleIndex : 0;
+#endif
+}
+
+/* Quality changes need only the fabric multiplier, not a resize/clear of
+   the target, projection or vignette. In particular Minimal -> High must
+   rebuild the detail that was not allocated on a Minimal cold startup. */
+void RenderRefreshCosmeticDetail(void) {
+    const int wantsTexture = ArtStyleDoll() && RenderCosmeticQuality() < 3;
+    if ((craftTex != NULL) != wantsTexture)
+        BuildCraftTex();
+}
+
 void InitPixels(void) {
+#ifndef CANITY_WEB
+    /* An explicit preset is the actual raster, even in fullscreen and when
+       the window is smaller. Only Auto is subject to the native pixel budget. */
+    int pw = 0, ph = 0;
+    if (resIndex >= 0 && resIndex < RES_COUNT && resIndex != RES_AUTO) {
+        renderW = resolutions[resIndex][0];
+        renderH = resolutions[resIndex][1];
+    } else {
+        PlatWindowSize(&pw, &ph);
+        if (pw <= 0 || ph <= 0) { pw = winW; ph = winH; }
+        if (pw <= 0 || ph <= 0) { pw = 800; ph = 600; }
+        double aspect = (double)pw / ph;
+        if (aspect < 0.6) aspect = 0.6;
+        if (aspect > 3.2) aspect = 3.2;
+        /* Bound before float-to-int conversion; preserve aspect when reducing. */
+        double w = ph * aspect, h = ph;
+        double factor = 1.0;
+        if (w > MAX_SCREEN) factor = MAX_SCREEN / w;
+        if (h * factor > MAX_SCREEN) factor = MAX_SCREEN / h;
+        const int budget = pixelBudget >= 160 * 120 ? pixelBudget : PIXEL_BUDGET;
+        if (w * h * factor * factor > budget) factor = sqrt((double)budget / (w * h));
+        renderW = (int)(w * factor);
+        renderH = (int)(h * factor);
+        if (renderW < 160) renderW = 160;
+        if (renderH < 120) renderH = 120;
+    }
+#else
     float s = renderScales[renderScaleIndex] / 100.0f;
 
     /* v1.9：渲染缓冲的**宽高比必须等于客户端宽高比**。
@@ -214,7 +258,17 @@ void InitPixels(void) {
     }
 
     /* 2026-11-06（R1）：分配与呈现都归平台层，这里只要一个可写指针。 */
+#endif
     pixels = PlatAcquireTarget(renderW, renderH);
+#ifndef CANITY_WEB
+    /* A memory-constrained driver may reject a large DIB and heap fallback.
+       Keep a usable menu, without changing the requested setting. */
+    if (!pixels && (renderW != 800 || renderH != 600)) {
+        renderW = 800;
+        renderH = 600;
+        pixels = PlatAcquireTarget(renderW, renderH);
+    }
+#endif
     if (pixels) memset(pixels, 0, (size_t)renderW * renderH * sizeof(unsigned int));
 
     GenerateVignette();

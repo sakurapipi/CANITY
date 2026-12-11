@@ -114,7 +114,9 @@ unsigned int* PlatAcquireTarget(int w, int h) {
         return s_ownedPixels;
     }
 
-    /* 释放上一份 */
+    /* Invalidate the old cache key before releasing storage. The retry at a
+       safe size must not match an already-freed target after OOM. */
+    s_targetW = s_targetH = 0;
     if (s_memDC) { DeleteDC(s_memDC); s_memDC = NULL; }
     if (s_dib)   { DeleteObject(s_dib); s_dib = NULL; }
     s_dibBits = NULL;
@@ -132,8 +134,7 @@ unsigned int* PlatAcquireTarget(int w, int h) {
 
     s_memDC = CreateCompatibleDC(NULL);
     if (s_memDC) s_dib = CreateDIBSection(s_memDC, &bmi, DIB_RGB_COLORS, &s_dibBits, NULL, 0);
-    if (s_memDC && s_dib && s_dibBits) {
-        SelectObject(s_memDC, s_dib);
+    if (s_memDC && s_dib && s_dibBits && SelectObject(s_memDC, s_dib)) {
         s_useDIB = 1;
         s_targetW = w;
         s_targetH = h;
@@ -190,8 +191,8 @@ void PlatPresentFrame(const PlatPresentRect* r, const unsigned int* src, int sw,
         }
     } else {
         if (!s_bufDC || s_bufW != r->cw || s_bufH != r->ch) {
-            if (s_bufBmp) { DeleteObject(s_bufBmp); s_bufBmp = NULL; }
             if (s_bufDC) { DeleteDC(s_bufDC); s_bufDC = NULL; }
+            if (s_bufBmp) { DeleteObject(s_bufBmp); s_bufBmp = NULL; }
             s_bufDC = CreateCompatibleDC(hdc);
             if (s_bufDC) {
                 s_bufBmp = CreateCompatibleBitmap(hdc, r->cw, r->ch);
@@ -228,10 +229,10 @@ void PlatPresentFrame(const PlatPresentRect* r, const unsigned int* src, int sw,
 }
 
 void PlatShutdown(void) {
-    if (s_bufBmp) { DeleteObject(s_bufBmp); s_bufBmp = NULL; }
     if (s_bufDC)  { DeleteDC(s_bufDC); s_bufDC = NULL; }
-    if (s_dib)    { DeleteObject(s_dib); s_dib = NULL; }
+    if (s_bufBmp) { DeleteObject(s_bufBmp); s_bufBmp = NULL; }
     if (s_memDC)  { DeleteDC(s_memDC); s_memDC = NULL; }
+    if (s_dib)    { DeleteObject(s_dib); s_dib = NULL; }
     if (s_ownedPixels) { free(s_ownedPixels); s_ownedPixels = NULL; }
     s_dibBits = NULL;
     s_useDIB = 0;

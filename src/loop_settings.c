@@ -27,7 +27,7 @@ int isFullscreen = 0;
 int showFps = 0;
 int fpsCapIndex = 4;                                   /* 30 / 60 / 120 / 144 / 不限制 */
 const int fpsCaps[5] = {30, 60, 120, 144, 0};
-int renderScaleIndex = 0;                              /* 0..3 = 100/75/50/25%，固定值，运行时不自动改变 */
+int renderScaleIndex = 0;                              /* Native cosmetic tier; Web retains legacy fixed percentages. */
 const int renderScales[4] = {100, 75, 50, 25};
 float mouseSens = 1.0f;                                /* 0.2x - 3.0x，滑块调节 */
 int vignetteOn = 1;                                    /* 低理智红边特效 */
@@ -52,10 +52,15 @@ float gammaBuilt = -1.0f;
 
 static const char* optRes[RES_COUNT] = {
     "800x600", "1024x768", "1280x720", "1366x768",
-    "1600x900", "1920x1080", "2560x1440", "AUTO (FIT SCREEN)"
+    "1600x900", "1920x1080", "2560x1440", "Automatic"
 };
 static const char* optFps[5] = {"30", "60", "120", "144", "Unlimited"};
+#ifdef CANITY_WEB
 static const char* optScale[4] = {"HIGH (100%)", "MEDIUM (75%)", "LOW (50%)", "MINIMAL (25%)"};
+#else
+/* Native quality controls effects, not the size of the framebuffer. */
+static const char* optScale[4] = {"HIGH", "MEDIUM", "LOW", "Minimal"};
+#endif
 static const char* optFov[5] = {"66", "75", "85", "95", "105"};
 static const char* optOnOff[2] = {"OFF", "ON"};
 static const char* optReset[1] = {"RESET"};
@@ -194,29 +199,24 @@ void ApplySetting(int item, int value) {
        以前没做判断，靠调用方保证只传列表项；现在显式拦下来。 */
     if (settings[item].kind != SET_LIST || !settings[item].value) return;
     if (value < 0 || value >= settings[item].count) return;
-#ifndef CANITY_WEB
-    if(settings[item].value==&resIndex && isFullscreen){
-        UiShowActionError(Tr("Switch to windowed mode to change its resolution.","切换到窗口模式后可修改窗口分辨率。"));
-        return;
-    }
-#endif
     if(settings[item].value==&pitchLookEnabled) {
         RenderSetLookMode(value);SaveGame();return;
     }
     if(settings[item].value==&g_saveSlot){
-        const int oldRes=resIndex,oldFull=isFullscreen,oldScale=renderScaleIndex;
+        const int oldRes=resIndex,oldFull=isFullscreen;
+        const int oldScale=renderScaleIndex;
         if(!SaveSelectSlot(value)){
             pickupMsg=Tr("RETURN TO MENU OR CHECK SAVE SLOT","请返回主菜单或检查存档");UiShowActionError(pickupMsg);pickupMsgTimer=3;uiDirty=1;return;
         }
 #ifdef CANITY_WEB
         isFullscreen=oldFull;
 #endif
-        if(resIndex!=oldRes || isFullscreen!=oldFull){
-            ApplyDisplayMode();
+        if(resIndex!=oldRes || isFullscreen!=oldFull) ApplyDisplayMode();
 #ifdef CANITY_WEB
-            if(renderScaleIndex!=oldScale) InitPixels();
+        if(renderScaleIndex!=oldScale) InitPixels();
+#else
+        else if(renderScaleIndex!=oldScale) RenderRefreshCosmeticDetail();
 #endif
-        } else if(renderScaleIndex!=oldScale) InitPixels();
         ApplyFov();UpdatePitch();
         uiDirty=1;return;
     }
@@ -231,7 +231,11 @@ void ApplySetting(int item, int value) {
     if(settings[item].value==&isFullscreen)WebSetFullscreen(isFullscreen);
 #endif
     if (settings[item].value == &resIndex || settings[item].value == &isFullscreen) ApplyDisplayMode();
+#ifdef CANITY_WEB
     else if (settings[item].value == &renderScaleIndex) InitPixels();
+#else
+    else if (settings[item].value == &renderScaleIndex) RenderRefreshCosmeticDetail();
+#endif
     else if (settings[item].value == &fovIndex) ApplyFov();
     SaveGame();   /* 设置改完立刻落盘，不再等退出设置页 */
     uiDirty = 1;
@@ -246,7 +250,9 @@ void SettingsResetDisplay(void) {
     WebSetFullscreen(0);
 #endif
     ApplyDisplayMode();
-    InitPixels(); /* Reapply quality even when native window size did not change. */
+#ifdef CANITY_WEB
+    InitPixels(); /* Web ApplyDisplayMode intentionally leaves the canvas alone. */
+#endif
     ApplyFov();UpdatePitch();BuildShadeTables();gammaBuilt=gammaValue;
     SaveGame();uiDirty=1;
 }
@@ -308,12 +314,6 @@ void ActivateSettingRow(void) {
     }
     /* 键位项：进入「按任意键绑定」模式，不再弹 54 项的选项列表
        （那个列表本身也远超一屏，只能盲选）。 */
-#ifndef CANITY_WEB
-    if(settings[popupItem].value==&resIndex && isFullscreen){
-        UiShowActionError(Tr("Switch to windowed mode to change its resolution.","切换到窗口模式后可修改窗口分辨率。"));
-        return;
-    }
-#endif
     if (IsKeyBindItem(&settings[popupItem])) {
         rebindingAct = BindActionOfItem(&settings[popupItem]);
         rebindConflict = -1;   /* 新的一次改绑，清掉上一次的冲突确认 */

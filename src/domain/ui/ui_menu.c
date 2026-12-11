@@ -396,18 +396,19 @@ static const char* MenuLabel(int i) {
             const char* label=Transl(it->name);
 #ifndef CANITY_WEB
             if (it->value == &resIndex) {
-                label=Tr("Windowed Resolution","窗口分辨率");
-                if (isFullscreen) {
-                    snprintf(buf,sizeof buf,"%s: %s",label,Tr("Windowed only","仅窗口模式"));
-                    return buf;
-                }
+                if (resIndex==RES_AUTO)
+                    snprintf(buf,sizeof buf,Tr("Render Resolution: Auto (%dx%d)","渲染分辨率：自动（%dx%d）"),renderW,renderH);
+                else
+                    snprintf(buf,sizeof buf,Tr("Render Resolution: %dx%d","渲染分辨率：%dx%d"),renderW,renderH);
+                return buf;
             }
-#endif
+#else
             if (it->value == &renderScaleIndex && *it->value >= 0 && *it->value < it->count) {
                 snprintf(buf,sizeof buf,Tr("Quality: %d%% | %dx%d","画质：%d%% | %dx%d"),
                          renderScales[*it->value],renderW,renderH);
                 return buf;
             }
+#endif
             if (IsKeyBindItem(it)) {
                 return label;
             }

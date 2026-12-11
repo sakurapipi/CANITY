@@ -168,6 +168,12 @@ rule_sources=['tests/test_v5_rules.c','src/perception.c','src/map_topology.c','s
 if run([GCC,*rule_sources,'-Iinclude','-std=c99','-Wall','-Wextra','-o',rules,'-lm'],label='compile gameplay rules'):
     run([rules],label='gameplay rules')
 
+# Run the native framebuffer policy against all presets/tier combinations.
+surface=cache/'test_render_surface_native.exe'
+if run([GCC,'tests/test_render_surface.c','src/domain/render/render_surface.c',
+        *compile_flags,'-o',surface,'-lm'], label='compile native render surface'):
+    run([surface],label='native render surface',required_output=(b'checks passed',))
+
 # Capture only synthetic in-memory chunks. Fault injection is confined to this
 # executable; the game uses the unwrapped allocator.
 carry=cache/'test_save_carry.exe'

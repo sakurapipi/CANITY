@@ -33,11 +33,18 @@ static const struct {int kind;const char* en;const char* zh;} items[]={
     {MAP_ICON_THREAT,"ECHO THREAT","回声威胁"}, {MAP_ICON_MIMIC,"MIMIC","宝箱怪"},{MAP_ICON_CACHE,"SUPPLY CACHE","异常补给"}
 };
 
+static int LegendIsUpscaled(void) {
+#ifdef CANITY_WEB
+    if (renderScaleIndex == 0) return 0;
+#endif
+    return renderW > 0 && renderW < winW;
+}
+
 static int LegendWidth(void) {
     int width=winW*30/100;
     if(width>UIS(170))width=UIS(170);
     if(width<96)width=96;
-    if(renderScaleIndex>0 && renderW>0 && renderW<winW) {
+    if(LegendIsUpscaled()) {
         int glyphWidth=TextSmallLiteralWidth(Tr("WHITE DOT: SHARED CELL","白点：同格多项"));
         for (unsigned i=0;i<sizeof(items)/sizeof(items[0]);i++) {
             const int text=TextSmallLiteralWidth(g_lang==LANG_ZH?items[i].zh:items[i].en);
@@ -51,7 +58,7 @@ static int LegendWidth(void) {
 }
 static int LegendGlyphBudget(int width) {
     /* Small literal text paints in framebuffer pixels, not window pixels. */
-    return renderScaleIndex>0 && renderW<winW ? width*renderW/winW : width;
+    return LegendIsUpscaled() ? width*renderW/winW : width;
 }
 static void DrawMapLegend(void) {
     int indices[sizeof(items)/sizeof(items[0])],count=0;

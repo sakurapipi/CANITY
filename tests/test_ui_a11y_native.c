@@ -1,4 +1,5 @@
 #include "common.h"
+#include "art.h"
 #include "control_effect.h"
 #include "game.h"
 #include "help_book.h"
@@ -87,26 +88,75 @@ static int setting_row(int *val) {
     for(int i=0;i<n;i++)if(settings[ids[i]].value==val)return i;
     return -1;
 }
+static void setting_key(int key){
+    CanityKeyDown(key,0);CanityKeyUp(key);
+}
+static void click_logical(int x,int y){
+    PlatPresentRect frame=PresentRectForClient(testWidth,testHeight);
+    int cx=frame.dx+(x*frame.dw+winW-1)/winW;
+    int cy=frame.dy+(y*frame.dh+winH-1)/winH;
+    WindowProc(NULL,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(cx,cy));
+    WindowProc(NULL,WM_LBUTTONUP,0,MAKELPARAM(cx,cy));
+}
 static void display_contract(void){
     currentState=STATE_SETTINGS;
     settingsPage=SETPAGE_DISPLAY;
-    int row=setting_row(&resIndex),quality=setting_row(&renderScaleIndex);
-    VERIFY(row>=0 && quality>=0);
-    if(row<0 || quality<0)return;
-    isFullscreen=0;
-    VERIFY(strstr(UiMenuAccessibleLabel(row),"Windowed Resolution")!=NULL);
-    isFullscreen=1;
-    VERIFY(strstr(UiMenuAccessibleLabel(row),"Windowed only")!=NULL);
-    testWidth=2560;testHeight=1440;
-    int widths[4];
-    for(int i=0;i<4;i++){
-        renderScaleIndex=i;InitPixels();SyncWindowSize();
-        widths[i]=renderW;
-        char dimensions[40];snprintf(dimensions,sizeof dimensions,"%dx%d",renderW,renderH);
-        VERIFY(strstr(UiMenuAccessibleLabel(quality),dimensions)!=NULL);
+    int resolution=setting_row(&resIndex),quality=setting_row(&renderScaleIndex);
+    VERIFY(resolution>=0 && quality>=0 && resolution!=quality);
+    if(resolution<0 || quality<0)return;
+    int twoK=-1;
+    for(int i=0;i<RES_COUNT;i++)if(resolutions[i][0]==2560 && resolutions[i][1]==1440)twoK=i;
+    VERIFY(twoK>=0);
+    if(twoK<0)return;
+
+    /* Default Auto remains valid and Fullscreen no longer disables the picker. */
+    testWidth=800;testHeight=600;isFullscreen=1;
+    VERIFY(resIndex==RES_AUTO);
+    InitPixels();SyncWindowSize();
+    VERIFY(strstr(UiMenuAccessibleLabel(resolution),"Render Resolution: Auto")!=NULL);
+    settingsSelection=resolution;setting_key(VK_RETURN);
+    VERIFY(settingsPopupOpen && popupSelection==RES_AUTO);
+    if(!settingsPopupOpen)return;
+    setting_key(VK_UP); /* The existing preset order puts 2560x1440 before Auto. */
+    VERIFY(popupSelection==twoK);
+    setting_key(VK_RETURN);
+    VERIFY(isFullscreen && resIndex==twoK && renderW==2560 && renderH==1440);
+    VERIFY(strstr(UiMenuAccessibleLabel(resolution),"2560x1440")!=NULL);
+    unsigned *target2K=pixels;
+    for(int n=0;n<5;n++){
+        int i=n%4;  /* Verify the return trip Minimal -> High restores live detail. */
+        settingsSelection=quality;setting_key(VK_RETURN);
+        VERIFY(settingsPopupOpen && settings[popupItem].value==&renderScaleIndex);
+        if(!settingsPopupOpen)return;
+        while(popupSelection!=i)setting_key(VK_DOWN);
+        setting_key(VK_RETURN);
+        VERIFY(renderScaleIndex==i && resIndex==twoK && renderW==2560 && renderH==1440 && pixels==target2K);
+        if (ArtStyleDoll()) VERIFY((craftTex!=NULL)==(i<3));
+        VERIFY(strstr(UiMenuAccessibleLabel(quality),"Graphics Quality:")!=NULL &&
+               strchr(UiMenuAccessibleLabel(quality),'%')==NULL);
     }
-    printf("1440p quality render widths: %d %d %d %d\n",widths[0],widths[1],widths[2],widths[3]);
-    VERIFY(widths[0]>widths[1] && widths[1]>widths[2] && widths[2]>widths[3]);
+
+    /* At 800x600 every selected list value fits the visible modal bounds.
+       Mouse clicks use those exact same rows, including after keyboard scroll. */
+    resIndex=0;InitPixels();SyncWindowSize();settingsPopupOpen=0;
+    settingsSelection=resolution;setting_key(VK_RETURN);
+    VERIFY(settingsPopupOpen && renderW==800 && renderH==600);
+    if(!settingsPopupOpen)return;
+    for(int i=0;i<settings[popupItem].count;i++){
+        popupSelection=i;
+        MenuGeo p=GetPopupGeo();RECT r=RowRect(p,i);
+        VERIFY(i>=p.scrollOffset && i<p.scrollOffset+p.maxVisibleRows && r.top>=p.panel.top &&
+               r.bottom<=p.panel.bottom && TextWidthWin(settings[popupItem].options[i])<=r.right-r.left);
+    }
+    popupSelection=twoK;
+    RECT r=RowRect(GetPopupGeo(),twoK);
+    int y=(r.top+r.bottom)/2;
+    click_logical(r.right,y);
+    VERIFY(settingsPopupOpen && resIndex==0);
+    click_logical((r.left+r.right)/2,y);
+    VERIFY(!settingsPopupOpen && resIndex==twoK && isFullscreen && renderScaleIndex==0 &&
+           renderW==2560 && renderH==1440);
+    printf("Native resolution settings tested: Auto, fullscreen 2560x1440, independent quality, narrow mouse picker\n");
 }
 
 static void rebind_contract(void){
