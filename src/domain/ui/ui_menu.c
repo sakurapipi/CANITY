@@ -1359,61 +1359,135 @@ static void DrawSupplyIcon(int row,RECT rect) {
         BlendRectWin(x-size,y-size/3,x+size,y+size/3,UI_ACCENT,1.0f);
     }
 }
+/* Use the same bitmap alphabet as the rest of the game; choose integer backing
+   sizes by available width AND height. Layout and input still share the card
+   rectangles above, rather than adding a second set of clickable controls. */
+static int ShopReadScale(void){return renderH>=1080?3:2;}
+static int ShopGlyphWidth(const char* s,int scale){
+    return ((TextSmallLiteralWidth(s)-2)*scale*winW+renderW-1)/renderW;
+}
+static int ShopGlyphHeight(int scale){return (FONT_H*scale*winH+renderH-1)/renderH;}
+static int ShopMeasureLine(const char* s,RECT r,int scale){
+    while(scale>1 && (ShopGlyphWidth(s,scale)>r.right-r.left ||
+                      ShopGlyphHeight(scale)>r.bottom-r.top))--scale;
+    return ShopGlyphWidth(s,scale)<=r.right-r.left &&
+           ShopGlyphHeight(scale)<=r.bottom-r.top ? scale:0;
+}
+static void ShopLine(RECT r,const char* s,unsigned ink,int scale,int align){
+    scale=ShopMeasureLine(s,r,scale);
+    if(!scale || !s[0])return;
+    const int w=ShopGlyphWidth(s,scale),h=ShopGlyphHeight(scale);
+    int x=align<0?r.left:align>0?r.right-w:(r.left+r.right-w)/2;
+    UiDrawLiteralAtScale(x,(r.top+r.bottom-h)/2,s,ink,scale);
+}
+/* Split a complete two-line label at a UTF-8 boundary, preferring whitespace
+   for English. No slicing off a final digit or the percent sign of a price. */
+static int ShopPair(const char* s,int width,int scale,char first[192],char second[192]){
+    size_t n=strlen(s);
+    if(!n || n>=192)return 0;
+    strcpy(first,s);second[0]=0;
+    if(ShopGlyphWidth(first,scale)<=width)return 1;
+    for(int spaces=1;spaces>=0;spaces--)for(size_t i=n-1;i>0;i--){
+        unsigned char c=(unsigned char)s[i];
+        if((c&0xc0)==0x80 || (spaces && c!=' '))continue;
+        const char* tail=s+i;
+        while(*tail==' ')tail++;
+        if(!*tail)continue;
+        memcpy(first,s,i);first[i]=0;
+        if(ShopGlyphWidth(first,scale)<=width && ShopGlyphWidth(tail,scale)<=width){
+            strcpy(second,tail);return 2;
+        }
+    }
+    return 0;
+}
+static void ShopBlock(RECT r,const char* s,unsigned ink,int scale){
+    char first[192],second[192];
+    const int width=r.right-r.left;
+    if(!s || !s[0] || width<=0 || r.bottom<=r.top)return;
+    for(;scale>0;scale--){
+        int rows=ShopPair(s,width,scale,first,second);
+        int h=ShopGlyphHeight(scale);
+        if(!rows || rows*h>r.bottom-r.top)continue;
+        int y=r.top+(r.bottom-r.top-rows*h)/2;
+        ShopLine((RECT){r.left,y,r.right,y+h},first,ink,scale,-1);
+        if(rows==2)ShopLine((RECT){r.left,y+h,r.right,y+h+h},second,ink,scale,-1);
+        return;
+    }
+}
 static void DrawSupplyCard(int row,RECT r) {
-    int th=TextHeightWin(),pad=UIS(10),y=r.top+pad;
-    int width=r.right-r.left-pad*2;
-    if(ShopIsDiscounted(row)) {
-        char badge[48];
-        snprintf(badge,sizeof(badge),Tr("SAVE %d%%","限时优惠 -%d%%"),(int)(shopDiscountPct*100.0f+.5f));
-        BlendRectWin(r.left,r.top,r.right,r.top+th+UIS(6),UI_BG_SEL,1.0f);
-        UiDossierText(badge,r.left+pad,r.top+UIS(3),width,r.top+th+UIS(6),UI_ACCENT);
-        y=r.top+th+pad;
+    const int pad=UIS(9),gap=UIS(4),x=r.left+pad,right=r.right-pad;
+    const int width=right-x,height=r.bottom-r.top-2*pad;
+    if(width<=0 || height<3*ShopGlyphHeight(1))return;
+    const int scale=ShopReadScale(), compact=height<ShopGlyphHeight(scale)*6;
+    int y=r.top+pad;
+    int actionH=ShopGlyphHeight(scale);
+    if(height<actionH*3+gap*2)actionH=ShopGlyphHeight(1);
+    const int actionY=r.bottom-pad-actionH;
+    const int discounted=ShopIsDiscounted(row),percent=ShopBeaconPercentAt(row);
+    const int affordable=ShopCanBuyProduct(row);
+    char badge[64],price[64],state[64],base[64];
+
+    int titleH=ShopGlyphHeight(renderH>=1080?4:2);
+    if(!ShopMeasureLine(ShopProductName(row),(RECT){x,0,right,titleH},scale))
+        titleH+=ShopGlyphHeight(1);
+    ShopBlock((RECT){x,y,right,y+titleH},ShopProductName(row),UI_INK_TITLE,scale);
+    y+=titleH+gap;
+
+    snprintf(price,sizeof price,Tr("%d GOLD","%d 金币"),ShopPriceAt(row));
+    int priceScale=scale+1;
+    if(priceScale>4)priceScale=4;
+    int priceH=ShopGlyphHeight(priceScale);
+    if(compact && priceH+actionH>height/2)priceH=ShopGlyphHeight(scale);
+    if(actionY-y<priceH)priceH=ShopGlyphHeight(1);
+    int metaH=ShopGlyphHeight(scale);
+    if(actionY-y-priceH<metaH)metaH=ShopGlyphHeight(1);
+    const int meta=(discounted||percent) && actionY-y>=priceH+metaH+gap;
+    int priceY=actionY-priceH-gap-(meta?metaH:0);
+    /* Short cards keep money and action visible before reserving icon space. */
+    if(priceY<y){priceY=y;if(priceY+priceH>actionY)priceY=actionY-priceH;}
+    int freeH=priceY-y-gap;
+    const int side=width<freeH?width:freeH;
+    RECT icon={(r.left+r.right-side)/2,y+(freeH-side)/2,(r.left+r.right+side)/2,y+(freeH+side)/2};
+    if(side>=UIS(16))DrawSupplyIcon(row,icon);
+
+    if(discounted){
+        snprintf(badge,sizeof badge,Tr("SAVE %d%%","限时省 %d%%"),(int)(shopDiscountPct*100.0f+.5f));
+        snprintf(base,sizeof base,Tr("WAS %d","原价 %d"),ShopBasePriceAt(row));
+        const int split=x+width*54/100;
+        if(meta){
+            RECT left={x,priceY+priceH,split-2,priceY+priceH+metaH};
+            if(!ShopMeasureLine(base,left,1))snprintf(base,sizeof base,"%d",ShopBasePriceAt(row));
+            ShopLine(left,base,UI_INK_DIM,scale,-1);
+            ShopLine((RECT){split,priceY+priceH,right,priceY+priceH+metaH},badge,UI_ACCENT,scale,1);
+        }else snprintf(price,sizeof price,Tr("%d G   -%d%%","%d 金币  省 %d%%"),
+                       ShopPriceAt(row),(int)(shopDiscountPct*100.0f+.5f));
     }
-    y=UiDossierText(ShopProductName(row),r.left+pad,y,width,r.bottom-pad,UI_INK_TITLE);
-    int textH=TextMediumLiteralHeight();
-    int smallH=FONT_H*winH/(renderH>0?renderH:1);
-    int stateY=r.bottom-pad-smallH;
-    int available=stateY-y-textH-UIS(7);
-    int side=available>0?available:0;
-    if(side>width)side=width;
-    RECT icon={(r.left+r.right-side)/2,y,(r.left+r.right+side)/2,y+side};
-    if(side>=UIS(16)){DrawSupplyIcon(row,icon);y=icon.bottom+UIS(4);}
-    char price[64];
-    int percent=ShopBeaconPercentAt(row);
-    if (percent) snprintf(price,sizeof price,Tr("%d GOLD (%d%% OF BALANCE)","%d金币（余额的%d%%）"),ShopPriceAt(row),percent);
-    else snprintf(price,sizeof price,Tr("%d RUN GOLD","%d 局内金币"),ShopPriceAt(row));
-    if(y+textH>stateY)y=stateY-textH-UIS(2);
-    UiTrimSmallText(price,width);
-    DrawTextSmallLiteralWin(r.left+pad,y,price,UI_GOLD);
-    y+=smallH+UIS(2);
-    if(ShopIsDiscounted(row) && y+12<r.bottom-th-pad) {
-        char base[48];
-        snprintf(base,sizeof(base),Tr("WAS %d","原价 %d"),ShopBasePriceAt(row));
-        DrawTextSmallLiteralWin(r.left+pad,y,base,UI_INK_DIM);
-        BlendRectWin(r.left+pad,y+5,r.left+pad+TextSmallLiteralWidth(base),y+6,UI_INK_DIM,1.0f);
+    if(percent && meta){
+        snprintf(badge,sizeof badge,Tr("%d%% OF BALANCE","余额的 %d%%"),percent);
+        ShopLine((RECT){x,priceY+priceH,right,priceY+priceH+metaH},badge,UI_INFO,scale,-1);
     }
-    char state[72];
-    float cooldown=ShopCooldownOf(row);
-    if(cooldown>.05f)snprintf(state,sizeof(state),Tr("RESTOCK %ds","补货中 %d秒"),(int)ceilf(cooldown));
-    else snprintf(state,sizeof(state),"%s",ShopCanBuyProduct(row)?Tr("BUY","购买"):Tr("FULL OR INSUFFICIENT GOLD","已满或金币不足"));
-    UiTrimSmallText(state,width);
-    DrawTextSmallLiteralWin(r.left+pad,stateY,state,ShopCanBuyProduct(row)?UI_OK:UI_INK_DIM);
+    if(percent && !meta)snprintf(price,sizeof price,Tr("%d G  /  %d%%","%d 金币 / %d%%"),ShopPriceAt(row),percent);
+    ShopLine((RECT){x,priceY,right,priceY+priceH},price,UI_GOLD,priceScale,-1);
+    const float cooldown=ShopCooldownOf(row);
+    if(cooldown>.05f)snprintf(state,sizeof state,Tr("RESTOCK %ds","补货中 %d 秒"),(int)ceilf(cooldown));
+    else snprintf(state,sizeof state,"%s",affordable?Tr("BUY","购买"):Tr("FULL / LOW GOLD","满载或金币不足"));
+    BlendRectWin(r.left,actionY-2,r.right,r.bottom,UI_BG_PANEL,.62f);
+    ShopLine((RECT){x,actionY,right,r.bottom-pad},state,affordable?UI_OK:UI_INK_DIM,scale,-1);
 }
 static void DrawRecoveryCard(int row,RECT r) {
-    int x=r.left+UIS(8),w=r.right-r.left-UIS(16),y=r.top+UIS(6);char text[160];
-    snprintf(text,sizeof(text),"%s",ShopServiceName(row));UiTrimSmallText(text,w);
-    DrawTextSmallLiteralWin(x,y,text,UI_INK_TITLE);
-    if(row<3)snprintf(text,sizeof(text),Tr("%d GOLD | USES %d | NO LIMIT","%d金币 | 已用%d次 | 无次数上限"),ShopServicePrice(row),ShopServiceUses(row));
-    else if(row==4)snprintf(text,sizeof(text),Tr("FREE | CD %ds","免费 | 冷却%d秒"),(int)ceilf(calibCooldown));
-    else snprintf(text,sizeof(text),"%s",Tr("FREE | SKILL LIMIT","免费 | 技能限制"));
-    int step=FONT_H*winH/(renderH>0?renderH:1)+UIS(2);
-    UiTrimSmallText(text,w);
-    if(y+2*step<=r.bottom)DrawTextSmallLiteralWin(x,y+step,text,UI_GOLD);
-    if(y+3*step<=r.bottom){
-        snprintf(text,sizeof(text),"%s",ShopServiceStatus(row));
-        UiTrimSmallText(text,w);
-        DrawTextSmallLiteralWin(x,y+2*step,text,ShopServiceCanUse(row)?UI_OK:UI_INK_DIM);
-    }
+    int x=r.left+UIS(8),right=r.right-UIS(8),top=r.top+UIS(4),bottom=r.bottom-UIS(4);
+    int scale=ShopReadScale(),height=bottom-top;
+    const char* name=ShopServiceName(row);
+    char text[160];
+    if(row<3)snprintf(text,sizeof text,Tr("%d GOLD | USES %d","%d 金币 | 已用 %d 次"),ShopServicePrice(row),ShopServiceUses(row));
+    else if(row==4)snprintf(text,sizeof text,Tr("FREE | CD %ds","免费 | 冷却 %d 秒"),(int)ceilf(calibCooldown));
+    else snprintf(text,sizeof text,"%s",Tr("FREE | SKILL LIMIT","免费 | 技能限制"));
+    int rows=height>=ShopGlyphHeight(scale)*3+UIS(3)?3:2;
+    int cell=height/rows;
+    ShopLine((RECT){x,top,right,top+cell},name,UI_INK_TITLE,scale,-1);
+    ShopLine((RECT){x,top+cell,right,top+2*cell},text,UI_GOLD,scale,-1);
+    if(rows==3)ShopLine((RECT){x,top+2*cell,right,bottom},ShopServiceStatus(row),
+                       ShopServiceCanUse(row)?UI_OK:UI_INK_DIM,scale,-1);
 }
 static void DrawRecoveryDetail(void) {
     RECT first;SafehouseCardRect(0,&first);MenuGeo g=GetMenuGeo();
@@ -1436,8 +1510,11 @@ static void DrawRecoveryDetail(void) {
     UiDossierText(ShopServiceStatus(row),x,y,w,bottom-UIS(10),ShopServiceCanUse(row)?UI_OK:UI_INFO);
 }
 static void DrawUpgradeCard(int row,RECT r) {
-    int pad=UIS(10),width=r.right-r.left-pad*2,y=r.top+pad;
-    y=UiDossierText(Tr(RunUpgName(row),RunUpgNameZh(row)),r.left+pad,y,width,r.bottom-pad,UI_INK_TITLE);
+    int pad=UIS(8),x=r.left+pad,right=r.right-pad,y=r.top+pad,scale=ShopReadScale();
+    int h=ShopGlyphHeight(scale),bottom=r.bottom-pad;
+    if(bottom-y<4*h)h=ShopGlyphHeight(1);
+    ShopBlock((RECT){x,y,right,y+h},Tr(RunUpgName(row),RunUpgNameZh(row)),UI_INK_TITLE,scale);
+    y+=h+UIS(3);
     int level=RunUpgLevel(row),pip=UIS(10);
     for(int i=0;i<RUN_UPG_MAX;i++) {
         int x=r.left+pad+i*(pip+UIS(5));
@@ -1445,35 +1522,31 @@ static void DrawUpgradeCard(int row,RECT r) {
         else FrameRectWin(x,y,x+pip,y+pip,UI_EDGE,.95f,1);
     }
     y+=pip+UIS(8);
-    char effect[128];
-    snprintf(effect,sizeof effect,"%s",Tr(RunUpgDesc(row),RunUpgDescZh(row)));
-    UiTrimSmallText(effect,width);
-    if(y+12<r.bottom-pad-12)DrawTextSmallLiteralWin(r.left+pad,y,effect,UI_INK_DIM);
+    ShopBlock((RECT){x,y,right,bottom-h},Tr(RunUpgDesc(row),RunUpgDescZh(row)),UI_INK_DIM,scale);
     char price[64];
     int cost=RunUpgCost(row);
     if(cost<0)snprintf(price,sizeof(price),"%s",Tr("MAX LEVEL","已满级"));
     else snprintf(price,sizeof(price),Tr("LV %d/%d / %d GOLD","等级 %d/%d / %d 金币"),level,RUN_UPG_MAX,cost);
-    UiTrimSmallText(price,width);
-    DrawTextSmallLiteralWin(r.left+pad,r.bottom-pad-12,price,cost>=0&&WalletCanPayRun(cost)?UI_GOLD:UI_INK_DIM);
+    ShopLine((RECT){x,bottom-h,right,bottom},price,cost>=0&&WalletCanPayRun(cost)?UI_GOLD:UI_INK_DIM,scale,-1);
 }
 static void DrawSafehousePage(void) {
     MenuGeo g=GetMenuGeo();
-    int th=TextHeightWin();
     UiPanel9(g.panel.left,g.panel.top,g.panel.right,g.panel.bottom,0);
     DrawPageTabs();
     int x0,y0,x1,y1;
     ShopBackButtonRect(&x0,&y0,&x1,&y1);
     UiRow(x0,y0,x1,y1,UI_ROW_NORMAL,1.0f);
-    DrawTextCenterWin((x0+x1)/2,(y0+y1-th)/2,Tr("BACK","返回"),UI_ACCENT);
+    ShopLine((RECT){x0+2,y0,x1-2,y1},Tr("BACK","返回"),UI_ACCENT,ShopReadScale(),0);
     char balance[96];
     snprintf(balance,sizeof(balance),Tr("RUN GOLD %d","局内金币 %d"),WalletRun());
-    DrawTextWin(g.panel.right-UIS(18)-TextWidthWin(balance),g.panel.top+UIS(10),balance,UI_ACCENT);
+    ShopLine((RECT){x1+UIS(6),g.panel.top+UIS(4),g.panel.right-UIS(18),y1},
+             balance,UI_ACCENT,ShopReadScale(),1);
     if(shopPage==SHP_SHOP){RECT r;char refresh[96];ShopRefreshButtonRect(&r);
         UiRow(r.left,r.top,r.right,r.bottom,UI_ROW_NORMAL,1);
         if(ShopRefreshCooldown()>0)snprintf(refresh,sizeof(refresh),Tr("RESTOCK IN %ds  [F5]","刷新剩余 %d秒 [F5]"),(int)ceilf(ShopRefreshCooldown()));
         else snprintf(refresh,sizeof(refresh),"%s",Tr("REFRESH STOCK [F5]","刷新补给 [F5]"));
-        UiTrimSmallText(refresh,r.right-r.left-UIS(12));
-        DrawTextSmallLiteralWin(r.left+UIS(6),r.top+UIS(10),refresh,ShopRefreshCooldown()>0?UI_INK_DIM:UI_ACCENT);
+        r.left+=UIS(6);r.right-=UIS(6);
+        ShopBlock(r,refresh,ShopRefreshCooldown()>0?UI_INK_DIM:UI_ACCENT,ShopReadScale());
     }
     int count=shopPage==SHP_UPGRADE?RUN_UPG_COUNT:(shopPage==SHP_REST?5:4);
     for(int row=0;row<ShopRowCount();row++) {
@@ -1492,8 +1565,8 @@ static void DrawSafehousePage(void) {
             const char* label=Tr("LEAVE SAFE HOUSE","离开安全屋");
             char footer[160];
             snprintf(footer,sizeof(footer),"%s",label);
-            ClampRowText(footer,r.right-r.left-UIS(12));
-            DrawTextCenterWin((r.left+r.right)/2,(r.top+r.bottom-th)/2,footer,UI_ACCENT);
+            r.left+=UIS(6);r.right-=UIS(6);
+            ShopLine(r,footer,UI_ACCENT,ShopReadScale(),0);
         } else if(shopPage==SHP_SHOP)DrawSupplyCard(row,r);
         else if(shopPage==SHP_REST)DrawRecoveryCard(row,r);
         else DrawUpgradeCard(row,r);
