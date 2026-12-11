@@ -139,8 +139,8 @@ static void RenderWallSurfaceLegacy246(int x, int halfH, const WallRay* ray) {
     int aoBot = (architectureMaterial>=0?yBottom:drawEnd) - 16;
     int aoTop = (architectureMaterial>=0?yTop:drawStart) + 16;
 #ifndef CANITY_WEB
-    WallCombineRecord(x,drawStart,drawEnd,aoTop,aoBot,texX,architectureMaterial,mipLod,
-                      k8,addR,addG,addB,eventFog,texPos,step,perpWallDist);
+    if(s_wallCollect&&WallCombineRecord(x,drawStart,drawEnd,aoTop,aoBot,texX,architectureMaterial,mipLod,
+                      k8,addR,addG,addB,eventFog,texPos,step,perpWallDist))return;
 #endif
 
     /* v2.1：竖直方向的光斑。

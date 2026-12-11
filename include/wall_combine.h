@@ -6,9 +6,12 @@
 #include <stddef.h>
 
 enum { WALL_COMBINE_EDGE=128, WALL_COMBINE_MIPS=5, WALL_COMBINE_ARCH=7 };
-enum { WALL_COMBINE_VALID=1, WALL_COMBINE_ARCHITECTURE=2, WALL_COMBINE_BLOOD=4 };
+enum { WALL_COMBINE_VALID=1, WALL_COMBINE_ARCHITECTURE=2, WALL_COMBINE_BLOOD=4,
+       WALL_COMBINE_DEFERRED=8, WALL_COMBINE_MIN_DEFERRED=64 };
 enum { PLAT_GPU_WALL_OFF=0, PLAT_GPU_WALL_PENDING=1,
        PLAT_GPU_WALL_ACTIVE=2, PLAT_GPU_WALL_FALLBACK=3 };
+enum { PLAT_GPU_WALL_DISP_NONE=0, PLAT_GPU_WALL_DISP_VERIFY=1,
+       PLAT_GPU_WALL_DISP_FAST=2, PLAT_GPU_WALL_DISP_REPLAY=3 };
 
 typedef struct {
     uint16_t top,end;                 /* y in [top,end) */
@@ -41,9 +44,15 @@ typedef struct {
 
 #ifndef CANITY_WEB
 int PlatGpuWallWanted(void);
+int PlatGpuWallCanSkip(uint32_t generation,int width,int height);
+void PlatGpuWallReportReplay(unsigned columns,double millis);
+int PlatGpuWallDisposition(void);
 /* Submit borrows pointers for the duration of the call. Finish is called once
-   in the same Render3D only after a successful Submit. If either fails,
-   CPU walls are unchanged. GPU output can only replace valid wall spans. */
+   in the same Render3D only after a successful Submit. Failure MUST leave
+   all CPU pixels untouched. Success MUST populate EVERY valid wall span
+   before returning, including DEFERRED spans with no CPU wall raster.
+   On failure the caller renders only the deferred spans from these frozen
+   descriptors, before any later CPU stage can read the image. */
 int PlatGpuWallSubmit(const WallCombineColumn *columns,const WallCombineAtlas *atlas,
                      int width,int height);
 int PlatGpuWallFinish(const WallCombineColumn *columns,unsigned int *cpuPixels,

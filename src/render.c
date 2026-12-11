@@ -151,7 +151,9 @@ typedef char WallCombineRendererDims[(TEX_WIDTH==WALL_COMBINE_EDGE &&
      THEME_COUNT==WALL_COMBINE_ARCH)?1:-1];
 static unsigned int s_wallAtlasGeneration;
 static WallCombineColumn s_wallColumns[MAX_SCREEN];
-static int s_wallCollect;
+static int s_wallCollect,s_wallDefer;
+static unsigned s_wallWitnessPhase;
+static int32_t s_wallVertical[64];
 #endif
 static void SetStoryLight(int chapter);
 static void SetThemeLight(int id);   /* v2.1 主题光色（雾/手电），定义在下面 */
@@ -1497,6 +1499,8 @@ void RunPhase(int phase) {
     RenderPostBand(0, renderH);
 }
 #else
+enum { WALL_REPLAY_PHASE=4 };
+static void RenderWallReplayBand(int x0,int x1);
 #define MAX_PARTS 9   /* 1 主线程 + 最多 8 个工作线程 */
 typedef struct {
     HANDLE hThread;
@@ -1520,6 +1524,7 @@ static DWORD WINAPI WorkerMain(LPVOID param) {
         if (w->phase == 1) RenderFloorBand(w->y0, w->y1);
         else if (w->phase == 2) RenderWallBand(w->x0, w->x1);
         else if (w->phase == 3) RenderPostBand(w->y0, w->y1);
+        else if (w->phase == WALL_REPLAY_PHASE) RenderWallReplayBand(w->x0,w->x1);
         SetEvent(w->hDone);
     }
     return 0;
@@ -1576,6 +1581,7 @@ void RunPhase(int phase) {
     if (g_workersBroken) {          /* 不用线程了：整帧主线程画，宁可掉帧不崩 */
         if (phase == 1) { RenderFloorBand(0, renderH); return; }
         if (phase == 2) { RenderWallBand(0, renderW); return; }
+        if (phase == WALL_REPLAY_PHASE) { RenderWallReplayBand(0,renderW); return; }
         RenderPostBand(0, renderH);
         return;
     }
@@ -1584,7 +1590,7 @@ void RunPhase(int phase) {
            原来 phase 1 让主线程独画上半屏、8 个 worker 只分下半屏 ——
            实际加速比只有 ~2× 而不是 9×。 */
         if (phase == 1) { SplitRange(0, renderH, i, g_parts, &g_workers[i].y0, &g_workers[i].y1); }
-        else if (phase == 2) { SplitRange(0, renderW, i, g_parts, &g_workers[i].x0, &g_workers[i].x1); }
+        else if (phase == 2 || phase == WALL_REPLAY_PHASE) { SplitRange(0, renderW, i, g_parts, &g_workers[i].x0, &g_workers[i].x1); }
         else { SplitRange(0, renderH, i, g_parts, &g_workers[i].y0, &g_workers[i].y1); }
         g_workers[i].phase = phase;
         SetEvent(g_workers[i].hStart);
@@ -1597,7 +1603,11 @@ void RunPhase(int phase) {
         SplitRange(0, renderH, g_workerCount, g_parts, &a0, &a1);
         RenderFloorBand(a0, a1);
     }
-    else if (phase == 2) { int x0, x1; SplitRange(0, renderW, p, g_parts, &x0, &x1); RenderWallBand(x0, x1); }
+    else if (phase == 2 || phase == WALL_REPLAY_PHASE) {
+        int x0,x1;SplitRange(0,renderW,p,g_parts,&x0,&x1);
+        if(phase==2)RenderWallBand(x0,x1);
+        else RenderWallReplayBand(x0,x1);
+    }
     else { SplitRange(0, renderH, p, g_parts, &y0, &y1); RenderPostBand(y0, y1); }
 
     for (int i = 0; i < g_workerCount; i++) {
@@ -1612,6 +1622,7 @@ void RunPhase(int phase) {
         /* 兜底：这一帧剩下的部分全部在主线程补完 */
         if (phase == 1) RenderFloorBand(0, renderH);
         else if (phase == 2) RenderWallBand(0, renderW);
+        else if (phase == WALL_REPLAY_PHASE) RenderWallReplayBand(0,renderW);
         else RenderPostBand(0, renderH);
     }
 }
@@ -1883,10 +1894,9 @@ static WallRay CastWallRay(int x) {
 }
 
 #ifndef CANITY_WEB
-static void WallCombineRecord(int x,int top,int end,int aoTop,int aoBot,
+static int WallCombineRecord(int x,int top,int end,int aoTop,int aoBot,
         int texX,int material,int mip,int k8,int addR,int addG,int addB,
         unsigned eventFog,float texPos,float step,float depth) {
-    if(!s_wallCollect)return;
     /* Negative post-shade channels are not a defined shift in the original
        C kernel. Keep such regions on CPU rather than changing its behavior. */
     if(top<0||end<=top||end>renderH||end>UINT16_MAX||
@@ -1895,7 +1905,7 @@ static void WallCombineRecord(int x,int top,int end,int aoTop,int aoBot,
        mip<0||mip>=WALL_COMBINE_MIPS||k8<0||k8>1023||
        addR<0||addR>INT16_MAX||addG<0||addG>INT16_MAX||addB<0||addB>INT16_MAX||
        eventFog>232||!isfinite(texPos)||texPos<0||
-       !isfinite(step)||step<=0||!isfinite(depth)||depth<0.05f)return;
+       !isfinite(step)||step<=0||!isfinite(depth)||depth<0.05f)return 0;
     WallCombineColumn c={0};
     c.top=(uint16_t)top;c.end=(uint16_t)end;
     c.aoTop=(int16_t)aoTop;c.aoBot=(int16_t)aoBot;
@@ -1907,13 +1917,21 @@ static void WallCombineRecord(int x,int top,int end,int aoTop,int aoBot,
     memcpy(&c.depthBits,&depth,sizeof depth);
     c.flags=WALL_COMBINE_VALID|(material>=0?WALL_COMBINE_ARCHITECTURE:0)|
             (levelEvent==EV_BLOOD_MOON?WALL_COMBINE_BLOOD:0);
+    /* Very short spans keep their cheap native drawing. For all deferred
+       spans pos/step are bounded to the exact, non-denormal SM5 kernel domain. */
+    /* Always keep a few CPU-rendered canaries so a fast same-frame copy
+       still has real reference pixels. Rotate the stripe to sample new rays. */
+    if(s_wallDefer&&x!=renderW/2&&((unsigned)x&63u)!=s_wallWitnessPhase &&
+       end-top>=WALL_COMBINE_MIN_DEFERRED &&
+       texPos<=128.0f && step>=0.0001f && step<=128.0f)
+        c.flags|=WALL_COMBINE_DEFERRED;
     s_wallColumns[x]=c;
+    return (c.flags&WALL_COMBINE_DEFERRED)!=0;
 }
 
 static WallCombineAtlas WallCombineMaterialView(void) {
     /* This is the identical native vertical weight formula from BOTH wall paths.
        It is constant, not conditional on quality, room or the camera. */
-    static int32_t vertical[64];
     static int initialized;
     if(!initialized){
         for(int i=0;i<64;i++){
@@ -1921,15 +1939,67 @@ static WallCombineAtlas WallCombineMaterialView(void) {
             float dv=v-0.46f;
             float fall=1.0f-dv*dv*3.2f;
             if(fall<0.18f)fall=0.18f;
-            vertical[i]=(int)(fall*256.0f);
+            s_wallVertical[i]=(int)(fall*256.0f);
         }
         initialized=1;
     }
     WallCombineAtlas view;
     for(int i=0;i<WALL_COMBINE_MIPS;i++)view.mip[i]=mipChain[i];
     for(int i=0;i<WALL_COMBINE_ARCH;i++)view.arch[i]=&sceneTexture[i][0][0][0];
-    view.bump=&bump[0][0];view.vertical=vertical;view.generation=s_wallAtlasGeneration;
+    view.bump=&bump[0][0];view.vertical=s_wallVertical;view.generation=s_wallAtlasGeneration;
     return view;
+}
+
+/* Restore only the omitted opaque spans. Texture/material generation, DDA,
+   shade, props ordering and post-processing stay native. This runs on the
+   existing disjoint wall workers only when the transaction fails. */
+static unsigned WallReplayShade(unsigned c,unsigned f) {
+    return ((((c & 0x00ff00ffu)*f)>>8)&0x00ff00ffu) |
+           ((((c & 0x0000ff00u)*f)>>8)&0x0000ff00u);
+}
+static void RenderWallReplayBand(int x0,int x1) {
+    for(int x=x0;x<x1;x++){
+        const WallCombineColumn *c=&s_wallColumns[x];
+        if(!(c->flags&WALL_COMBINE_DEFERRED))continue;
+        const int n=c->end-c->top+1,tx=c->texX,mip=c->mip,edge=TEX_WIDTH>>mip;
+        const int isRoom=(c->flags&WALL_COMBINE_ARCHITECTURE)!=0, mat=(int)c->mat-1;
+        const uint32_t *m=mipChain[mip];
+        float pos,step;
+        memcpy(&pos,&c->texPosBits,4);
+        memcpy(&step,&c->stepBits,4);
+        unsigned *dst=pixels+(size_t)c->top*renderW+x;
+        /* Same global constant values as the published atlas; computed once
+           by WallCombineMaterialView before the consumer or this phase. */
+        for(int y=c->top;y<c->end;y++,dst+=renderW){
+            const int ty=(int)pos&(TEX_HEIGHT-1);pos+=step;
+            const unsigned color=isRoom?sceneTexture[mat][0][ty&~1][tx&~1]:
+                                       m[(ty>>mip)*edge+(tx>>mip)];
+            /* The quotient is at most 63 and with renderH <= MAX_SCREEN,
+               any noninteger is farther from its boundary than a float ULP. */
+            const int vy=isRoom?ty*64/TEX_HEIGHT:(y-c->top)*64/n;
+            int gain=((c->k8*s_wallVertical[vy])>>8)+bump[ty][tx];
+            if(gain<0)gain=0;
+            if(gain>1023)gain=1023;
+            int r=(int)((((color>>16)&255u)*(unsigned)gain)>>8)+c->addR;
+            int g=(int)((((color>>8)&255u)*(unsigned)gain)>>8)+c->addG;
+            int b=(int)(((color&255u)*(unsigned)gain)>>8)+c->addB;
+            if(r>255)r=255;
+            if(g>255)g=255;
+            if(b>255)b=255;
+            unsigned out=(unsigned)((r<<16)|(g<<8)|b);
+            if(c->flags&WALL_COMBINE_BLOOD)out=EventFogBlend(out,0x3d2429u,40);
+            if(c->eventFog)out=EventFogBlend(out,0x27363fu,c->eventFog);
+            if(y>=c->aoBot){
+                int f=256-(y-c->aoBot)*13;
+                out=WallReplayShade(out,(unsigned)(f<116?116:f));
+            }
+            if(y<c->aoTop){
+                int f=256-(c->aoTop-y)*11;
+                out=WallReplayShade(out,(unsigned)(f<140?140:f));
+            }
+            *dst=out;
+        }
+    }
 }
 #endif
 
@@ -2065,8 +2135,8 @@ static void RenderWallSurface(int x, const WallRay* ray) {
     int aoBot = (architectureMaterial>=0?yBottom:drawEnd) - 16;
     int aoTop = (architectureMaterial>=0?yTop:drawStart) + 16;
 #ifndef CANITY_WEB
-    WallCombineRecord(x,drawStart,drawEnd,aoTop,aoBot,texX,architectureMaterial,mipLod,
-                      k8,addR,addG,addB,eventFog,texPos,step,perpWallDist);
+    if(s_wallCollect&&WallCombineRecord(x,drawStart,drawEnd,aoTop,aoBot,texX,architectureMaterial,mipLod,
+                      k8,addR,addG,addB,eventFog,texPos,step,perpWallDist))return;
 #endif
 
     /* v2.1：竖直方向的光斑。
@@ -2391,17 +2461,22 @@ void Render3D(void) {
     storyFloorTrailActive=PrepareStoryFloorTrail(storyFloorTrail);
 #ifndef CANITY_WEB
     int wallSubmitted=0;
-    s_wallCollect=renderW>0 && renderW<=MAX_SCREEN && renderH>0 &&
-                  s_wallAtlasGeneration!=0 && PlatGpuWallWanted();
+    s_wallCollect=renderW>0&&renderW<=MAX_SCREEN&&renderH>0&&renderH<=MAX_SCREEN&&
+                  s_wallAtlasGeneration!=0&&PlatGpuWallWanted();
+    /* Special story/Mirror paths retain fully rendered baseline walls.
+       On atlas or backing-size change the backend must re-prove a shadow
+       frame, not ask workers to omit any part of a new image. */
+    const int wallMayDefer=s_wallCollect&&!storyMaterialActive&&levelEvent!=EV_MIRROR&&
+        PlatGpuWallCanSkip(s_wallAtlasGeneration,renderW,renderH);
+    s_wallDefer=wallMayDefer;
+    if(wallMayDefer)s_wallWitnessPhase=(s_wallWitnessPhase+17u)&63u;
 #endif
     RunPhase(2);
 #ifndef CANITY_WEB
     if(s_wallCollect){
-        s_wallCollect=0;
-        /* Existing walls remain intact until the current GPU result is good.
-           The worker barrier above also publishes every column/depth value.
-           Floor/ceiling skips these spans. Decals, actors, models, sanity
-           and HUD keep their original CPU ordering and full visual quality. */
+        s_wallCollect=s_wallDefer=0;
+        /* The wall barrier publishes each descriptor and depth. Floor skips
+           both already filled and deferred opaque ranges, as before. */
         const WallCombineAtlas view=WallCombineMaterialView();
         wallSubmitted=PlatGpuWallSubmit(s_wallColumns,&view,renderW,renderH);
     }
@@ -2413,7 +2488,16 @@ void Render3D(void) {
 #ifndef CANITY_WEB
     /* Floor has only written outside opaque wall spans. Finish this frame
        before anything that may blend over, occlude or sample the wall. */
-    if(wallSubmitted)(void)PlatGpuWallFinish(s_wallColumns,pixels,renderW,renderH);
+    const int wallCommitted=wallSubmitted&&PlatGpuWallFinish(s_wallColumns,pixels,renderW,renderH);
+    if(!wallCommitted&&wallMayDefer){
+        unsigned columns=0;
+        for(int x=0;x<renderW;x++)columns+=(s_wallColumns[x].flags&WALL_COMBINE_DEFERRED)!=0;
+        if(columns){
+            const double start=PlatNow();
+            RunPhase(WALL_REPLAY_PHASE);
+            PlatGpuWallReportReplay(columns,(PlatNow()-start)*1000.0);
+        }
+    }
 #endif
     if(levelEvent==EV_MIRROR) {
         for(int i=0;i<2;i++){
