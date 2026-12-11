@@ -114,7 +114,7 @@ static void showWallPopup(int wall,int disposition,int presenter,int expected){
         [WALL_WAIT]={"Walls: no result yet","墙面：等待游戏画面"},
         [WALL_CHECK]={"Walls: CPU+GPU check","上帧墙面：CPU+GPU 核对"},
         [WALL_GPU]={"GPU-only wall spans","部分墙面：仅用 GPU"},
-        [WALL_REPLAY]={"Last walls: CPU redraw","上帧墙面：CPU 重绘"},
+        [WALL_REPLAY]={"Walls: CPU redraw used","墙面：已用 CPU 补绘"},
         [WALL_FALLBACK]={"Last walls: CPU fallback","上帧墙面：CPU 回退"},
         [WALL_UNKNOWN]={"Walls: result unknown","墙面：结果未确认"},
     };

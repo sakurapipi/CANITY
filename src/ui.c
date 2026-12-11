@@ -1099,7 +1099,7 @@ UiWallDiagnostic UiWallPreviewStatus(int route,int disposition) {
         return (UiWallDiagnostic){Tr("Walls: result unknown","墙面：结果未确认"),UI_WARN};
     }
     if(route!=PLAT_GPU_WALL_OFF && disposition==PLAT_GPU_WALL_DISP_REPLAY)
-        return (UiWallDiagnostic){Tr("Last walls: CPU redraw","上帧墙面：CPU 重绘"),UI_WARN};
+        return (UiWallDiagnostic){Tr("Walls: CPU redraw used","墙面：已用 CPU 补绘"),UI_WARN};
     if(route==PLAT_GPU_WALL_FALLBACK)
         return (UiWallDiagnostic){Tr("Last walls: CPU fallback","上帧墙面：CPU 回退"),UI_WARN};
     if(route==PLAT_GPU_WALL_PENDING)
