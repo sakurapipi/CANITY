@@ -307,3 +307,10 @@ void DrawTextMediumLiteralWin(int x,int y,const char* text,unsigned int color){
 }
 
 int TextMediumLiteralHeight(void){return FONT_H*MediumScale()*winH/(renderH>0?renderH:1);}
+
+void UiDrawLiteralAtScale(int x,int y,const char* text,unsigned color,int scale) {
+    if(!text || winW<=0 || winH<=0 || renderW<=0 || renderH<=0 || scale<1 || scale>4)return;
+    UiTrack(x,y,(TextBaseWidth(text)*scale*winW+renderW-1)/renderW,
+            (FONT_H*scale*winH+renderH-1)/renderH,text);
+    DrawUiTextRaw(x*renderW/winW,y*renderH/winH,text,color,scale);
+}

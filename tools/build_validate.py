@@ -285,7 +285,7 @@ if objects_ok and run([GCC,'tests/test_story_input_native.c',*exit_objects,*flag
 ui_a11y=cache/'test_ui_a11y_native.exe'
 ui_a11y_wrap=['-Wl,--wrap='+key for key in ('PlatFocused','PlatKeyDown','PlatShowCursor',
     'PlatSetCapture','PlatCenterCursor','PlatWindowSize','PlatAcquireTarget',
-    'DrawTextWin','DrawTextSmallLiteralWin','DrawTextMediumLiteralWin')]
+    'DrawTextWin','DrawTextSmallLiteralWin','DrawTextMediumLiteralWin','UiDrawLiteralAtScale')]
 if objects_ok and run([GCC,'tests/test_ui_a11y_native.c',*objects,*flags,*ui_a11y_wrap,*libs,'-o',ui_a11y],
                       label='compile native UI accessibility regression'):
     with tempfile.TemporaryDirectory(prefix='native-ui-a11y-',dir=cache) as parent:
@@ -294,6 +294,8 @@ if objects_ok and run([GCC,'tests/test_ui_a11y_native.c',*objects,*flags,*ui_a11
             evidence_type='production HUD, settings and help rendering with isolated native runtime')
 
 hotfix_specs=(
+    ('fieldbook', ('UiDrawLiteralAtScale','UiDossierPortrait'), 'Survival fieldbook:',
+     'native bilingual fieldbook layout, sprites, remapped input, pointer navigation and scroll reachability'),
     ('language_preference', ('__imp_GetUserDefaultUILanguage',), 'System language preference:',
      'cold process, production settings and serialization, injected Win32 display language'),
     ('bank_selector', (), 'Outside risk selector:', 'production bank input, fresh Classic and draft rollback'),

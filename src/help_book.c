@@ -13,8 +13,12 @@
 #include "loop_api.h"
 #include "state.h"
 #include "render.h"
-static int category=0,selection=0;
-static int detailOffset,detailMore;
+#include "sprites.h"
+#include "threat_tier.h"
+
+/* Keep keyboard tab IDs stable; opening the book starts on the first route. */
+static int category=1,selection=0;
+static int detailOffset,detailMax;
 static char search[64];
 typedef struct {
     const char *titleEn, *titleZh, *bodyEn, *bodyZh, *tipEn, *tipZh;
@@ -32,7 +36,7 @@ static const HelpLesson controls[] = {
 #endif
     {"Flashlight", "手电与充电", "Toggle the flashlight to avoid light beasts. Cranking restores power but makes noise.",
      "关灯可降低被追光鬼发现的风险。手摇可恢复电量，但会发出声音。",
-     "Recharge from cover or at the rhythm console.", "可在藏身点或节律校准台补充电量。"},
+     "Crank outside a hiding spot. While hidden, use rhythm calibration instead.", "在藏身点外手摇充电；藏好后可用节律校准。"},
     {"Interact", "交互与搜查", "Hold interact at a crate to search it. Locked crates open a puzzle. Use the same action at the powered breaker controls.",
      "靠近箱子后按住交互键搜查。锁箱会打开解谜面板。带保险丝到配电箱前，用同一个键通电。",
      "A stone landing near a visible lock can break it. Enemies hear the impact.", "投石落到视线可达的锁箱附近可以砸锁，冲击声会引来怪物。"},
@@ -61,7 +65,7 @@ static const HelpLesson fieldGuide[] = {
      "Today's challenge only advances on today's Daily Run map.", "今日挑战只在当天的每日挑战地图推进。"},
 };
 
-static const char *tabEn[]={"CONTROLS","FIELD MANUAL","META SKILLS","BESTIARY","RUN TOOLS"};
+static const char *tabEn[]={"CONTROLS","ROUTES","SKILLS","THREATS","TOOLS"};
 static const char *tabZh[]={"基础操作","探索手册","局外技能","怪物应对","局内工具"};
 
 static int Count(void) {
@@ -91,26 +95,37 @@ static const char *EntryTitle(int row) {
     return Tr(lesson->titleEn,lesson->titleZh);
 }
 
-typedef struct {int left,right,tabsY,tabH,top,bottom,split,rowY,rowH,rows,first;} HelpLayout;
-static HelpLayout Layout(void) {
-    HelpLayout l;
-    l.left=UIS(21); l.right=winW-l.left;
-    l.tabsY=UIS(70); l.tabH=UIS(40);
-    l.top=l.tabsY+l.tabH+UIS(10); l.bottom=winH-UIS(47);
-    l.split=l.left+(l.right-l.left)*35/100;
-    l.rowY=l.top+UIS(40); l.rowH=UIS(34);
-    l.rows=(l.bottom-l.rowY-UIS(8))/l.rowH;
-    if (l.rows<1) l.rows=1;
-    l.first=selection-l.rows/2;
-    if(l.first>Count()-l.rows) l.first=Count()-l.rows;
-    if(l.first<0) l.first=0;
+/* Logical coordinates are client pixels. Typography is measured in the
+   framebuffer, then mapped back to the same client space as pointer input. */
+typedef struct { int left,right,top,bottom,nav,tabs,tabH,rowY,rowH,rows,first,scale,note; RECT back,up,down; } HelpLayout;
+static int Min(int a,int b){return a<b?a:b;}
+static int Max(int a,int b){return a>b?a:b;}
+static int S(int n){return Max(1,Min(n*winH/720,n*winW/1120));}
+static int FontH(int scale){return (FONT_H*scale*winH+renderH-1)/renderH;}
+static int Width(const char *s,int scale){return ((TextSmallLiteralWidth(s)-2)*scale*winW+renderW-1)/renderW;}
+static int Inside(RECT r,int x,int y){return x>=r.left && x<r.right && y>=r.top && y<r.bottom;}
+static HelpLayout Layout(void){
+    HelpLayout l={0};
+    l.scale=Min(4,Max(renderW>=600?2:1,(renderH+300)/360));
+    l.note=Max(1,l.scale-1);
+    l.left=S(22);l.right=winW-l.left;
+    l.tabs=S(68);l.tabH=S(42);l.top=l.tabs+l.tabH+S(10);l.bottom=winH-S(57);
+    l.nav=l.left+(l.right-l.left)*(winW<800?27:30)/100;
+    l.rowY=l.top+Max(S(43),FontH(l.note)+S(16));
+    l.rowH=Max(S(49),FontH(l.note)+S(15));
+    l.rows=Max(1,(l.bottom-l.rowY-S(4))/l.rowH);
+    l.first=Max(0,Min(Count()-l.rows,selection-l.rows/2));
+    l.back=(RECT){l.right-Max(S(122),Width(Tr("ESC BACK","ESC 返回"),l.note)+S(12)),S(12),l.right,l.tabs-S(8)};
+    l.down=(RECT){l.right-S(118),l.bottom+S(5),l.right,winH-S(7)};
+    l.up=(RECT){l.down.left-S(126),l.down.top,l.down.left-S(8),l.down.bottom};
     return l;
 }
+static void ResetDetail(void){detailOffset=detailMax=0;}
 int HelpBookSearching(void) { return category==2; }
 
 void HelpBookClearSearch(void) {
     search[0]=0;
-    selection=0;
+    selection=0;ResetDetail();
     uiDirty=1;
 }
 
@@ -120,20 +135,17 @@ static void SyncSkillSearch(void) {
     for(int i=0;i<SKILL_PLAYER_COUNT;i++)if(PlayerId(i)==found){selection=i;return;}
 }
 
+static void Scroll(int delta){
+    detailOffset=Max(0,Min(detailMax,detailOffset+delta));uiDirty=1;
+}
 void HelpBookWheel(int direction,int x){
-    if(x>=Layout().split && category==1){
-        if(direction>0 && detailMore)detailOffset++;
-        else if(direction<0 && detailOffset>0)detailOffset--;
-        uiDirty=1;
-    }else HelpBookKey(direction>0?VK_DOWN:VK_UP);
+    if(x>=Layout().nav)Scroll(direction);
+    else HelpBookKey(direction>0?VK_DOWN:VK_UP);
 }
 
 void HelpBookKey(int key) {
-    if(category==1 && (key==VK_PRIOR || key==VK_NEXT)){
-        HelpBookWheel(key==VK_NEXT?1:-1,Layout().split);
-        return;
-    }
-    detailOffset=0;
+    if(key==VK_PRIOR || key==VK_NEXT){Scroll(key==VK_NEXT?1:-1);return;}
+    ResetDetail();
     if(key>='1' && key<='5'){category=key-'1';selection=0;search[0]=0;}
     else if(key==VK_ESCAPE){currentState=prevState==STATE_PAUSED?STATE_PAUSED:STATE_MAIN_MENU;uiDirty=1;return;}
     if(key==VK_TAB || key==VK_RIGHT || key==VK_LEFT) {
@@ -152,136 +164,234 @@ void HelpBookText(unsigned codepoint) {
     else {text[n++]=(char)(0xF0|(codepoint>>18));text[n++]=(char)(0x80|((codepoint>>12)&63));text[n++]=(char)(0x80|((codepoint>>6)&63));text[n++]=(char)(0x80|(codepoint&63));}
     size_t used=strlen(search);if(used+n>=sizeof(search))return;
     memcpy(search+used,text,(size_t)n);search[used+n]=0;
-    SyncSkillSearch();
+    SyncSkillSearch();ResetDetail();
     uiDirty=1;
 }
-static int HelpHeading(const char *text,int x,int y,unsigned color) {
-    DrawTextSmallLiteralWin(x,y,text,color);
-    return y+UIS(25);
+/* Each plate uses the same cached, transparent game sprite as the archive.
+   The numbers denote reading order, not item slots or location on a map. */
+typedef struct { int id; const char *en,*zh; } Plate;
+static const Plate lessons[2][5][3]={
+ {
+  {{SPR_PROP_TRASH,"Find cover","找藏身点"},{SPR_PROP_CRATE,"Loot stop","补给点"},{-1,0,0}},
+  {{SPR_MON_LIGHT,"Light beast","追光鬼"},{SPR_PROP_CONSOLE_PANEL,"Calibration","节律校准"},{-1,0,0}},
+  {{SPR_PROP_CRATE,"Crate","箱子"},{SPR_PROP_CRATE_LOCKED,"Locked","锁箱"},{SPR_PROP_BREAKER,"Breaker","配电箱"}},
+  {{SPR_ITEM_SLING,"Stone","投石"},{SPR_ITEM_DECOY,"Decoy","傀儡"},{SPR_PROP_TRASH,"Cover","藏身点"}},
+  {{SPR_PROP_TRASH,"Hide","藏身"},{SPR_PROP_CONSOLE_PANEL,"Calibrate","校准"},{-1,0,0}}
+ },{
+  {{SPR_PROP_TRASH,"Cover","藏身点"},{SPR_PROP_CRATE,"Search","搜箱"},{SPR_PROP_BREAKER,"Power","通电"}},
+  {{-1,0,0},{-1,0,0},{-1,0,0}},
+  {{SPR_MON_LIGHT,"Lights off","关灯"},{SPR_ITEM_DECOY,"Distract","引开"},{SPR_PROP_TRASH,"Hide","藏身"}},
+  {{SPR_PROP_CRATE,"Search","搜箱"},{SPR_PROP_BREAKER_ON,"Power","通电"},{SPR_PROP_EXIT_OPEN,"Exit","出口"}},
+  {{SPR_PROP_EXIT_OPEN,"Exit","出口"},{SPR_PROP_SAFE,"Bank","银行"},{-1,0,0}}
+ }};
+static void Label(RECT r,const char *s,int scale,unsigned col,int align){
+    const int w=r.right-r.left,h=r.bottom-r.top;
+    if(w<=0 || h<=0 || !s)return;
+    while(scale>1 && (Width(s,scale)>w || FontH(scale)>h))scale--;
+    if(FontH(scale)>h)return;
+    char trimmed[256];
+    if(Width(s,scale)>w){
+        snprintf(trimmed,sizeof trimmed,"%s",s);
+        size_t n=strlen(trimmed);
+        while(n){
+            n--;while(n && ((unsigned char)trimmed[n]&0xc0)==0x80)n--;
+            trimmed[n]=0;
+            if(Width(trimmed,scale)+Width("..",scale)<=w && n+3<=sizeof trimmed){
+                strcat(trimmed,"..");break;
+            }
+        }
+        s=trimmed;
+    }
+    int x=align<0?r.left:align>0?r.right-Width(s,scale):r.left+(w-Width(s,scale))/2;
+    UiDrawLiteralAtScale(x,r.top+(h-FontH(scale))/2,s,col,scale);
+}
+static int DrawPlates(HelpLayout l,int x,int y,int right,int h){
+    Plate p[4];int count=0,tiers=category==1 && selection==1;
+    if(tiers){
+        static const char * const en[]={"I / Blue","II / Violet","III / Amber","IV / Red"};
+        static const char * const zh[]={"I / 冷蓝","II / 蓝紫","III / 琥珀","IV / 血红"};
+        for(int i=0;i<4;i++)p[count++]=(Plate){-1,en[i],zh[i]};
+    }else if(category<2){
+        for(int i=0;i<3 && lessons[category][selection][i].id>=0;i++)
+            p[count++]=lessons[category][selection][i];
+    }else if(category==3){
+        const BestiaryEntry *b=bestiary+selection;
+        p[count++]=(Plate){b->spriteId,b->tagEn,b->tagZh};
+    }else if(category==4 && selection<TOOL_COUNT){
+        p[count++]=(Plate){SPR_TOOL_BASE+selection,ToolDefinition(selection)->en,ToolDefinition(selection)->zh};
+    }
+    if(!count)return y;
+    for(int i=0;i<count;i++){
+        int left=x+(right-x)*i/count,end=x+(right-x)*(i+1)/count-(i+1<count?S(7):0);
+        RECT rc={left,y,end,y+h};
+        BlendRectWin(left,y,end,rc.bottom,UI_BG_ROW,1);
+        FrameRectWin(left,y,end,rc.bottom,UI_EDGE,.85f,1);
+        int cap=Max(S(27),FontH(l.note)+S(4));
+        RECT art={left+S(5),y+S(5),end-S(5),rc.bottom-cap-S(3)};
+        if(tiers){
+            int mw=Min((art.right-art.left)*2/3,S(85));
+            for(int j=0;j<=i;j++){
+                int a=(art.left+art.right-mw)/2+mw*j/4;
+                BlendRectWin(a,art.bottom-(art.bottom-art.top)*(j+1)/4,a+Max(1,mw/4-S(2)),art.bottom,ThreatTierColor(i),1);
+            }
+        }else UiDossierPortrait(p[i].id,art,1);
+        RECT caption={left+S(2),rc.bottom-cap,end-S(2),rc.bottom};
+        Label(caption,Tr(p[i].en,p[i].zh),l.note,UI_INK,0);
+        if(count>1 && !tiers){
+            char n[4];snprintf(n,sizeof n,"%02u",(unsigned)i+1);
+            RECT badge={left+S(4),y+S(3),left+S(42),y+S(29)};
+            Label(badge,n,l.note,UI_ACCENT,-1);
+        }
+    }
+    return y+h+S(10);
 }
 
-static void DrawHelpDetail(HelpLayout l) {
-    int rx=l.split+UIS(22), w=l.right-rx-UIS(20), y=l.top+UIS(20);
-    int bottom=l.bottom-UIS(14);
-    char label[128];
-    if(category==2 && search[0]){
-        snprintf(label,sizeof(label),Tr("SEARCH: %s","搜索：%s"),search);
-        UiTrimSmallText(label,w*renderW/(winW>0?winW:1));
-        y=HelpHeading(label,rx,y,UI_INFO);
-        if(SkillFindByName(search)<0){
-            HelpHeading(Tr("NO MATCHING SKILL","未找到匹配技能"),rx,y,UI_WARN);
-            return;
+/* Full-text line flow. Measure and paint are the same traversal; resizes and
+   translations can change the number of lines without losing the last one. */
+typedef struct {int x,y,w,scale,note,step,limit,offset,index,draw;} Flow;
+static void FlowLine(Flow *f,const char *s,unsigned col,int scale){
+    int row=f->index++-f->offset;
+    if(f->draw && row>=0 && row<f->limit)
+        UiDrawLiteralAtScale(f->x,f->y+row*f->step+(FontH(f->scale)-FontH(scale))/2,s,col,scale);
+}
+static void Wrap(Flow *f,const char *s,unsigned col,int scale){
+    while(s && *s){
+        while(*s==' ')s++;
+        if(!*s)break;
+        if(*s=='\n'){s++;FlowLine(f,"",col,scale);continue;}
+        char line[256];int n=0,space=-1;
+        const char *p=s;
+        while(*p && *p!='\n'){
+            const char *next=p;CjkDecodeOne(&next);
+            int bytes=(int)(next-p);
+            if(n+bytes>=(int)sizeof line)break;
+            memcpy(line+n,p,(size_t)bytes);line[n+bytes]=0;
+            if(Width(line,scale)>f->w && n>0)break;
+            if(*p==' ')space=n;
+            n+=bytes;p=next;
         }
+        /* Break an ASCII word as a unit. CJK has no word spaces; never
+           orphan a numbered step merely because its prefix contains a space. */
+        if(*p && *p!='\n' && *p!=' ' && (unsigned char)*p<128 &&
+           space>0 && (unsigned char)line[space+1]<128)n=space;
+        if(n<=0)break;
+        line[n]=0;FlowLine(f,line,col,scale);s+=n;
+        while(*s==' ')s++;
+        if(*s=='\n')s++;
     }
-    snprintf(label,sizeof(label),"%s",EntryTitle(selection));
-    UiTrimSmallText(label,w);
-    DrawTextSmallLiteralWin(rx,y,label,UI_INK_TITLE);
-    y+=UIS(30);
-    BlendRectWin(rx,y,rx+w,y+UIS(2),UI_EDGE,1);
-    y+=UIS(13);
-    if (category==2) {
-        int id=PlayerId(selection);
-        y=HelpHeading(Tr("EFFECT","技能效果"),rx,y,UI_ACCENT);
-        UiDossierText(SkillDisplayDescription(id),rx,y,w,bottom,UI_INK);
-        return;
+}
+static void Section(Flow *f,const char *en,const char *zh,const char *body){
+    Wrap(f,Tr(en,zh),UI_ACCENT,f->note);
+    Wrap(f,body,UI_INK,f->scale);
+}
+static const char *Key(int action){return VkName(g_bindings[action]);}
+static void Article(Flow *f){
+    char line[512];
+    if(category==2){Section(f,"EFFECT","技能效果",SkillDisplayDescription(PlayerId(selection)));return;}
+    if(category==3){
+        const BestiaryEntry *b=bestiary+selection;
+        Section(f,"HOW IT HUNTS","行动特征",Tr(b->behaviorEn,b->behaviorZh));
+        Section(f,"HOW TO COUNTER","应对方法",Tr(b->counterEn,b->counterZh));return;
     }
-    if (category==3) {
-        const BestiaryEntry *b=&bestiary[selection];
-        y=HelpHeading(Tr("HOW IT HUNTS","行动规律"),rx,y,UI_WARN);
-        y=UiDossierText(Tr(b->behaviorEn,b->behaviorZh),rx,y,w,bottom,UI_INK)+UIS(12);
-        if (y+UIS(25)<bottom) {
-            y=HelpHeading(Tr("HOW TO COUNTER","反制方法"),rx,y,UI_ACCENT);
-            UiDossierText(Tr(b->counterEn,b->counterZh),rx,y,w,bottom,UI_INK);
-        }
-        return;
-    }
-    if (category==4) {
+    if(category==4){
         int row=selection;
-        const char* desc;
-        if (row<TOOL_COUNT) desc=ToolDetail(row);
-        else {
-            row-=TOOL_COUNT;
-            desc=row<BENCH_COUNT?Tr(benchNodes[row].desc,benchNodes[row].descZh):
-                Tr(inRunDefs[row-BENCH_COUNT].desc,inRunDefs[row-BENCH_COUNT].descZh);
+        const char *body;
+        if(row<TOOL_COUNT)body=ToolDetail(row);
+        else if((row-=TOOL_COUNT)<BENCH_COUNT)body=Tr(benchNodes[row].desc,benchNodes[row].descZh);
+        else {row-=BENCH_COUNT;body=Tr(inRunDefs[row].desc,inRunDefs[row].descZh);}
+        Section(f,"EFFECT","效果",body);return;
+    }
+    const HelpLesson *a=category?fieldGuide+selection:controls+selection;
+    if(category==1 && selection==0){
+        snprintf(line,sizeof line,Tr("1. Find cover. Tap %s to enter or leave.\n2. Hold %s at a crate to search for fuses.\n3. Bring the fuses to the breaker, then reach the lit exit.",
+                                    "1. 先找藏身点。轻按 %s 进出。\n2. 在箱子前按住 %s，搜集保险丝。\n3. 带保险丝到配电箱通电，再走到亮起的出口。"),Key(ACT_INTERACT),Key(ACT_INTERACT));
+        Section(f,"YOUR FIRST FLOOR","第一层路线",line);
+        Section(f,"BEFORE YOU MOVE","行动之前",Tr(a->bodyEn,a->bodyZh));
+    }else{
+        Section(f,"WHAT TO DO","行动要点",Tr(a->bodyEn,a->bodyZh));
+        if(category==0){
+            const char *fmtEn,*fmtZh;int a1,a2;
+            switch(selection){
+            case 0:a1=ACT_MOVE_FWD;a2=ACT_SPRINT;fmtEn="Move: %s   Sprint: %s";fmtZh="前进：%s   冲刺：%s";break;
+            case 1:a1=ACT_FLASHLIGHT;a2=ACT_CRANK;fmtEn="Light: %s   Hold to crank: %s";fmtZh="手电：%s   按住充电：%s";break;
+            case 2:a1=a2=ACT_INTERACT;fmtEn="Hold %s to search. Tap %s at cover to hide.";fmtZh="按住 %s 搜查。在藏身点轻按 %s 藏好。";break;
+            case 3:a1=ACT_THROW;a2=ACT_INTERACT;fmtEn="Hold/release: %s   Hide: %s";fmtZh="按住再松开：%s   藏身：%s";break;
+            default:a1=ACT_MAP;a2=ACT_MAP;fmtEn="Open map: %s   Close map: %s";fmtZh="打开地图：%s   关闭地图：%s";break;
+            }
+            snprintf(line,sizeof line,Tr(fmtEn,fmtZh),Key(a1),Key(a2));
+            Section(f,"YOUR KEYS","当前按键",line);
         }
-        y=HelpHeading(Tr("EFFECT","效果"),rx,y,UI_ACCENT);
-        UiDossierText(desc,rx,y,w,bottom,UI_INK);
-        return;
     }
-    const HelpLesson *lesson=category?&fieldGuide[selection]:&controls[selection];
-    if(category==1){
-        char full[1024];
-        snprintf(full,sizeof full,"%s\n\n%s\n%s",Tr(lesson->bodyEn,lesson->bodyZh),
-            Tr("IN PRACTICE","实战提示"),Tr(lesson->tipEn,lesson->tipZh));
-        UiDossierScrolled(full,rx,y,w,bottom-UIS(22),UI_INK,detailOffset,&detailMore);
-        if(detailOffset || detailMore)DrawTextSmallLiteralWin(rx,bottom-UIS(15),
-            Tr("WHEEL / PGUP / PGDN TO READ MORE","滚轮 / 翻页键阅读更多"),UI_INFO);
-        return;
-    }
-    y=UiDossierText(Tr(lesson->bodyEn,lesson->bodyZh),rx,y,w,bottom,UI_INK)+UIS(12);
-    if (category==0 && y+UIS(56)<bottom) {
-        static const int actions[5][2]={{ACT_MOVE_FWD,ACT_SPRINT},{ACT_FLASHLIGHT,ACT_CRANK},
-            {ACT_INTERACT,-1},{ACT_THROW,ACT_INTERACT},{ACT_MAP,-1}};
-        int a=actions[selection][0], b=actions[selection][1];
-        char keys[96];
-        if(b>=0)snprintf(keys,sizeof(keys),"%s  /  %s",VkName(g_bindings[a]),VkName(g_bindings[b]));
-        else snprintf(keys,sizeof(keys),"%s",VkName(g_bindings[a]));
-        y=HelpHeading(Tr("CURRENT BINDINGS","当前按键"),rx,y,UI_INK_DIM);
-        y=HelpHeading(keys,rx,y,UI_ACCENT)+UIS(7);
-    }
-    if (y+UIS(25)<bottom) {
-        y=HelpHeading(Tr("IN PRACTICE","实战提示"),rx,y,UI_ACCENT);
-        UiDossierText(Tr(lesson->tipEn,lesson->tipZh),rx,y,w,bottom,UI_INFO);
-    }
+    Section(f,"FIELD TIP","实战提示",Tr(a->tipEn,a->tipZh));
 }
 
-void HelpBookDraw(void) {
+static void DrawDetail(HelpLayout l){
+    int x=l.nav+S(20),right=l.right-S(16),w=right-x;
+    int y=l.top+S(9),end=l.bottom-S(9),step=FontH(l.scale)+S(5);
+    if(category==2 && search[0]){
+        char q[96];snprintf(q,sizeof q,Tr("SEARCH: %s","搜索：%s"),search);
+        Label((RECT){x,y,right,y+FontH(l.note)+S(4)},q,l.note,UI_INFO,-1);y+=FontH(l.note)+S(7);
+        if(SkillFindByName(search)<0){Label((RECT){x,y,right,y+FontH(l.scale)+S(4)},Tr("NO MATCHING SKILL","未找到匹配技能"),l.scale,UI_WARN,-1);ResetDetail();return;}
+    }
+    const char *title=EntryTitle(selection);
+    int titleH=FontH(l.scale)+S(9);
+    Label((RECT){x,y,right,y+titleH},title,l.scale,UI_INK_TITLE,-1);
+    y+=titleH+S(5);
+    BlendRectWin(x,y,right,y+Max(1,S(2)),UI_EDGE,1);
+    y+=S(7);
+    int plateH=Min(S(165),end-y-step*2-S(10));
+    if(plateH>=FontH(l.note)+S(22))y=DrawPlates(l,x,y,right,plateH);
+    Flow f={x,y,w,l.scale,l.note,step,Max(1,(end-y+S(5))/step),0,0,0};
+    Article(&f);
+    detailMax=Max(0,f.index-f.limit);detailOffset=Min(detailOffset,detailMax);
+    f.draw=1;f.index=0;f.offset=detailOffset;
+    Article(&f);
+}
+void HelpBookDraw(void){
+    if(!pixels || renderW<=0 || renderH<=0 || winW<=0 || winH<=0)return;
     HelpLayout l=Layout();
     BlendRectWin(0,0,winW,winH,UI_BG_PANEL,1);
-    DrawTextMediumLiteralWin(l.left,UIS(20),Tr("FIELD REFERENCE","生存指南"),UI_INK_TITLE);
-    int backLeft=l.right-UIS(108);
-    UiRow(backLeft,UIS(18),l.right,UIS(57),UI_ROW_NORMAL,1);
-    DrawTextSmallLiteralWin(backLeft+UIS(8),UIS(30),Tr("ESC BACK","ESC 返回"),UI_ACCENT);
-    for (int tab=0;tab<5;tab++) {
-        int left=l.left+(l.right-l.left)*tab/5;
-        int right=l.left+(l.right-l.left)*(tab+1)/5;
-        UiRow(left,l.tabsY,right-UIS(4),l.tabsY+l.tabH,tab==category?UI_ROW_SEL:UI_ROW_NORMAL,1);
-        char name[80];
-        snprintf(name,sizeof(name),"%s",Tr(tabEn[tab],tabZh[tab]));
-        UiTrimSmallText(name,right-left-UIS(14));
-        DrawTextSmallLiteralWin(left+UIS(7),l.tabsY+UIS(12),name,tab==category?UI_ACCENT:UI_INK);
+    BlendRectWin(l.left,S(15),l.left+S(5),l.tabs-S(10),UI_ACCENT,1);
+    Label((RECT){l.left+S(16),S(6),l.back.left-S(7),l.tabs-S(4)},Tr("SURVIVAL GUIDE","生存指南"),l.scale,UI_INK_TITLE,-1);
+    UiRow(l.back.left,l.back.top,l.back.right,l.back.bottom,UI_ROW_NORMAL,1);
+    Label(l.back,Tr("ESC BACK","ESC 返回"),l.note,UI_ACCENT,0);
+    for(int i=0;i<5;i++){
+        int a=l.left+(l.right-l.left)*i/5,b=l.left+(l.right-l.left)*(i+1)/5-S(3);
+        UiRow(a,l.tabs,b,l.tabs+l.tabH,i==category?UI_ROW_SEL:UI_ROW_NORMAL,1);
+        char name[64];snprintf(name,sizeof name,"%d  %s",i+1,Tr(tabEn[i],tabZh[i]));
+        Label((RECT){a+S(4),l.tabs,b-S(4),l.tabs+l.tabH},name,l.note,i==category?UI_INK_TITLE:UI_INK,0);
+        if(i==category)BlendRectWin(a,l.tabs+l.tabH-S(3),b,l.tabs+l.tabH,UI_ACCENT,1);
     }
-    UiPanel9(l.left,l.top,l.split-UIS(8),l.bottom,0);
-    UiPanel9(l.split,l.top,l.right,l.bottom,0);
-    char index[96];
-    snprintf(index,sizeof(index),Tr("INDEX  %d/%d","索引  %d/%d"),selection+1,Count());
-    DrawTextSmallLiteralWin(l.left+UIS(12),l.top+UIS(13),index,UI_INFO);
-    for (int i=0;i<l.rows && l.first+i<Count();i++) {
-        int row=l.first+i, y=l.rowY+i*l.rowH;
-        UiRow(l.left+UIS(6),y,l.split-UIS(14),y+l.rowH-UIS(3),row==selection?UI_ROW_SEL:UI_ROW_NORMAL,1);
-        char label[128];
-        snprintf(label,sizeof(label),"%s",EntryTitle(row));
-        UiTrimSmallText(label,l.split-l.left-UIS(32));
-        DrawTextSmallLiteralWin(l.left+UIS(12),y+UIS(9),label,row==selection?UI_ACCENT:UI_INK);
+    UiPanel9(l.left,l.top,l.nav-S(7),l.bottom,0);
+    UiPanel9(l.nav,l.top,l.right,l.bottom,0);
+    char index[80];snprintf(index,sizeof index,Tr("INDEX  %02d/%02d","目录  %02d/%02d"),selection+1,Count());
+    Label((RECT){l.left+S(12),l.top,l.nav-S(12),l.rowY},index,l.note,UI_INFO,-1);
+    for(int i=0;i<l.rows && l.first+i<Count();i++){
+        int row=l.first+i,y=l.rowY+i*l.rowH,a=l.left+S(6),b=l.nav-S(12);
+        UiRow(a,y,b,y+l.rowH-S(3),row==selection?UI_ROW_SEL:UI_ROW_NORMAL,1);
+        if(row==selection)BlendRectWin(a,y,a+S(4),y+l.rowH-S(3),UI_ACCENT,1);
+        Label((RECT){a+S(10),y,b-S(3),y+l.rowH-S(3)},EntryTitle(row),l.scale, row==selection?UI_INK_TITLE:UI_INK,-1);
     }
-    DrawHelpDetail(l);
-    char foot[160];
-    snprintf(foot,sizeof(foot),"%s",category==2?
-        Tr("TYPE A SKILL NAME TO SEARCH / UP AND DOWN TO BROWSE","输入技能名搜索 / 上下键浏览"):
-        Tr("LEFT / RIGHT: CATEGORY   UP / DOWN OR WHEEL: BROWSE","左右键切换分类 / 上下键或滚轮浏览"));
-    UiTrimSmallText(foot,l.right-l.left);
-    DrawTextSmallLiteralWin(l.left,l.bottom+UIS(13),foot,UI_INK_DIM);
+    DrawDetail(l);
+    const char *foot=category==2?Tr("Type a skill name to search","输入技能名搜索"):Tr("Left/right: tab   Up/down: entry","左右键选分类，上下键选条目");
+    int buttons=detailMax>0;
+    Label((RECT){l.left,l.up.top,buttons?l.up.left-S(6):l.right,l.up.bottom},foot,l.note,UI_INK_DIM,-1);
+    if(buttons){
+        UiRow(l.up.left,l.up.top,l.up.right,l.up.bottom,detailOffset>0?UI_ROW_NORMAL:UI_ROW_DISABLED,1);
+        UiRow(l.down.left,l.down.top,l.down.right,l.down.bottom,detailOffset<detailMax?UI_ROW_NORMAL:UI_ROW_DISABLED,1);
+        Label(l.up,Tr("PgUp  ^","上翻  ^"),l.note,detailOffset>0?UI_INK:UI_INK_DIM,0);
+        Label(l.down,Tr("PgDn  v","下翻  v"),l.note,detailOffset<detailMax?UI_INK:UI_INK_DIM,0);
+    }
 }
-
-void HelpBookClick(int x,int y) {
+void HelpBookClick(int x,int y){
     HelpLayout l=Layout();
-    if (x>=l.right-UIS(108) && x<l.right && y>=UIS(18) && y<UIS(57)) {
-        HelpBookKey(VK_ESCAPE);
-    } else if(x>=l.left && x<l.right && y>=l.tabsY && y<l.tabsY+l.tabH) {
-        int tab=(x-l.left)*5/(l.right-l.left);
-        HelpBookKey('1'+tab);
-    } else if(x>=l.left && x<l.split && y>=l.rowY && y<l.bottom) {
+    if(Inside(l.back,x,y))HelpBookKey(VK_ESCAPE);
+    else if(detailMax && Inside(l.up,x,y))Scroll(-1);
+    else if(detailMax && Inside(l.down,x,y))Scroll(1);
+    else if(x>=l.left && x<l.right && y>=l.tabs && y<l.tabs+l.tabH){
+        int tab=(x-l.left)*5/(l.right-l.left);HelpBookKey('1'+tab);
+    }else if(x>=l.left && x<l.nav-S(7) && y>=l.rowY && y<l.bottom){
         int index=(y-l.rowY)/l.rowH;
-        if (index<l.rows && l.first+index<Count()) {selection=l.first+index;detailOffset=0;uiDirty=1;}
+        if(index<l.rows && l.first+index<Count()){selection=l.first+index;ResetDetail();uiDirty=1;}
     }
 }

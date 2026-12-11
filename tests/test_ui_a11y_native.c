@@ -61,9 +61,15 @@ void __wrap_DrawTextSmallLiteralWin(int x,int y,const char *text,unsigned color)
     if(subtitleProbe && !strcmp(text,Tr("QUICK PRESSES SHORTEN THE WEB","快速连按可缩短束缚")))
         subtitleInkBox=(RECT){x,y,x+TextSmallLiteralWidth(text),y+FONT_H};
     if(!strcmp(text,"QUICK PRESSES SHORTEN THE WEB"))++context;
+
+    __real_DrawTextSmallLiteralWin(x,y,text,color);
+}
+
+void __real_UiDrawLiteralAtScale(int,int,const char*,unsigned,int);
+void __wrap_UiDrawLiteralAtScale(int x,int y,const char *text,unsigned color,int scale){
     if(!strcmp(text,"SEARCH: SILENTQQQ") || !strcmp(text,"SEARCH: SILENT"))++queries;
     if(!strcmp(text,"NO MATCHING SKILL"))++noMatch;
-    __real_DrawTextSmallLiteralWin(x,y,text,color);
+    __real_UiDrawLiteralAtScale(x,y,text,color,scale);
 }
 
 void __real_DrawTextMediumLiteralWin(int x,int y,const char *text,unsigned color);

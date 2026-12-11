@@ -104,4 +104,7 @@ void DrawHUD(void);
 /* 2026-11-16：准星由 ui.c 定义，HUD（ui_hud.c）调用。 */
 void DrawCrosshair(void);
 
+/* Responsive dossier type; scale is in framebuffer pixels per glyph pixel. */
+void UiDrawLiteralAtScale(int x,int y,const char *text,unsigned color,int scale);
+
 #endif /* CANITY_UI_H */
