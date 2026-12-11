@@ -12,12 +12,13 @@
 #include "state.h"
 #include "shop.h"
 #include "calibration.h"
+#include "tactical_tools.h"
 #include "ui.h"
 #include "ui_menu.h"
 #include <stdio.h>
 #include <string.h>
 
-static int assertions, failures, cues, context, queries, noMatch, skillDescription, skillPrice, eventY;
+static int assertions, failures, cues, context, queries, noMatch, skillDescription, skillPrice, eventX, eventY;
 static int testWidth=1280, testHeight=720;
 typedef struct { int x,y,w,h,seen; } HudGeometry;
 static HudGeometry hudLine[3];
@@ -59,7 +60,7 @@ void __wrap_DrawTextSmallLiteralWin(int x,int y,const char *text,unsigned color)
 void __real_DrawTextMediumLiteralWin(int x,int y,const char *text,unsigned color);
 void __wrap_DrawTextMediumLiteralWin(int x,int y,const char *text,unsigned color){
     if(strstr(text,"6/8/10 cells"))++skillDescription;
-    if(!strcmp(text,"BLOOD MOON"))eventY=y;
+    if(!strcmp(text,"BLOOD MOON") || !strcmp(text,"BLOOD")){eventX=x;eventY=y;}
     __real_DrawTextMediumLiteralWin(x,y,text,color);
 }
 
@@ -104,6 +105,27 @@ static void display_contract(void){
     VERIFY(widths[0]>widths[1] && widths[1]>widths[2] && widths[2]>widths[3]);
 }
 
+static void rebind_contract(void){
+    currentState=STATE_SETTINGS;
+    g_bindings[ACT_MAP]='M';tactical.key[0]='U';
+    rebindingAct=ACT_MAP;rebindConflict=-1;
+    CanityKeyDown('U',0);
+    VERIFY(rebindingAct==ACT_MAP && rebindConflict>=ACT_COUNT &&
+           g_bindings[ACT_MAP]=='M' && tactical.key[0]=='U');
+    CanityKeyDown('U',1);
+    VERIFY(rebindingAct==ACT_MAP && tactical.key[0]=='U');
+    CanityKeyUp('U');CanityKeyDown(VK_ESCAPE,0);CanityKeyUp(VK_ESCAPE);
+    VERIFY(rebindingAct<0 && g_bindings[ACT_MAP]=='M' && tactical.key[0]=='U');
+
+    rebindingAct=ACT_MAP;rebindConflict=-1;
+    CanityKeyDown('U',0);CanityKeyUp('U');CanityKeyDown('U',0);CanityKeyUp('U');
+    VERIFY(rebindingAct<0 && g_bindings[ACT_MAP]=='U' && tactical.key[0]==0);
+    tactical.key[1]='I';
+    rebindingAct=ACT_MAP;rebindConflict=-1;
+    CanityKeyDown('P',0);CanityKeyUp('P');
+    VERIFY(rebindingAct<0 && g_bindings[ACT_MAP]=='P' && tactical.key[1]=='I');
+}
+
 static void rhythm_contract(void){
     currentState=STATE_SAFEHOUSE;
     shopPage=SHP_REST;shopRow=4;
@@ -128,8 +150,8 @@ static void details_contract(void){
     currentState=STATE_PAUSED;levelEvent=EV_BLOOD_MOON;
     renderScaleIndex=3;testWidth=800;testHeight=600;InitPixels();SyncWindowSize();
     MenuGeo pause=GetMenuGeo();
-    eventY=-1;RenderFrame();
-    VERIFY(eventY<0 || eventY>=pause.panel.bottom);
+    eventX=eventY=-1;RenderFrame();
+    VERIFY(eventY<0 || eventX>=pause.panel.right || eventY>=pause.panel.bottom);
 }
 
 static void campaign_header_contract(void){
@@ -173,6 +195,7 @@ int main(void){
            perception.distortion==0 && perception.contamination==0 &&
            perception.flicker==1);
     rhythm_contract();
+    rebind_contract();
     details_contract();
     display_contract();
     campaign_header_contract();

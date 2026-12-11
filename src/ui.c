@@ -982,10 +982,14 @@ static void DrawRebindOverlay(void) {
     FrameRectWin(left, top, right, bottom, UI_EDGE, 0.95f, UIS(2));
     DrawTitleWin(Transl("REBIND"), top + pad, 0x00E65A5Au);
     DrawTextCenterWin(winW / 2, top + pad + titlePx + UIS(24), action, UI_ACCENT);
-    if (rebindConflict >= 0 && rebindConflict < ACT_COUNT) {
+    if (rebindConflict >= 0 && rebindConflict < ACT_COUNT+4) {
         /* 冲突确认：告诉玩家会顶掉哪个动作的绑定，再按一次才生效 */
         char cbuf[96];
-        sprintf(cbuf, "%s USES THIS KEY", actionNames[rebindConflict]);
+        if(rebindConflict<ACT_COUNT)
+            snprintf(cbuf,sizeof cbuf,"%s USES THIS KEY",actionNames[rebindConflict]);
+        else
+            snprintf(cbuf,sizeof cbuf,Tr("ITEM SHORTCUT %d USES THIS KEY","道具快捷键 %d 正在使用此键"),
+                     rebindConflict-ACT_COUNT+1);
         DrawTextCenterWin(winW / 2, bottom - pad - TextHeightWin() * 2, cbuf, UI_ACCENT);
         DrawTextCenterWin(winW / 2, bottom - pad - TextHeightWin(), Tr("PRESS AGAIN TO REPLACE", "再按一次替换"), 0x008C8C8Cu);
     } else {
@@ -1021,6 +1025,11 @@ int RebindConsumeKey(int vk) {
              (a==ACT_MENU_CANCEL && rebindingAct==ACT_PAUSE));
         if (!sharedEscape && a != rebindingAct && g_bindings[a] == vk) { conflict = a; break; }
     }
+    if(conflict<0)
+        for(int slot=0;slot<4;slot++)if(tactical.key[slot]==vk){
+            conflict=ACT_COUNT+slot;
+            break;
+        }
     if (conflict >= 0 && rebindConflict != conflict) {
         /* 第一次按：只确认，不抢键。同一个键再按一次才执行替换。 */
         rebindConflict = conflict;
@@ -1028,7 +1037,7 @@ int RebindConsumeKey(int vk) {
         return 1;
     }
     /* 无冲突，或者玩家已经确认替换：清掉旧动作上的这个键 */
-    if (conflict >= 0) g_bindings[conflict] = 0;
+    if (conflict >= 0 && conflict < ACT_COUNT) g_bindings[conflict] = 0;
     rebindConflict = -1;
     g_bindings[rebindingAct] = vk;
     for(int slot=0;slot<4;slot++)if(tactical.key[slot]==vk && vk){
