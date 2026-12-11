@@ -1,5 +1,7 @@
 #include "game.h"
 #include "state.h"
+#include "desktop_pacing.h"
+#include "render.h"
 #include "loop_api.h"
 #include "loop_private.h"
 #include "player_api.h"
@@ -110,6 +112,31 @@ static void TestPointerAndChapterHandoff(void) {
     CHECK(isCharging && mouseCharge>0.f);
 }
 
+/* A quick tap can start and end entirely between two 120 Hz logic steps on
+   a fast desktop. Exercise the real Win32 dispatch and poll/read/clear paths. */
+static int pacedReads;
+static void ReadPacedStep(void) {
+    PollInput();
+    if (IsActionPressed(ACT_MOVE_FWD)) ++pacedReads;
+    UpdatePitch();
+    Update((float)LOGIC_STEP);
+}
+static void TestSubtickTap(void) {
+    double accum=0;
+    memset(physical,0,sizeof physical);
+    LoopClearInputEdges(); PollInput(); ClearKeyEdges();
+    CHECK(currentState==STATE_PLAYING && !ProtocolCinematicActive());
+    int vk=g_bindings[ACT_MOVE_FWD];
+    CHECK(vk=='W');
+    WindowProc(NULL,WM_KEYDOWN,(WPARAM)vk,0);
+    WindowProc(NULL,WM_KEYUP,(WPARAM)vk,0);
+    DesktopAdvanceLogic(&accum,0.002,LOGIC_STEP,ReadPacedStep,ClearKeyEdges);
+    DesktopAdvanceLogic(&accum,0.002,LOGIC_STEP,ReadPacedStep,ClearKeyEdges);
+    CHECK(!ActionIsDown(ACT_MOVE_FWD) && IsActionPressed(ACT_MOVE_FWD) && !pacedReads);
+    DesktopAdvanceLogic(&accum,0.025,LOGIC_STEP,ReadPacedStep,ClearKeyEdges);
+    CHECK(!IsActionPressed(ACT_MOVE_FWD) && pacedReads==1);
+}
+
 int main(void) {
     pGetState=FakePad;
     ProtocolBegin(1,0);
@@ -142,6 +169,7 @@ int main(void) {
     LoadSettings();
     CHECK(ProtocolRoleUnlocked(1) && !ProtocolFreeRoleReward() && WalletBank()==610);
     TestPointerAndChapterHandoff();
+    TestSubtickTap();
     printf("B-17 native input handoff: %d/%d checks\n",checks-failures,checks);
     return failures?1:0;
 }

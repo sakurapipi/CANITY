@@ -168,6 +168,10 @@ rule_sources=['tests/test_v5_rules.c','src/perception.c','src/map_topology.c','s
 if run([GCC,*rule_sources,'-Iinclude','-std=c99','-Wall','-Wextra','-o',rules,'-lm'],label='compile gameplay rules'):
     run([rules],label='gameplay rules')
 
+pacing=cache/'test_desktop_pacing.exe'
+if run([GCC,'tests/test_desktop_pacing.c',*compile_flags,'-o',pacing,'-lm'],label='compile desktop frame pacing'):
+    run([pacing],label='native desktop frame pacing',required_output=(b'frame pacing: PASS',))
+
 # Run the native framebuffer policy against all presets/tier combinations.
 surface=cache/'test_render_surface_native.exe'
 if run([GCC,'tests/test_render_surface.c','src/domain/render/render_surface.c',

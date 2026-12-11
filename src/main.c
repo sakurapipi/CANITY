@@ -37,6 +37,7 @@
  * ================================================================ */
 #ifndef CANITY_WEB
 #include <imm.h>
+#include "desktop_pacing.h"
 
 typedef BOOL (WINAPI *CanityImeAssociate)(HWND, HIMC, DWORD);
 
@@ -62,15 +63,10 @@ static void SyncWindowIme(void) {
    离线自检程序会用 `#define WinMain CanityAppMain` 把本函数改名，
    这样它就能 include 整个 canity_unity.c 并自己定义 main() —— 但那不影响本文件的独立性，
    单独编译 main.c 依然得到完整的游戏。 */
-static void WaitForFrameOrInput(int playing, double interval, double deadline) {
-    if (!playing) { Sleep(uiDirty ? 0 : 4); return; }
-    if (interval <= 0.0) { Sleep(0); return; }
-    double remaining = deadline - PlatNow();
-    if (remaining <= 0.0) return;
-    /* Round up to avoid repeated zero-duration wakeups; re-check on the next loop. */
-    DWORD milliseconds = (DWORD)ceil(remaining * 1000.0);
-    if (milliseconds > 100) milliseconds = 100;
-    MsgWaitForMultipleObjectsEx(0, NULL, milliseconds, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+static void DesktopTick(void) {
+    PollInput();
+    UpdatePitch();
+    Update((float)LOGIC_STEP);
 }
 
 static int FileExists(const char* path) {
@@ -305,9 +301,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
     double accum = 0.0;       /* 逻辑累加器 */
     double clock = 0.0;       /* 呈现排程时钟（秒，绝对；睡眠处会刷新） */
-    double clockPrev = 0.0;   /* 上一次循环顶部的采样，仅用于算 dt */
-    double nextRender = 0.0;  /* 下一帧的呈现时刻 */
-    double fpsAcc = 0.0;
+    double clockPrev = PlatNow();   /* 上一次循环顶部的采样，仅用于算 dt */
+    DesktopFramePacer pacer = {-1, 0.0};
+    double fpsStart = clockPrev;
     int fpsFrames = 0;
 
     int running = 1;
@@ -356,31 +352,17 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         if (gammaValue != gammaBuilt) { BuildShadeTables(); gammaBuilt = gammaValue; }
 
         /* --- 逻辑：固定 120Hz 步进，与渲染帧率完全无关 --- */
-        accum += dt;
-        int steps = 0;
-        while (accum >= LOGIC_STEP && steps < 16) {
-            PollInput();          /* v1.8：每帧轮询键盘，不依赖焦点消息 */
-            UpdatePitch();        /* Shared comfortable horizon offset, before raster workers. */
-            Update((float)LOGIC_STEP);
-            accum -= LOGIC_STEP;
-            steps++;
-        }
-        if (steps >= 16) accum = 0.0;
-        /* 一批逻辑更新跑完后再清按键边沿。
-           必须在批处理**之后**清 —— 一帧可能跑多次 Update，
-           在 Update 里清会把按键吞掉。 */
-        ClearKeyEdges();
+        DesktopAdvanceLogic(&accum, dt, LOGIC_STEP, DesktopTick, ClearKeyEdges);
 
         /* --- 渲染：按绝对时刻排程，帧数上限不会被渲染耗时吃掉 --- */
         int cap = fpsCaps[fpsCapIndex];
-        double interval = (cap > 0) ? 1.0 / (double)cap : 0.0;
-
-        int playing = (currentState == STATE_PLAYING);
-        int doRender = playing ? (clock >= nextRender) : (uiDirty != 0);
+        int minimized = PlatMinimized();
+        int active = (currentState == STATE_PLAYING) && !minimized && PlatFocused();
+        int doRender = DesktopFrameReady(&pacer, active, cap, clock, uiDirty);
 
         if (doRender) {
             /* 最小化时只清脏标记，避免 uiDirty 常挂导致忙等空转 */
-            if (!IsIconic(g_hwnd)) {
+            if (!minimized) {
                 /* 2026-11-06（R1）：渲染耗时也走平台时钟 */
                 double rt0 = PlatNow();
                 RenderFrame();
@@ -389,12 +371,6 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
                 fpsFrames++;
             }
             uiDirty = 0;
-            if (playing) {
-                /* 从“上次计划的时刻”前进一个间隔，渲染耗时不叠加到周期里；
-                   落后太多就重新对齐，避免追帧 */
-                nextRender += interval;
-                if (nextRender < clock) nextRender = clock + interval;
-            }
         }
 
         /* v1.9：UI 布局自检 —— exe 同目录放一个 dump_ui.flag，
@@ -417,16 +393,21 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         }
 
 
-        fpsAcc += dt;
-        if (fpsAcc >= 0.5) {
-            currentFps = (int)(fpsFrames / fpsAcc + 0.5);
+        /* Count frames completed by this renderer, not monitor refreshes.
+           FPS uses wall time even if the simulation truncated a long stall. */
+        double finished = PlatNow();
+        if (finished - fpsStart >= 0.5) {
+            currentFps = (int)(fpsFrames / (finished - fpsStart) + 0.5);
             fpsFrames = 0;
-            fpsAcc = 0.0;
+            fpsStart = finished;
             frameMsMax = lastRenderMs;
         }
 
-        /* Wake for input or the next frame; never burn the tail of a frame spinning. */
-        WaitForFrameOrInput(playing, interval, nextRender);
+        /* Unlimited foreground play goes straight back to the message pump.
+           Optional caps wait for input, the next logic tick or the render deadline. */
+        unsigned waitMs = DesktopFrameWaitMs(&pacer, clock + (LOGIC_STEP - accum), finished);
+        if (waitMs)
+            MsgWaitForMultipleObjectsEx(0, NULL, (DWORD)waitMs, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
 
     }
 
