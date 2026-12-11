@@ -153,7 +153,7 @@
   #movezone, #look { z-index: 0; }
   body.touchmenu #touch,body.calibrating #touch{display:none}
   body.trainingTouch #btns2{top:auto;bottom:calc(8px + env(safe-area-inset-bottom));left:8px;right:auto}
-  body.treeTouch #menuNav{left:10px;bottom:10px;transform:none;display:grid;grid-template-columns:repeat(2,40px)}
+  body.touchControls.touchmenu.treeTouch #menuNav{left:10px;bottom:10px;transform:none;display:grid;grid-template-columns:repeat(2,40px)}
   #accessibleMenu{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   #stick { z-index: 1; }
   #btns, #btns2 { z-index: 4; }
@@ -182,9 +182,10 @@
 body.touchControls.helpSearch #touchSearch{display:block}
 #achCategories{display:none;position:fixed;left:12px;bottom:52px;z-index:25;gap:4px}
 body.touchControls.achievements #achCategories{display:flex}
-@media(pointer:coarse){#saveToggle{display:block}#entry.saveopen{display:flex;left:5px;right:auto;top:38px;bottom:auto;gap:4px;background:#091320;flex-wrap:wrap;max-width:90vw}}
-body.touchControls #saveToggle{display:block}body.touchControls #entry.saveopen{display:flex}
-body:not(.saveMenu) #saveToggle,body:not(.saveMenu) #entry.saveopen{display:none}
+body.touchControls #saveToggle{display:block}
+body.touchControls #entry{display:none}
+body.touchControls #entry.saveopen{display:flex;left:5px;right:auto;top:38px;bottom:auto;gap:4px;background:#091320;flex-wrap:wrap;max-width:90vw}
+body:not(.saveMenu) #saveToggle,body:not(.saveMenu) #entry,body:not(.saveMenu) #entry.saveopen{display:none}
 body.touchmenu #entry:not(.saveopen){bottom:53px}
 </style>
 </head>
@@ -230,7 +231,7 @@ body.touchmenu #entry:not(.saveopen){bottom:53px}
 
 <button id="saveToggle" type="button">存档</button>
 <div id="entry">
-<select id="saveSlotChoice" aria-label="存档槽"><option value="-1">当前槽</option><option value="0">槽0</option><option value="1">槽1</option><option value="2">槽2</option></select>
+<select id="saveSlotChoice" aria-label="存档槽" data-aria-en="Save slot"><option value="-1">当前槽</option><option value="0">槽0</option><option value="1">槽1</option><option value="2">槽2</option></select>
   <a class="primary" href="https://github.com/sakurapipi/CANITY/releases/latest" target="_blank" rel="noopener noreferrer">下载完整版 (Windows)</a>
   <a href="javascript:void(0)" id="savExport">导出存档</a>
   <a href="javascript:void(0)" id="savImport">导入存档</a>
@@ -240,11 +241,11 @@ body.touchmenu #entry:not(.saveopen){bottom:53px}
 
 <div id="saveFeedback" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="screenTools"><button id="fullscreenBtn" type="button">全屏 / 窗口</button><button id="mapClose" data-act="MAP" type="button" style="display:none">收起地图</button></div>
-<div id="treeZoom" aria-label="技能树缩放"><button data-tree-zoom="1">+</button><button data-tree-zoom="-1">−</button></div>
-<input id="touchSearch" type="search" maxlength="38" placeholder="搜索技能 / Search skills" aria-label="搜索技能 / Search skills">
-<div id="achCategories" aria-label="成就分类 / Achievement categories"><button data-ach-step="-1" type="button">上一类</button><button data-ach-step="1" type="button">下一类</button></div>
+<div id="treeZoom" aria-label="技能树缩放" data-aria-en="Skill tree zoom"><button data-tree-zoom="1">+</button><button data-tree-zoom="-1">−</button></div>
+<input id="touchSearch" type="search" maxlength="38" placeholder="搜索技能" data-placeholder-en="Search skills" aria-label="搜索技能" data-aria-en="Search skills">
+<div id="achCategories" aria-label="成就分类" data-aria-en="Achievement categories"><button data-ach-step="-1" type="button">上一类</button><button data-ach-step="1" type="button">下一类</button></div>
 <div id="accessibleMenu" role="status" aria-live="polite"></div>
-<div id="menuNav" aria-label="菜单导航">
+<div id="menuNav" aria-label="菜单导航" data-aria-en="Menu navigation">
 <button data-menu-key="27">返回</button><button data-menu-key="37">←</button><button data-menu-key="38">↑</button><button data-menu-key="40">↓</button><button data-menu-key="39">→</button><button data-menu-key="13">确认</button>
 </div>
 <script>
@@ -477,6 +478,7 @@ body.touchmenu #entry:not(.saveopen){bottom:53px}
     var layer = document.getElementById('touch');
     if (!layer) return;
     if(touchable)layer.classList.add('on');
+    document.body.classList.toggle('touchControls',!!touchable);
     Module._touchResetHandlers=[];
 
     /* ==================================================================
@@ -952,6 +954,13 @@ body.touchmenu #entry:not(.saveopen){bottom:53px}
     '下载完整版 (Windows)':'Download for Windows','上一类':'Previous category','下一类':'Next category'
   };
   var controls=Array.from(document.querySelectorAll('button,#entry a')).map(function(el){return [el,el.textContent.trim()];});
+  var options=Array.from(document.querySelectorAll('#saveSlotChoice option')).map(function(el){return [el,el.textContent];});
+  var labels=Array.from(document.querySelectorAll('[data-aria-en],[data-placeholder-en]')).flatMap(function(el){
+    var attrs=[];
+    if(el.dataset.ariaEn)attrs.push([el,'aria-label',el.getAttribute('aria-label'),el.dataset.ariaEn]);
+    if(el.dataset.placeholderEn)attrs.push([el,'placeholder',el.getAttribute('placeholder'),el.dataset.placeholderEn]);
+    return attrs;
+  });
   var mapClose=document.getElementById('mapClose');
   mapClose.addEventListener('click',function(e){
     if(e.detail===0 && Module._CanityWebMapClose)Module._CanityWebMapClose();
@@ -993,6 +1002,8 @@ body.touchmenu #entry:not(.saveopen){bottom:53px}
     if(zh!==previousLanguage){
       previousLanguage=zh;document.documentElement.lang=zh?'zh':'en';
       controls.forEach(function(pair){if(english[pair[1]])pair[0].textContent=zh?pair[1]:english[pair[1]];});
+      options.forEach(function(pair){var el=pair[0];el.textContent=zh?pair[1]:el.value==='-1'?'Current slot':'Slot '+el.value;});
+      labels.forEach(function(label){label[0].setAttribute(label[1],zh?label[2]:label[3]);});
       if(Module._refreshFullscreenLabel)Module._refreshFullscreenLabel();
     }
     var wrench=document.querySelector('[data-act="SWING"]');
