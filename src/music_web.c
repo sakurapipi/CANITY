@@ -13,7 +13,7 @@ static void* webContexts[MUSIC_PROVIDER_COUNT];
 static char webTracks[MUSIC_SCENE_COUNT][MAX_PATH*3];
 static int WebCustomActive(void){return webProvider>=0 && webProvider<MUSIC_PROVIDER_COUNT && webCustom[webProvider].play!=NULL;}
 EM_JS(void,js_music_init,(int scene,int builtin),{
-    if(Module._musicBus || !Module._actx)return;
+    if(Module._musicBus || !Module._actx || !Module._canityAudioUnlocked)return;
     var ctx=Module._actx;
     var backing=ctx.createGain(),gain=ctx.createGain();
     backing.gain.value=1;gain.gain.value=0;backing.connect(gain);gain.connect(ctx.destination);

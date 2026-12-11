@@ -46,7 +46,9 @@ EM_JS(void, js_audio_init, (void), {
     // 一个共享低通，给"闷"的音色用，避免高频毛刺
     Module._noiseBuf = null;
 
-    function unlock() {
+    function unlock(event) {
+        if(!event.isTrusted || document.hidden)return;
+        Module._canityAudioUnlocked=true;
         if (!document.hidden && Module._actx && Module._actx.state === 'suspended'){var p=Module._actx.resume();if(p && p.catch)p.catch(function(){});}
     }
     window.addEventListener('pointerdown', unlock, { passive: true });
