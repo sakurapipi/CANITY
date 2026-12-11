@@ -7,6 +7,7 @@
 #include "ui_archive.h"
 #include "tutorial.h"
 #include "../../src/domain/ui/ui_overlay.h"
+#include "../../src/domain/render/map_markers.h"
 
 static int painted_text(unsigned int *actual,const char *text,int small,unsigned int ink,int fromY) {
     int w=small?DrawTextSmallWidth(text)-2:TextWidthWin(text);
@@ -116,9 +117,32 @@ static void test_training_copy(void) {
     posX=oldX;posY=oldY;lockActive=oldLock;calibActive=oldCalib;currentState=oldState;InitPixels();UiLayoutBegin();
 }
 
+static void test_localized_map_at_minimum_quality(void){
+    const int oldW=winW,oldH=winH,oldQuality=renderScaleIndex,oldLang=g_lang,oldFull=mapFullScreen;
+    const int oldKey=g_bindings[ACT_MAP];
+    winW=800;winH=600;renderScaleIndex=3;g_lang=LANG_ZH;mapFullScreen=1;
+    g_bindings[ACT_MAP]='Y';InitPixels();
+    CHECK(pixels!=NULL,"map legend test uses the minimum-quality native framebuffer");
+    char text[100];
+    MapStatusText(text,sizeof text,1);
+    CHECK(strstr(text,"Y") && !strstr(text,"CLOSE") && !strstr(text,"MAP FREE"),
+          "Chinese map status retains the rebound close key without English guidance");
+    const unsigned noteColor=0xA9B6C5;
+    const char *note=Tr("WHITE DOT: SHARED CELL","白点：同格多项");
+    memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
+    DrawTextSmallLiteralWin(8,8,note,noteColor);
+    const int expected=story_ink(noteColor);
+    memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
+    RenderMap();
+    CHECK(expected>0 && story_ink(noteColor)==expected,"all Chinese footnote glyphs remain visible at minimum quality");
+    winW=oldW;winH=oldH;renderScaleIndex=oldQuality;g_lang=oldLang;mapFullScreen=oldFull;
+    g_bindings[ACT_MAP]=oldKey;InitPixels();UiLayoutBegin();
+}
+
 void TestUiScaledOverlays(void) {
     test_story_copy();
     test_training_copy();
+    test_localized_map_at_minimum_quality();
     const int oldW=winW,oldH=winH,oldQuality=renderScaleIndex,oldLang=g_lang;
     const int oldHidden=hiddenIn,oldSafe=playerInSafe,oldLock=lockActive,oldCalib=calibActive;
     const float oldCooldown=calibCooldown;
