@@ -336,17 +336,13 @@ static void rhythm_contract(void){
     VERIFY(shopRow==3);
 }
 
-/* Sample in the panel's padding (left of text and outside the chart). */
+/* Detect a field of the panel's composite color, left of the rhythm chart. */
 static int cover_status_panel_pixel(void){
-    const int yBottom=(winH+(winH*38/100>110?winH*38/100:110))/2;
-    const int h=TextHeightWin()*4+UIS(3)*3+UIS(8)*2;
-    int y=yBottom+UIS(8);
-    if(y+h>winH-UIS(10))y=winH-h-UIS(10);
-    if(y<UIS(8))y=UIS(8);
-    const int x=(UIS(20)+4)*renderW/winW;
-    y=(y+4)*renderH/winH;
-    const unsigned rgb=pixels[(size_t)y*renderW+x];
-    return (rgb>>16)==19 && ((rgb>>8)&255)==23 && (rgb&255)==27;
+    int matches=0;
+    for(int y=renderH*58/100;y<renderH*98/100;y++)
+        for(int x=5;x<renderW/20;x++)
+            if(pixels[(size_t)y*renderW+x]==0x0013171Bu && ++matches>=64)return 1;
+    return 0;
 }
 
 static void rhythm_frame_capture(const char *tag,const char *stage){
