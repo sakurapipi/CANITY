@@ -154,7 +154,9 @@ void CanityMouseRelease(void) {
          }
 }
 static void ClickMenu(int mx, int my) {
+#ifndef CANITY_WEB
     MouseToLogical(&mx, &my);
+#endif /* Web events already carry canvas/logical coordinates. */
     if(ProtocolCinematicActive() || LoopRunReplacementPending() || currentState==STATE_SKILL_PICK){CanityMouseClick(mx,my);return;}
     if (currentState == STATE_HELP) { HelpBookClick(mx,my); return; }
 
@@ -444,9 +446,14 @@ void CanityKeyUp(int vk) {
 }
 static int pointerActive=0,pointerDragged=0,pointerX=0,pointerY=0;
 static GameState pointerState;
-static int pointerPage=0,pointerBank=-1,pointerLockHold;
+static int pointerPage=0,pointerBank=-1,pointerLockHold,pointerSetting=-1;
+static void PointerSettingValue(int x) {
+    const SettingItem *item=&settings[pointerSetting];
+    *item->fvalue=SliderXToValue(GetPopupGeo(),x,item->fmin,item->fmax,item->fstep);
+    uiDirty=1;
+}
 void CanityPointerCancel(void) {
-    pointerActive=0;pointerDragged=0;pointerBank=-1;
+    pointerActive=0;pointerDragged=0;pointerBank=-1;pointerSetting=-1;
     if(pointerLockHold){LockHoldCancel();pointerLockHold=0;}
     if(SkillIsDragging())SkillDragEnd();
     if(treeDragging)BenchDragEnd();
@@ -455,6 +462,17 @@ void CanityPointerDown(int x,int y) {
     Plan20CancelRescueQuote();
     CanityPointerCancel();pointerActive=1;pointerX=x;pointerY=y;
     pointerState=currentState;pointerPage=shopPage;
+    if(currentState==STATE_SETTINGS && settingsPopupOpen && popupItem>=0 && popupItem<SETTING_COUNT && settings[popupItem].kind==SET_SLIDER) {
+        const RECT track=SliderTrackRect(GetPopupGeo());
+        const int hitPad=UIS(16);
+        if(x>=track.left-hitPad && x<=track.right+hitPad && y>=track.top-hitPad && y<=track.bottom+hitPad) {
+            /* Browser pointer capture owns live preview, not mouse key state.
+               Enter/Esc still commit/cancel the settings dialog as before. */
+            pointerSetting=popupItem;
+            PointerSettingValue(x);
+            return;
+        }
+    }
     if(currentState==STATE_BANK) {
         pointerBank=BankSliderAt(x,y);
         if(pointerBank>=0){bankSelectedSlider=pointerBank;BankSetSliderFromPointer(pointerBank,x);}
@@ -467,6 +485,11 @@ void CanityPointerDown(int x,int y) {
 void CanityPointerMove(int x,int y) {
     if(!pointerActive){CanityMouseMove(x,y);return;}
     if(currentState!=pointerState || (currentState==STATE_SAFEHOUSE && shopPage!=pointerPage)){CanityPointerCancel();return;}
+    if(pointerSetting>=0) {
+        if(!settingsPopupOpen || popupItem!=pointerSetting){CanityPointerCancel();return;}
+        PointerSettingValue(x);
+        return;
+    }
     if(pointerBank>=0){BankSetSliderFromPointer(pointerBank,x);return;}
     if(pointerLockHold){g_mousePos.x=x;g_mousePos.y=y;return;}
     if(currentState==STATE_BESTIARY && UiArchiveTab()==ARCHIVE_EVENTS){
@@ -493,7 +516,7 @@ void CanityPointerMove(int x,int y) {
 void CanityPointerUp(int x,int y) {
     if(!pointerActive)return;
     CanityPointerMove(x,y);
-    int click=pointerActive && !pointerDragged && pointerBank<0 && !pointerLockHold;
+    int click=pointerActive && !pointerDragged && pointerBank<0 && pointerSetting<0 && !pointerLockHold;
     if(pointerLockHold){pointerLockHold=0;LockHoldEnd();}
     CanityPointerCancel();if(click)CanityMouseClick(x,y);
 }

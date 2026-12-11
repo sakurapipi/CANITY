@@ -90,3 +90,10 @@ Smoke: `python -X utf8 tools/tests/browser_web_shell_status_regression.py`.
 ### Shared tutorial confirmation
 
 R04 was separately exercised on root candidate b26afd1 standalone in Edge at 1280×720 and 1600×900. Lessons 1/2 recover the full text (including 'far remains.' and 'crosshair.') and leave the central diamond/target and HUD visible. Lesson 10 was not replayed in this browser run. A previous 2d76033 render, before the 64-bit render budget correction, covered almost the full viewport and was not accepted.
+
+### Mixed Windows/Web ledger block
+
+- Row 288: fixed and run in Edge at 1280×720 on b26afd1-based packages. Before: pointer row click highlighted but did not open SFX; keyboard opened the dialog; the knob stayed x788 throughout a held drag. After: row click opened the dialog, track tap moved x788→515, Escape restored x788, held drag moved x515→763 and remained there on release without committing until Confirm. Browser logical coordinates are converted exactly once; native handling is unchanged. Regression: `tools/tests/browser_settings_slider_regression.py`.
+- Row 289: already fixed and verified through actual Gamma 1.00→1.60 in the same stable training scene. Mean luma in the left wall control ROI was 19.593 in both before frames and 21.628 after applying and resuming.
+- Row 290: already fixed and verified by actual HUD after enabling Show FPS: frame stats displayed FPS 46, 24.5/29.2 ms, 979×551. This is a single frame observation, not a sustained performance claim.
+- Row 292 (M01): source guards game-over clicks with RowRect; exact Classic victory click replay not completed. An isolated older fixture imported but the normal Continue route did not reach a playable state in this brief replay. Do not credit end-to-end.
