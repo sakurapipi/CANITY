@@ -240,7 +240,7 @@ static void WebFrame(void) {
     MusicScene scene=MUSIC_MENU;
     if(currentState==STATE_GAMEOVER)scene=gameWon?MUSIC_VICTORY:MUSIC_DEFEAT;
     else if(currentState==STATE_SAFEHOUSE)scene=MUSIC_SAFE;
-    else if(currentState==STATE_PLAYING || currentState==STATE_PAUSED)scene=(MonsterChaseActive() || sanity<fmaxf(1,SanityMax())*.28f)?MUSIC_CHASE:MUSIC_EXPLORE;
+    else if(currentState==STATE_PLAYING || currentState==STATE_PAUSED || currentState==STATE_SKILL_PICK)scene=MonsterChaseActive()?MUSIC_CHASE:MUSIC_EXPLORE;
     int pausedAudio=currentState==STATE_PAUSED || ((currentState==STATE_SETTINGS || currentState==STATE_HELP) && prevState==STATE_PAUSED);
     if(calibActive || pausedAudio)scene=MusicCurrentScene();
     MusicSetScene(scene);MusicSetMasterVolume(musicVolumeF);MusicSetPaused(pausedAudio || (calibActive && !PlatFocused()));MusicTick((float)dt);

@@ -11,6 +11,7 @@
 #include "present_api.h"
 #include "music_proc.h"
 #include "music_pcm.h"
+#include "music_mood.h"
 #include "music.h"
 
 
@@ -220,7 +221,7 @@ static void MixInto(short* out) {
     }
     MusicProcMix(musicL, musicR, AUDIO_SAMPLES);
     MusicPcmMix(musicL, musicR, AUDIO_SAMPLES);
-    MusicBusProcess(musicL,musicR,AUDIO_SAMPLES);
+    MusicMoodMix(musicL,musicR,AUDIO_SAMPLES);
 
     /* Never wait for a producer in the render callback. Keep the music bus
        running and retry voices next block if the producer briefly owns it. */

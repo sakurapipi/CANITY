@@ -486,8 +486,11 @@ static void ensureScheduled(double t) {
     }
 }
 
+static volatile LONG g_procPaused=0;
+void MusicProcSetPaused(int paused) { InterlockedExchange(&g_procPaused,!!paused); }
+
 void MusicProcMix(float* left, float* right, int frames) {
-    if (!left || !right || frames <= 0) return;
+    if (!left || !right || frames <= 0 || InterlockedCompareExchange(&g_procPaused,0,0)) return;
 
     double dt = (double)frames / MP_SR;
     if (dt > 0.2) dt = 0.2;

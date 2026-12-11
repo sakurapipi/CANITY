@@ -16,6 +16,7 @@
 
 void MusicProcSetScene(int scene);
 void MusicProcSetGain(float gain);
+void MusicProcSetPaused(int paused);
 void MusicProcMix(float* left, float* right, int frames);
 
 #endif /* CANITY_MUSIC_PROC_H */
