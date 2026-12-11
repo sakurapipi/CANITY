@@ -501,18 +501,88 @@ void UiDrawRoomHint(void) {
     yy=UiDossierText(line,x+pad,yy,width-2*pad,y+height-pad,UI_ACCENT)+pad;
     UiDossierText(notice[0]?notice:RoomThemeInstruction(),x+pad,yy,width-2*pad,y+height-pad,UI_INK);
 }
+/* Important short HUD alerts should use the native readable glyph atlas, not
+ * a scaled-up 12px render or the window-size-independent Small default. */
+typedef struct {
+    char lines[4][96];
+    int count,width;
+} ThreatAlertLines;
+
+static int AlertGlyphScale(void) {
+    /* Choose a perceived size in window coordinates, quantize to the nearest
+     * pre-rasterized glyph size, and measure using the actual framebuffer. */
+    const int target=winH/40<24?24:winH/40;
+    int scale=(target*renderH+FONT_H*winH/2)/(FONT_H*winH);
+    return scale<1?1:scale>4?4:scale;
+}
+
+static int AlertLineWidth(const char *text,int scale) {
+    return ((TextSmallLiteralWidth(text)-2)*scale*winW+renderW-1)/renderW;
+}
+
+static int BreakThreatAlert(const char *text,int scale,int maxWidth,ThreatAlertLines *out) {
+    out->count=out->width=0;
+    while(*text && out->count<(int)(sizeof out->lines/sizeof out->lines[0])) {
+        char *line=out->lines[out->count];
+        const char *end=text,*fit=text,*space=NULL;
+        while(*end && *end!='\n') {
+            const char *next=end;
+            CjkDecodeOne(&next);
+            if(next-text>=(int)sizeof out->lines[0])break;
+            memcpy(line+(end-text),end,(size_t)(next-end));
+            line[next-text]=0;
+            if(AlertLineWidth(line,scale)>maxWidth)break;
+            if(*end==' ')space=end;
+            fit=next;end=next;
+        }
+        if(fit==text)return 0;
+        /* Prefer word boundaries; Chinese can wrap at a codepoint boundary. */
+        if(*fit && *fit!=' ' && *fit!='\n' && space && space>text)fit=space;
+        line[fit-text]=0;
+        const int width=AlertLineWidth(line,scale);
+        if(width>out->width)out->width=width;
+        out->count++;
+        text=fit;
+        while(*text==' ')text++;
+        if(*text=='\n')text++;
+    }
+    return !*text && out->count>0;
+}
+
 static int threatNoticeKind=0;
 static double threatNoticeUntil=0;
 void UiThreatNotice(int kind){threatNoticeKind=kind;threatNoticeUntil=g_timeSec+3.5;}
 void UiDrawThreatNotice(void) {
     if(currentState==STATE_MAIN_MENU){threatNoticeKind=0;return;}
     if(currentState!=STATE_PLAYING || !threatNoticeKind || g_timeSec>threatNoticeUntil || calibActive || lockActive || exitChoiceOpen)return;
+    if(winW<=0 || winH<=0 || renderW<=0 || renderH<=0)return;
     const char* message=threatNoticeKind==1?Tr("Something is coming.","有某种不明生物正在靠近。"):
         Tr("You have been targeted.","你已被守门人锁定。");
-    int width=DrawTextSmallWidth(message)+20,x=winW-width-UIS(20),y;
-    if(x<UIS(20))x=UIS(20);
-    if(!UiFindFreeBand(x,UIS(18)+TextHeightWin(),width,FONT_H+18,winH/2,&y))return;
-    BlendRectWin(x,y,x+width,y+FONT_H+18,UI_BG_PANEL,.95f);
-    FrameRectWin(x,y,x+width,y+FONT_H+18,UI_DANGER,.9f,1);
-    DrawTextSmallLiteralWin(x+10,y+8,message,UI_WARN);
+
+    const int margin=UIS(20),top=UIS(18)+TextHeightWin();
+    const int maxWidth=winW*53/100;
+    for(int scale=AlertGlyphScale();scale>0;scale--) {
+        const int glyphH=(FONT_H*scale*winH+renderH-1)/renderH;
+        const int padX=glyphH/2+3,padY=glyphH/4+3,gap=glyphH/5+1;
+        ThreatAlertLines lines;
+        if(!BreakThreatAlert(message,scale,maxWidth-2*padX,&lines))continue;
+        const int width=lines.width+2*padX,height=2*padY+glyphH*lines.count+gap*(lines.count-1);
+        const int anchors[]={winW-width-margin,(winW-width)/2,margin};
+        int x=0,y=0,placed=0;
+        for(int i=0;i<3;i++) {
+            x=anchors[i];
+            if(x<margin || x+width>winW-margin)continue;
+            int start=top;
+            if(trainingMode && guideMode && guidedLessonBottom>start)
+                start=guidedLessonBottom+padY;
+            if(UiFindFreeBand(x,start,width,height,winH/2,&y)){placed=1;break;}
+        }
+        if(!placed)continue;
+        BlendRectWin(x,y,x+width,y+height,UI_BG_PANEL,.97f);
+        FrameRectWin(x,y,x+width,y+height,UI_DANGER,.92f,1);
+        UiTrack(x,y,width,height,"threat alert panel");
+        for(int i=0;i<lines.count;i++)
+            UiDrawLiteralAtScale(x+padX,y+padY+i*(glyphH+gap),lines.lines[i],UI_WARN,scale);
+        return;
+    }
 }
