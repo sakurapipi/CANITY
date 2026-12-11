@@ -432,6 +432,25 @@ void SpriteAccentClear(void) {
     g_accentOn = 0;
 }
 
+/* Both the world blitter and the immutable hand cache use exactly this
+ * premultiplied bilinear sampler, including the original float rounding. */
+static inline float SpriteSample(unsigned p00, unsigned p10, unsigned p01, unsigned p11,
+                                float fx, float fy, int* red, int* green, int* blue) {
+    float w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy);
+    float w01 = (1 - fx) * fy, w11 = fx * fy;
+    float a = ((p00 >> 24) * w00 + (p10 >> 24) * w10 +
+               (p01 >> 24) * w01 + (p11 >> 24) * w11) / 255.0f;
+    if (a < 0.004f) return 0;
+    float a00=(float)(p00>>24)*w00,a10=(float)(p10>>24)*w10;
+    float a01=(float)(p01>>24)*w01,a11=(float)(p11>>24)*w11;
+    float weight=a00+a10+a01+a11;if(weight<.5f)return 0;
+    float inv=1.0f/weight;
+    *red=(int)((((p00>>16)&255)*a00+((p10>>16)&255)*a10+((p01>>16)&255)*a01+((p11>>16)&255)*a11)*inv);
+    *green=(int)((((p00>>8)&255)*a00+((p10>>8)&255)*a10+((p01>>8)&255)*a01+((p11>>8)&255)*a11)*inv);
+    *blue=(int)(((p00&255)*a00+(p10&255)*a10+(p01&255)*a01+(p11&255)*a11)*inv);
+    return a;
+}
+
 static void DrawSpriteSurface(int id, int x, int y, int w, int h,
                     float light, float alpha, int zTest, float zDist,
                     unsigned int tint, float tintMix,const SpritePose* pose,int mirror) {
@@ -507,18 +526,9 @@ static void DrawSpriteSurface(int id, int x, int y, int w, int h,
             if (tx1 > s->w - 1) tx1 = s->w - 1;
             unsigned int p00 = row0[tx0], p10 = row0[tx1];
             unsigned int p01 = row1[tx0], p11 = row1[tx1];
-            float w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy);
-            float w01 = (1 - fx) * fy, w11 = fx * fy;
-            float a = ((p00 >> 24) * w00 + (p10 >> 24) * w10 +
-                       (p01 >> 24) * w01 + (p11 >> 24) * w11) / 255.0f;
-            if (a < 0.004f) continue;
-            float a00=(float)(p00>>24)*w00,a10=(float)(p10>>24)*w10;
-            float a01=(float)(p01>>24)*w01,a11=(float)(p11>>24)*w11;
-            float weight=a00+a10+a01+a11;if(weight<.5f)continue;
-            float inv=1.0f/weight;
-            int r=(int)((((p00>>16)&255)*a00+((p10>>16)&255)*a10+((p01>>16)&255)*a01+((p11>>16)&255)*a11)*inv);
-            int g=(int)((((p00>>8)&255)*a00+((p10>>8)&255)*a10+((p01>>8)&255)*a01+((p11>>8)&255)*a11)*inv);
-            int b=(int)(((p00&255)*a00+(p10&255)*a10+(p01&255)*a01+(p11&255)*a11)*inv);
+            int r,g,b;
+            float a=SpriteSample(p00,p10,p01,p11,fx,fy,&r,&g,&b);
+            if (a==0) continue;
             if (g_accentOn && r > 150 && b > 150 && g < 110) {
                 r = (int)((g_accentCol >> 16) & 0xFF);
                 g = (int)((g_accentCol >> 8) & 0xFF);
@@ -616,8 +626,80 @@ void DrawSpriteRot(int id, int x, int y, int w, int h,
     }
 }
 
+/* The neutral first-person hand does not change when it bobs or the room
+ * moves: only its screen origin and the composited background change. Store
+ * filtered colour plus the EXACT float alpha, not a flattened framebuffer.
+ * Rotations, tints, world objects and other light levels use the usual path.
+ * One bounded cache; no exponentially growing set of size/light variants. */
+typedef struct { unsigned color; float alpha; } HandPixel;
+typedef struct { int lo,hi; } HandSpan;
+static struct {
+    int w,h,light;
+    HandPixel *px;
+    HandSpan *rows;
+} handCache;
+
+static int DrawCachedNeutralHand(int x,int y,int w,int h,float light) {
+    if (!g_ready || !pixels || w<=0 || h<=0 || w>2048 || h>2048 ||
+        (size_t)w*h>2u*1024u*1024u || g_accentOn || light!=.85f) return 0;
+    const Sprite* s=&g_sprites[SPR_WRENCH];
+    int lr=(s->shade[(int)(light*(SPR_SHADES-1)+.5f)]>>16)&255;
+    if (handCache.w!=w || handCache.h!=h || handCache.light!=lr) {
+        /* Release the previous resolution first to bound peak memory too. */
+        free(handCache.px);free(handCache.rows);
+        handCache.w=handCache.h=0;
+        handCache.px=(HandPixel*)calloc((size_t)w*h,sizeof(HandPixel));
+        handCache.rows=(HandSpan*)malloc((size_t)h*sizeof(HandSpan));
+        if (!handCache.px || !handCache.rows) {
+            free(handCache.px);free(handCache.rows);
+            handCache.px=NULL;handCache.rows=NULL;return 0;
+        }
+        handCache.w=w; handCache.h=h; handCache.light=lr;
+        for(int j=0;j<h;j++) {
+            HandSpan *sp=&handCache.rows[j];sp->lo=w;sp->hi=0;
+            float v=(((float)j+.5f)/(float)h)*(float)s->h-.5f;
+            int y0=(int)floorf(v),y1=y0+1;float fy=v-(float)y0;
+            if (y1<s->by0 || y0>s->by1)continue;
+            if (y0<0)y0=0;
+            if (y1>=s->h)y1=s->h-1;
+            const unsigned *r0=s->px+(size_t)y0*s->w,*r1=s->px+(size_t)y1*s->w;
+            for (int i=0;i<w;i++) {
+                float nu=(((float)i+.5f)/(float)w-.5f)+.5f;
+                float u=nu*(float)s->w-.5f;
+                int x0=(int)floorf(u),x1=x0+1;float fx=u-(float)x0;
+                if (x1<s->bx0 || x0>s->bx1)continue;
+                if (x0<0)x0=0;
+                if (x1>=s->w)x1=s->w-1;
+                int r,g,b;
+                float a=SpriteSample(r0[x0],r0[x1],r1[x0],r1[x1],fx,fy,&r,&g,&b);
+                if (a==0)continue;
+                HandPixel *v=&handCache.px[(size_t)j*w+i];
+                v->alpha=a;v->color=(unsigned)(((r*lr>>8)<<16)|((g*lr>>8)<<8)|(b*lr>>8));
+                if(i<sp->lo)sp->lo=i;
+                sp->hi=i+1;
+            }
+        }
+    }
+    int y0=y<0?-y:0, y1=h<renderH-y?h:renderH-y;
+    for(int j=y0;j<y1;j++) {
+        HandSpan sp=handCache.rows[j];int start=sp.lo,stop=sp.hi;
+        if(start < -x)start=-x;
+        if(stop > renderW-x)stop=renderW-x;
+        if(start>=stop)continue;
+        const HandPixel* row=&handCache.px[(size_t)j*w];
+        unsigned* dst=pixels+(size_t)(y+j)*renderW+(x+start);
+        for(int i=start;i<stop;i++,dst++) {
+            if(row[i].alpha==1.0f)*dst=row[i].color;
+            else if(row[i].alpha!=0)PutPixelBlend(x+i,y+j,row[i].color,row[i].alpha);
+        }
+    }
+    return 1;
+}
+
 void DrawSprite(int id, int x, int y, int w, int h,
                 float light, float alpha, int zTest, float zDist) {
+    if(id==SPR_WRENCH && !zTest && alpha==1.0f &&
+       DrawCachedNeutralHand(x,y,w,h,light))return;
     DrawSpriteTint(id, x, y, w, h, light, alpha, zTest, zDist, 0, 0.0f);
 }
 
