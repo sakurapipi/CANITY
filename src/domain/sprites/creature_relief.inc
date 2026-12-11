@@ -7,8 +7,128 @@
  * Side walls belong to the connected head/torso interval at the spine. No
  * offset duplicate of the eyes, arms, holes or outline is composited. */
 typedef struct { short lo,hi; unsigned colour; } ReliefRim;
-typedef struct { short outerL,outerR; unsigned colour; } ReliefHull;
+/* One bounded side section per anatomical run. Stock art is never changed.
+ * There can be a central section and detached left/right limbs in a row.
+ * The eight colours approximate a rounded wrap rather than a dark copy. */
+typedef struct { short lo,hi,outerL,outerR; unsigned colour[8]; } ReliefSection;
+typedef struct { ReliefSection part[3]; } ReliefHull;
 static ReliefHull *reliefHulls[SPR_COUNT];
+
+enum {RELIEF_CENTRE,RELIEF_LEFT,RELIEF_RIGHT};
+static const int sideShade[8]={100,109,116,113,103,90,74,55};
+static unsigned ReliefColour(unsigned col,int g,int grain){
+    int r=(int)((col>>16)&255)*g,gg=(int)((col>>8)&255)*g,b=(int)(col&255)*g;
+    r=(r+50)/100+grain;gg=(gg+50)/100+grain;b=(b+50)/100+grain;
+    if(r<0)r=0;
+    if(gg<0)gg=0;
+    if(b<0)b=0;
+    if(r>255)r=255;
+    if(gg>255)gg=255;
+    if(b>255)b=255;
+    return (unsigned)((r<<16)|(gg<<8)|b);
+}
+static unsigned NaturalSidePigment(const Sprite* sp,int y,int lo,int hi) {
+    const unsigned* row=sp->px+(size_t)y*sp->w;
+    unsigned r=0,g=0,b=0,n=0;
+    /* Take distributed pigment samples, not the silhouette's ink outline,
+     * magenta palette keys, teeth, or bright eye/lamp highlights. */
+    for(int k=0;k<7;k++){
+        unsigned c=row[lo+(hi-lo)*(k+2)/10];
+        unsigned rr=(c>>16)&255,gg=(c>>8)&255,bb=c&255;
+        if(rr+gg+bb<38 || rr+gg+bb>465 || (rr>140&&bb>140&&gg<110))continue;
+        r+=rr;g+=gg;b+=bb;n++;
+    }
+    if(!n)return row[(lo+hi)/2]&0xffffffu;
+    return ((r/n)<<16)|((g/n)<<8)|(b/n);
+}
+static void FitCreatureSide(Sprite* sp,ReliefHull* rows,int family){
+    const int w=sp->w,h=sp->h,c=w/2;
+    const int radius=h/55+1;
+    typedef struct { short lo,hi; unsigned material; } Raw;
+    Raw raw[SPR_H*SPR_CREATURE_SCALE][3]={0};
+    /* Nominal stock atlas anatomy (canvas-relative). The only exceptions
+     * are non-humanoids, whose shell is inferred from their contour. */
+    static const float fit[10][4]={
+        {.405f,.465f,.695f,.766f},{.565f,.560f,.732f,.793f},
+        {.239f,.272f,.671f,.704f},{.290f,.325f,.690f,.721f},
+        {.505f,.548f,.741f,.800f},{.241f,.278f,.658f,.690f},
+        {.416f,.455f,.724f,.771f},{.416f,.455f,.724f,.771f},
+        {.44f,.48f,.78f,.84f},{.50f,.54f,.78f,.82f}
+    }; /* head end, shoulder, last rib, hip end */
+    for(int y=0;y<h;y++){
+        const unsigned* art=sp->px+(size_t)y*w;
+        int x=sp->bx0;
+        if(y<sp->by0||y>sp->by1)continue;
+        while(x<=sp->bx1){
+            if((art[x]>>24)<185){x++;continue;}
+            int lo=x++;while(x<=sp->bx1 && (art[x]>>24)>=185)x++;
+            int hi=x-1,len=hi-lo+1;
+            if(len<w/140)continue;
+            int j=lo<=c && hi>=c?RELIEF_CENTRE:hi<c?RELIEF_LEFT:RELIEF_RIGHT;
+            if(len<=raw[y][j].hi-raw[y][j].lo+1)continue;
+            raw[y][j]=(Raw){(short)lo,(short)hi,NaturalSidePigment(sp,y,lo,hi)};
+        }
+    }
+    for(int y=0;y<h;y++)for(int j=0;j<3;j++){
+        Raw a=raw[y][j];
+        ReliefSection* out=&rows[y].part[j];*out=(ReliefSection){0};
+        if(a.hi<=a.lo)continue;
+        float t=(y+.5f)/h;
+        /* Independent clean volumes: round skull, narrow throat, arched
+         * ribs, shallow hips, then small paired tubes. Do not fill openings
+         * between the arms and torso or between the planted legs. */
+        float ratio,cap;
+        if(j!=RELIEF_CENTRE){
+            ratio=t>fit[family][2]?.29f:.23f;
+            cap=.020f;
+        }else if(t<fit[family][0]){
+            ratio=.48f;cap=.073f;
+        }else if(t<fit[family][1]){
+            ratio=.20f;cap=.023f;
+        }else if(t<fit[family][2]){
+            float q=(t-fit[family][1])/(fit[family][2]-fit[family][1]);
+            ratio=.34f+.27f*(4*q*(1-q));cap=.084f;
+        }else if(t<fit[family][3]){
+            ratio=.35f;cap=.045f;
+        }else{
+            ratio=.21f;cap=.021f;
+        }
+        if(family==8||family==9){ratio=j==RELIEF_CENTRE?.48f:.19f;cap=j==RELIEF_CENTRE?.079f:.022f;}
+        int lo=0,hi=0,total=0;
+        unsigned r=0,g=0,b=0;
+        const int localWidth=a.hi-a.lo;
+        for(int k=-radius;k<=radius;k++){
+            int yy=y+k;
+            if(yy<0||yy>=h)continue;
+            Raw q=raw[yy][j];
+            if(q.hi<=q.lo || abs((q.lo+q.hi)-(a.lo+a.hi))>w/14)continue;
+            int weight=radius+1-abs(k);
+            total+=weight;lo+=q.lo*weight;hi+=q.hi*weight;
+            r+=((q.material>>16)&255)*weight;g+=((q.material>>8)&255)*weight;
+            b+=(q.material&255)*weight;
+        }
+        float smoothed=(float)(hi-lo)/total;
+        float mass=fminf(localWidth*1.18f,smoothed);
+        int amount=(int)fminf(cap*w,mass*ratio);
+        if(amount<1)continue;
+        /* Limited sloped joins: no impossible shoulder-sized head seam
+         * when two projected features join at just one alpha row. */
+        int left=a.lo+(lo/total-a.lo)/4,right=a.hi+(hi/total-a.hi)/4;
+        out->lo=a.lo;out->hi=a.hi;
+        out->outerL=(short)fmaxf(1,left-amount);
+        out->outerR=(short)fminf(w-2,right+amount);
+        unsigned pigment=(r/total<<16)|(g/total<<8)|(b/total);
+        int grain=((y*19+family*11+j*27)&7)-3;
+        /* Restrained stock paper/fabric fold, flowing diagonally along the
+         * side. A tooth or eye detail is never stamped onto a flank. */
+        int weave=(y+(j*13))%(h/23+1);
+        for(int u=0;u<8;u++){
+            int sheen=sideShade[u];
+            if(j==RELIEF_CENTRE && t>=fit[family][1] && t<fit[family][2] && weave<=2+u/3)sheen-=13;
+            out->colour[u]=ReliefColour(pigment,sheen,grain);
+        }
+    }
+}
 static ReliefRim *reliefRims[SPR_COUNT];
 static void PrepareCreatureRims(void) {
     if(!creatureRelief)return;
@@ -40,33 +160,7 @@ static void PrepareCreatureRims(void) {
         if(CreatureReliefMode()!=2)continue;
         if(!reliefHulls[id])reliefHulls[id]=calloc((size_t)(SPR_H*SPR_CREATURE_SCALE),sizeof(ReliefHull));
         if(!reliefHulls[id])continue;
-        /* Low-pass the sideways hull vertically, keeping the actual contact
-         * at the baked edge. Tiny anatomy and one-pixel marks do not acquire
-         * an entire chest's depth. Material colour averages on the shell;
-         * the sharp face and weathered front still come from the actual art. */
-        const int r=sp->h/24+1;
-        for(int y=0;y<sp->h;y++){
-            ReliefRim* original=reliefRims[id]+y;
-            ReliefHull* h=reliefHulls[id]+y;
-            *h=(ReliefHull){0};
-            if(original->hi<=original->lo)continue;
-            int lo=0,hi=0,rc=0,gc=0,bc=0,covered=0,total=0;
-            for(int k=-r;k<=r;k++){
-                int yy=y+k;if(yy<0||yy>=sp->h)continue;
-                int weight=r+1-abs(k);total+=weight;
-                ReliefRim* q=reliefRims[id]+yy;
-                if(q->hi<=q->lo)continue;
-                covered+=weight;lo+=q->lo*weight;hi+=q->hi*weight;
-                rc+=((q->colour>>16)&255)*weight;gc+=((q->colour>>8)&255)*weight;
-                bc+=(q->colour&255)*weight;
-            }
-            lo/=covered;hi/=covered;
-            float mass=fminf(hi-lo,(original->hi-original->lo)*1.4f);
-            float filled=(float)covered/total;
-            float width=fminf(sp->w*.186f,mass*(i==9?.80f:.91f))*filled*filled;
-            h->outerL=(short)fmaxf(1,lo-width);h->outerR=(short)fminf(sp->w-2,hi+width);
-            h->colour=(unsigned)(((rc/covered)<<16)|((gc/covered)<<8)|(bc/covered));
-        }
+        FitCreatureSide(sp,reliefHulls[id],i);
     }
 }
 static inline void ReliefOpaqueSample(unsigned a,unsigned b,unsigned c,unsigned d,float x,float y,
@@ -126,8 +220,8 @@ void DrawSpriteRelief(int id,int x,int y,int w,int h,float light,int zTest,float
         float bend=yaw*(.078f*head+.057f*chest);
         float turn=(spider?.26f:.48f)*oblique;
         if(volume){
-            turn=(spider?.32f:.58f)*sideAngle;
-            bend=yaw*(.095f*head+.067f*chest);
+            turn=(spider?.29f:.42f)*sideAngle;
+            bend=yaw*(.052f*head+.047f*chest);
         }
         float width=1-turn + breath*chest*.012f + signal*chest*(id==SPR_MON_MIMIC?.07f:.022f);
         float ridge=.5f+bend+((volume?.009f:.017f)*step*chest);
@@ -178,16 +272,29 @@ void DrawSpriteRelief(int id,int x,int y,int w,int h,float light,int zTest,float
             const ReliefRim* rim=rimrows ? rimrows+rowIndex : NULL;
             const ReliefHull* hull=hullRows ? hullRows+rowIndex : NULL;
             float sourceYaw=mirror?-yaw:yaw;
-            float extrude=(rim && rim->hi>rim->lo)?(rim->hi-rim->lo)*oblique*(.39f+.16f*head):0;
-            unsigned hullColor=rim?rim->colour:0;
-            if(hull && hull->outerR>hull->outerL){
-                extrude=fmaxf(0,sourceYaw>0 ? rim->lo-hull->outerL:hull->outerR-rim->hi)*sideAngle;
-                hullColor=hull->colour;
+            float extrude=!volume && rim && rim->hi>rim->lo ?
+                          (rim->hi-rim->lo)*oblique*(.39f+.16f*head):0;
+            struct {const unsigned* colour; float edge,span,inv;} strips[3];
+            int stripCount=0;
+            if(hull && oblique>.012f)for(int i=0;i<3;i++){
+                const ReliefSection* sec=&hull->part[i];
+                if(sec->outerR<=sec->outerL)continue;
+                /* At large angles the shoulder and head show their broadest
+                 * side. Thin limbs only wrap a few texels; their center never
+                 * wanders toward the rib or connects across open air. */
+                float edge=sourceYaw>0?sec->lo:sec->hi;
+                float edge2=sourceYaw>0?(sec->lo-sec->outerL):(sec->outerR-sec->hi);
+                float amount=edge2*sideAngle;
+                if(amount<=.45f)continue;
+                float min=sourceYaw>0?edge-amount:edge,max=sourceYaw>0?edge:edge+amount;
+                float p0=(min+.5f)/tw,p1=(max+.5f)/tw;
+                if(mirror){float q=p0;p0=1-p1;p1=1-q;}
+                if(p0>=hi || p1<=lo)continue;
+                strips[stripCount].colour=sec->colour;strips[stripCount].edge=edge;
+                strips[stripCount].span=amount;strips[stripCount].inv=7.f/amount;stripCount++;
+                srcL=fminf(srcL,p0);srcR=fmaxf(srcR,p1);
             }
-            if(extrude>0){
-                if(!volume || yaw>0)srcL-=extrude/tw;
-                if(!volume || yaw<0)srcR+=extrude/tw;
-            }
+            if(extrude>0){srcL-=extrude/tw;srcR+=extrude/tw;}
             float l=fmaxf(lo,srcL),r=fminf(hi,srcR);if(r<=l)continue;
             float span=(dst[j+1]-dst[j])*w;
             if(span<=0)continue;
@@ -220,19 +327,34 @@ void DrawSpriteRelief(int id,int x,int y,int w,int h,float light,int zTest,float
                     alpha=1;
                 }else if((p00|p10|p01|p11)>>24)
                     alpha=SpriteSample(p00,p10,p01,p11,fx,fy,&rr,&gg,&bb);
-                if(alpha<.995f && extrude>.4f){
+                if(volume && alpha<.995f && stripCount){
+                    const float u=tx+fx;
+                    for(int i=0;i<stripCount;i++){
+                        float z=sourceYaw>0?strips[i].edge-u:u-strips[i].edge;
+                        float remaining=strips[i].span-z;
+                        if(z<=0 || remaining<=0)continue;
+                        const unsigned q=strips[i].colour[(int)(z*strips[i].inv)];
+                        float cover=fminf(1.f,remaining); /* AA outer rim */
+                        int sr=(q>>16)&255,sg=(q>>8)&255,sb=q&255;
+                        if(alpha==0){rr=sr;gg=sg;bb=sb;alpha=cover;}
+                        else{
+                            float side=(1-alpha)*cover,both=alpha+side,ratio=side/both;
+                            rr+=(int)((sr-rr)*ratio);gg+=(int)((sg-gg)*ratio);bb+=(int)((sb-bb)*ratio);
+                            alpha=both;
+                        }
+                        break; /* never composite multiple copies of one creature */
+                    }
+                }else if(alpha<.995f && extrude>.4f){
                     float dstEdge=sourceYaw>0 ? rim->lo-(tx+fx) : (tx+fx)-rim->hi;
                     if(dstEdge>0 && dstEdge<extrude){
                         float cover=fminf(1.f,extrude-dstEdge);
                         float rel=dstEdge/extrude;
-                        float gainSide=volume ? (.66f+.37f*(1-rel*rel)) : (.64f+.50f*(1-rel*rel));
-                        /* Surface paint on top of continuous side wall; only
-                         * the final blended pixel is committed to the screen. */
+                        float gainSide=.64f+.50f*(1-rel*rel);
                         float sideAlpha=(1-alpha)*cover;
                         float both=alpha+sideAlpha;
-                        rr=(int)((rr*alpha+((hullColor>>16)&255)*gainSide*sideAlpha)/both);
-                        gg=(int)((gg*alpha+((hullColor>>8)&255)*gainSide*sideAlpha)/both);
-                        bb=(int)((bb*alpha+(hullColor&255)*gainSide*sideAlpha)/both);
+                        rr=(int)((rr*alpha+((rim->colour>>16)&255)*gainSide*sideAlpha)/both);
+                        gg=(int)((gg*alpha+((rim->colour>>8)&255)*gainSide*sideAlpha)/both);
+                        bb=(int)((bb*alpha+(rim->colour&255)*gainSide*sideAlpha)/both);
                         alpha=both;
                     }
                 }
