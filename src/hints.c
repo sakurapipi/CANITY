@@ -45,7 +45,11 @@ void HintOnce(int id) {
     const char* en = "";
     switch (id) {
     case HINT_THROW:
+#ifdef CANITY_WEB
+        zh = "按住投掷键蓄力，松开发射。"; en = "HOLD THROW TO CHARGE, RELEASE TO THROW.";
+#else
         zh = "按住右键蓄力，松开发射。";      en = "HOLD RMB TO CHARGE, RELEASE TO THROW.";
+#endif
         break;
     case HINT_HIDE_SHOP:
         zh = "按 T 可以开商店。";             en = "PRESS T TO OPEN THE SHOP.";

@@ -59,7 +59,7 @@ The table records validation on WCG66 only. **Passed** means the stated behavior
 | W27 | Source: routed clicks call LockClick for the lock overlay. Original training-lock route pending. |
 | W28 | Source: training buttons moved away from the upper instruction area; narrow layouts pending. Related fixed-height tutorial R04 tracked separately. |
 | W29 | Source: actual guided state now exposes a touch Practice arena shortcut. Full entry/exit route pending. |
-| W30 | Unresolved original touch hint. Stale RMB wording remains in unused hints.c branch; actual visible course prompt uses an active binding. Do not count or assume equivalence without a gameplay retest. |
+| W30 | Fixed and verified through the exact real-game path on 960×540 simulated touch: equip Sling through tactical inventory, hold/release the visible Throw control, then inspect Sling 3→2 and the first-throw pickup hint. Before: 'HOLD RMB TO CHARGE, RELEASE TO THROW.' After: 'HOLD THROW TO CHARGE, RELEASE TO THROW.' Windows wording is untouched. Raster capture: tools/tests/browser_touch_throw_hint_regression.py. |
 | W31 | Passed held touch drag in Threat Bank: caption changes while finger is still held. Outside-release behaviour was not rechecked. |
 | W32 | Mechanism passed: picker is reset after selection. Real quota rejection and same-file retry not replayed. |
 | W33 | Fixed on b26afd1-based standalone. At simulated English 960×540, the last CARRY glyph moved from y301 (overlapping CONTRACT at y299) to y237. Tier captions and footer also remain separate from the control bar. Test: browser_bank_layout_regression.py. |
@@ -97,3 +97,5 @@ R04 was separately exercised on root candidate b26afd1 standalone in Edge at 128
 - Row 289: already fixed and verified through actual Gamma 1.00→1.60 in the same stable training scene. Mean luma in the left wall control ROI was 19.593 in both before frames and 21.628 after applying and resuming.
 - Row 290: already fixed and verified by actual HUD after enabling Show FPS: frame stats displayed FPS 46, 24.5/29.2 ms, 979×551. This is a single frame observation, not a sustained performance claim.
 - Row 292 (M01): source guards game-over clicks with RowRect; exact Classic victory click replay not completed. An isolated older fixture imported but the normal Continue route did not reach a playable state in this brief replay. Do not credit end-to-end.
+
+Narrow viewport limitation observed during W30: at simulated touch 960×540, the long guided-course panel still crosses the central lesson diamond and overlaps transient hint text. This does not invalidate the two tested desktop R04 viewport results, but is not a mobile R04 pass.
