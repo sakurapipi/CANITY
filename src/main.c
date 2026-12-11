@@ -159,7 +159,31 @@ static int PrepareBundledMusic(void) {
     _wputenv_s(L"CANITY_AUDIO_DIR",cache);return 1;
 }
 
+/* This local experiment is deliberately not a drop-in stock executable.
+   Fail before startup touches save or cloud state unless the launcher selects
+   the adjacent, physical preview profile. */
+static int CombinePreviewProfileIsolated(void) {
+    wchar_t exe[MAX_PATH],picked[MAX_PATH],resolved[MAX_PATH],expected[MAX_PATH],value[8];
+    DWORD n=GetModuleFileNameW(NULL,exe,MAX_PATH);
+    if(!n || n>=MAX_PATH)return 0;
+    wchar_t *leaf=wcsrchr(exe,L'\\');
+    if(!leaf)return 0;
+    *leaf=0;
+    int len=swprintf(expected,MAX_PATH,L"%ls\\TestProfile",exe);
+    if(len<=0 || len>=MAX_PATH)return 0;
+    n=GetEnvironmentVariableW(L"CANITY_DATA_DIR",picked,MAX_PATH);
+    if(!n || n>=MAX_PATH)return 0;
+    n=GetFullPathNameW(picked,MAX_PATH,resolved,NULL);
+    if(!n || n>=MAX_PATH || _wcsicmp(expected,resolved))return 0;
+    if(GetEnvironmentVariableW(L"CANITY_PLAN20_PROFILE",value,8)!=1 || value[0]!=L'1')return 0;
+    if(GetEnvironmentVariableW(L"CANITY_DATA_DIR_AUTO",value,8)!=1 || value[0]!=L'0')return 0;
+    const DWORD attrs=GetFileAttributesW(expected);
+    return attrs!=INVALID_FILE_ATTRIBUTES && (attrs&FILE_ATTRIBUTE_DIRECTORY) &&
+           !(attrs&FILE_ATTRIBUTE_REPARSE_POINT);
+}
+
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow) {
+    if(!CombinePreviewProfileIsolated())return 71;
     SetUnhandledExceptionFilter(CanityCrashHandler);
     /* Failure leaves the existing built-in music fallback available. */
     PrepareBundledMusic();
