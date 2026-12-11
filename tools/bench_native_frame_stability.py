@@ -8,9 +8,9 @@ import bench_native_render as bench
 
 ROOT=Path(__file__).resolve().parents[1]
 FLAGS=['-Iinclude','-std=c99','-O2','-Wall','-Wextra','-Werror']
-WRAP=['-Wl,--wrap='+name for name in ['Render3D','DrawViewModel','PlatPresentFrame']]
+WRAP=['-Wl,--wrap='+name for name in ['Render3D','DrawViewModel','UiDreamFrame','PlatPresentFrame']]
 LIBS=['-lgdi32','-luser32','-lwinmm']
-COLUMNS=['render_ms','world_ms','hand_ms','gdi_ms','flush_ms','loop_ms']
+COLUMNS=['render_ms','world_ms','hand_ms','eyes_ms','gdi_ms','flush_ms','loop_ms']
 
 def build(root,gcc,cache,src,jobs):
     if bench.git(root,'status','--porcelain','--','src','include'):

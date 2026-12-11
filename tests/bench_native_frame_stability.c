@@ -19,8 +19,8 @@
 #include <inttypes.h>
 
 static LARGE_INTEGER frequency;
-static int64_t raster_ticks, present_ticks, hand_ticks;
-static int raster_calls, present_calls, hand_calls;
+static int64_t raster_ticks, present_ticks, hand_ticks, eye_ticks;
+static int raster_calls, present_calls, hand_calls, eye_calls;
 static int64_t counter(void) { LARGE_INTEGER v;QueryPerformanceCounter(&v);return (int64_t)v.QuadPart; }
 static double ms(int64_t a) { return 1000.0*(double)a/(double)frequency.QuadPart; }
 
@@ -31,6 +31,10 @@ void __wrap_Render3D(void) {
 void __real_DrawViewModel(void);
 void __wrap_DrawViewModel(void) {
     const int64_t t=counter();__real_DrawViewModel();hand_ticks+=counter()-t;++hand_calls;
+}
+void __real_UiDreamFrame(void);
+void __wrap_UiDreamFrame(void) {
+    const int64_t t=counter();__real_UiDreamFrame();eye_ticks+=counter()-t;++eye_calls;
 }
 void __real_PlatPresentFrame(const PlatPresentRect*,const unsigned int*,int,int);
 void __wrap_PlatPresentFrame(const PlatPresentRect* r,const unsigned int* src,int sw,int sh) {
@@ -68,7 +72,7 @@ static void script(int scene,int frame,int cycle) {
      * Cycle positions mimic turning, hunting poses, held-light and wrench motion. */
     int q=frame%cycle;
     float time=(float)q/60.0f;
-    g_timeSec=5.0+time;
+    g_timeSec=5.0+(scene?6.0*(double)q/(double)(cycle-1):time);
     bobPhase=time*9.5f;
     if(!scene)return; /* Normal room, no combat animation. */
     float yaw=.135f*sinf(time*5.2f);
@@ -119,7 +123,7 @@ int main(int argc,char **argv) {
     PlatPresentRect pr=PresentRectForClient(cw,ch);
     printf("SCENE %d %d %d %d %d %d %d %d %016" PRIx64 " %.6f %.6f %d\n",scene,hwnd,renderW,renderH,cw,ch,pr.fullBleed,
         roomSeedUsed,hash(worldMap,sizeof(worldMap)),(double)posX,(double)posY,fpsCaps[fpsCapIndex]);
-    typedef struct{double elapsed,world,hand,gdi,flush,between;int stage,swing;} Record;
+    typedef struct{double elapsed,world,hand,eye,gdi,flush,between;int stage,swing;} Record;
     static Record rec[4096];
     DesktopFramePacer pacer={-1,0.0};
     int64_t last=0;
@@ -128,17 +132,17 @@ int main(int argc,char **argv) {
         if(!DesktopFrameReady(&pacer,1,fpsCaps[fpsCapIndex],now,0)||DesktopFrameWaitMs(&pacer,now+.008,now))return 11;
         int scriptFrame=n<cycle?n:n<cycle+gap?n-cycle:n-cycle-gap;
         script(scene,scriptFrame,cycle);
-        raster_ticks=present_ticks=hand_ticks=0;raster_calls=present_calls=hand_calls=0;
+        raster_ticks=present_ticks=hand_ticks=eye_ticks=0;raster_calls=present_calls=hand_calls=eye_calls=0;
         const int64_t t0=counter();RenderFrame();const int64_t t1=counter();
         GdiFlush();const int64_t t2=counter();
-        if(raster_calls!=1||present_calls!=1||hand_calls!=1)return 13;
-        rec[n]=(Record){ms(t1-t0),ms(raster_ticks),ms(hand_ticks),ms(present_ticks),ms(t2-t1),last?ms(t2-last):0.0,
+        if(raster_calls!=1||present_calls!=1||hand_calls!=1||eye_calls!=1)return 13;
+        rec[n]=(Record){ms(t1-t0),ms(raster_ticks),ms(hand_ticks),ms(eye_ticks),ms(present_ticks),ms(t2-t1),last?ms(t2-last):0.0,
             n<cycle?0:n<cycle+gap?1:2,scene&&scriptFrame%cycle%24<12};
         last=t2;
     }
     for(int n=0;n<cycle+gap+frames;n++)
-        printf("%d,%d,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f\n",n,rec[n].stage,rec[n].swing,rec[n].elapsed,rec[n].world,
-            rec[n].hand,rec[n].gdi,rec[n].flush,rec[n].between);
+        printf("%d,%d,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f\n",n,rec[n].stage,rec[n].swing,rec[n].elapsed,rec[n].world,
+            rec[n].hand,rec[n].eye,rec[n].gdi,rec[n].flush,rec[n].between);
     printf("HASH %016" PRIx64 "\n",hash(pixels,(size_t)renderW*renderH*sizeof(*pixels)));
     ShutdownWorkers();
     if(g_hwnd){DestroyWindow(g_hwnd);g_hwnd=NULL;}
