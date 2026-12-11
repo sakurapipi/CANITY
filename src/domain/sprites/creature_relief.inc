@@ -168,4 +168,3 @@ void DrawSpriteRelief(int id,int x,int y,int w,int h,float light,int zTest,float
         }
     }
 }
-

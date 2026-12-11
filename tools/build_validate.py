@@ -250,6 +250,17 @@ if objects_ok and run([GCC,'tools/checks/evolution_shape_probe.c',*objects,*flag
             required_output=(b'36 live/portrait pairs match;',),
             evidence_type='production sprite bake; silhouette distance without colour; locked discovery tested separately')
 
+
+motion=cache/'test_creature_motion_native.exe'
+if objects_ok and run([GCC,'tests/bench_creature_depth.c',*objects,*flags,*libs,'-o',motion],
+                      label='compile native two-and-a-half-D creature motion'):
+    with tempfile.TemporaryDirectory(prefix='native-creature-motion-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        env['CANITY_CREATURE_RELIEF']='1'
+        run([motion],env,label='native two-and-a-half-D creature motion',cwd=directory,timeout=45,
+            required_output=(b'PASS native-art-route 10 views 10 relief 1 raster 2560x1440',),
+            evidence_type='native 2K motion/occlusion/grounding; fixture timings are not performance acceptance')
+
 music_cache=cache/'test_music_cache_native.exe'
 if objects_ok and run([GCC,'tests/test_music_cache_native.c',*objects,*flags,*libs,'-o',music_cache],
                       label='compile native music cache'):

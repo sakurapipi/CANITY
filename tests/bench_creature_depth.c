@@ -92,4 +92,3 @@ int main(int argc,char**argv){
     printf("PASS native-art-route %d views %d relief %d raster %dx%d\n",10,saved,CreatureReliefEnabled(),renderW,renderH);
     return 0;
 }
-
