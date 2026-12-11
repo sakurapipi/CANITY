@@ -1096,7 +1096,7 @@ void DrawPopupText(void) {
     UiFitSettingLine(title,Transl(p.title),0x00E65A5Au,0);
     if(it->value==&pitchLookEnabled) {
         RECT hint={title.left,title.bottom+UIS(4),title.right,p.firstY-UIS(4)};
-        UiFitSettingLine(hint,Tr("Visual artifacts possible","可能出现画面异常"),UI_WARN,0);
+        UiFitSettingLine(hint,Tr("Mouse Y / Home to center","鼠标上下观察，Home 键回正"),UI_WARN,0);
     }
 
 #ifndef CANITY_WEB
@@ -1110,7 +1110,7 @@ void DrawPopupText(void) {
             UiFitSettingLine((RECT){title.left,top,title.right,top+h},WallPreviewOutputStatus(output),outputInk,0);
             UiFitSettingLine((RECT){title.left,wallY,title.right,wallY+h},wall.text,wall.color,0);
             UiFitSettingLine((RECT){title.left,noteY,title.right,p.firstY-UIS(4)},
-                Tr("Other scene layers: CPU","其余画面由 CPU 绘制"),UI_INK_DIM,0);
+                Tr("CPU: simulation, HUD and post FX","CPU 负责逻辑、界面和后处理"),UI_INK_DIM,0);
         } else {
             UiFitSettingLine((RECT){title.left,top,title.right,top+h},SettingsPresentationStatus(),outputInk,0);
             UiFitSettingLine((RECT){title.left,top+h+UIS(3),title.right,p.firstY-UIS(4)},
@@ -1233,7 +1233,10 @@ static void RenderFrameScene(void) {
         /* v2.1：相机抖动（偏移玩家位置再还原，所有投影自动跟着抖） */
         /* Feedback must not push the render camera through walls. */
         Render3D();
-        EvolutionDrawWorld();TacticalDrawWorld();
+#ifndef CANITY_WEB
+        if(!VolumeActive())
+#endif
+        {EvolutionDrawWorld();TacticalDrawWorld();}
         if (currentState == STATE_PLAYING && isMapOpen && mapFullScreen) RenderMap();
         /* 跳脸虫：屏幕空间 overlay，盖在场景之上、HUD 之下 */
         /* Floor transitions no longer overwrite the frame with white. */

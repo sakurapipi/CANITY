@@ -109,8 +109,8 @@ SettingItem settings[] = {
 #endif
     {"Gamma",           SET_SLIDER, NULL,        0, NULL,               &gammaValue, 0.7f, 1.6f, 0.05f, 1},
     {"Field of View",   SET_LIST,   optFov,      5, &fovIndex,          NULL,      0,    0,    0, 1},
-    /* Optional experimental +/-6 degree vertical shear; OFF preserves level rendering. */
-    {"Experimental Look", SET_LIST, optOnOff,   2, &pitchLookEnabled,  NULL,      0,    0,    0, 1},
+    /* Windows rotates the 3D camera. OFF locks it level. */
+    {"Vertical Look", SET_LIST, optOnOff,   2, &pitchLookEnabled,  NULL,      0,    0,    0, 1},
     {"Reset Display",   SET_LIST,   optReset,    1, &resetDisplayFlag,  NULL,      0,    0,    0, 1},
     {"Save Slot",       SET_LIST,   optSlot, SAVE_SLOTS, &g_saveSlot,  NULL,      0,    0,    0, 6},
 
@@ -272,7 +272,7 @@ void SettingsResetDisplay(void) {
         UiShowActionError(Tr("Could not save presentation mode.","无法保存画面输出模式。"));
     presentModeSetting=PlatPresentMode();
 #endif
-    fovIndex=2;gammaValue=1;gammaBuilt=-1;pitchLookEnabled=0;pitchRatio=0;horizon=0;
+    fovIndex=2;gammaValue=1;gammaBuilt=-1;RenderSetLookMode(1);
     settingsPopupOpen=0;sliderDragging=0;popupItem=-1;popupSelection=0;
 #ifdef CANITY_WEB
     WebSetFullscreen(0);

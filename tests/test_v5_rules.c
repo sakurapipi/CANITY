@@ -12,12 +12,23 @@
 /* Only the read-only chase query needs these engine-owned actor arrays. */
 Monster monHunters[MON_HUNTER_MAX];
 Monster lightBeasts[LIGHTBEAST_MAX];
-int isEndlessRun=0;
+int isEndlessRun=0,trainingMode=0;
+static int tier;
+int CurrentRunThreatTier(void){return tier;}
 int GoldTier(void){return 0;}
 float ThreatEffective(void){return 0;}
 
 #define EXPECT(condition) do { if(!(condition)){fprintf(stderr,"FAIL %s:%d: %s\n",__FILE__,__LINE__,#condition);return 1;} } while(0)
 int main(void) {
+    const float expected[]={1.248f,1.300f,1.326f,1.352f};
+    for(tier=0;tier<4;tier++){
+        EXPECT(fabsf(HunterMoveSpeed(0,1,1,0)-expected[tier])<.0001f);
+        EXPECT(HunterMoveSpeed(2,100,2,18)<MOVE_SPEED);
+        trainingMode=1;
+        EXPECT(fabsf(HunterMoveSpeed(0,1,1,0)-1.30f)<.0001f);
+        trainingMode=0;
+    }
+    tier=0;
     for(int level=1;level<=100;level++){
         float slow=HunterMoveSpeed(0,level,1,18),fast=HunterMoveSpeed(2,level,1,18);
         EXPECT(fast>slow*1.15f);

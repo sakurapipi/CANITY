@@ -2029,9 +2029,12 @@ static void ApplyLoadedSettings(const LoadedSaveInfo* info) {
     hudDetail = g_save.hudDetail;
     qteHint = g_save.qteHint;
     /* v2.4.5-rc1：Vertical Look 恢复。旧档没有这一段 → 保持默认关。 */
-    /* Experimental view is opt-in for each load/session. Keep the v45 field
-       readable for compatibility, but never auto-enable it from an old trial. */
-    pitchLookEnabled=0;pitchRatio=0;horizon=0;
+#ifdef CANITY_WEB
+    pitchLookEnabled=0;
+#else
+    pitchLookEnabled=g_save.pitchLook==1;
+#endif
+    pitchRatio=0;horizon=0;
     /* ==================================================================
      * 第 2 轮：**难度是设置，读档时就该立刻生效**
      * ------------------------------------------------------------------

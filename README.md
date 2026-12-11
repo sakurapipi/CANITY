@@ -1,5 +1,7 @@
 # CANITY
 
+**当前本地开发版 2.53 Depth** · [Windows 双模式、独立存档及调整说明](docs/DEPTH-2.5.3.md) · [Blender 源模型](ArtSource/Variants)。以下发布链接和启动默认值仅对应已发布的 2.5.2。
+
 **简体中文** · [English](README.en.md)
 
 [![CI](https://github.com/sakurapipi/CANITY/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sakurapipi/CANITY/actions/workflows/ci.yml)

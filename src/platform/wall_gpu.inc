@@ -135,7 +135,9 @@ static void WallDropSurfaces(void) {
     WALL_RELEASE(s_wall.colorView);WALL_RELEASE(s_wall.color);WALL_RELEASE(s_wall.staging);
     s_wall.width=s_wall.height=0;
 }
+static void VolumeRelease(void);
 static void WallDropGpu(void) {
+    VolumeRelease();
     WallWarm *start=s_wallWarm;s_wallWarm=NULL;WallWarmRelease(start);
     if(s_wall.gpu)ID3D11DeviceContext_ClearState(s_wall.gpu->ctx);
     WallDropSurfaces();
@@ -547,4 +549,5 @@ int PlatGpuWallFinish(const WallCombineColumn *cols,unsigned *cpu,int w,int h) {
           4u*s_wall.packedWords,s_wall.rectBytes+4u,first,s_wall.submitMs,readMs,checkMs,endMs-readMs-checkMs);
     ++s_wall.logFrames;return 1;
 }
+#include "volume_gpu.inc"
 #undef WALL_RELEASE

@@ -34,7 +34,7 @@ def native_resource_digest(root, embed_music=False):
     """Track exactly the resource files passed to the native build inputs."""
     root = Path(root)
     paths = [p for p in (root / 'res').rglob('*')
-             if p.is_file() and p.suffix.lower() in {'.rc', '.h', '.ico', '.manifest', '.bmp', '.png'}]
+             if p.is_file() and p.suffix.lower() in {'.rc', '.h', '.ico', '.manifest', '.bmp', '.png', '.c3v'}]
     if embed_music:
         paths.extend((root / 'music').glob('*.mp3'))
     return inputs_digest(root, paths)

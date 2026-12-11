@@ -5,6 +5,7 @@
 #include "loop_api.h"
 #include "economy.h"
 #include "threat.h"
+#include "threat_tier.h"
 int MonsterMinimumFloor(int kind){
     static const int minimum[SPAWN_KIND_COUNT]={1,1,2,1,2,1,2};
     return kind>=0 && kind<SPAWN_KIND_COUNT?minimum[kind]:INT_MAX;
@@ -29,7 +30,9 @@ float HunterMoveSpeed(int index,int level,float modifier,float threat) {
     if(!isfinite(threat) || threat<0)threat=0;
     float base=1.30f+fminf(.35f,(level-1)*.035f)+fminf(.12f,threat*.006f);
     float cap=MonsterMovementCap()/(index==2?1:1.26f);
-    float speed=base*modifier*(index==2?1.26f:1.0f);
+    /* Committed floor tier only. No additional multiplier during training. */
+    static const float pace[4]={.96f,1.f,1.02f,1.04f};
+    float speed=base*modifier*(index==2?1.26f:1.0f)*(trainingMode?1.f:pace[CurrentRunThreatTier()]);
     /* Final caps remain below base walking speed, including HUNTED. */
     return fminf(cap,speed);
 }

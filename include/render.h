@@ -14,16 +14,17 @@ extern int renderW, renderH;
 int RenderCosmeticQuality(void);
 void RenderRefreshCosmeticDetail(void);
 extern int pixelBudget;      /* v1.9：动态像素预算 */
-extern int pitchLookEnabled;  /* Optional vertical look; disabled by default. */
-extern float pitchRatio;     /* [-1, 1], comfortable vertical shear up to +/-6 degrees. */
+extern int pitchLookEnabled;  /* Optional vertical look. */
+extern float pitchRatio;     /* [-1, 1], native perspective range +/-80 degrees. */
 extern int horizon;          /* Signed pixel offset, published before render workers run. */
 extern unsigned int* pixels;
 extern unsigned char* vignetteMask;
 
-/* Shared world projection. Pitch translates the horizon only; it never changes
+/* Legacy projection. Pitch translates the horizon only; it never changes
    depth, scale, horizontal FOV or the wall/sprite occlusion distance. Keep UI
    and the held weapon in screen space rather than applying these helpers. */
 #define RENDER_EYE_HEIGHT 0.5f
+#define VOLUME_LOOK_RADIANS 1.3962634f
 #define RENDER_LOOK_LIMIT_RADIANS 0.104719755f
 static inline int RenderLevelCenterY(void) { return renderH / 2; }
 static inline float RenderProjectionCenterY(void) {
@@ -95,6 +96,11 @@ void GenerateThemeTextures(int id);
 void BuildShadeTables(void);
 void ApplyFov(void);
 void UpdatePitch(void);
+#ifndef CANITY_WEB
+int VolumeActive(void);
+void VolumeGround(float x,float y,float radius,unsigned color,int dashed);
+void VolumeBeacon(float x,float y);
+#endif
 void RenderSetLookMode(int enabled); /* Explicit legacy/experimental switch, starting level. */
 void RenderAddPitchInput(float delta); /* Available at every wall distance. */
 void InitWorkers(void);

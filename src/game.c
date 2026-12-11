@@ -552,9 +552,11 @@ void CanityMouseLook(int dx, int dyv) {
             planeY=oldPlaneX*sinf(rot)+planeY*cosf(rot);
         }
     }
-    /* 2026-11-16：默认关闭（镜头固定水平，与 2.4.3 一致）；
-       设置里打开后使用 ±6°、较低纵向灵敏度；贴墙也允许上下观察。 */
+#ifdef CANITY_WEB
     RenderAddPitchInput(-(float)dyv * 0.0045f * mouseSens);
+#else
+    RenderAddPitchInput(-(float)dyv * (float)MOUSE_BASE_SENS * mouseSens / VOLUME_LOOK_RADIANS);
+#endif
 }
 void UpdateExplored(void) {
     int radius = 4, px = (int)posX, py = (int)posY;

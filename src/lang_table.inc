@@ -719,7 +719,7 @@ static const TrEntry kTrTable[] = {
     { "Battery cap +25/rank; light OFF below 25%: regen 2-4/s, sanity drain +20%", "电量上限每级+25；关灯且电量低于25%时每秒回2至4，理智流失+20%" },
     { "Reset Display", "恢复画面默认" },
     { "RESET", "重置" },
-    { "Experimental Look", "上下视角(实验)" },
+    { "Vertical Look", "上下视角" },
     { "NEEDS THE NODE ABOVE", "需要先点亮上面的节点" },
     { "Run nodes cost carried gold, reset each run, and raise threat. Bank gold buys permanent meta nodes. A larger withdrawal raises hearing pressure; the bank previews the tradeoff.", "局内节点仅花携带金币，每局清空并增加威胁；银行金币购买永久局外节点。携带越多，听觉压力越高，银行可预览风险。" },
     { "TAB / LEFT / RIGHT: CATEGORY   UP / DOWN: BROWSE   ESC: BACK   %s", "TAB或左右切分类  上下浏览  ESC返回  %s" },

@@ -293,17 +293,20 @@ static int GpuPreferencePath(wchar_t *path, size_t cap) {
     return k>0&&(size_t)k<cap;
 }
 void PlatPresentLoadPreference(void) {
-    int next=PRESENT_CPU_ONLY;
+    int next=PRESENT_GPU_COMBINE;
     wchar_t path[MAX_PATH];
     if(GpuPreferencePath(path,MAX_PATH)){
         HANDLE f=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
         if(f!=INVALID_HANDLE_VALUE){
             char buf[24];DWORD n=0;
-            if(ReadFile(f,buf,sizeof buf,&n,NULL)&&n==sizeof("gpu-combine\n")-1&&!memcmp(buf,"gpu-combine\n",n))
-                next=PRESENT_GPU_COMBINE;
+            if(!ReadFile(f,buf,sizeof buf,&n,NULL)||n!=sizeof("gpu-combine\n")-1||memcmp(buf,"gpu-combine\n",n))
+                next=PRESENT_CPU_ONLY;
             CloseHandle(f);
         }
     }
+    const char *override=getenv("CANITY_DEPTH_MODE");
+    if(override && !strcmp(override,"cpu"))next=PRESENT_CPU_ONLY;
+    if(override && !strcmp(override,"combine"))next=PRESENT_GPU_COMBINE;
     GpuSelectMode(next);
 }
 int PlatPresentSetMode(int mode) {

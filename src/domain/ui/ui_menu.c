@@ -358,7 +358,7 @@ static const char* MenuLabel(int i) {
             if (it->value == &pitchLookEnabled) {
                 snprintf(buf, sizeof(buf), "%s: %s (%s)", label,
                          Transl(it->options[*it->value ? 1 : 0]),
-                         Tr("Visual artifacts possible", "可能出现画面异常"));
+                         Tr("Mouse Y", "鼠标纵向"));
                 return buf;
             }
             if (it->kind == SET_SLIDER) {

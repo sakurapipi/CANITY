@@ -1126,6 +1126,11 @@ static void KeyHandleAchievements(const MenuKeyInput* key) {
 }
 
 static void KeyHandlePlaying(const MenuKeyInput* key) {
+#ifndef CANITY_WEB
+    if(key->vk==VK_HOME&&!shopOverlayOpen&&!isMapOpen&&!lockActive&&!calibActive&&!TacticalPanelOpen()){
+        pitchRatio=0;UpdatePitch();return;
+    }
+#endif
     const int vk = key->vk;
 
         /* ================================================================

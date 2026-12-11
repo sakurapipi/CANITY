@@ -76,11 +76,15 @@ static int noiseReady = 0;
 
 unsigned int floorBaseA = 0x00151515u, floorBaseB = 0x00202020u;
 int themeId = 0;
-/* 2026-11-16：上下视角做成**可开关**（默认关，保持 2.4.3 的水平镜头）。
+/* Native starts with pitch enabled. Existing preferences take precedence.
    开关来源：设置页 "Vertical Look"；关闭时 pitchRatio 恒为 0。 */
+#ifdef CANITY_WEB
 int pitchLookEnabled = 0;
-/* 2.4.7-RC: stable y-shear, not a rotated near plane. At collision distance
-   the former rotated wall endpoint could cross zero depth and explode in size. */
+#else
+int pitchLookEnabled = 1;
+#endif
+/* The native camera rotates around the right axis. Legacy projection still
+   uses horizon for its vertical offset and HUD registration. */
 float pitchRatio = 0.0f;
 int horizon = 0;
 
@@ -803,14 +807,18 @@ static void DrawMonsterSprite(void) { DrawBeastSprite(Hunter0(), 0x00ff4020u, SP
 
 /* v1.8 偷电怪：体型 55%，暗色，只有被手电光锥照到才可见。
    "看不见但电量在掉" 就是它的压迫感来源，所以这里宁可画得几乎融进黑里。 */
-static void DrawLeechSprite(int idx){
-    if(idx<0 || idx>=LEECH_MAX)return;
-    Leech* leech=&leeches[idx];if(!leech->active)return;
-    float dx=leech->x-posX,dy=leech->y-posY,d2=dx*dx+dy*dy;if(d2>64)return;
+static int LeechVisible(int idx){
+    if(idx<0 || idx>=LEECH_MAX)return 0;
+    Leech* leech=&leeches[idx];if(!leech->active)return 0;
+    float dx=leech->x-posX,dy=leech->y-posY,d2=dx*dx+dy*dy;if(d2>64)return 0;
     float len=sqrtf(fmaxf(.001f,d2));
     float beam=(dx*dirX+dy*dirY)/len;
     int lit=flashlightOn && battery>0 && beam>.85f && HasLOS(posX,posY,leech->x,leech->y);
-    if(!lit && !leech->draining)return;
+    return lit || leech->draining;
+}
+static void DrawLeechSprite(int idx){
+    if(!LeechVisible(idx))return;
+    Leech *leech=&leeches[idx];
     DrawCreatureActor(SPR_MON_PARASITE,leech->x,leech->y,.47f,1,1,0,(float)g_timeSec*1.8f,0,0,leech->draining?1:.5f);
 }
 
@@ -2415,6 +2423,14 @@ static void DrawGroundShadow(int cx, int cyFloor, int halfW, float ty) {
 /* 运行时只做「双线性 blit + 亮度查表」。                                */
 /* ------------------------------------------------------------------ */
 
+#ifndef CANITY_WEB
+#include "domain/render/volume_geometry.inc"
+#include "domain/render/volume_actors.inc"
+#include "domain/render/volume_objects.inc"
+#include "domain/render/volume_equipment.inc"
+#include "domain/render/volume_raster.inc"
+#endif
+
 void Render3D(void) {
     SpritesSetEvolutionTier(CurrentRunThreatTier());
     PerceptionUpdate(vignetteOn?RoomThemeSanityRatio(sanity/fmaxf(1,SanityMax())):1.0f,g_timeSec);
@@ -2460,6 +2476,7 @@ void Render3D(void) {
 
     storyFloorTrailActive=PrepareStoryFloorTrail(storyFloorTrail);
 #ifndef CANITY_WEB
+    if(scene3(lightOn))goto post3;
     int wallSubmitted=0;
     s_wallCollect=renderW>0&&renderW<=MAX_SCREEN&&renderH>0&&renderH<=MAX_SCREEN&&
                   s_wallAtlasGeneration!=0&&PlatGpuWallWanted();
@@ -2513,6 +2530,9 @@ void Render3D(void) {
     }
     RenderSprites();
     DrawViewModel();                 /* v2.1 第一人称手持模型 */
+#ifndef CANITY_WEB
+post3:
+#endif
     PrepareHorrorSource();
     PreparePostFrame();
     RunPhase(3);

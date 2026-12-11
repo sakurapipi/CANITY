@@ -1,6 +1,7 @@
 #include "tactical_tools.h"
 #include "entity.h"
 #include "common.h"
+#include "render.h"
 #include "gamepad.h"
 #include "loop_api.h"
 #include "player_api.h"
@@ -151,6 +152,9 @@ void GamepadPoll(void) {
     if(packButtons&0x4000)motion|=1u<<ACT_CANCEL_CHARGE;
 
     /* 转身：右摇杆直接改相机方向 */
+#ifndef CANITY_WEB
+    RenderAddPitchInput(deadzone(g->sThumbRY)*2.4f*dt/VOLUME_LOOK_RADIANS);
+#endif
     float rx = deadzone(g->sThumbRX);
     if (rx != 0.0f) {
         float ang = rx * 3.3f * dt;

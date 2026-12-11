@@ -205,7 +205,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     srand((unsigned int)time(NULL));
     timeBeginPeriod(1);
 
-    if (!SaveUsesPreviewProfile()) SteamZoneInit();
+    if (!SaveUsesPreviewProfile() && !getenv("CANITY_DEPTH_LOCAL")) SteamZoneInit();
     /* 2026-11-05：云->本地的回写搬到存档分区了。
        顺序很重要：必须在 LoadSettings() **之前**跑完，
        否则读到的还是旧档、云端赢的那份要等下次启动才生效。 */

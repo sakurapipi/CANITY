@@ -15,6 +15,12 @@
 #include "warden.h"
 #include "sprites.h"
 static void GroundMark(float x, float y, float r, unsigned color, int broken) {
+#ifndef CANITY_WEB
+    if(VolumeActive()){
+        if(Dist2(posX,posY,x,y)<=144&&HasLOS(posX,posY,x,y))VolumeGround(x,y,r,color,broken);
+        return;
+    }
+#endif
     if (Dist2(posX, posY, x, y) > 144 || !HasLOS(posX, posY, x, y))
         return;
     for (int i = 0; i < 48; i++) {
@@ -117,7 +123,13 @@ void TacticalDrawWorld(void) {
         ToolZone *z=&tactical.acoustic[i];
         GroundMark(z->x,z->y,ProgressionToolValue(PG_DAMP_RADIUS),0x8FC8D2,1);
         if(Dist2(posX,posY,z->x,z->y)<144 && HasLOS(posX,posY,z->x,z->y))
+        {
+#ifndef CANITY_WEB
+            if(VolumeActive())VolumeBeacon(z->x,z->y);
+            else
+#endif
             DrawBakedProp(SPR_TOOL_BASE+TOOL_ACOUSTIC,z->x,z->y,0,.15f,1);
+        }
     }
     for (int i = 0; i < containerCount && i < 12; i++)
         if (tactical.dust[i] > 0 && containers[i].active && !containers[i].searched) {
