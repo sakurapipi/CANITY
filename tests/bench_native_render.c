@@ -31,12 +31,30 @@ static void screenshot(const char *path) {
     }
     if(fclose(f)) exit(31);
 }
+/* Optional staged scene, NOT a natural player encounter. Place the three
+ * production Hunter variants on walkable cells in an unchanged generated room. */
+static int encounter(void) {
+    for(int y=2;y<MAP_HEIGHT-2;y++) for(int x=1;x<MAP_WIDTH-6;x++) {
+        int clear=1;
+        for(int j=-1;j<=1;j++)for(int i=0;i<3;i++)
+            if(worldMap[y+j][x+i]!=0)clear=0;
+        if(!clear)continue;
+        posX=x+.25f;posY=y+.5f;dirX=1;dirY=0;ApplyFov();
+        for(int j=0;j<MON_HUNTER_MAX;j++) {
+            Monster* m=&monHunters[j];
+            m->active=1;m->x=posX+(j==1?2.44f:1.95f);m->y=posY+(j-1)*.81f;
+            m->facing=3.14159265f+(j-1)*.4f;m->walkPhase=.4f+j*.32f;
+        }
+        return 1;
+    }
+    return 0;
+}
 int main(int argc,char **argv) {
     LARGE_INTEGER hz,a,b;
     if(argc!=6 && argc!=7) return 2;
     int res=atoi(argv[1]),tier=atoi(argv[2]),stress=atoi(argv[3]);
     int warm=atoi(argv[4]),frames=atoi(argv[5]);
-    if(res<5 || res>6 || tier<0 || tier>3 || stress<0 || stress>1 || warm<2 || frames<2 || frames>4096) return 3;
+    if(res<5 || res>6 || tier<0 || tier>3 || stress<0 || stress>3 || warm<2 || frames<2 || frames>4096) return 3;
     if(!getenv("CANITY_DATA_DIR") || !QueryPerformanceFrequency(&hz)) return 4;
     static double ms[4096];
     int key=-1;
@@ -50,7 +68,8 @@ int main(int argc,char **argv) {
     rng_world_seed(252); RunRngSeed(252);
     InitPixels();SpritesInit();GenerateThemeTextures(0);BuildShadeTables();InitWorkers();
     LoopQueueStart(START_NORMAL,0);StartGame();
-    sanity=stress ? 3.0f : SanityMax();vignetteOn=1;showFps=0;
+    if((stress&2) && !encounter())return 8;
+    sanity=(stress&1) ? 3.0f : SanityMax();vignetteOn=1;showFps=0;
     ApplySetting(key,tier);
     g_timeSec=4;RenderFrame();g_timeSec=5;RenderFrame();
     if (currentState!=STATE_PLAYING || renderW!=resolutions[res][0] ||

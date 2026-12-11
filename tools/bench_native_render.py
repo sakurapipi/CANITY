@@ -49,7 +49,7 @@ def main():
     ap.add_argument('--cc',default=os.getenv('CC') or shutil.which('gcc') or str(Path.home()/'tools/w64devkit/w64devkit/bin/gcc.exe'))
     ap.add_argument('--out',type=Path,required=True);ap.add_argument('--cache',type=Path)
     ap.add_argument('--samples',type=int,default=48);ap.add_argument('--warm',type=int,default=10);ap.add_argument('--rounds',type=int,default=2)
-    ap.add_argument('--stress',default='0,1',help='0=normal, 1=low-sanity');ap.add_argument('--res',default='5,6',help='5=1080p, 6=1440p')
+    ap.add_argument('--stress',default='0,1',help='0=normal, 1=low-sanity; 2/3 add a staged 3-Hunter room');ap.add_argument('--res',default='5,6',help='5=1080p, 6=1440p')
     ap.add_argument('--tiers',default='0,2',help='0=High, 2=Low')
     ap.add_argument('--snapshots',action='store_true',help='PPM of each frozen composed scene, written after timed frames')
     ap.add_argument('--jobs',type=int,default=4)
