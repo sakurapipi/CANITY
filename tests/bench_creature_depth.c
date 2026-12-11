@@ -122,7 +122,7 @@ int main(int argc,char**argv){
         saved++;
     }
     if(heights[0]>=heights[1] || heights[1]>=heights[9])return 3;
-    if(CreatureReliefMode()==2 && !gaitChecks(argc>1?argv[1]:NULL))return 12;
+    if(CreatureReliefMode()>=2 && !gaitChecks(argc>1?argv[1]:NULL))return 12;
     if(CreatureReliefEnabled() && (hashes[4]==hashes[5] || hashes[7]==hashes[8] ||
         widths[6]>=widths[1] || hashes[2]==hashes[3]))return 4;
     /* Exact wall-depth gate even for off-centre projection. */

@@ -1,0 +1,228 @@
+/* C99 closed horizontal sections in actor space. Only the unmodified stock
+ * atlas paints the front; every angle looks up the same material around the
+ * section. This is not a rotating flat sprite or an offset copy of its face.
+ * Each output pixel chooses at most one front-most part before compositing. */
+#include "creature_turn_art.inc"
+
+enum { ORBIT_TRACK=32, ORBIT_LOOKUP=512 };
+typedef struct {
+    short lo,hi;  /* inclusive stock atlas run, preserved across the turn */
+    float radius,bend; /* forward radius and centre in stock pixel units */
+    unsigned paint[ORBIT_TRACK];
+} OrbitSection;
+typedef struct {OrbitSection part[3];} OrbitRow;
+static OrbitRow *orbitRows[SPR_COUNT];
+static float orbitRound[ORBIT_LOOKUP+1];
+static unsigned char orbitAngle[65][65];
+static int orbitLutReady;
+
+static void BuildOrbitLut(void) {
+    if(orbitLutReady)return;
+    for(int i=0;i<=ORBIT_LOOKUP;i++){
+        float x=2.f*i/ORBIT_LOOKUP-1;
+        orbitRound[i]=sqrtf(fmaxf(0,1-x*x));
+    }
+    for(int y=0;y<=64;y++)for(int x=0;x<=64;x++)
+        orbitAngle[y][x]=(unsigned char)((int)roundf(atan2f(x-32.f,y-32.f)*(128.f/3.14159265f))&255);
+    orbitLutReady=1;
+}
+static float OrbitClamp(float v){return fminf(1.f,fmaxf(0,v));}
+static float OrbitSmooth(float v){v=OrbitClamp(v);return v*v*(3.f-2.f*v);}
+static float OrbitBump(float v,float centre,float size){
+    return OrbitSmooth(1-fabsf(v-centre)/size);
+}
+
+static void BakeCreatureOrbit(int id,int family,const Sprite* s) {
+    if(!orbitRows[id])orbitRows[id]=calloc((size_t)(SPR_H*SPR_CREATURE_SCALE),sizeof(OrbitRow));
+    OrbitRow* rows=orbitRows[id];if(!rows)return;
+    BuildOrbitLut();
+    const int h=s->h,w=s->w,mid=w/2;
+    /* Anatomical depth uses skull/rib envelopes, not one body-mass extrusion.
+     * Interpolation acts on the geometry only, so it cannot repaint or
+     * connect independent limbs. Values are stock atlas Y coordinates. */
+    static const float marks[10][4]={
+        {.341f,.096f,.567f,.147f},{.492f,.092f,.648f,.108f},
+        {.144f,.104f,.475f,.171f},{.235f,.124f,.514f,.171f},
+        {.477f,.114f,.655f,.135f},{.217f,.117f,.491f,.174f},
+        {.313f,.116f,.574f,.178f},{.313f,.116f,.574f,.178f},
+        {.545f,.153f,.708f,.171f},{.575f,.182f,.722f,.137f}
+    };
+    for(int y=0;y<h;y++){
+        OrbitRow* pack=rows+y;memset(pack,0,sizeof *pack);
+        if(y<s->by0 || y>s->by1)continue;
+        const unsigned* tex=s->px+(size_t)y*w;
+        int x=s->bx0;
+        while(x<=s->bx1){
+            if((tex[x]>>24)<60){x++;continue;}
+            int lo=x;
+            while(x<=s->bx1 && (tex[x]>>24)>=60)x++;
+            int hi=x-1;
+            int j=lo<=mid&&hi>=mid?RELIEF_CENTRE:hi<mid?RELIEF_LEFT:RELIEF_RIGHT;
+            OrbitSection* q=&pack->part[j];
+            if(hi-lo<=q->hi-q->lo)continue;
+            q->lo=(short)lo;q->hi=(short)hi;
+        }
+        for(int j=0;j<3;j++){
+            OrbitSection* q=&pack->part[j];
+            if(q->hi<=q->lo)continue;
+            float v=(y+.5f)/h,r=(q->hi-q->lo+1)*.5f;
+            float head=OrbitBump(v,marks[family][0],marks[family][1]);
+            float rib=OrbitBump(v,marks[family][2],marks[family][3]);
+            float k=j==RELIEF_CENTRE ? .38f+.47f*head+.30f*rib : .72f-.13f*rib;
+            if(family>=8)k=j==RELIEF_CENTRE?.66f:.53f;
+            /* The shoulder line belongs to the transverse rig, not to an
+             * equally deep drum. Let ribs swell below it; taper at the neck
+             * and hips. Subtle forward head / hips offsets keep the pure
+             * side silhouette from tracing a single straight centre line. */
+            float maxDepth=s->w*(j==RELIEF_CENTRE?.029f+.063f*head+.065f*rib:.031f);
+            if(family>=8)maxDepth=s->w*(j==RELIEF_CENTRE?.11f:.030f);
+            q->radius=fmaxf(.9f,fminf(r*k,maxDepth));
+            float hip=OrbitBump(v,marks[family][2]+marks[family][3]*1.13f,.13f);
+            if(family<8)q->bend=s->w*(.036f*head+.018f*rib-.021f*hip);
+            unsigned base=NaturalSidePigment(s,y,q->lo,q->hi);
+            for(int u=0;u<ORBIT_TRACK;u++)
+                q->paint[u]=CreatureOrbitPigment(base,family,j,y*512/h,u*256/ORBIT_TRACK);
+        }
+    }
+}
+
+static unsigned OrbitColour(unsigned a,unsigned b,int q) {
+    unsigned rb=(((a&0xff00ffu)*(unsigned)(8-q)+(b&0xff00ffu)*(unsigned)q)>>3)&0xff00ffu;
+    unsigned g=(((a&0x00ff00u)*(unsigned)(8-q)+(b&0x00ff00u)*(unsigned)q)>>3)&0x00ff00u;
+    return rb|g;
+}
+typedef struct {
+    const OrbitSection* art;
+    const unsigned *row0,*row1;
+    float centre,extent,inv,A,B,rootNear,rz,rx,fy;
+    int start,end,leg;
+} OrbitProjected;
+static int DrawCreatureOrbit(int id,int x,int y,int w,int h,int light,int zTest,float depth,
+                             unsigned tint,float mix,const SpritePose* pose,float yaw,float front) {
+    const OrbitRow* baked=orbitRows[id];
+    if(!baked)return 0; /* allocation failure retains the old relief */
+    const Sprite* s=&g_sprites[id];
+    const float energy=OrbitClamp(pose->activity),signal=OrbitClamp(pose->signal);
+    const float breath=sinf(pose->time*1.65f)*.003f;
+    float q=pose->stride*(3.f/6.2831853f);q-=floorf(q);
+    float q2=q<.5f?q+.5f:q-.5f;
+    const float reach[2]={GaitStride(q)*energy,GaitStride(q2)*energy};
+    const float lift[2]={q>.5f?sinf((2*q-1)*3.14159265f)*energy:0,
+                         q2>.5f?sinf((2*q2-1)*3.14159265f)*energy:0};
+    const int tr=(tint>>16)&255,tg=(tint>>8)&255,tb=tint&255;
+    const int spider=id==SPR_PROP_SPIDER;
+    const float sx=(float)w/s->w, centre=x+.5f*w;
+    int dy0=y<0?-y:0,dy1=h;
+    if(dy1>renderH-y)dy1=renderH-y;
+    for(int dy=dy0;dy<dy1;dy++){
+        float v=((float)dy+.5f)/h;
+        float chest=OrbitBump(v,spider?.72f:.47f,spider?.24f:.31f);
+        float foot=OrbitClamp((v-(spider?.74f:.70f))/(spider?.26f:.30f));
+        float poseY=(v+(breath-signal*.0075f)*chest)*s->h-.5f;
+        OrbitProjected part[3];
+        int used=0,start=renderW,end=0;
+        for(int j=0;j<3;j++){
+            int leg=j==RELIEF_RIGHT;
+            float stride=j==RELIEF_CENTRE?0:reach[leg]*foot;
+            float heel=j==RELIEF_CENTRE?0:lift[leg]*foot*.062f;
+            float sample=poseY+(heel-(1-v)*stride*front*.13f)*s->h;
+            int row=(int)floorf(sample),next=row+1;
+            if(row<s->by0-1||row>s->by1+1)continue;
+            float fy=sample-row;
+            if(row<0)row=0;
+            if(next<0)next=0;
+            if(row>=s->h)row=s->h-1;
+            if(next>=s->h)next=s->h-1;
+            const OrbitSection* a=&baked[fy>.50f?next:row].part[j];
+            if(a->hi<=a->lo)continue;
+            const OrbitSection* b=&baked[fy>.50f?row:next].part[j];
+            float lo=a->lo,hi=a->hi,rz=a->radius,bend=a->bend;
+            if(b->hi>b->lo && abs(a->lo-b->lo)+abs(a->hi-b->hi)<s->w/10){
+                float t=fy>.5f?1-fy:fy;
+                lo+=(b->lo-lo)*t;hi+=(b->hi-hi)*t;rz+=(b->radius-rz)*t;bend+=(b->bend-bend)*t;
+            }
+            float mid=(hi+lo)*.5f+.5f-.5f*s->w;
+            float r=(hi-lo+1)*.5f;
+            /* A leading foot comes toward the camera; the sole's raster Y is
+             * still measured from the same world floor, not the camera. */
+            float foreRest=j==RELIEF_CENTRE?0:(j==RELIEF_LEFT?-.014f:.014f)*(foot+.3f*chest);
+            float advance=(stride*.078f+foreRest)*s->w+bend;
+            float midX=centre+sx*(mid*front+advance*yaw);
+            float U=front*r,V=yaw*rz,ext=sqrtf(U*U+V*V), sw=sx*ext;
+            if(sw<.26f)continue;
+            int l=(int)floorf(midX-sw),u=(int)ceilf(midX+sw);
+            if(l<0)l=0;
+            if(u>renderW)u=renderW;
+            if(u<=l)continue;
+            part[used++]=(OrbitProjected){a,s->px+(size_t)row*s->w,s->px+(size_t)next*s->w,
+                      midX,sw,1.f/sw,U/ext,V/ext,advance*front-mid*yaw,rz,r,fy,l,u,leg};
+            if(l<start)start=l;
+            if(u>end)end=u;
+        }
+        for(int px=start;px<end;px++){
+            if(zTest && depth>=zBuffer[px])continue;
+            const OrbitProjected* chosen=NULL;
+            float best=-1e9f,lat=0,look=0,cover=0;
+            for(int j=0;j<used;j++){
+                const OrbitProjected* a=&part[j];
+                if(px<a->start || px>=a->end)continue;
+                float tx=(px+.5f-a->centre)*a->inv;
+                float aa=fminf(1.f,(1.f-fabsf(tx))*a->extent+.38f);
+                if(aa<=0)continue;
+                int i=(int)((tx+1)*(.5f*ORBIT_LOOKUP)+.5f);
+                if(i<0)i=0;
+                if(i>ORBIT_LOOKUP)i=ORBIT_LOOKUP;
+                float d=orbitRound[i];
+                float side=a->A*tx-a->B*d,fore=a->B*tx+a->A*d;
+                float z=a->rootNear+fore*a->rz*front-side*a->rx*yaw;
+                if(z<=best)continue;
+                best=z;chosen=a;lat=side;look=fore;cover=aa;
+            }
+            if(!chosen)continue;
+            int r=0,g=0,b=0;
+            /* Physical angle around this surface. Alpha at the outer rim
+             * hides any insignificant subpixel section changes. */
+            float f=OrbitSmooth((look+.10f+fmaxf(0,front)*.18f)/.28f);
+            if(f<.998f){
+                int tx=(int)(lat*32+32.5f),ty=(int)(look*32+32.5f);
+                if(tx<0)tx=0;
+                if(tx>64)tx=64;
+                if(ty<0)ty=0;
+                if(ty>64)ty=64;
+                int u=orbitAngle[ty][tx];
+                unsigned coal=OrbitColour(chosen->art->paint[u>>3],chosen->art->paint[((u>>3)+1)&31],u&7);
+                r=(coal>>16)&255;g=(coal>>8)&255;b=coal&255;
+            }
+            if(f>.002f){
+                const OrbitSection* a=chosen->art;
+                float sampleX=(a->lo+a->hi)*.5f+chosen->rx*lat;
+                int u=(int)floorf(sampleX),v=u+1;float fx=sampleX-u;
+                if(u<0)u=0;
+                if(v<0)v=0;
+                if(u>=s->w)u=s->w-1;
+                if(v>=s->w)v=s->w-1;
+                unsigned p=chosen->row0[u],q0=chosen->row0[v],u0=chosen->row1[u],v0=chosen->row1[v];
+                int fr=0,fg=0,fb=0;
+                float alpha;
+                if(((p&q0&u0&v0)>>24)==255){
+                    ReliefOpaqueSample(p,q0,u0,v0,fx,chosen->fy,&fr,&fg,&fb);
+                    alpha=1;
+                }else alpha=SpriteSample(p,q0,u0,v0,fx,chosen->fy,&fr,&fg,&fb);
+                r+=(int)((fr-r)*f);g+=(int)((fg-g)*f);b+=(int)((fb-b)*f);
+                cover*=1-(1-alpha)*f;
+            }
+            if(cover<.004f)continue;
+            if(g_accentOn && r>150 && b>150 && g<110){r=(g_accentCol>>16)&255;g=(g_accentCol>>8)&255;b=g_accentCol&255;}
+            /* View-dependent geometry shading; exact palette/front paint
+             * remains dominant, while the back and flank share a soft key. */
+            float shade=1.f-(1-fmaxf(0,front))*.145f*(.5f+.5f*fabsf(lat));
+            int l=(int)(light*shade);
+            r=r*l>>8;g=g*l>>8;b=b*l>>8;
+            if(mix>.001f){r+=(int)((tr-r)*mix);g+=(int)((tg-g)*mix);b+=(int)((tb-b)*mix);}
+            unsigned col=(unsigned)((r<<16)|(g<<8)|b);
+            if(cover>=.9999f)pixels[(size_t)(y+dy)*renderW+px]=col;
+            else PutPixelBlend(px,y+dy,col,cover);
+        }
+    }
+    return 1;
+}

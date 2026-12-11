@@ -130,6 +130,7 @@ static void FitCreatureSide(Sprite* sp,ReliefHull* rows,int family){
     }
 }
 static ReliefRim *reliefRims[SPR_COUNT];
+static void BakeCreatureOrbit(int id,int family,const Sprite* s);
 static void PrepareCreatureRims(void) {
     if(!creatureRelief)return;
     const int families[]={SPR_MON_HUNTER,SPR_MON_HUNTER2,SPR_MON_HUNTER3,SPR_MON_LIGHT,SPR_MON_LEECH,
@@ -157,7 +158,8 @@ static void PrepareCreatureRims(void) {
             r->lo=(short)lo;r->hi=(short)hi;
             r->colour=(unsigned)((((rr/4*3/5+14)<<16)|((gg/4*3/5+16)<<8)|(bb/4*3/5+18)));
         }
-        if(CreatureReliefMode()!=2)continue;
+        if(CreatureReliefMode()==3)BakeCreatureOrbit(id,i,sp);
+        if(CreatureReliefMode()<2)continue;
         if(!reliefHulls[id])reliefHulls[id]=calloc((size_t)(SPR_H*SPR_CREATURE_SCALE),sizeof(ReliefHull));
         if(!reliefHulls[id])continue;
         FitCreatureSide(sp,reliefHulls[id],i);
@@ -180,6 +182,8 @@ static float GaitStride(float q){
 static float ReliefRidge(float v,float center,float radius) {
     return fmaxf(0.f,1.f-fabsf(v-center)/radius);
 }
+#include "creature_orbit.inc"
+
 void DrawSpriteRelief(int id,int x,int y,int w,int h,float light,int zTest,float depth,
                       unsigned tint,float mix,const SpritePose* pose,float yaw,float front) {
     if(!g_ready || !pose || id<0 || id>=SPR_COUNT || w<1 || h<1)return;
@@ -187,8 +191,9 @@ void DrawSpriteRelief(int id,int x,int y,int w,int h,float light,int zTest,float
     const Sprite* s=&g_sprites[id];
     if(!s->px || s->bx1<s->bx0 || s->by1<s->by0)return;
     int li=(int)(light*(SPR_SHADES-1)+.5f);if(li<0)li=0;if(li>=SPR_SHADES)li=SPR_SHADES-1;
-    const int volume=CreatureReliefMode()==2;
+    const int volume=CreatureReliefMode()>=2;
     const int baseLight=(s->shade[li]>>16)&255, tw=s->w, th=s->h;
+    if(CreatureReliefMode()==3 && DrawCreatureOrbit(id,x,y,w,h,baseLight,zTest,depth,tint,mix,pose,yaw,front))return;
     const float energy=fminf(1.f,fmaxf(0,pose->activity));
     const float signal=fminf(1.f,fmaxf(0,pose->signal));
     const int spider=id==SPR_PROP_SPIDER, rigid=id==SPR_MON_SPIDER || id==SPR_MON_WARDEN_CHASE;

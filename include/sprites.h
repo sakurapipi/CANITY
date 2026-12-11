@@ -176,7 +176,7 @@ void DrawSpriteCreature(int id,int x,int y,int w,int h,float light,float alpha,
 void DrawSpriteRelief(int id,int x,int y,int w,int h,float light,int zTest,float depth,
                       unsigned tint,float mix,const SpritePose* pose,float yaw,float front);
 int CreatureReliefEnabled(void);
-/* 0 legacy, 1 first relief, 2 fuller volume/continuous gait. */
+/* 0 legacy, 1 first relief, 2 original side relief, 3 closed circumference volume. */
 int CreatureReliefMode(void);
 
 void DrawSpriteTint(int id, int x, int y, int w, int h,

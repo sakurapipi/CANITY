@@ -472,7 +472,7 @@ static void ArtGaitSample(int slot,float x,float y,float* heading,float* phase,f
     *heading=a->heading;*phase=a->phase;*activity=a->settle;
 }
 static void ArtMotionSample(int slot,float x,float y,float* heading,float* phase,float* activity){
-    if(CreatureReliefMode()==2)ArtGaitSample(slot,x,y,heading,phase,activity);
+    if(CreatureReliefMode()>=2)ArtGaitSample(slot,x,y,heading,phase,activity);
     else ArtTrackSample(slot,x,y,heading,phase,activity);
 }
 static void ArtView(float wx,float wy,float facing,float* yaw,float* front){
@@ -739,7 +739,7 @@ void DrawCreatureActor(int spr,float wx,float wy,float halfH,float lightK,
        Dist2(wx,wy,lightBeasts[1].x,lightBeasts[1].y)<.0001f){
         signal=fminf(1,evolution.actors[EVO_LIGHT+1].signal);
     }
-    SpritePose pose={(float)g_timeSec+spr*.27f,stride,CreatureReliefMode()==2?activity:fminf(1,activity+signal*.4f),mirror,signal};
+    SpritePose pose={(float)g_timeSec+spr*.27f,stride,CreatureReliefMode()>=2?activity:fminf(1,activity+signal*.4f),mirror,signal};
     if(relief)
         DrawSpriteRelief(use,box.centerX-size/2,box.baseY-size,size,size,light,zTest,box.ty,tint,tintMix,&pose,yaw,front);
     else DrawSpriteCreature(use,box.centerX-size/2,box.baseY-size,size,size,light,1,zTest,box.ty,tint,tintMix,&pose);
@@ -765,7 +765,7 @@ static void DrawBeastSprite(Monster* m,unsigned int eyeColor,int baseSpr){
     if(bossLevel && m==Hunter0())halfH=1.45f;
     if(m->stun>0){tint=0xFFFFFF;tintMix=fminf(.75f,m->stun/MONSTER_STUN*.75f);}
     float heading=m->facing,phase=m->walkPhase,activity=m->stun>0?0:m->state==1?1:.35f;
-    if(CreatureReliefMode()==2){
+    if(CreatureReliefMode()>=2){
         int slot=m==Hunter0()?EVO_HUNTER:m==Hunter1()?EVO_HUNTER+1:
                  m==Hunter2()?EVO_HUNTER+2:EVO_LIGHT+(m==&lightBeast2);
         ArtGaitSample(slot,m->x,m->y,&heading,&phase,&activity);
