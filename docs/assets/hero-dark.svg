@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 440" width="1280" height="440" role="img" aria-label="CANITY — Pure C99 First-Person 3D Horror Roguelike Engine">
+  <defs>
+    <linearGradient id="cBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#060911"/>
+      <stop offset="55%" stop-color="#0b121e"/>
+      <stop offset="100%" stop-color="#090d16"/>
+    </linearGradient>
+    <radialGradient id="cIce" cx="16%" cy="20%" r="55%">
+      <stop offset="0%" stop-color="#8dc9ed" stop-opacity="0.20"/>
+      <stop offset="60%" stop-color="#38bdf8" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#060911" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="cBlood" cx="85%" cy="76%" r="50%">
+      <stop offset="0%" stop-color="#e2341a" stop-opacity="0.22"/>
+      <stop offset="55%" stop-color="#7c3aed" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#060911" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="cFlash" cx="50%" cy="54%" r="58%">
+      <stop offset="0%" stop-color="#d9f0ff" stop-opacity="0.22"/>
+      <stop offset="48%" stop-color="#60a5fa" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#070b12" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="cTitle" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="55%" stop-color="#d9f0ff"/>
+      <stop offset="100%" stop-color="#8dc9ed"/>
+    </linearGradient>
+    <pattern id="cScan" width="6" height="6" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="6" y2="0" stroke="#94a3b8" stroke-opacity="0.06" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect x="1" y="1" width="1278" height="438" rx="22" fill="url(#cBg)" stroke="#1e2d40" stroke-width="1.5"/>
+  <rect x="1" y="1" width="1278" height="438" rx="22" fill="url(#cScan)"/>
+  <rect x="1" y="1" width="1278" height="438" rx="22" fill="url(#cIce)"/>
+  <rect x="1" y="1" width="1278" height="438" rx="22" fill="url(#cBlood)"/>
+
+  <!-- Left Brand + Typography -->
+  <g transform="translate(56, 44)">
+    <rect width="50" height="50" rx="12" fill="#0f1a2b" stroke="#5f7891" stroke-width="1.3"/>
+    <rect x="10" y="10" width="30" height="30" fill="none" stroke="#8dc9ed" stroke-opacity="0.45" stroke-width="1.4"/>
+    <rect x="16" y="15" width="18" height="20" fill="none" stroke="#d9f0ff" stroke-width="1.6"/>
+    <line x1="25" y1="15" x2="25" y2="35" stroke="#e2341a" stroke-width="1.5"/>
+  </g>
+
+  <g transform="translate(120, 54)">
+    <rect width="296" height="30" rx="15" fill="#0d1726" stroke="#8dc9ed" stroke-opacity="0.42" stroke-width="1"/>
+    <circle cx="16" cy="15" r="3.8" fill="#e2341a"/>
+    <text x="29" y="19.5" fill="#d9f0ff" font-family="ui-monospace, 'Cascadia Code', Consolas, monospace" font-size="11.5" font-weight="700" letter-spacing="0.6">v2.5.3 FINAL · PURE C99 ENGINE</text>
+  </g>
+
+  <text x="56" y="168" fill="url(#cTitle)" font-family="ui-monospace, 'Cascadia Code', Consolas, monospace" font-size="56" font-weight="800" letter-spacing="10">CANITY</text>
+  <g transform="translate(346, 138)">
+    <rect width="106" height="28" rx="7" fill="#171333" stroke="#818cf8" stroke-opacity="0.65" stroke-width="1"/>
+    <text x="53" y="19" text-anchor="middle" fill="#c7d2fe" font-family="ui-sans-serif, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13.5" font-weight="700" letter-spacing="2">失序协议</text>
+  </g>
+
+  <text x="56" y="210" fill="#e2ecf5" font-family="ui-sans-serif, -apple-system, 'Segoe UI', sans-serif" font-size="20.5" font-weight="600">First-Person 3D Horror Roguelike Written in Pure C99</text>
+  <text x="56" y="240" fill="#8da6bd" font-family="ui-sans-serif, -apple-system, 'Segoe UI', sans-serif" font-size="14.5">Zero external game engines. Survive by sound, flashlight, and sanity — or extract in time.</text>
+  <text x="56" y="268" fill="#647c94" font-family="ui-sans-serif, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13.5">纯 C99 零引擎打造 · D3D11 混合渲染与多线程软光栅，40 变体 3D 恐怖猎手与高风险撤离</text>
+
+  <line x1="56" y1="292" x2="628" y2="292" stroke="#1e2d40" stroke-width="1"/>
+
+  <!-- 2x2 Engine Spec Pills -->
+  <g font-family="ui-monospace, 'Cascadia Code', Consolas, monospace" font-size="11.8" font-weight="600">
+    <g transform="translate(56, 310)">
+      <rect width="276" height="34" rx="8" fill="#0d1624" stroke="#24374d" stroke-width="1.1"/>
+      <circle cx="15" cy="17" r="3.5" fill="#8dc9ed"/>
+      <text x="27" y="21" fill="#d9f0ff">4.0 ms CPU-MT · D3D11 Combine</text>
+    </g>
+    <g transform="translate(344, 310)">
+      <rect width="284" height="34" rx="8" fill="#0d1624" stroke="#24374d" stroke-width="1.1"/>
+      <circle cx="15" cy="17" r="3.5" fill="#e2341a"/>
+      <text x="27" y="21" fill="#d9f0ff">40 3D Hunters · 4 Threat Tiers</text>
+    </g>
+    <g transform="translate(56, 354)">
+      <rect width="276" height="34" rx="8" fill="#0d1624" stroke="#24374d" stroke-width="1.1"/>
+      <circle cx="15" cy="17" r="3.5" fill="#e5bd66"/>
+      <text x="27" y="21" fill="#d9f0ff">51-Node Skill Tree · 6 Modes</text>
+    </g>
+    <g transform="translate(344, 354)">
+      <rect width="284" height="34" rx="8" fill="#0d1624" stroke="#24374d" stroke-width="1.1"/>
+      <circle cx="15" cy="17" r="3.5" fill="#9dddae"/>
+      <text x="27" y="21" fill="#d9f0ff">Win64 Native + Single-File Web</text>
+    </g>
+  </g>
+
+  <!-- Right Viewport: Recursive Corridor Depth Stage -->
+  <g transform="translate(664, 36)">
+    <rect width="560" height="368" rx="14" fill="#0a111a" stroke="#2b4258" stroke-width="1.5"/>
+    <rect width="560" height="368" rx="14" fill="url(#cFlash)"/>
+    <!-- Perspective Diagonals -->
+    <g stroke="#24384c" stroke-width="1.2">
+      <line x1="16" y1="36" x2="220" y2="140"/>
+      <line x1="544" y1="36" x2="340" y2="140"/>
+      <line x1="16" y1="332" x2="220" y2="236"/>
+      <line x1="544" y1="332" x2="340" y2="236"/>
+    </g>
+    <!-- Nested Corridor Frames -->
+    <rect x="46" y="54" width="468" height="260" fill="none" stroke="#2b4258" stroke-width="1.6"/>
+    <rect x="92" y="78" width="376" height="212" fill="none" stroke="#3b5772" stroke-width="1.6"/>
+    <rect x="136" y="100" width="288" height="168" fill="none" stroke="#4f7292" stroke-width="1.6"/>
+    <rect x="176" y="120" width="208" height="128" fill="none" stroke="#6c95b8" stroke-width="1.8"/>
+    <!-- Far Vault Double Door -->
+    <rect x="218" y="140" width="124" height="96" fill="#070c14" stroke="#8dc9ed" stroke-width="2"/>
+    <line x1="280" y1="140" x2="280" y2="236" stroke="#e2341a" stroke-opacity="0.85" stroke-width="2"/>
+    <!-- Flashlight Floor Steps -->
+    <g fill="#8dc9ed">
+      <rect x="266" y="246" width="28" height="5" fill-opacity="0.65"/>
+      <rect x="248" y="261" width="64" height="6" fill-opacity="0.52"/>
+      <rect x="228" y="278" width="104" height="7" fill-opacity="0.38"/>
+      <rect x="206" y="297" width="148" height="8" fill-opacity="0.24"/>
+    </g>
+    <!-- Top HUD Strip -->
+    <rect x="14" y="14" width="234" height="24" rx="6" fill="#070c14" fill-opacity="0.88" stroke="#24374d"/>
+    <text x="24" y="30" fill="#9dddae" font-family="ui-monospace, Consolas, monospace" font-size="10.5" font-weight="700">RENDER3D 4.0ms · 164 C99 FILES</text>
+    <rect x="336" y="14" width="210" height="24" rx="6" fill="#070c14" fill-opacity="0.88" stroke="#24374d"/>
+    <text x="347" y="30" fill="#e5bd66" font-family="ui-monospace, Consolas, monospace" font-size="10.5" font-weight="700">SAN 84% · BAT 72% · FUSE 2/4</text>
+
+    <!-- Bottom 4 Threat Tier Strip -->
+    <g transform="translate(14, 330)" font-family="ui-monospace, Consolas, monospace" font-size="9.8" font-weight="700">
+      <rect width="128" height="24" rx="5" fill="#0b1f33" stroke="#8dc9ed" stroke-opacity="0.7"/>
+      <text x="64" y="15.5" text-anchor="middle" fill="#8dc9ed">I · COLD BLUE</text>
+      <rect x="135" width="128" height="24" rx="5" fill="#1b1536" stroke="#818cf8" stroke-opacity="0.7"/>
+      <text x="199" y="15.5" text-anchor="middle" fill="#a5b4fc">II · BLUE VIOLET</text>
+      <rect x="270" width="128" height="24" rx="5" fill="#2c210b" stroke="#e5bd66" stroke-opacity="0.7"/>
+      <text x="334" y="15.5" text-anchor="middle" fill="#e5bd66">III · AMBER</text>
+      <rect x="405" width="127" height="24" rx="5" fill="#2e0d0a" stroke="#e2341a" stroke-opacity="0.8"/>
+      <text x="468" y="15.5" text-anchor="middle" fill="#fca5a5">IV · BLOOD RED</text>
+    </g>
+  </g>
+</svg>

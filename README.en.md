@@ -1,29 +1,88 @@
-# CANITY
+<div align="center">
 
-A first‑person pixel horror escape game focused on exploration, sound, light, and resource management, written in C99.
+<a id="readme-top"></a>
 
-## Download & Install
-- **Windows**: unzip, keep the `music/` folder, run `canity.exe`. Use GPU combine by default or switch to CPU in settings.
-- **Web**: run `python -m http.server 8080` in the web folder and open `http://127.0.0.1:8080/`.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-light.svg">
+  <img alt="CANITY — Pure C99 First-Person 3D Horror Roguelike Engine" src="docs/assets/hero-dark.svg" width="100%">
+</picture>
 
-## Quick Start
-- Press `1` or `Space` to continue a floor, `2` to confirm exit.
-- Use WASD to move, mouse to look, `E` interact, `F` flashlight, `R` charge, `Shift` sprint.
+<br/>
 
-## Gameplay
-- Explore procedurally generated floors, collect coins, supplies, and fuses to power the exit.
-- Choose to push deeper for higher rewards or withdraw safely.
-- Sound cues affect monster behavior; manage sanity, battery, and carried coins.
+<h1>C A N I T Y</h1>
 
-## Progression
-- Three skill trees (Ghost, Predator, Counter‑strike) level up with in‑game currency.
-- In‑run upgrades use local coins; banked money carries between sessions.
-- Purchase special characters or unlock abilities with coins.
+<p>
+  <strong>Zero external game engines. Pure C99. Pure dread.</strong><br/>
+  A first-person 3D horror roguelike built from scratch in <strong>164 C99 source files</strong> — Direct3D 11 hybrid rendering, <code>4.0 ms</code> multithreaded CPU software 3D, <strong>40 evolving 3D hunters</strong>, and single-file WebAssembly play.
+</p>
 
-## Features
-- Modes: Story Chapter, Classic/Endless, Campaign, Daily Challenge, Training.
-- Themed rooms, hidden containers, and a debt vault with variable payout.
-- Audio‑driven horror with dynamic music and sound effects.
+<p>
+  <a href="https://github.com/sakurapipi/CANITY/releases/latest"><img src="https://img.shields.io/badge/release-v2.5.3%20Final-8dc9ed?style=flat-square&logo=github&labelColor=0f172a" alt="Release v2.5.3 Final"></a>
+  <a href="https://github.com/sakurapipi/CANITY/actions"><img src="https://img.shields.io/badge/CI-270%20stages%20passing-10b981?style=flat-square&logo=githubactions&logoColor=white" alt="CI 270 Stages Passing"></a>
+  <img src="https://img.shields.io/badge/C99-164%20source%20files-3b82f6?style=flat-square&logo=c&logoColor=white" alt="Pure C99">
+  <img src="https://img.shields.io/badge/platform-Win64%20%2B%20WebAssembly-6366f1?style=flat-square" alt="Win64 and WebAssembly">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MITNC--1.0-334155?style=flat-square" alt="MIT + NO CLAUDE License"></a>
+</p>
+
+<p>
+  <sub>
+    <strong>English</strong> ·
+    <a href="README.md">Bilingual Home</a> ·
+    <a href="README.zh-CN.md">简体中文</a> ·
+    <a href="docs/RELEASE-v2.5.3.md">v2.5.3 Notes</a> ·
+    <a href="docs/DEPTH-2.5.3.md">Depth 3D Guide</a>
+  </sub>
+</p>
+
+<p>
+  <a href="https://github.com/sakurapipi/CANITY/releases/download/v2.5.3/CANITY_v2.5.3_win64.zip"><img src="https://img.shields.io/badge/Download%20Win64%20(v2.5.3)-0ea5e9?style=for-the-badge&logo=windows11&logoColor=white" height="36" alt="Download Windows x64"></a>&nbsp;
+  <a href="https://github.com/sakurapipi/CANITY/releases/download/v2.5.3/CANITY_v2.5.3_web_single.html"><img src="https://img.shields.io/badge/Play%20Single--File%20HTML-6366f1?style=for-the-badge" height="36" alt="Download Single-File Web"></a>
+</p>
+
+</div>
+
+---
+
+**No Unity. No Unreal. No Godot.** Every wall, dynamic flashlight shadow, procedural floor, sound-driven hunter state machine, embedded CJK bitmap font, and transactional `v47` save is written from scratch in pure C99 (+ HLSL for optional Direct3D 11 acceleration).
+
+## Quick Play
+
+- **Windows x64 (`CANITY_v2.5.3_win64.zip`)**: Extract with `music/` intact and run `canity.exe` (or `GPU Combine 启动.cmd` / `纯CPU启动.cmd` for an isolated profile). Uses Direct3D 11 GPU Combine by default with automatic multithreaded CPU 3D fallback.
+- **Browser (`CANITY_v2.5.3_web_single.html`)**: Double-click to play offline immediately, or host `CANITY_v2.5.3_web.zip` with `python -m http.server 8080`.
+- **Controls**: `WASD` Move · `Mouse / Right Stick` Look (±80°, `Home` recenter) · `F` Flashlight · `R` Charge · `Shift` Sprint · `E` Interact · `G` Wrench · `1 / Space` Next floor · `2` Extract · `Space` (in hideout) Rhythm calibration (`Q/W/E/R`).
+
+## Gameplay &amp; Architecture
+
+<div align="center">
+  <img src="docs/assets/gameplay-preview.png" alt="CANITY v2.5.3 gameplay screenshot" width="96%">
+  <br/>
+  <sub>CANITY v2.5.3 Prologue Sector B-17 — procedural corridor, wrench, flashlight, sanity &amp; live threat tier HUD.</sub>
+</div>
+
+<br/>
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/engine-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/engine-light.svg">
+  <img alt="CANITY Zero-Engine Pure C99 Architecture and CPU Benchmark" src="docs/assets/engine-dark.svg" width="100%">
+</picture>
+</div>
+
+## Hunters, Progression &amp; Modes
+
+- **40 Evolving 3D Hunters**: 10 archetypes across 4 threat tiers (**Cold Blue → Blue Violet → Amber → Blood Red**) governed by sound, light, webs, gold, time, motion, and crate-mimic rules.
+- **51-Node Skill Tree &amp; Economy**: Ghost, Predator, and Counter-strike branches powered by banked gold; in-run hideout shop, debt vaults, and rhythm recovery minigame.
+- **6 Modes**: Story Prologue (3 chapters), Classic, Endless, Campaign, Daily Challenge, and Training.
+
+## Build from Source
+
+```powershell
+python -X utf8 tools/build_sources.py --check
+python -X utf8 tools/build_validate.py
+```
 
 ## License
-MIT + NO CLAUDE License (MITNC‑1.0). See LICENSE for details.
+
+MIT + NO CLAUDE License (**MITNC-1.0**). See [LICENSE](LICENSE) for full terms.
