@@ -239,7 +239,7 @@ static void test_map_legend_modes(void) {
 static void test_spider_timer_view(void) {
     const int savedDifficulty = difficulty;
     for (difficulty = DIFF_EASY; difficulty < DIFF_COUNT; difficulty++) {
-        const float window = SPIDER_WEB_WINDOW * DiffQteWindowMul();
+        const float window = SPIDER_WEB_WINDOW * DiffWebHoldMul();
         const float floor = SPIDER_WEB_MIN;
         ControlReset();
         CHECK(ControlBeginTimed(CTRL_SPIDER_WEB, window, SPIDER_WEB_REDUCE, floor),

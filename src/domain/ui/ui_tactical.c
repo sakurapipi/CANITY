@@ -1,3 +1,4 @@
+#include "ui_field_style.h"
 #include "world_api.h"
 #include "loop_private.h"
 #include "save.h"
@@ -185,13 +186,18 @@ int TacticalInputClick(int x, int y) {
 void TacticalDrawPanel(void) {
     if (!TacticalPanelOpen())
         return;
-    BlendRectWin(0, 0, winW, winH, UI_BG_PANEL, .98f);
+    const int field=UiFieldCombine();
+    if(field){
+        BlendRectWin(0,0,winW,winH,UI_FIELD_BG,.52f);
+        UiFieldPlate(winW*5/100,winH*4/100,winW*95/100,winH*96/100,1);
+    }else BlendRectWin(0,0,winW,winH,UI_BG_PANEL,.98f);
     int left = winW * 8 / 100, right = winW * 92 / 100;
     DrawTextWin(left, winH * 7 / 100, Tr("TACTICAL INVENTORY", "战术背包"), UI_INK_TITLE);
     DrawTextSmallLiteralWin(winW * 85 / 100, winH * 8 / 100, Tr("CLOSE", "关闭"), UI_ACCENT);
     for (int i = 0; i < 4; i++) {
         RECT r = QuickRect(i);
-        UiPanel(r.left, r.top, r.right, r.bottom, i == quickSlot ? UI_PANEL_HOT : UI_PANEL_NORMAL);
+        if(field)UiFieldPlate(r.left,r.top,r.right,r.bottom,i==quickSlot);
+        else UiPanel(r.left,r.top,r.right,r.bottom,i==quickSlot?UI_PANEL_HOT:UI_PANEL_NORMAL);
         char line[120];
         snprintf(line, sizeof(line), "%d  %s x%d [%s]", i + 1, InventoryName(tactical.quick[i]),
                  InventoryCount(tactical.quick[i]), VkName(tactical.key[i]));
@@ -221,7 +227,8 @@ void TacticalDrawPanel(void) {
     };
     for(int i=0;i<6;i++) {
         RECT r=Button(i);
-        UiPanel(r.left,r.top,r.right,r.bottom,UI_PANEL_NORMAL);
+        if(field)UiFieldPlate(r.left,r.top,r.right,r.bottom,0);
+        else UiPanel(r.left,r.top,r.right,r.bottom,UI_PANEL_NORMAL);
         snprintf(text,sizeof text,"%s",labels[i]);
         UiTrimSmallText(text,r.right-r.left-UIS(10));
         DrawTextSmallLiteralWin(r.left+UIS(5),r.top+UIS(4),text,UI_ACCENT);

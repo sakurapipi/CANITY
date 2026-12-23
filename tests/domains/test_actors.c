@@ -225,7 +225,7 @@ static int spider_hold_frames(float window, int trained, int tapEvery) {
 
 static void test_spider_difficulty_and_break_free(void) {
     static const float natural[DIFF_COUNT] = {
-        [DIFF_EASY] = 8.0f, [DIFF_NORMAL] = 5.0f, [DIFF_HARD] = 3.75f
+        [DIFF_EASY] = 3.75f, [DIFF_NORMAL] = 5.0f, [DIFF_HARD] = 6.0f
     };
     int oldDifficulty = difficulty;
     clear_meta(); bankGold = 0; dailyMode = trainingMode = campaignMode = 0;

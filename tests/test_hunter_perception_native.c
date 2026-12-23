@@ -1,6 +1,13 @@
-/* Production actor entry points at 120 Hz. No save, window or audio device is opened. */
+/* Production actor entry points at 120 Hz. No window or audio device. Save fixture uses an isolated temporary profile. */
 #include "common.h"
 #include "game.h"
+#include "run_stats.h"
+#include "loop_api.h"
+#include "save.h"
+#include "room_theme.h"
+#include "warden.h"
+#include "player_tick.h"
+#include "map_rooms.h"
 #include "entity.h"
 #include "state.h"
 #include "player_api.h"
@@ -23,7 +30,8 @@ static void scene(int tier) {
     for (int y=0;y<MAP_HEIGHT;y++) for (int x=0;x<MAP_WIDTH;x++)
         worldMap[y][x]=(x==0||y==0||x==MAP_WIDTH-1||y==MAP_HEIGHT-1);
     memset(monHunters,0,sizeof monHunters);
-    memset(mimics,0,sizeof mimics);
+    floorSpotted=0;memset(mimics,0,sizeof mimics); memset(lightBeasts,0,sizeof lightBeasts);
+    memset(thrown,0,sizeof thrown);roomPropCount=0;WardenReset();
     mimicCount=0;
     EvolutionResetFloor(); SuspicionReset(); SoundPropReset();
     currentLevel=1; levelEvent=-1; trainingMode=0; currentState=STATE_PLAYING;
@@ -110,8 +118,8 @@ static void last_known_retreat(void) {
         hunterTick();CHECK(m->state==2);
         x[i]=m->tx;y[i]=m->ty;
     }
-    printf("same last cue, different silent player: retreat (%.2f,%.2f) / (%.2f,%.2f)\n",x[0],y[0],x[1],y[1]);
-    CHECK(x[0]==x[1] && y[0]==y[1] && y[0]<11.5f);
+    printf("same last cue, different silent player: search anchor (%.2f,%.2f) / (%.2f,%.2f)\n",x[0],y[0],x[1],y[1]);
+    CHECK(x[0]==x[1] && y[0]==y[1] && y[0]==15.5f && x[0]==11.5f);
 }
 static void contact(void) {
     scene(0);Monster *m=hunter(7.70f,8.26f);
@@ -145,7 +153,135 @@ static void mimic_tell(int interrupt,int sidestep) {
     if(!interrupt)CHECK(a->phase==2);
     if(!interrupt){for(int i=0;i<63;i++){EvolutionTick(dt);MimicTick(dt);}CHECK(!a->phase && stamina==(sidestep?100:92));}
 }
-int main(void){
+static void typed(SoundKind kind,float x,float y,float power){
+    SoundEvent e={0};e.kind=kind;e.x=x;e.y=y;e.strength=power;e.sourceEntityId=-1;SoundEmit(&e);
+}
+static void allTicks(int n){
+    for(int i=0;i<n;i++){SuspicionTick(dt);EvolutionTick(dt);UpdateMonster(dt);UpdateMonster2(dt);UpdateMonster3(dt);}
+}
+static void pursuit_tests(void){
+    for(int t=0;t<4;t++){
+        scene(t); Monster *m=hunter(6.5f,8.5f); monHunters[1]=monHunters[2]=*m;
+        typed(SK_WALK,11.5f,8.5f,85);allTicks(12);
+        for(int h=0;h<3;h++)CHECK(monHunters[h].state==1 && monHunters[h].tx==11.5f);
+        typed(SK_WALK,12.5f,8.5f,85);allTicks(35);
+        for(int h=0;h<3;h++)CHECK(monHunters[h].state==1 && monHunters[h].tx==12.5f);
+        posX=7.9f;posY=11.5f;hiddenIn=0;
+        /* A new strong decoy beats the old foot trail. A subsequent weak footfall does not. */
+        typed(SK_VOICE,5.5f,11.5f,100);allTicks(35);
+        for(int h=0;h<3;h++)CHECK(monHunters[h].tx==5.5f && monHunters[h].ty==11.5f);
+        typed(SK_WALK,7.8f,11.5f,24);allTicks(25);
+        for(int h=0;h<3;h++)CHECK(monHunters[h].tx==5.5f && monHunters[h].ty==11.5f);
+        CHECK(sanity==100 && !floorSpotted);
+        for(int i=0;i<1800 && m->state!=2;i++)allTicks(1);
+        CHECK(m->state==2 && m->memX==5.5f && m->memY==11.5f);
+        typed(SK_IMPACT,8.5f,14.5f,95);allTicks(34);
+        CHECK(m->state==1 && m->tx==8.5f && m->ty==14.5f);
+        /* Drop every physical sound; no moving target may be invented. */
+        SuspicionReset();float endX=m->tx,endY=m->ty;posX=16.5f;posY=12.5f;hiddenIn=-1;
+        allTicks(28);CHECK(m->tx==endX && m->ty==endY);
+        for(int i=0;i<2700 && m->state!=0;i++)allTicks(1);
+        CHECK(m->state==0);
+    }
+}
+static void blocked_door(void){
+    scene(0); Monster *m=hunter(4.5f,8.5f);
+    for(int y=1;y<MAP_HEIGHT-1;y++)for(int x=1;x<MAP_WIDTH-1;x++)
+        worldMap[y][x]=!(y==8 && x>=4 && x<=13) && !(y==10 && x>=5 && x<=10)
+                        && !(y==9 && (x==5||x==10));
+    emit(13.5f,8.5f,100);allTicks(45);
+    CHECK(m->state==1 && m->pathLen);
+    worldMap[8][7]=1; /* close the primary route after initial BFS */
+    int crossed=0,blocked=0;
+    for(int i=0;i<2400 && m->state==1;i++){
+        allTicks(1);crossed|=((int)m->y==10);blocked|=Blocked(m->x,m->y);
+    }
+    CHECK(crossed && !blocked && m->state==2 && m->memX==13.5f);
+    scene(0);m=hunter(6.5f,8.5f);
+    for(int y=1;y<MAP_HEIGHT-1;y++)worldMap[y][8]=1;
+    typed(SK_VOICE,10.5f,8.5f,100);allTicks(90);CHECK(m->state==0);
+    worldMap[10][8]=0;typed(SK_VOICE,10.5f,8.5f,100);allTicks(36);
+    CHECK(m->state==1 && m->tx==10.5f);
+    worldMap[10][8]=1;allTicks(1500);
+    CHECK(m->state==0 && m->x<8 && !Blocked(m->x,m->y));
+}
+static void relay_is_latched(void){
+    scene(3); Monster *m=hunter(6.5f,8.5f); monHunters[1]=*m;monHunters[1].x=9.5f;
+    typed(SK_IMPACT,12.5f,8.5f,99);UpdateMonster(dt);
+    unsigned original=evolution.actors[0].event;
+    CHECK(original && evolution.actors[0].aux>0);
+    typed(SK_VOICE,4.5f,9.5f,100);
+    for(int i=0;i<170;i++)hunterTick(); /* receiver idle, sender hears a newer cue */
+    CHECK(evolution.actors[0].event!=original && monHunters[0].ty==9.5f);
+    CHECK(monHunters[1].state==2 && monHunters[1].memX==12.5f &&
+          monHunters[1].memY==8.5f && evolution.actors[1].event==original);
+}
+static void training_and_tier(void){
+    scene(0);Monster *m=hunter(8.5f,8.5f);monHunters[1]=monHunters[2]=*m;
+    trainingMode=1;typed(SK_IMPACT,11.5f,8.5f,90);allTicks(75);
+    CHECK(m->state==0 && m->speed==0 && m->x==8.5f);
+    trainingMode=0;ThreatTierRestore(1,3,12);allTicks(30);
+    CHECK(m->state==1 && m->tx==11.5f);
+    scene(0);m=hunter(8.5f,8.5f);monHunters[1]=monHunters[2]=*m;
+    typed(SK_WALK,9.5f,8.5f,23.f);allTicks(2);
+    CHECK(m->state==1 && monHunters[1].state==1 && monHunters[2].state==0);
+    ThreatTierRestore(1,3,12);typed(SK_WALK,9.5f,8.5f,23.f);allTicks(27);
+    CHECK(monHunters[2].state==1);
+}
+static void specialists(void){
+    scene(0); Monster *l=&lightBeasts[0];l->x=l->prevX=9.5f;l->y=l->prevY=8.5f;l->active=1;
+    flashlightOn=0;thrown[0].active=thrown[1].active=1;thrown[0].x=17.5f;thrown[0].y=8.5f;
+    thrown[1].x=12.5f;thrown[1].y=8.5f;UpdateLightBeast(dt);
+    CHECK(l->state==1 && fabsf(l->tx-12.5f)<.4f);
+    flashlightOn=1;battery=100;posX=6.5f;posY=8.5f;UpdateLightBeast(dt);
+    CHECK(l->state==1 && fabsf(l->tx-6.5f)<.4f);
+    flashlightOn=0;memset(thrown,0,sizeof thrown);typed(SK_VOICE,6.5f,8.5f,95);
+    UpdateLightBeast(dt);CHECK(l->state==0);
+    scene(0); WardenSnapshot w={.active=1,.state=4,.x=5.5f,.y=8.5f,.tx=10.5f,.ty=8.5f};
+    CHECK(WardenRestore(&w)); posX=5.5f;posY=14.5f;playerMoveSpeedNow=0;
+    for(int k=0;k<45;k++)UpdateWarden(dt);
+    WardenCapture(&w);CHECK(w.state==4 && w.tx==10.5f && w.ty==8.5f && w.x>5.5f);
+    WardenHearFootstep(5.5f,10.5f,9,1);UpdateWarden(dt);WardenCapture(&w);
+    CHECK(w.state==4 && w.tx==5.5f && w.ty==10.5f);
+    for(int x=1;x<MAP_WIDTH-1;x++)worldMap[11][x]=1;
+    WardenHearFootstep(6.5f,12.5f,9,1);UpdateWarden(dt);WardenCapture(&w);
+    CHECK(w.tx==5.5f && w.ty==10.5f);
+}
+/* This optional branch runs only in a newly created, explicitly isolated
+   profile. Normal hunter tests remain completely read-only. */
+static int save_roundtrip(void){
+    const char *profile=getenv("CANITY_DATA_DIR"),*opt=getenv("CANITY_QA_TRACKING_SAVE");
+    if(!profile || !*profile || !opt || strcmp(opt,"1"))return 2;
+    char file[MAX_PATH];SavePathForSlot(0,0,file,sizeof file);
+    FILE *existing=fopen(file,"rb");if(existing){fclose(existing);return 2;}
+    StartGame();
+    if(LoopRunReplacementPending())return 2;
+    int found=0;float hx=0,hy=0,tx=0,ty=0;
+    /* Select a real traversable strip on the generated floor. Do not manufacture
+       a map and then ask the loader to regenerate a different seed. */
+    for(int y=2;!found && y<MAP_HEIGHT-2;y++)for(int x=2;!found && x<MAP_WIDTH-6;x++){
+        int ok=1;for(int z=0;z<5;z++)ok&=!Blocked(x+z+.5f,y+.5f);
+        if(ok && Dist2(posX,posY,x+.5f,y+.5f)>9){found=1;hx=x+.5f;hy=y+.5f;tx=hx+4;ty=hy;}
+    }
+    CHECK(found);if(!found)return 1;
+    SuspicionReset();EvolutionResetFloor();SoundPropReset();hiddenIn=-1;playerInSafe=0;
+    memset(monHunters,0,sizeof monHunters);Monster *m=hunter(hx,hy);
+    emit(tx,ty,95);for(int i=0;i<15;i++)hunterTick();
+    CHECK(m->state==1 && m->tx==tx && m->ty==ty);
+    float before=m->x;
+    SaveGame();CHECK(g_saveState==1);
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;memset(monHunters,0,sizeof monHunters);
+    CHECK(LoadSettings());ContinueRun();
+    CHECK(m->active && m->state==1 && fabsf(m->x-before)<.001f && m->tx==tx && m->ty==ty);
+    CHECK(m->suspTarget==-1 && !m->pathLen);
+    for(int i=0;i<30;i++)hunterTick();
+    CHECK(m->x>before && m->tx==tx && m->ty==ty);
+    printf("isolated StartGame > hear > SaveGame > LoadSettings > Continue: %d/%d\n",checks-failures,checks);
+    return failures?1:0;
+}
+int main(int argc,char **argv){
+    if(argc==2 && !strcmp(argv[1],"--save-roundtrip"))return save_roundtrip();
+    pursuit_tests(); blocked_door();relay_is_latched();training_and_tier();specialists();
     subcell_lure();auditory_cues();fresh_deadline();repeated_cues();last_known_retreat();contact();
     mimic_tell(0,0);mimic_tell(0,1);mimic_tell(1,0);
     printf("Native hearing and attack routes: %d/%d passed\n",checks-failures,checks);

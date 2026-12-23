@@ -394,6 +394,7 @@ void ContinueRun(void);
 int SaveHasPendingRun(void);
 int SaveRecoveredFromBackup(void);
 int SavePendingFloor(void);
+int SavePendingThreatTier(void);
 int SavePendingStory(void);
 int SaveRetiredStoryPending(void);
 const char* SaveRetiredStoryArchiveName(void);

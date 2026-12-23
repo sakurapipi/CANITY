@@ -159,11 +159,6 @@ ESC  BACK	ESC  返回	tr
 ESC TO CANCEL	ESC 取消	table
 ESCAPE ARTIST	逃生专家	table
 ESC CLOSE	ESC 关闭	tr
-离开  (ESC)	LEAVE  (ESC)	tr
-上下选择   回车购买   ESC CLOSE	UP/DOWN SELECT   ENTER BUY   ESC CLOSE	tr
-回车切换   ESC 返回	ENTER SWITCH   ESC BACK	tr
-滚轮缩放   拖拽平移   HOME 复位   回车购买	R x2 RESET / WHEEL ZOOM   DRAG PAN   HOME RESET   ENTER BUY	tr
-该页暂用旧布局（ESC 返回）	THIS PAGE USES THE OLD LAYOUT (ESC BACK)	tr
 EXECUTIONER	处刑人	table
 Endless	无尽	table
 FACE DODGER	闪避高手	table
@@ -196,6 +191,7 @@ GLUE	胶瓶	table
 GO DEEPER	继续深入	tr
 GOLD	金币	table
 GOLD %d	黄金 %d	tr
+GOLD RESONANCE	黄金回响	event-title
 GOLD HUNTER	金币猎手	table
 GOLD TYCOON	金币大亨	table
 GOLD UPGRADE	金币强化	tr
@@ -337,7 +333,7 @@ Power-on faster, monsters slowed 20s	通电更快，通电后怪减速 20 秒	ta
 Preview next modifier, reroll 150	预览下一层词条，150 金币重掷	table
 Q: sword wave, 60s cd	Q：发射剑气，冷却 60 秒	table
 QTE	快速反应	table
-QTE Hint	QTE 提示	table
+QTE Hint	快速反应提示	table
 QUIET LID	静盖	table
 Quit	退出	table
 R x2 RESET / WHEEL ZOOM   DRAG PAN   HOME RESET   ENTER BUY	滚轮缩放   拖拽平移   HOME 复位   回车购买	tr
@@ -679,7 +675,7 @@ EMPTY HANDED	空手道	table
 Escape without opening any container	单局不开任何箱子撤离	table
 Escape a run without the flashlight	单局全程不开手电撤离	table
 MAX THREAT	威胁拉满	table
-Reach THREAT 18 in one run	单局 THREAT 达到 18	table
+Reach THREAT 18 in one run	单局威胁值达到 18	table
 BESTIARY 1/6	图鉴 1/6	table
 Meet your first monster	见过第一种怪	table
 BESTIARY 3/6	图鉴 3/6	table

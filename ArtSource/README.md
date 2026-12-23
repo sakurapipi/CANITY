@@ -39,3 +39,42 @@ foreach ($test in "native","gallery") {
 ```
 
 Gallery names follow actor-{backend}-{tier}-{model}.ppm. Backend 0 uses Combine, 1 uses CPU. Tiers 0–3 follow the four committed threat stages. Models 0–9 follow Listener, Choir, Needle, Photophage, Gleaner, Rummager, Gatekeeper, Loom, Siphon and Latch. Timing in the native probe measures a single static scene without window presentation or simulation.
+
+## Local artwork restoration (Windows)
+
+This candidate preserves the 2.53 runtime mesh format, skeleton identifiers,
+actor scales, collision and gameplay. `ClassicFigures.py` replaces the
+organic, spiky template with authored silhouettes extrapolated from the
+actual v2.5.2 sprite routines (`Hunter`, `LightCreature`, `Collector`,
+`Scavenger`, `Warden`, `Spider`, `Mimic`) and v2.5.1
+`BakeMonsterParasite`. These were independent, posed 2D illustrations;
+the new models are not billboards, extruded sprites or edits to combat.
+
+- Three blind hunters: standard, compact/wide and long-necked, with stitched
+  ocular marks. Photophage: bright paired optics and upper-tier additional
+  lenses. Gleaner: broad asymmetric salvage dish, not a generic backpack.
+  Rummager: narrow hanging robe and banded visor. Gatekeeper: wide pleats,
+  crested helmet, luminous carried staff. Loom: segmented abdomen and four
+  pairs of bent legs. Siphon: segmented soft body, radial sucker, short
+  bristles rather than spider legs. Angry Latch: hinged slatted lid, paired
+  dull-red lamps, mouth and lockwork. Dormant chests remain in the prop lane.
+- Intact plates in stages I/II give way to broken metal, open cage and loose
+  cables in III/IV. Lamps retain state tags (including Warden/Rummager).
+- The shipped 40-mesh pack also generates a 40-plate, transparent, indexed
+  **128×128** dossier strip. The nine monster forms with existing codex
+  records read their actual models in 36 tier portraits; the tenth (Siphon)
+  is included in the asset but this change does not invent a new codex record.
+  Unknown-entry and old paper/archive layout are untouched. If a web build
+  or diagnostic has no Windows resource, it still uses the classic sprite.
+- Rebuild `ArtSource/Depth.py` with Blender 4.5 first, then
+  `python ArtSource/BakeDossier.py` (NumPy, Pillow), then the normal build.
+  Inspect all 40 new portraits with `--sheet out.png`. Run
+  `tests/test_volume_gallery.c` for the actual 40×2 renderer matrix and
+  `tests/test_classic_dossier_native.c` to validate all existing entries
+  against the shipped archive pixels. Packaged native data: resources 253
+  (triangles) and 254 (plates). The full `.blend` library and 40 standalone
+  individual Blender scenes remain editable.
+
+## Third local pass: decay belongs to the material
+
+`MaterialDecay.py` adds original, articulated tissue, textile, reed, mineral, optic, wood and chitin failure recipes for tiers II-IV. The active eyes, lantern and other gameplay tags are retained, not recolored. The ten existing editable tier-I scenes remain untouched even during a normal rebuild; set `CANITY_REBUILD_BASE_SCENES=1` only when intentionally reconstructing them. Regenerate the production meshes and dossier in the existing order above. See [the material, visual and performance acceptance notes](../docs/LOCAL-HORROR3-MATERIAL-DECAY.md) for the limits and lighting checks.

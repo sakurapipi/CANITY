@@ -57,6 +57,36 @@
 #include "render.h"
 #include "save.h"
 
+#include "ui_field_style.h"
+#include "tutorial.h"
+
+/* Compact terminal type when the actual render receipt is volumetric. CPU
+   retains the original atlas, ink, and integer pixel scale. No global font
+   override: menus and their interactive hit targets stay independent. */
+static int fieldDisplay;
+static int HudScale(void) {
+    const int normal=TextScale();
+    return fieldDisplay && normal>2 ? 2 : normal;
+}
+static int HudWidth(const char *s) {
+    return fieldDisplay?(TextSmallLiteralWidth(Transl(s))-2)*HudScale():TextWidthWin(s);
+}
+static int HudHeight(void) {return FONT_H*HudScale();}
+static unsigned HudInk(unsigned c) {
+    if(c==0x00FF00 || c==0x00FFFF || c==0x30FF60 || c==0x60FF90) return UI_FIELD_ACCENT;
+    if(c==0xFF3030 || c==0xFF3C3C || c==0xFF6050)return 0xED8B80;
+    if(c==0xFFFFFF || c==0xE8E8E8)return UI_FIELD_INK;
+    return c;
+}
+static void HudText(int x,int y,const char *s,unsigned c) {
+    if(!fieldDisplay){DrawTextWin(x,y,s,c);return;}
+    UiDrawLiteralAtScale(x,y,Transl(s),HudInk(c),HudScale());
+}
+static void HudCenter(int cx,int y,const char *s,unsigned c) {
+    if(!fieldDisplay){DrawTextCenterWin(cx,y,s,c);return;}
+    HudText(cx-(int)((int64_t)HudWidth(s)*winW/(2*(renderW>0?renderW:1))),y,s,c);
+}
+
 static const char* modNames[MOD_COUNT] = {"DARK", "HUNTED", "CRAMPED", "LEAKY", "RICH", "CALM"};
 
 static const char* modDesc[MOD_COUNT] = {
@@ -77,7 +107,7 @@ typedef struct { int scale,width,height; } HudCaption;
 /* Secondary HUD labels use the bitmap atlas at an integer backing scale.
    Fit in window coordinates (which can be larger than the framebuffer). */
 static int HudCaptionScale(void) {
-    return renderH>=1080?3:renderH>=540?2:1;
+    return !fieldDisplay && renderH>=1080?3:renderH>=540?2:1;
 }
 
 static int HudCaptionWidth(const char *text,int scale) {
@@ -107,7 +137,7 @@ static int HudCaptionCenteredX(int width,int right) {
 }
 
 static void HudPaintCaption(int x,int y,const char *text,HudCaption t,unsigned color) {
-    if(t.width>0)UiDrawLiteralAtScale(x,y,text,color,t.scale);
+    if(t.width>0)UiDrawLiteralAtScale(x,y,text,fieldDisplay?HudInk(color):color,t.scale);
 }
 
 typedef struct HudBarLayout {
@@ -116,16 +146,18 @@ typedef struct HudBarLayout {
 
 static HudBarLayout HudBuildBarLayout(void) {
     /* 手电电量 / 体力：左下两条细条，标签按实际文字宽度排版 */
-    int barW = UIS(180), barH = UIS(12);
+    int barW=UIS(140),barH=UIS(5);
+    if(barH<2)barH=2;
     int labelX = UIS(20);
     /* v3.0：能量条已删，只剩 LIGHT / RUN 两条，按最宽标签算起点 */
-    int barX = labelX + TextWidthWin("LIGHT") + UIS(14);
+    int label=HudWidth(Tr("LIGHT","手电")),run=HudWidth(Tr("RUN","冲刺"));
+    int barX=labelX+((label>run?label:run)*winW+renderW-1)/renderW+UIS(10);
     /* v1.9：两行标签原来固定差 UIS(22)，而一行文字就有 30 逻辑像素高，
        于是 LIGHT 和 RUN 叠在一起（截图里能看到两个词压成一团）。
        现在行距 = 实际文字高度 + 一点间隙，任何窗口尺寸都不会重叠。 */
     /* Glyphs are painted in render pixels, while these rows use window coordinates. */
     const int fbH=renderH>0?renderH:winH>0?winH:1;
-    const int lineH=(TextHeightWin()*winH+fbH-1)/fbH;
+    const int lineH=(HudHeight()*winH+fbH-1)/fbH;
     const int rowGap=lineH+UIS(8);
     const int bottomBand=rowGap+lineH;
     const int y2=winH-(bottomBand>UIS(60)?bottomBand:UIS(60));
@@ -140,7 +172,7 @@ typedef struct {int left,right,x,y,row;} HudHeaderLayout;
 
 static int HudHeaderWidth(const char *text) {
     const int width=renderW>0?renderW:1;
-    return (TextWidthWin(Transl(text))*winW+width-1)/width;
+    return (HudWidth(Transl(text))*winW+width-1)/width;
 }
 static int HudHeaderField(HudHeaderLayout *g,const char *text,unsigned color) {
     const int width=HudHeaderWidth(text);
@@ -156,7 +188,7 @@ static int HudHeaderField(HudHeaderLayout *g,const char *text,unsigned color) {
         g->x=g->left;
         return 0;
     }
-    DrawTextWin(g->x,g->y,text,color);
+    UiDrawFloatingText(g->x,g->y,Transl(text),color,HudScale());
     g->x+=width+UIS(14);
     return 1;
 }
@@ -164,26 +196,27 @@ static int HudHeaderField(HudHeaderLayout *g,const char *text,unsigned color) {
 static int DrawHudRunHeader(int effDetail) {
     char buf[96];
     const int fbH=renderH>0?renderH:1;
-    const int fontH=(TextHeightWin()*winH+fbH-1)/fbH;
-    const int left=UIS(20),right=winW-UIS(12),top=UIS(18);
+    const int fontH=(HudHeight()*winH+fbH-1)/fbH;
+    const int guide=trainingMode || (protocolRun.story && ProtocolShowGuide());
+    const int left=UIS(20),right=guide ? winW*47/100-UIS(10) : winW-UIS(12),top=UIS(18);
     HudHeaderLayout g={left,right,left,top,fontH+UIS(4)};
     snprintf(buf,sizeof buf,Tr("LEVEL %d","第 %d 层"),currentLevel);
-    HudHeaderField(&g,buf,0x0000FF00u);
+    HudHeaderField(&g,buf,UI_FIELD_INK);
     if(campaignMode) {
         snprintf(buf,sizeof buf,Tr("CAMPAIGN %d/5 %s","战役 %d/5 %s"),
                  campaignStage+1,campaignName(campaignStage));
         if(HudHeaderWidth(buf)>right-left) {
             snprintf(buf,sizeof buf,Tr("CAMPAIGN %d/5","战役 %d/5"),campaignStage+1);
-            HudHeaderField(&g,buf,0x0000FF00u);
-            HudHeaderField(&g,campaignName(campaignStage),0x0000FF00u);
-        } else HudHeaderField(&g,buf,0x0000FF00u);
+            HudHeaderField(&g,buf,UI_FIELD_INK);
+            HudHeaderField(&g,campaignName(campaignStage),UI_FIELD_INK);
+        } else HudHeaderField(&g,buf,UI_FIELD_INK);
     }
     if(dailyMode) {
         snprintf(buf,sizeof buf,Tr("DAILY %d","每日 %d"),dailySeed%10000);
-        HudHeaderField(&g,buf,0x0000FF00u);
+        HudHeaderField(&g,buf,UI_FIELD_INK);
     }
-    if(carryGold>=1000000)snprintf(buf,sizeof buf,"GOLD %.1fM",(double)carryGold/1000000.0);
-    else if(carryGold>=10000)snprintf(buf,sizeof buf,"GOLD %.1fk",(double)carryGold/1000.0);
+    if(carryGold>=1000000)snprintf(buf,sizeof buf,Tr("GOLD %.1fM","黄金 %.1fM"),(double)carryGold/1000000.0);
+    else if(carryGold>=10000)snprintf(buf,sizeof buf,Tr("GOLD %.1fk","黄金 %.1fk"),(double)carryGold/1000.0);
     else snprintf(buf,sizeof buf,Tr("GOLD %d","黄金 %d"),carryGold);
     HudHeaderField(&g,buf,UI_GOLD);
 
@@ -192,7 +225,7 @@ static int DrawHudRunHeader(int effDetail) {
     snprintf(buf,sizeof buf,Tr("THREAT %s %.1f","威胁 %s %.1f"),roman[tier],(double)ThreatValue());
     /* The printed threat is still the true rules tier. Training borrows the
        selected visual tone without suggesting it gained rewards or enemies. */
-    HudHeaderField(&g,buf,ThreatTierColor(UiThemeTier()));
+    HudHeaderField(&g,buf,UI_FIELD_ACCENT);
 
     if(effDetail>=1 && levelMod>=0 && levelMod<MOD_COUNT &&
        g.x+HudHeaderWidth(modNames[levelMod])<=g.right)
@@ -202,10 +235,10 @@ static int DrawHudRunHeader(int effDetail) {
         if (dailyMode) {
 
             if (!DailyCanProgress()) {
-                DrawTextWin(UIS(12), hy, Tr("ARCHIVED DAILY RULES", "往日挑战规则"), UI_INK_DIM);
+                HudText(UIS(12), hy, Tr("ARCHIVED DAILY RULES", "往日挑战规则"), UI_INK_DIM);
             } else if (DailyDone()) {
                 sprintf(buf, "%s", Tr("DAILY COMPLETE", "每日任务完成"));
-                DrawTextWin(UIS(12), hy, buf, UI_ACCENT);
+                HudText(UIS(12), hy, buf, UI_ACCENT);
             } else {
                 int cur = DailyCurrent(), goal = DailyGoalParam();
                 int avail = winW - UIS(24);
@@ -213,8 +246,8 @@ static int DrawHudRunHeader(int effDetail) {
                    中文界面下每日任务全程英文，玩家读不懂自己该干什么。 */
                 sprintf(buf, "DAILY %d/%d  %s", cur, goal,
                         (g_lang == LANG_ZH) ? DailyGoalTextZh() : DailyGoalTextEn());
-                if (TextWidthWin(buf) > avail) sprintf(buf, "DAILY %d/%d", cur, goal);
-                DrawTextWin(UIS(12), hy, buf, PAL_CYAN);
+                if (HudWidth(buf) > avail) sprintf(buf, "DAILY %d/%d", cur, goal);
+                HudText(UIS(12), hy, buf, PAL_CYAN);
             }
         }        /* v3.0：**删掉 HUD 上的 PENDING N** ——
        玩家实测「一整个小时都是 PENDING 12」，既看不懂又永远不变。
@@ -225,7 +258,8 @@ static int DrawHudRunHeader(int effDetail) {
     {
         int dg = 0;
         for (int i = 0; i < LEECH_MAX; i++) if (leeches[i].active && leeches[i].draining) dg = 1;
-        if (dg) DrawTextCenterWin(winW / 2, UIS(18), "DRAIN", 0x00FF3030u);
+        if(dg)HudText(left,g.y+g.row,Tr("DRAIN","电量流失"),0x00FF3030u);
+        if(dg)g.y+=g.row;
     }
     return g.x==g.left?g.y:g.y+g.row;
 }
@@ -241,8 +275,7 @@ static int DrawHudFloorEvent(int y,int effDetail) {
     if(HudCaptionWidth(title,scale)>width)
         snprintf(title,sizeof title,Tr("EVENT: %s","特殊事件：%s"),Tr(event->shortEn,event->shortZh));
     const HudCaption header=HudFitCaption(title,width,scale);
-    BlendRectWin(x,y,x+header.width+2*pad,y+row,UI_BG_PANEL,.76f);
-    BlendRectWin(x,y,x+UIS(2),y+row,event->color,.95f);
+    /* Event labels share the status column without adding another tile. */
     HudPaintCaption(x+pad,y+(row-header.height)/2,title,header,event->color);
 
     const char *line=EventPhaseLine();
@@ -252,7 +285,7 @@ static int DrawHudFloorEvent(int y,int effDetail) {
     char detail[300];
     snprintf(detail,sizeof detail,"%s",line);
     const HudCaption body=HudFitCaption(detail,width,scale);
-    BlendRectWin(x,y+row,x+body.width+2*pad,y+2*row,UI_BG_PANEL,.70f);
+
     HudPaintCaption(x+pad,y+row+(row-body.height)/2,detail,body,UI_INK);
     return 2*row;
 }
@@ -262,23 +295,28 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
     /* v2.9：左列改用文字高累加，不再写死 18/52/86 ——
        1080p 下原来 LEVEL 15..80 和 SANITY 44..109 压 36px（报告 严重 #3）。 */
     const int fbH=renderH>0?renderH:1;
-    const int hudTH=(TextHeightWin()*winH+fbH-1)/fbH;
+    const int hudTH=(HudHeight()*winH+fbH-1)/fbH;
     /* v2.9：**左上角暗底已彻底删除**（用户要求）。
        那块半透明黑边界很硬，在左上角看起来像一块阴影/渲染错误。
        对比度已由文字颜色本身解决（都提到 4.8:1 以上），不再需要底衬。 */
     sprintf(buf, Tr("SANITY: %.0f%%", "理智值：%.0f%%"),100.0*sanity/fmaxf(1.0f,SanityMax()));
-    DrawTextWin(UIS(20), hudY1, buf, (sanity < 30.0f) ? 0x00FF3C3Cu : 0x0000FFFFu);
+    const int hudRight=(trainingMode || (protocolRun.story && ProtocolShowGuide()) || (isMapOpen && !mapFullScreen))
+                       ?winW*47/100-UIS(10):winW-UIS(12);
+    const int left=UIS(20),fuseX=left+HudHeaderWidth(buf)+UIS(14);
+    UiDrawFloatingText(left,hudY1,buf,sanity<30.f?UI_DANGER:UI_FIELD_DIM,HudScale());
     int hudY2 = hudY1 + hudTH + UIS(4);
 
     /* 2026-11-08：Minimal 档只留 4 项（LEVEL/GOLD/SANITY/THREAT）。
        保险丝进度从 Normal 起显示。 */
     if (effDetail >= 1 && !(protocolRun.flags&PROTOCOL_MISSIONS)) {
-        if (breakerOpen) sprintf(buf, "POWER ON");
-        else sprintf(buf, "FUSES %d/%d", fusesHeld, fusesNeeded);
-        DrawTextWin(UIS(20), hudY2, buf, breakerOpen ? 0x0030FF60u : UI_ACCENT);
+        if (breakerOpen) snprintf(buf,sizeof buf,"%s",Tr("POWER ON","已通电"));
+        else snprintf(buf,sizeof buf,Tr("FUSES %d/%d","保险丝 %d/%d"),fusesHeld,fusesNeeded);
+        const int fits=fuseX+HudHeaderWidth(buf)<=hudRight;
+        UiDrawFloatingText(fits?fuseX:left,fits?hudY1:hudY2,buf,breakerOpen?UI_FIELD_ACCENT:UI_FIELD_INK,HudScale());
+        if(!fits)hudY2+=hudTH+UIS(4);
     }
 
-    int eventHeight=DrawHudFloorEvent(hudY2+hudTH+UIS(4),effDetail);
+    int eventHeight=DrawHudFloorEvent(hudY2,effDetail);
 
     /* ===== v3.4 左上角新增两行（用户要求）=====
        ① 带入金币 —— 这局手上还有多少可花
@@ -287,7 +325,7 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
        放在 FUSES 下面，和上面三行同一列。 */
     {
 
-        int hudY3 = hudY2 + hudTH + UIS(4) + eventHeight;
+        int hudY3 = hudY2 + eventHeight;
         /* ===== v2.4.30 **新怪状态行（只保留能改变玩家决定的）** =====
            用户问「这行字有没有实用价值，没有就删掉」，判断标准定成一条：
 
@@ -317,8 +355,8 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
                 st = Tr("WARDEN BLOCKS EXIT", "守门人堵住了出口"); stc = 0x00FF6050u;
             }
             if (st) {
-                int sw = TextWidthWin(st);
-                DrawTextWin(winW - UIS(20) - sw, hudY3 + hudTH * 3 + UIS(10), st, stc);
+                int sw = HudWidth(st);
+                HudText(winW - UIS(20) - sw, hudY3 + hudTH * 3 + UIS(10), st, stc);
             }
         }
 
@@ -331,7 +369,7 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
                 sprintf(sb2, Tr("DROP %d%%  =  %d GOLD   LEFT/RIGHT   RELEASE K",
                                 "丢钱 %d%%  =  %d 金币   ←/→ 调整   松开 K 丢出"),
                         drop.percent, drop.amount);
-                DrawTextWin(UIS(20), hudY3 + hudTH * 2 + UIS(10), sb2, UI_ACCENT);
+                HudText(UIS(20), hudY3 + hudTH * 2 + UIS(10), sb2, UI_ACCENT);
             }
         }
         /* ==================================================================
@@ -347,7 +385,7 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
             /* 档位越高颜色越烫：0~4 灰 / 5~9 黄 / 10~15 红 */
             unsigned int tc = (tier >= 10) ? 0x00FF6050u
                             : (tier >= 5  ? UI_ACCENT : 0x00A0A0A0u);
-            DrawTextWin(UIS(20), hudY3, buf, tc);
+            HudText(UIS(20), hudY3, buf, tc);
         }
 
         if (effDetail >= 2) {
@@ -355,7 +393,7 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
             int next=GoldNextThreshold();
             if(next>=0) snprintf(buf,sizeof(buf),Tr("PRESSURE %d%% / NEXT %dG","综合压力 %d%% / 下档 %d金"),(int)(pressure*100.0f+.5f),next);
             else snprintf(buf,sizeof(buf),Tr("PRESSURE %d%% / GOLD MAX","综合压力 %d%% / 金币满档"),(int)(pressure*100.0f+.5f));
-            DrawTextWin(UIS(20),hudY3+hudTH+UIS(4),buf,pressure>=.8f?PAL_MAGENTA:PAL_CYAN);
+            HudText(UIS(20),hudY3+hudTH+UIS(4),buf,pressure>=.8f?PAL_MAGENTA:PAL_CYAN);
         }   /* end hudDetail >= 2 */
     }
 
@@ -380,7 +418,7 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
                 wc = 0x00806060u;
             } else {
                 snprintf(wb, sizeof(wb), "%s", Tr("WRENCH  READY", "扳手  就绪"));
-                wc = 0x0060D0FFu;
+                wc = UI_FIELD_DIM;
             }
             /* ============================================================
              * v6 第 ㊼ 轮：**这一行压在别的东西上**
@@ -397,7 +435,7 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
              * ============================================================ */
             {
                 int x=UIS(20), y=winH-UIS(140);
-                DrawTextWin(x,y,wb,wc);
+                HudText(x,y,wb,wc);
                 if (currentState==STATE_PLAYING && !calibActive) {
                     char skill[128],effect[112];
                     const char *name=ProtocolAbilityName(protocolRun.role);
@@ -413,13 +451,13 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
                         snprintf(skill,sizeof skill,Tr("%s  %s","%s  %s"),key,name);
                         effect[0]=0;
                     }
-                    x+=HudCaptionWidth(wb,TextScale())+UIS(13);
+                    x+=HudCaptionWidth(wb,HudScale())+UIS(13);
                     const int right=HudCaptionRight(),avail=winW*73/100;
                     const int width=(avail<right?avail:right)-x-UIS(6);
-                    const unsigned color=remaining>0?0x92dcb3u:protocolRun.cooldown>0?0x00806060u:0x0060d0ffu;
+                    const unsigned color=remaining>0?UI_FIELD_ACCENT:protocolRun.cooldown>0?UI_FIELD_DIM:UI_FIELD_INK;
                     if(width>UIS(12)){
-                        const HudCaption label=HudFitCaption(skill,width,TextScale());
-                        HudPaintCaption(x,y+(HudCaptionHeight(TextScale())-label.height)/2,skill,label,color);
+                        const HudCaption label=HudFitCaption(skill,width,HudScale());
+                        HudPaintCaption(x,y+(HudCaptionHeight(HudScale())-label.height)/2,skill,label,color);
                         if(effect[0]){
                             const HudCaption caption=HudFitCaption(effect,width,HudCaptionScale());
                             HudPaintCaption(x,y-caption.height-UIS(4),effect,caption,color);
@@ -447,7 +485,7 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
             /* 文字：SPOTTED 0.9 */
             char line[48];
             sprintf(line, "%s  %s", "SPOTTED", cb);
-            DrawTextCenterWin(cxp, yb, line, 0x00FF5030u);
+            HudCenter(cxp, yb, line, 0x00FF5030u);
 
             /* 进度条：从满到空 */
             {
@@ -472,8 +510,8 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
     {
         static const char* fxName[FX_COUNT] = { "BLINDED", "SLOWED", "DRAINING" };
         /* v2.4.36：**按真实行距算** ——
-           HUD 用的是 hudTH + UIS(4) 当行距，不是 TextHeightWin()。
-           我上一版按 TextHeightWin()*5 算，比真实高度小，
+           HUD 用的是 hudTH + UIS(4) 当行距，不是 HudHeight()。
+           我上一版按 HudHeight()*5 算，比真实高度小，
            所以 SLOWED 还是压在 BOOST 上（用户截图）。
            现在直接跟 BOOST 那一行对齐：
              BOOST 在 hudY3 + hudTH + UIS(4)，效果就从下一行开始。 */
@@ -494,122 +532,14 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
             if (i == FX_SLOW)  shown = s * 0.45f;    /* 实际减速百分比 */
             if (i == FX_DRAIN) shown = s * 1.5f;     /* 实际额外消耗 */
             sprintf(buf, "%s %d%%", fxName[i], (int)(shown * 100.0f + 0.5f));
-            DrawTextWin(UIS(20), fy, buf, 0x00FF6060u);
+            HudText(UIS(20), fy, buf, 0x00FF6060u);
             fy += hudTH + UIS(4);
         }
     }
 
 }
 
-static void DrawHudInventory(void) {
-    /* v1.14：**右上角**滚动道具栏。
-       原来放在左侧中部，和关卡主题名（如 ICE VAULT）撞在一起。
-       现在右对齐贴右上角，纵向排列，滚轮切换时平滑滚动。
-       加武器只改 ITEM_SLOT_COUNT + 两个数组。 */
-    {
-        /* v3.3 六个槽位的显示名：光球 / 投石 / 烟雾 / 胶水 / 回声 / 诱饵 */
-    /* ==================================================================
-     * 2026-11-06（用户实测：训练营里找不到相位信标）
-     * ------------------------------------------------------------------
-     * 真因：槽位从 6 扩到 8，但这两张名字表**只写了 6 项** ——
-     * 剩下两项是 NULL，HUD 一画就是空，玩家永远看不到第 7/8 个物品。
-     * 我在扔东西之前根本没想到名字表也要跟着扩。
-     * ================================================================ */
-        static float scroll = 0.0f;
-        static double lastT = 0.0;
-
-        double nowT = g_timeSec;
-        float dtS = (float)(nowT - lastT);
-        if (dtS <= 0.0f || dtS > 0.30f) dtS = 0.016f;
-        lastT = nowT;
-        {
-            /* v1.17：只给"有货的槽位"排序号，空槽不参与滚动 */
-
-                int cArr[ITEM_SLOT_COUNT]; InventoryCounts(cArr);;
-            int selVis = 0;
-            for (int i = 0; i < ITEM_SLOT_COUNT; i++) {
-                if (cArr[i] <= 0) continue;
-                if (i == throwSelected) break;
-                selVis++;
-            }
-            scroll += ((float)selVis - scroll) * (dtS * 15.0f);
-        }
-
-        int counts[ITEM_SLOT_COUNT];
-        InventoryCounts(counts);
-        /* v3.3 **判据要覆盖全部 6 个槽位** ——
-           试玩实测：「用过一次物品后，1 FLARE / 2 SLING 那一块再也不出现」。
-           原来这里查的是旧的 8 个变量（bricks / acids / firePots / mirrors
-           在投掷物重做后永远是 0），而**新加的 echoBolts / decoys 没算进来**。
-           于是手上只剩回声弹或诱饵时，整条道具栏会消失。 */
-    int anyItem = (flares > 0 || bottles > 0 || smokeBombs > 0 ||
-                   gluePots > 0 || echoBolts > 0 || decoys > 0 || phaseBeacons>0);
-    for(int i=7;i<ITEM_SLOT_COUNT;i++)anyItem|=InventoryCount(i)>0;
-    int showList = (hudDetail >= 2) || (hudDetail >= 1 && anyItem);
-        if (showList) {
-            /* v2.6：**只显示三行** —— 上一件 / 当前 / 下一件。
-               原来是有几种就铺几行，训练营里 8 种全有时铺满右半边屏幕，
-               和最上面那行提示、右边的 WORD 全都压在一起。
-               现在固定三行：中间是当前选中的（带高亮），上下各露出一部分。 */
-            int rowH = TextHeightWin() + UIS(8);
-            int margin = UIS(20);
-
-            /* 收集"有货"的槽 */
-            int vis[ITEM_SLOT_COUNT], nvis = 0, curVis = -1;
-            for (int position=0;position<ITEM_SLOT_COUNT;position++) {
-                int i=InventoryAt(position);
-                if (counts[i] <= 0) continue;
-                if (i == throwSelected) curVis = nvis;
-                vis[nvis++] = i;
-            }
-            if (nvis > 0) {
-                if (curVis < 0) curVis = 0;
-                /* 锚点：当前行固定在右下角，上面一行露在它上方 */
-                int y0 = winH - UIS(120);
-
-                for (int k = -1; k <= 1; k++) {
-                    /* v3.0：**件数不够就不画上下行** ——
-                       原来 nvis=2 时，上一行和下一行都循环取到同一件，
-                       截图里 "1 FLARE x1" 出现两次。 */
-                    if (nvis == 1 && k != 0) continue;
-                    if (nvis == 2 && k != 0) {
-                        /* 两件时：只画当前 + 另一件（各一行），不重复 */
-                        if (curVis + k < 0 || curVis + k >= nvis) continue;
-                    }
-                    int idx = curVis + k;
-                    while (idx < 0) idx += nvis;
-                    while (idx >= nvis) idx -= nvis;
-
-                    int i = vis[idx];
-                    int y = y0 + k * rowH;
-                    char line[48];
-                    /* v3.3 **编号必须用真实槽位号，不能用压紧后的可见序号** ——
-                       试玩实测：「用掉槽 1 的 FLARE 后，SLING 从槽 2 自动补到槽 1，
-                       于是『按 1 选 Flare』永久失效」。
-                       可见序号（idx）会随物品耗尽左移，而数字键绑的是真实槽位。 */
-                    snprintf(line,sizeof line,"%s x%d",InventoryName(i),counts[i]);
-
-                    int tw = TextWidthWin(line);
-                    int x = winW - margin - tw;
-                    int selected = (k == 0);
-                    if (!selected) {
-                        /* 上下两行压暗，表示"还能切过去" */
-                        DrawTextWin(x, y, line, 0x00606C6C);
-                        continue;
-                    }
-                    BlendRectWin(x - UIS(6), y - UIS(3),
-                                 x + tw + UIS(8), y + TextHeightWin() + UIS(1),
-                                 0x00205030u, 0.55f);
-                    BlendRectWin(x + tw + UIS(4), y - UIS(3),
-                                 x + tw + UIS(7), y + TextHeightWin() + UIS(1),
-                                 0x0060FF90u, 0.85f);
-                    DrawTextWin(x, y, line, 0x00E8FFE0u);
-                }
-            }
-        }
-    }
-
-}
+#include "ui_equip_carousel.inc"
 
 static void DrawHudWorldHints(void) {
     /* ------------------------------------------------------------------ */
@@ -635,7 +565,7 @@ static void DrawHudWorldHints(void) {
             sprintf(mb, Tr("PRESS %s  PICK UP  %d GOLD", "按 %s 拾取  %d 金币"),
                     VkName(g_bindings[ACT_INTERACT]), bagAmt);
 
-            int tw2 = TextWidthWin(mb);
+            int tw2 = HudWidth(mb);
             int px3 = (winW - tw2) / 2;
             int py3 = winH - UIS(150);
 
@@ -650,7 +580,7 @@ static void DrawHudWorldHints(void) {
                          px3 + tw2 + UIS(14), py3 + UIS(30),
                          0x00B08030u, 0.85f, 1);
 
-            DrawTextWin(px3, py3, mb,
+            HudText(px3, py3, mb,
                         ((unsigned int)(0xC0 + (int)(0x3F * pulse)) << 16) |
                         ((unsigned int)(0x90 + (int)(0x40 * pulse)) << 8) |
                         0x20u);
@@ -663,9 +593,9 @@ static void DrawHudWorldHints(void) {
     if (levelBanner > 0.0f) {
         int y = UIS(204);   /* v2.6：左列固定带（状态效果之下） */
         if (levelMod >= 0) {
-            DrawTextWin(UIS(20), y, modDesc[levelMod], 0x00C08050u);
+            HudText(UIS(20), y, modDesc[levelMod], 0x00C08050u);
         }
-        DrawTextWin(UIS(20), y + TextHeightWin() + UIS(6), themeNames[(themeId >= 0 && themeId < THEME_COUNT) ? themeId : 0], 0x00B08040u);
+        HudText(UIS(20), y + HudHeight() + UIS(6), themeNames[(themeId >= 0 && themeId < THEME_COUNT) ? themeId : 0], 0x00B08040u);
     }
 
     /* v2.4.20：拾取提示**从这里移走** —— 见 DrawPickupToast()。
@@ -727,26 +657,26 @@ static void DrawHudSafeHints(void) {
                 : Tr("FIND COVER FOR SUPPLIES","进入藏身点后打开补给");
             int sx = UIS(20);
             int sy = hintY;
-            int sw = TextWidthWin(shopHint);
+            int sw = HudWidth(shopHint);
             BlendRectWin(sx - UIS(6), sy - UIS(3), sx + sw + UIS(6),
-                         sy + TextHeightWin() + UIS(3), 0x000A0E14, 0.90f);
-            DrawTextWin(sx, sy, shopHint, UI_ACCENT);
+                         sy + HudHeight() + UIS(3), 0x000A0E14, 0.90f);
+            HudText(sx, sy, shopHint, UI_ACCENT);
         }
 
         if (hint) {
             /* v2.5：挪到屏幕**最顶端居中** —— 原来在 3/4 高处会和武器行、
                道具栏、建议提示叠在一起。顶上先铺一条暗底防残影。 */
-            int tw3 = TextWidthWin(hint);
+            int tw3 = HudWidth(hint);
             /* v2.6：限宽 —— 右侧还有道具栏，长句会横着压过去 */
             int maxW = winW - UIS(180) * 2;
             if (maxW < UIS(200)) maxW = winW - UIS(80);
-            if (tw3 > maxW) { hint = Tr("CALIBRATE IN COVER", "在藏身点校准"); tw3 = TextWidthWin(hint); }
+            if (tw3 > maxW) { hint = Tr("CALIBRATE IN COVER", "在藏身点校准"); tw3 = HudWidth(hint); }
             int hx = (winW - tw3) / 2;
             /* v2.6：固定在**校准条正上方**那一条带里 */
-            int hy = UIS(146) - TextHeightWin() - UIS(8);   /* v2.9：贴着条顶往上排 */
+            int hy = UIS(146) - HudHeight() - UIS(8);   /* v2.9：贴着条顶往上排 */
             BlendRectWin(hx - UIS(10), hy - UIS(4), hx + tw3 + UIS(10),
-                         hy + TextHeightWin() + UIS(4), 0x000A0E14, 0.94f);
-            DrawTextWin(hx, hy, hint, hcol);
+                         hy + HudHeight() + UIS(4), 0x000A0E14, 0.94f);
+            HudText(hx, hy, hint, hcol);
         }
     }
 
@@ -802,17 +732,16 @@ static void DrawHudCoverAndThreat(void) {
                 if (hideRepairCount >= HIDESPOT_REPAIR_MAX) {
                     snprintf(rb,sizeof(rb),"%s",Tr("BROKEN  -  TOO DAMAGED TO REPAIR",
                                    "柜子坏了  -  破得太狠，修不了"));
-                    DrawTextWin(UIS(20), winH - UIS(214), rb, 0x00806060u);
+                    HudText(UIS(20), winH - UIS(214), rb, 0x00806060u);
                 } else if ((float)carryGold >= cost) {
-                    sprintf(rb, Tr("PRESS E  -  REPAIR  %d   (YOU HAVE %d)",
-                                   "按 E 修理  %d 金币   （你有 %d）"),
-                            (int)(cost + 0.5f), (int)(carryGold + 0.5f));
-                    DrawTextWin(UIS(20), winH - UIS(214), rb, 0x0060FF90u);
+                    snprintf(rb,sizeof rb,Tr("PRESS %s - REPAIR %d (YOU HAVE %d)","按 %s 修理 %d 金币（你有 %d）"),
+                             VkName(g_bindings[ACT_INTERACT]),(int)(cost+.5f),(int)(carryGold+.5f));
+                    HudText(UIS(20), winH - UIS(214), rb, 0x0060FF90u);
                 } else {
                     sprintf(rb, Tr("REPAIR COST  %d   (SHORT %d)",
                                    "修复需要  %d 金币   （还差 %d）"),
                             (int)(cost + 0.5f), (int)(cost - (float)carryGold + 0.5f));
-                    DrawTextWin(UIS(20), winH - UIS(214), rb, 0x00FF6050u);
+                    HudText(UIS(20), winH - UIS(214), rb, 0x00FF6050u);
                 }
             } else {
                 /* 2026-11-05：**单独占一行**。
@@ -822,7 +751,7 @@ static void DrawHudCoverAndThreat(void) {
                    底→上：150 钱袋 / 182 长按搜索 / 214 藏身-修理。 */
                 char label[64];
                 snprintf(label,sizeof label,Tr("PRESS %s - HIDE","按 %s 躲进去"),VkName(g_bindings[ACT_INTERACT]));
-                DrawTextWin(UIS(20), winH - UIS(214),
+                HudText(UIS(20), winH - UIS(214),
                             g_bindings[ACT_INTERACT] ? label : Tr("HIDE KEY UNBOUND","躲藏键未绑定"), 0x0090D0F0u);
             }
         }
@@ -895,21 +824,22 @@ static void DrawHudCoverAndThreat(void) {
 
 }
 
+static void DrawFloatMeter(int x,int y,int w,int h,float fraction,unsigned ink) {
+    int n=(int)(w*fminf(1.f,fmaxf(0.f,fraction)));
+    BlendRectWin(x,y,x+w,y+h,0x100d10u,.46f);
+    if(n>0)BlendRectWin(x,y,x+n,y+h,ink,.78f);
+}
+
 static void DrawHudLightBar(const HudBarLayout* layout) {
     const int barW = layout->barW;
     const int barH = layout->barH;
     const int labelX = layout->labelX;
     const int barX = layout->barX;
     const int y1 = layout->y1;
-    DrawTextWin(labelX, y1 - UIS(3), "LIGHT", 0x00A0A0A0u);
-    /* 手电条颜色：开启=黄绿，关闭但有电=暗黄，无电=暗红 */
-    unsigned int lightBarCol;
-    if (!flashlightOn && battery <= 0.0f) lightBarCol = 0x00603030u;  /* 无电暗红 */
-    else if (!flashlightOn) lightBarCol = 0x00806030u;  /* 关闭暗黄 */
-    else lightBarCol = 0x00E8E060u;  /* 开启亮黄绿 */
-    float batMax = (float)BatteryMax();
-    /* v3.0：改用统一 UiBar */
-    UiBar(barX, y1, barW, barH, battery / batMax, UI_BAR_NORMAL, lightBarCol);
+    const char *light=Tr("LIGHT","手电");
+    UiDrawFloatingText(labelX,y1-UIS(3),light,UI_FIELD_DIM,HudScale());
+    const unsigned lightInk=battery<=0.f?UI_DANGER:flashlightOn?UI_GOLD:UI_WARN;
+    DrawFloatMeter(barX,y1+(HudHeight()-barH)/2,barW,barH,battery/(float)BatteryMax(),lightInk);
     /* v3.0：**区分「没电」和「自己关了」** ——
        玩家实测：「LIGHT OFF 时电池条还有四五成，我分不清是没电还是我自己关了」。
        三态：DEAD（没电，暗红）/ OFF（关闭，暗黄）/ ON（开启，亮黄绿）。 */
@@ -919,7 +849,7 @@ static void DrawHudLightBar(const HudBarLayout* layout) {
         if (battery <= 0.0f)      { ls = Tr("DEAD", "没电"); lc = 0x00FF4030u; }
         else if (!flashlightOn)   { ls = Tr("OFF",  "关闭"); lc = 0x00C09040u; }
         else                      { ls = Tr("ON",   "开启"); lc = 0x00E8E060u; }
-        DrawTextWin(barX + barW + UIS(12), y1 - UIS(3), ls, lc);
+        UiDrawFloatingText(barX+barW+UIS(8),y1-UIS(3),ls,lc,HudScale());
     }
 
     /* v2.4：看图要花电 —— 开着图就在手电旁边挂一个持续的耗电提示，
@@ -973,13 +903,13 @@ static void DrawHudPerception(void) {
                     (lateral>=0?Tr("RIGHT","右侧"):Tr("LEFT","左侧"));
                 snprintf(ibuf,sizeof ibuf,Tr("%s / %.1f CELLS","%s / %.1f 格"),bearing,(double)dm);
                 {
-                    int tw4 = TextWidthWin(ibuf);
+                    int tw4 = HudWidth(ibuf);
                     int tx4 = (winW - tw4) / 2;
                     int ty4 = UIS(112);
                     BlendRectWin(tx4 - UIS(10), ty4 - UIS(6),
-                                 tx4 + tw4 + UIS(10), ty4 + TextHeightWin() + UIS(6),
+                                 tx4 + tw4 + UIS(10), ty4 + HudHeight() + UIS(6),
                                  0x00081018u, 0.88f);
-                    DrawTextWin(tx4, ty4, ibuf, 0x0090D0F0u);
+                    HudText(tx4, ty4, ibuf, 0x0090D0F0u);
                 }
             }
         }
@@ -1014,9 +944,9 @@ static void DrawHudDamageHints(const HudBarLayout* layout) {
     const int y2 = layout->y2;
     (void)barW; (void)barH; (void)labelX; (void)barX;
     (void)rowGap; (void)y1; (void)y2;
-    DrawTextWin(labelX, y2 - UIS(3), "RUN", 0x00A0A0A0u);
-    UiBar(barX, y2, barW, barH, stamina / StaminaMax(),
-          (stamina < 25.0f) ? UI_BAR_WARN : UI_BAR_NORMAL, 0x0040C060u);
+    UiDrawFloatingText(labelX,y2-UIS(3),Tr("RUN","冲刺"),UI_FIELD_DIM,HudScale());
+    DrawFloatMeter(barX,y2+(HudHeight()-barH)/2,barW,barH,stamina/StaminaMax(),
+                   stamina<25.f?UI_WARN:UI_FIELD_ACCENT);
     /* v3.0：**武器行已删除** */
 
     /* v1.15：命中伤害数字（屏幕中央偏下，向上浮 + 淡出） */
@@ -1026,14 +956,14 @@ static void DrawHudDamageHints(const HudBarLayout* layout) {
         float a = lastHitTimer / 0.7f;
         if (a > 1.0f) a = 1.0f;
         int rise = (int)((1.0f - a) * UIS(26));
-        int tw2 = TextWidthWin(dbuf);
+        int tw2 = HudWidth(dbuf);
         int dx2 = winW / 2 - tw2 / 2 + UIS(60);
         int dy2 = winH / 2 + UIS(40) - rise;
         unsigned int dc = lastHitBackstab ? 0x00FFE060u : 0x00F0F0F0u;
         int rr = (int)(((dc >> 16) & 0xFF) * a);
         int gg = (int)(((dc >> 8) & 0xFF) * a);
         int bb = (int)((dc & 0xFF) * a);
-        DrawTextWin(dx2, dy2, dbuf, (unsigned int)((rr << 16) | (gg << 8) | bb));
+        HudText(dx2, dy2, dbuf, (unsigned int)((rr << 16) | (gg << 8) | bb));
         if (lastHitBackstab) {
             /* v3.0：SNEAK! 已删 —— 怪不可杀，偷袭没有意义 */
         }
@@ -1045,7 +975,7 @@ static void DrawHudDamageHints(const HudBarLayout* layout) {
 #if 0
     /* v1.20：训练场右侧伤害面板（布局按文字高度算，杜绝重叠） */
     if (trainingMode) {
-        int th = TextHeightWin();
+        int th = HudHeight();
         int pad = UIS(10);
         int pw = UIS(210);
         int ph = pad + th * 5 + UIS(28) + pad;     /* 标题 + 4 行 + 柱状图 + 上下留白 */
@@ -1057,23 +987,23 @@ static void DrawHudDamageHints(const HudBarLayout* layout) {
 
         char tb[48];
         int ty = py2 + pad;
-        DrawTextWin(px2 + pad, ty, Tr("SPECIMEN DMG", "训练场伤害"), 0x0060FFB0u);
+        HudText(px2 + pad, ty, Tr("SPECIMEN DMG", "训练场伤害"), 0x0060FFB0u);
         ty += th;
 
         sprintf(tb, "TOTAL %d", trainingTotal);
-        DrawTextWin(px2 + pad, ty, tb, 0x00FFFFFFu);
+        HudText(px2 + pad, ty, tb, 0x00FFFFFFu);
         ty += th;
 
         sprintf(tb, "LAST  %d", trainingLast);
-        DrawTextWin(px2 + pad, ty, tb, 0x00FFE060u);
+        HudText(px2 + pad, ty, tb, 0x00FFE060u);
         ty += th;
 
         sprintf(tb, "HITS  %d", trainingCount);
-        DrawTextWin(px2 + pad, ty, tb, 0x0090A0A0u);
+        HudText(px2 + pad, ty, tb, 0x0090A0A0u);
         ty += th;
 
         sprintf(tb, "DPS   %d", trainingDps);
-        DrawTextWin(px2 + pad, ty, tb, 0x0080D0FFu);
+        HudText(px2 + pad, ty, tb, 0x0080D0FFu);
         ty += th + UIS(8);
 
         /* 柱状图：在 DPS 下方留出完整一块 */
@@ -1130,7 +1060,7 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
             {
                 const int right=HudCaptionRight(),width=right-UIS(20),y=winH/2-UIS(64);
                 const unsigned col=atFloor?0x00A0A0A0u:0x00FFE060u;
-                const HudCaption timerLine=HudFitCaption(wbuf,width,TextScale());
+                const HudCaption timerLine=HudFitCaption(wbuf,width,HudScale());
                 HudPaintCaption(HudCaptionCenteredX(timerLine.width,right),y,wbuf,timerLine,col);
                 if(qteHint){
                     char detail[96];snprintf(detail,sizeof detail,"%s",atFloor
@@ -1153,12 +1083,12 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
         char pbuf[192];   /* 2026-11-06：舱门门槛文案最长（含数字）要 96 字节，64 会溢出 */
         /* v2.7：提示要用当前绑定，改过键之后写死 E 就是骗人 */
         if (hoverKind == 1)
-            sprintf(pbuf, "HOLD %s  SEARCH", VkName(g_bindings[ACT_INTERACT]));
+            snprintf(pbuf,sizeof pbuf,Tr("HOLD %s  SEARCH","长按 %s 翻找"),VkName(g_bindings[ACT_INTERACT]));
         else if (hoverKind == 4) {
             /* AD-46：舱门提示**独占一行**，不和时间/搜索提示抢坐标 */
             char why[96];
             if (HatchGateCheck(hoverIndex, why, (int)sizeof(why)))
-                sprintf(pbuf, "HOLD %s  %s", VkName(g_bindings[ACT_INTERACT]), HatchTitle(hoverIndex));
+                snprintf(pbuf,sizeof pbuf,Tr("HOLD %s  %s","长按 %s  %s"),VkName(g_bindings[ACT_INTERACT]),HatchTitle(hoverIndex));
             else
                 sprintf(pbuf, "%s  -  %s", HatchTitle(hoverIndex), why);
         }
@@ -1177,8 +1107,8 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
             snprintf(pbuf,sizeof(pbuf),Tr("HOLD %s  %s  (%d LEFT)","按住%s  %s（剩%d次）"),VkName(g_bindings[ACT_INTERACT]),action,left);
         }
         else if (fusesHeld >= fusesNeeded)
-            sprintf(pbuf, "HOLD %s  POWER ON", VkName(g_bindings[ACT_INTERACT]));
-        else sprintf(pbuf, "NEED %d MORE FUSE", fusesNeeded - fusesHeld);
+            snprintf(pbuf,sizeof pbuf,Tr("HOLD %s  POWER ON","长按 %s 接通电源"),VkName(g_bindings[ACT_INTERACT]));
+        else snprintf(pbuf,sizeof pbuf,Tr("NEED %d MORE FUSE","还差 %d 根保险丝"),fusesNeeded-fusesHeld);
 
         /* 2026-11-06（用户实测）：舱门的**后果说明**再画一行。
            第一次放在 +UIS(26)，正好压在长按进度条上（截图里叠成一条）。
@@ -1190,18 +1120,18 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
             if (eff && eff[0]) {
                 char line[320];snprintf(line,sizeof(line),"%s",eff);
                 ClampRowText(line,winW-UIS(24));
-                int tw2=TextWidthWin(line);
-                DrawTextWin((winW-tw2)/2,winH-UIS(214)+UIS(46),line,0x00E0B050u);
+                int tw2=HudWidth(line);
+                HudText((winW-tw2)/2,winH-UIS(214)+UIS(46),line,0x00E0B050u);
             }
         }
 
         ClampRowText(pbuf,winW-UIS(24));
-        int tw = TextWidthWin(pbuf);
+        int tw = HudWidth(pbuf);
         int px = (winW - tw) / 2;
         /* 2026-11-05：原来和「拾取 / 藏身」提示同在 winH-150，会叠字。
            往上挪一行，进度条跟着走。 */
         int py = winH - UIS(hoverKind == 4 ? 214 : 182);
-        DrawTextWin(px, py, pbuf, (hoverKind == 2 && fusesHeld < fusesNeeded) ? 0x00C05050u : 0x00E8E8E8u);
+        HudText(px, py, pbuf, (hoverKind == 2 && fusesHeld < fusesNeeded) ? 0x00C05050u : 0x00E8E8E8u);
 
         int barW = UIS(240), barH = UIS(8);
         int bx = (winW - barW) / 2;
@@ -1264,7 +1194,7 @@ static void DrawHudChargeHints(const HudBarLayout* layout) {
 
             int cnt[ITEM_SLOT_COUNT];InventoryCounts(cnt);
             int hasItem = (throwSelected >= 0 && throwSelected < ITEM_SLOT_COUNT && cnt[throwSelected] > 0);
-            DrawTextCenterWin(winW / 2, by - UIS(24),
+            HudCenter(winW / 2, by - UIS(24),
                               hasItem ? Tr("CHARGING THROW", "投掷蓄力")
                                       : Tr("CHARGING KNOCK", "敲击蓄力"),
                               chargeCol);
@@ -1272,7 +1202,7 @@ static void DrawHudChargeHints(const HudBarLayout* layout) {
         /* 百分比数值 */
         char pct[16];
         sprintf(pct, "%d%%", (int)(mouseCharge * 100));
-        DrawTextCenterWin(winW / 2, by + barH + UIS(6), pct, 0x00FFFFFFu);
+        HudCenter(winW / 2, by + barH + UIS(6), pct, 0x00FFFFFFu);
     }
 
     /* v3.0：**大招提示** —— 拿到之后在 HUD 上告诉玩家「按 Q」 */
@@ -1288,7 +1218,7 @@ static void DrawHudChargeHints(const HudBarLayout* layout) {
             /* Dock below the inventory when possible. Lower backing resolutions
                enlarge its window footprint; use the free middle-bottom lane then. */
             const int bottom=winH-UIS(14);
-            const int above=winH-UIS(120)+2*HudCaptionHeight(TextScale())+UIS(8);
+            const int above=winH-UIS(120)+2*HudCaptionHeight(HudScale())+UIS(8);
             const int scale=HudCaptionScale(),stacked=bottom-HudCaptionHeight(scale)>=above+UIS(3);
             const int right=stacked?winW-UIS(24):winW*2/3-UIS(20);
             const HudCaption caption=HudFitCaption(ub,winW/3-UIS(24),scale);
@@ -1343,7 +1273,7 @@ static void DrawHudCalibrationHints(const HudBarLayout* layout) {
                 cdc = 0x00505050u;   /* 压暗，不抢视线 */
             }
         }
-        DrawTextWin(labelX, y2 + rowGap - UIS(6), cd, cdc);
+        HudText(labelX, y2 + rowGap - UIS(6), cd, cdc);
         /* ===== v3.3：两个操作提示并到这一行右侧 =====
            用户反馈「这两个都在屏幕中间太遮挡了」。
            现在跟在 CALIB 后面，同一条基线、**无边框、暗色小字**，
@@ -1351,7 +1281,7 @@ static void DrawHudCalibrationHints(const HudBarLayout* layout) {
              [B] 引导    训练营里引导没展开时才有
              [C] 激活诱饵  场上有未激活的玩偶时才有 */
         {
-            int px2 = labelX + TextWidthWin(cd) + UIS(20);
+            int px2 = labelX + HudWidth(cd) + UIS(20);
             int py2 = y2 + rowGap - UIS(6);
 
 
@@ -1359,15 +1289,15 @@ static void DrawHudCalibrationHints(const HudBarLayout* layout) {
 
             if (guideMode) {
                 const char* gtxt = Tr("[B] TRAINING ARENA", "[B] 进入训练场");
-                DrawTextWin(px2, py2, gtxt, 0x004A9480u);
-                px2 += TextWidthWin(gtxt) + UIS(18);
+                HudText(px2, py2, gtxt, 0x004A9480u);
+                px2 += HudWidth(gtxt) + UIS(18);
             }
             {
                 int unarmed = 0;
                 for (int di = 0; di < MAX_DECOY; di++)
                     if (decoysArr[di].active && !decoysArr[di].armed) { unarmed = 1; break; }
                 if (unarmed)
-                    DrawTextWin(px2, py2, Tr("[C] ARM DECOY", "[C] 激活诱饵"), 0x00A8842Cu);
+                    HudText(px2, py2, Tr("[C] ARM DECOY", "[C] 激活诱饵"), 0x00A8842Cu);
             }
         }
 
@@ -1408,6 +1338,7 @@ void DrawHUD(void) {
     /* 锁盘是模态层：解锁时整层 HUD 让位，避免“藏好了 / 空格小游戏 /
        T 商店”这些提示从锁盘边缘透出来，和面板文字挤在一起。 */
     if (lockActive) return;
+    fieldDisplay=UiFieldCombine();
     /* Keep this order: later units intentionally overlay earlier drawing. */
     if (currentState == STATE_PLAYING && !isMapOpen) DrawCrosshair();
     int effDetail = keys[VK_TAB] ? 2 : hudDetail;
@@ -1441,8 +1372,9 @@ void DrawHUD(void) {
             const int pad=UIS(8),right=HudCaptionRight()-pad,limit=right-UIS(12);
             const int width=winW*3/5,py=UIS(5);
             const HudCaption caption=HudFitCaption(line,width<limit?width:limit,HudCaptionScale());
-            const int x=HudCaptionCenteredX(caption.width,right),y=winH*56/100;
-            BlendRectWin(x-pad,y-py,x+caption.width+pad,y+caption.height+py,UI_BG_PANEL,.96f);
+            const int x=HudCaptionCenteredX(caption.width,right),y=fieldDisplay?winH*72/100:winH*56/100;
+            if(fieldDisplay)UiFieldPlate(x-pad,y-py,x+caption.width+pad,y+caption.height+py,1);
+            else BlendRectWin(x-pad,y-py,x+caption.width+pad,y+caption.height+py,UI_BG_PANEL,.96f);
             HudPaintCaption(x,y,line,caption,color);
         }
     }

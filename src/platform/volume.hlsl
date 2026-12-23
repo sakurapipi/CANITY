@@ -94,13 +94,14 @@ float4 ps(Out i):SV_Target {
     if(i.mat<21){
         float damp=saturate(.8-i.world.z*1.9+grime*.56);
         float stain=smoothstep(.51,.81,grime*.72+.28*detail);
-        color*=lerp(float3(1,.99,.95),float3(.33,.43,.38),saturate(.74*stain+damp*.47));
+        // Large stains now live in the common CPU/GPU albedo. Add fine variation only.
+        color*=lerp(float3(1,.99,.98),float3(.84,.88,.86),saturate(.55*stain+damp*.35));
         if(i.mat%3==0)color*=.78+.34*detail;
     }else color*=.60+grime*.30+detail*.28;
     if(i.mat==27)color*=float3(.73,.68,.63)*(.47+grime*.49+detail*.41);
     if(i.mat==26)discard;
     if(hand){
-        float3 lit=color*(i.mat==25?1.45:(.44+.38*diffuse+.43*abs(dot(n,key))))*grain;
+        float3 lit=color*(i.mat==25?1.30:(.44+.38*diffuse+.43*abs(dot(n,key)))*(tone.z>0?.95:.42))*grain;
         return float4(lit,1);
     }
     float cone=smoothstep(.63,.99,q.z/r);
@@ -120,11 +121,20 @@ float4 ps(Out i):SV_Target {
     float3 result=color*light*grain;
     if(i.mat==22) result=color*(1.32+grain*.15);
     if(i.mat==23)result+=float3(.035,.13,.18)*(.25+rim*rim*beam);
-    if(i.mat!=26&&i.mat!=22)result+=beam*(.025+.065*pow(diffuse,16))*float3(.8,.9,1);
+    // Dry stone, wood and tissue do not inherit the machine room's enamel response.
+    float roughSpec=1;
+    if(i.mat<21&&i.mat%3==1){
+        uint family=i.mat/3;
+        roughSpec=(family==5?1:family==4?.72:family==1?.48:family==3?.40:.12);
+    }
+    if(i.mat!=26&&i.mat!=22)result+=roughSpec*beam*(.025+.065*pow(diffuse,16))*float3(.8,.9,1);
     if(i.mat==27)result+=float3(.16,.17,.21)*rim*rim*.65;
     result=lerp(result,haze.rgb,fog)+shafts;
     if(i.mat==22)result*=.94+.06*sin(eye.w*2.2);
-    if(i.mat<21&&i.mat%3==1){
+    // The retained boiler family alone has permanent oil/water patches.
+    // The exact flooded-cell tint is authored upstream by EventWetCell.
+    bool flooded=all(abs(i.rgb-float3(113,169,174)/255)<.003);
+    if(i.mat<21&&i.mat%3==1&&(i.mat/3==5||flooded)){
         float wet=smoothstep(.57,.78,grime+.08*detail);
         result+=wet*beam*rim*float3(.12,.15,.17);
     }

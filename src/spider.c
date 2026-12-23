@@ -28,6 +28,8 @@ typedef struct {
     int   state;
     float x, y;
     float aimT;       /* 前摇剩余 */
+    float aimStart;   /* Total wind-up for this attack; presentation only. */
+    float releaseT, releaseLift;
     float cdT;        /* 冷却剩余 */
     float wanderT;
     float tx, ty;     /* 漫游目标 */
@@ -85,6 +87,26 @@ int SpiderActive(void) { return s_spider.active; }
 int SpiderState(void)  { return s_spider.state; }
 float SpiderX(void)    { return s_spider.x; }
 float SpiderY(void)    { return s_spider.y; }
+
+float SpiderForelegLift(void) {
+    if (!s_spider.active) return 0;
+    if (s_spider.state == SPIDER_COOLDOWN)
+        return s_spider.releaseLift*fminf(1,s_spider.releaseT/.16f);
+    if (s_spider.state != SPIDER_AIM && s_spider.state != SPIDER_FIRE) return 0;
+    if (s_spider.state == SPIDER_FIRE) return 1;
+    float t = 1 - s_spider.aimT / fmaxf(.01f,s_spider.aimStart);
+    t=fminf(1,fmaxf(0,t/.42f));
+    return t*t*(3-2*t); /* raise in first 42%, then hold a readable silhouette */
+}
+int SpiderAimHeading(float *outRadians) {
+    if (!outRadians || !s_spider.active ||
+        (s_spider.state != SPIDER_AIM && s_spider.state != SPIDER_FIRE)) return 0;
+    const EvoActor *a=&evolution.actors[EVO_SPIDER];
+    float dx=a->aimX-s_spider.x,dy=a->aimY-s_spider.y;
+    if(dx*dx+dy*dy<.0001f)return 0;
+    *outRadians=atan2f(dy,dx);
+    return 1;
+}
 
 /* 找一个离玩家不太近、可站立的格子 */
 static int SpawnCell(float* ox, float* oy) {
@@ -214,6 +236,8 @@ void SpiderTick(float dt) {
                 EvoActor* a=&evolution.actors[EVO_SPIDER];a->count++;a->phase=0;a->aimX=posX;a->aimY=posY;
                 if(MonsterTierAtLeast(3) && a->count%3==0 && !Blocked(posX-1,posY) && !Blocked(posX+1,posY) && !Blocked(posX,posY-1) && !Blocked(posX,posY+1) && EvolutionPermit(EVO_SPIDER,s_spider.x,s_spider.y,3.8f)){a->phase=1;s_spider.aimT=1;a->signal=1;}
 
+                s_spider.aimT *= DiffQteWindowMul(); /* pre-shot reaction window only */
+                s_spider.aimStart=s_spider.aimT;
                 PlaySfx(SFX_SCREAM, 0.45f);   /* 前摇听得见 */
             }
         }
@@ -228,6 +252,7 @@ void SpiderTick(float dt) {
                 !HasLOS(s_spider.x, s_spider.y, posX, posY)) {
                 EvoActor* a=&evolution.actors[EVO_SPIDER];
                 EvolutionRelease(EVO_SPIDER);a->phase=0;
+                s_spider.releaseLift=SpiderForelegLift();s_spider.releaseT=.16f;
                 s_spider.state = SPIDER_COOLDOWN;
                 s_spider.cdT   = SPIDER_COOLDOWN_TIME * 0.5f;
                 break;
@@ -251,10 +276,8 @@ void SpiderTick(float dt) {
         if (hit) {
             /* 交给控制层。被拒（抱脸虫正在生效 / 免疫中）就直接进冷却，
                **绝不**再排队等下一次。 */
-            /* 第 5 轮：这是现在唯一的"限时按键"事件，难度也要作用于它
-               （轻松 ×1.6 窗口，硬核 ×0.75） */
-            /* BREAK FREE increases progress per press, not time under control. */
-            float webWin = SPIDER_WEB_WINDOW * DiffQteWindowMul();
+            /* Post-hit hold is shorter on Easy. BREAK FREE only improves each tap. */
+            float webWin = SPIDER_WEB_WINDOW * DiffWebHoldMul();
             float perPress = SPIDER_WEB_REDUCE * (SkillCounterFreeOwned() ? 1.5f : 1.0f);
             /* The powered exit gives the player a chance to reach its prompt
                without a new immobilizing catch from an ordinary monster. */
@@ -273,12 +296,14 @@ void SpiderTick(float dt) {
         }
         else if (HasLOS(s_spider.x, s_spider.y, a->aimX, a->aimY))
             EvolutionWebMiss(a->aimX, a->aimY, dualAnchor);
+        s_spider.releaseLift=1;s_spider.releaseT=.16f;
         s_spider.state = SPIDER_COOLDOWN;
         s_spider.cdT   = MonsterTierAtLeast(2)?7.5f:SPIDER_COOLDOWN_TIME;
         break;
     }
 
     case SPIDER_COOLDOWN:
+        s_spider.releaseT=fmaxf(0,s_spider.releaseT-dt);
         s_spider.cdT -= dt;
         if (s_spider.cdT <= 0.0f) s_spider.state = SPIDER_PATROL;
         break;

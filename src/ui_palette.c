@@ -1,4 +1,5 @@
 #include "threat_tier.h"
+#include "save.h"
 #include "common.h"
 #include "ui_theme.h"
 #include "ui.h"
@@ -14,6 +15,8 @@ static int IsRunSurface(GameState state) {
            state==STATE_SKILL_PICK || state==STATE_GAMEOVER;
 }
 int UiThemeTier(void) {
+    if(currentState==STATE_MAIN_MENU && SaveHasPendingRun() && MainMenuContinueFocused())
+        return SavePendingThreatTier();
     const int overlay=currentState==STATE_SETTINGS || currentState==STATE_HELP ||
                       currentState==STATE_BESTIARY;
     if(!IsRunSurface(currentState) && !(overlay && IsRunSurface(prevState)))return PreviewThreatTier();
@@ -30,6 +33,16 @@ unsigned int UiThemeColor(int role) {
         {0xF12B1C, 0xF1E5CF, 0x0C0708, 0x210D0E, 0x581718, 0x9A3029, 0x3C1015}};
     int tier = UiThemeTier();
     return colors[tier][role >= 0 && role < 7 ? role : 0];
+}
+
+/* Keep body ink brighter than the accent, especially for blood-red contracts.
+   Non-colour signatures and explicit semantic warning/reward colours remain. */
+unsigned UiThemeText(int role) {
+    const unsigned hi=UiThemeColor(1),lo=UiThemeColor(5);
+    const int weight=role==1?52:role==2?25:role==3?100:80;
+    unsigned out=0;
+    for(int i=0;i<24;i+=8)out|=((((hi>>i)&255)*weight+((lo>>i)&255)*(100-weight))/100)<<i;
+    return out;
 }
 
 /* Blood tier: broken registration rails, dry stains, hanging filaments and

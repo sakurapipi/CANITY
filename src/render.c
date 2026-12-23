@@ -439,7 +439,9 @@ static void ArtGaitSample(int slot,float x,float y,float* heading,float* phase,f
     EvoActor* ev=&evolution.actors[slot];
     int armed=0;
     float aim=0;
-    if(ev->phase && slot==EVO_WARDEN){
+    if(slot==EVO_SPIDER && SpiderAimHeading(&aim)){
+        armed=1;
+    }else if(ev->phase && slot==EVO_WARDEN){
         armed=1;aim=ev->phase==1?ev->aimX:atan2f(ev->aimY,ev->aimX);
     }else if(ev->phase && (slot==EVO_MIMIC || slot==EVO_MIMIC+1 ||
                            slot==EVO_LIGHT || slot==EVO_LIGHT+1)){
@@ -1341,7 +1343,7 @@ static void DrawListedRoomProp(int ri) {
         }
         if(RoomPropIsControl(prop->kind)) {
             int offset=prop->kind-ROOMPROP_CONTROL_FIRST;
-            if(offset/2==HATCH_BRICK)return;
+            /* Both swap relays are required by the current room rules. */
             int sprite=SPR_ROOM_V2_CONTROL_BASE+offset;
             if(prop->searched && !roomTheme.spent) {
                 int phase=sinf((float)g_timeSec*2.4f+offset)>0;
@@ -1489,6 +1491,7 @@ static int shadeLut[SHADE_LUT_MAX];
 static void RenderFloorBand(int y0, int y1);
 static void RenderWallBand(int x0, int x1);
 static void RenderPostBand(int y0, int y1);
+static void SanityEchoSource(int y0,int y1);
 
 #ifdef CANITY_WEB
 /* ==================================================================
@@ -2118,12 +2121,18 @@ static void RenderWallBand(int x0, int x1) {
 static unsigned int* horrorSource=NULL;
 static size_t horrorCapacity=0;
 static int horrorReady=0,horrorW=0,horrorH=0;
+#include "domain/render/render_sanity_fold.inc"
 static void PrepareHorrorSource(void){
     horrorReady=0;if(perception.stress<.02f)return;
     horrorW=(renderW+1)/2;horrorH=(renderH+1)/2;
     size_t count=(size_t)horrorW*horrorH;
     if(count>horrorCapacity){unsigned int* next=(unsigned int*)realloc(horrorSource,count*sizeof(unsigned int));if(!next)return;horrorSource=next;horrorCapacity=count;}
-    for(int y=0;y<horrorH;y++)for(int x=0;x<horrorW;x++)horrorSource[(size_t)y*horrorW+x]=pixels[(size_t)(y*2)*renderW+x*2];
+#ifndef CANITY_WEB
+    if(vignetteOn && RenderCosmeticQuality()<2 && perception.stress>.05f && renderW>=640)
+        RunPhase(SANITY_ECHO);
+    else
+#endif
+        SanityEchoSource(0,renderH);
     horrorReady=1;
 }
 #include "domain/render/render_post_tables.inc"

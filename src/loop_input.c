@@ -266,6 +266,8 @@ int IsActionPressed(ActionId act) {
 
 const char* VkName(int vk) {
     static const char *functionKeys[]={"F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12"};
+    /* Zero is a status, not a physical keycap. Keep bound keys and saved VKs unchanged. */
+    if(!vk)return Transl("None");
     if(vk>=VK_F1 && vk<=VK_F12)return functionKeys[vk-VK_F1];
     for (int k = 0; k < OPT_KEY_COUNT; k++)
         if (optKeyVKs[k] == vk) return optKeys[k];
@@ -299,7 +301,6 @@ const char* VkName(int vk) {
     case 0xDD:      return "]";
     case 0xDE:      return "'";
 
-    case 0:          return "None";
     default:         return "?";
     }
 }

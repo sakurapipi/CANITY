@@ -1,4 +1,6 @@
 /* Rhythm terminal: bounded lanes and local hit feedback, no camera shake. */
+#include "ui_field_style.h"
+#include "field_hardware.h"
 #include "ui_overlay.h"
 #include "common.h"
 #include "ui.h"
@@ -58,10 +60,13 @@ void UiDrawCalibration(void) {
     }
     if(laneW<12 || target<=laneTop+2*noteHalf)return;
 
-    BlendRectWin(x,y,x+w,y+h,0x06101C,.98f);
-    FrameRectWin(x,y,x+w,y+h,UI_ACCENT,.9f,2);
-    BlendRectWin(x,y,x+w,y+noteHalf,0x223A50,1);
+    const int field=UiFieldCombine();
+    if(field)UiFieldPlate(x,y,x+w,y+h,1);
+    else {BlendRectWin(x,y,x+w,y+h,UI_BG_PANEL,.98f);
+        FrameRectWin(x,y,x+w,y+h,UI_ACCENT,.9f,2);}
+    BlendRectWin(x,y,x+w,y+noteHalf,UI_BG_SEL,1);
     BlendRectWin(x,y,x+(int)(w*CalibProgress()),y+noteHalf,UI_OK,1);
+    FieldChassis(x,y,x+w,y+h,6);
     char text[128],compact[96];
     CalibLine(inner,y+inset,body,font,0,Tr("RESONANCE / CALIBRATION","节律校准台"),
               Tr("CALIBRATION","节律校准台"),UI_ACCENT);
@@ -83,13 +88,18 @@ void UiDrawCalibration(void) {
         const float flash=CalibLaneFlash(lane)/.45f;
         const int hit=CalibLaneJudgement(lane);
         const unsigned accent=hit<0?0xE56760:colors[lane];
-        BlendRectWin(lx,laneTop,rx,target+UIS(8),0x142536,1);
+        BlendRectWin(lx,laneTop,rx,target+UIS(8),field?0x203035:UI_BG_ROW,1);
+        FieldLip(lx,laneTop,rx,target+UIS(8),UIS(2),1);
+        if(field && rx-lx>10) {
+            for(int j=1;j<=4;j++){int yy=laneTop+(target-laneTop)*j/5;
+                BlendRectWin(lx,yy,lx+(rx-lx)/6,yy+1,UI_FIELD_DIM,.55f);}
+        }
         if(flash>0)BlendRectWin(lx,laneTop,rx,target+UIS(8),accent,flash*.23f);
         FrameRectWin(lx,target-UIS(7),rx,target+UIS(7),accent,.7f,flash>0?2:1);
         if(flash>0) {
             /* These two rows are outside the note lanes: an arriving note
                cannot paint over a hit, miss or recovery subtitle. */
-            BlendRectWin(lx,judgeY-1,rx,gainY+gainH,0x142536,1);
+            BlendRectWin(lx,judgeY-1,rx,gainY+gainH,UI_BG_ROW,1);
             FrameRectWin(lx,judgeY-1,rx,gainY+gainH,accent,flash*.6f,1);
             const char* mark=g_lang==LANG_ZH ? (hit<0?"失误":hit==2?"精准":"良好")
                                               : (hit<0?"MISS":hit==2?"PERFECT":"GOOD");

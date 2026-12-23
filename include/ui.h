@@ -32,6 +32,7 @@ typedef enum {
     MENU_ROLE_0,MENU_ROLE_1,MENU_ROLE_2,MENU_ROLE_3
 } MainMenuAction;
 MainMenuAction MainMenuResolve(void);
+int MainMenuContinueFocused(void);
 int MainMenuBack(void);
 int MainMenuTrialRole(int x,int y);
 int MainMenuUnlockRole(int x,int y);

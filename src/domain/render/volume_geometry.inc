@@ -7,6 +7,41 @@ static int vertCount,vertCapacity,sceneFailed,sceneActive;
 static VolView camera3;
 static float clock3;
 static const float tau3=6.283185307f;
+/* Same casing/indicator swatches as the classic seven SupplyCase families.
+   The finish lives on the shared triangles, not in a backend-only shader. */
+static const unsigned shell3[]={0x817365,0x71858b,0x77372d,0xa1b4a0,0x568da6,0x977344,0x824b42};
+static const unsigned lamps3[]={0xc8b58d,0xa6c1cf,0xd26c4f,0xa8dfc0,0x8ae3e8,0xdfb56a,0xd9947d};
+static unsigned mixPaint3(unsigned a,unsigned b,int pct){
+    unsigned out=0;
+    for(int sh=0;sh<=16;sh+=8)out|=((((a>>sh)&255)*(100-pct)+((b>>sh)&255)*pct)/100)<<sh;
+    return out;
+}
+#include "volume_family_atlas.inc"
+static unsigned wearAtlas3[THEME_COUNT][3][TEX_HEIGHT][TEX_WIDTH];
+static unsigned wearGen3;
+static int wearReady3;
+static void ensureWear3(void){
+    if(wearReady3&&wearGen3==s_wallAtlasGeneration)return;
+    /* One material bake per original atlas revision, never per pixel per frame.
+       Low-frequency wear belongs in albedo so both renderers describe the
+       same space. No gameplay random state or classic atlas mutations. */
+    for(int t=0;t<THEME_COUNT;t++)for(int x=0;x<TEX_WIDTH;x++){
+        float u=(x+.5f)/TEX_WIDTH, lobe=(1+cosf(tau3*(u+.19f*t)))*.5f;
+        unsigned grime=mixPaint3(0x191d1a,shell3[t],12);
+        for(int y=0;y<TEX_HEIGHT;y++){
+            float v=(y+.5f)/TEX_HEIGHT,spread=(1+cosf(tau3*(v*2+.20f*lobe+.11f*t)))*.5f;
+            float wall=fmaxf(0,(v-.5f-.19f*lobe)*2.3f),floor=fmaxf(0,(lobe*.59f+spread*.41f-.57f)*2);
+            wearAtlas3[t][0][y][x]=mixPaint3(sceneTexture[t][0][y][x],grime,(int)(fminf(1,wall)*21));
+            wearAtlas3[t][1][y][x]=mixPaint3(sceneTexture[t][1][y][x],grime,(int)(fminf(1,floor)*18));
+            wearAtlas3[t][2][y][x]=sceneTexture[t][2][y][x];
+            if(t!=5&&!storyMaterialActive){
+                for(int surface=0;surface<3;++surface)
+                    wearAtlas3[t][surface][y][x]=familyRelief3(sceneTexture[t][surface][y][x],t,surface,x,y);
+            }
+        }
+    }
+    wearReady3=1;wearGen3=s_wallAtlasGeneration;
+}
 static V3 v3(float x,float y,float z){return (V3){x,y,z};}
 static V3 plus3(V3 a,V3 b){return v3(a.x+b.x,a.y+b.y,a.z+b.z);}
 static V3 minus3(V3 a,V3 b){return v3(a.x-b.x,a.y-b.y,a.z-b.z);}
@@ -96,6 +131,10 @@ void VolumeBeacon(float x,float y){
     limb3(v3(x,y,.015f),v3(x,y,.26f),.092f,.043f,0x537378);
     glow3(v3(x,y,.265f),.039f,0x56dacf);
 }
+#ifndef CANITY_WALL_BASELINE
+#include "volume_wall_finish.inc"
+#endif
+#include "volume_families.inc"
 static void architecture3(void){
     const float roof=1.46f;
     const int dx[]={1,0,-1,0},dy[]={0,1,0,-1};
@@ -104,9 +143,18 @@ static void architecture3(void){
         int mat=SceneMaterialAt(x,y)*3;
         V3 pts[]={v3(x+1,y,0),v3(x+1,y+1,0),v3(x,y+1,0),v3(x,y,0)};
         int wet=levelEvent==EV_FLOOD&&EventWetCell(x,y);
-        quad3(pts[3],pts[0],pts[1],pts[2],wet?0x669fba:0xffffff,mat+1);
+        int family=mat/3;
+        /* Stable mineral staining gathers at the foot of walls, in both renderers. */
+        unsigned stain=(x*73856093u ^ y*19349663u ^ (unsigned)family*83492791u);
+        int wear=6+(int)((stain>>4)&7u);
+        for(int side=0;side<4;side++){
+            int nx=x+dx[side],ny=y+dy[side];
+            if((unsigned)nx<MAP_WIDTH && (unsigned)ny<MAP_HEIGHT && worldMap[ny][nx]>0)wear+=6;
+        }
+        unsigned floorPaint=mixPaint3(0xffffff,shell3[family],wear);
+        quad3(pts[3],pts[0],pts[1],pts[2],wet?0x71a9ae:floorPaint,mat+1);
         for(int k=0;k<4;k++)pts[k].z=roof;
-        quad3(pts[0],pts[1],pts[2],pts[3],0xd5ddf4,mat+2);
+        quad3(pts[0],pts[1],pts[2],pts[3],mixPaint3(0xd5ddf4,shell3[family],wear/2),mat+2);
         float d2=Dist2(x+.5f,y+.5f,posX,posY);
         unsigned seed=(x*1567u+y*7919u+themeId*47u)*2654435761u;
         int wallCount=0;
@@ -115,23 +163,37 @@ static void architecture3(void){
             if((unsigned)xx<MAP_WIDTH&&(unsigned)yy<MAP_HEIGHT&&!worldMap[yy][xx])continue;
             int wm=3*SceneMaterialAt(xx,yy);
             V3 a=pts[k],b=pts[(k+1)%4];
-            panel3(a,b,0,roof,0xffffff,wm);
+#ifdef CANITY_WALL_BASELINE
+            panel3(a,b,0,roof,mixPaint3(0xffffff,shell3[wm/3],12),wm);
+#else
+            wallFinish3(a,b,roof,wm,wallSeed3(xx,yy,k,wm/3));
+#endif
             wallCount++;
             if(d2>72)continue;
             V3 p=v3(x+.5f+dx[k]*.488f,y+.5f+dy[k]*.488f,.053f);
+#ifdef CANITY_WALL_BASELINE
             float sx=dx[k]?.028f:1,sy=dy[k]?.028f:1;
-            slab3(p,sx,sy,.104f,0x302e2e,VOL_SOLID);
-            p.z=roof-.09f;slab3(p,sx,sy,.058f,0x4c4540,VOL_SOLID);
-            if((seed+k)%3==0){
+            slab3(p,sx,sy,.104f,mixPaint3(0x252728,shell3[wm/3],27),VOL_SOLID);
+            p.z=roof-.09f;slab3(p,sx,sy,.058f,mixPaint3(0x414345,shell3[wm/3],40),VOL_SOLID);
+#else
+            int tx=(int)(b.x-a.x),ty=(int)(b.y-a.y);
+            int capA=!wallRunContinues3(x-tx,y-ty,dx[k],dy[k]),capB=!wallRunContinues3(x+tx,y+ty,dx[k],dy[k]);
+            wallTrim3(a,b,.001f,.105f,mixPaint3(0x252728,shell3[wm/3],27),capA,capB);
+            wallTrim3(a,b,roof-.119f,roof-.061f,mixPaint3(0x414345,shell3[wm/3],40),capA,capB);
+#endif
+            if(!storyMaterialActive && wm/3!=5)familyWall3(wm/3,a,b,roof,xx,yy,k);
+            else if((seed+k)%3==0){
                 float px=p.x-dx[k]*.026f,py=p.y-dy[k]*.026f;
                 limb3(v3(px,py,.08f),v3(px,py,roof-.07f),.027f,.027f,0x624635);
                 for(int j=0;j<3;j++)block3(px,py,.26f+j*.5f,.071f,.071f,.042f,0x918173);
             }
         }
-        if(d2<80){
+        if(d2<80&&!storyMaterialActive&&family!=5){
+            familySpan3(family,x,y,roof,seed,wallCount,wet);
+        }else if(d2<80){
             if(seed%7==1){
                 block3(x+.5f,y+.5f,roof-.033f,.63f,.174f,.061f,0x352f2c);
-                slab3(v3(x+.5f,y+.5f,roof-.069f),.54f,.094f,.018f,seed%4?0x608687:0xb65732,VOL_LAMP);
+                slab3(v3(x+.5f,y+.5f,roof-.069f),.54f,.094f,.018f,mixPaint3(0x303739,lamps3[family],50),VOL_LAMP);
                 for(int j=0;j<4;j++)block3(x+.28f+.145f*j,y+.5f,roof-.083f,.012f,.14f,.014f,0x272729);
             }
             if(wallCount&&seed%3==0){

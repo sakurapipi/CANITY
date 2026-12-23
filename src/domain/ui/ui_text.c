@@ -153,41 +153,47 @@ int TextHeightWin(void) {
     return FONT_H * TextScale();
 }
 
-static void PlotUiPixel(int x, int y, unsigned int color) {
+static void PlotUiPixel(int x, int y, unsigned int color, unsigned opacity) {
     if (x < 0 || y < 0 || x >= renderW || y >= renderH) return;
-    pixels[(size_t)y * renderW + x] = color;
+    unsigned *pixel=&pixels[(size_t)y*renderW+x];
+    if(opacity<256) {
+        const unsigned bg=*pixel,w=256-opacity;
+        color=((((color&0xff00ffu)*opacity+(bg&0xff00ffu)*w)>>8)&0xff00ffu) |
+              ((((color&0x00ff00u)*opacity+(bg&0x00ff00u)*w)>>8)&0x00ff00u);
+    }
+    *pixel=color;
 }
 
 /* 12*scale 的单色中文点阵，按当前缩放 1:1 取预烘图，不再放大 12px。 */
-static void DrawCjkGlyph(int px, int py, int cell, const unsigned long long* rows, unsigned int color) {
+static void DrawCjkGlyph(int px, int py, int cell, const unsigned long long* rows, unsigned int color,unsigned opacity) {
     for (int r = 0; r < cell; r++) {
         unsigned long long bits = rows[r];
         if (!bits) continue;
         for (int c = 0; c < cell; c++) {
             if (!(bits & (1ULL << (cell - 1 - c)))) continue;
-            PlotUiPixel(px + c, py + r, color);
+            PlotUiPixel(px + c, py + r, color,opacity);
         }
     }
 }
 
 /* 图集里没有的字：画一个空心框，至少让玩家知道这里有个字符。 */
-static void DrawMissingCjk(int px, int py, int cell, unsigned int color) {
+static void DrawMissingCjk(int px, int py, int cell, unsigned int color,unsigned opacity) {
     for (int x = 0; x < cell; x++) {
-        PlotUiPixel(px + x, py, color);
-        PlotUiPixel(px + x, py + cell - 1, color);
+        PlotUiPixel(px + x, py, color,opacity);
+        PlotUiPixel(px + x, py + cell - 1, color,opacity);
     }
     for (int y = 0; y < cell; y++) {
-        PlotUiPixel(px, py + y, color);
-        PlotUiPixel(px + cell - 1, py + y, color);
+        PlotUiPixel(px, py + y, color,opacity);
+        PlotUiPixel(px + cell - 1, py + y, color,opacity);
     }
 }
 
 /* 渲染坐标下逐码点绘制：ASCII 走 8x12 点阵，非 ASCII 走 12x12 中文图集。 */
-static void DrawUiTextRaw(int px, int py, const char* t, unsigned int color, int s) {
+static void DrawUiTextInk(int px,int py,const char *t,unsigned color,int s,unsigned opacity,int context) {
     if (!t) return;
     int hasNumber=0;
     for(const char* c=t;*c;c++)if(*c>='0' && *c<='9'){hasNumber=1;break;}
-    if(hasNumber && (strstr(t,"GOLD") || strstr(t,"gold") || strstr(t,"金币") || strstr(t,"黄金") || strstr(t,"COST") || strstr(t,"价格") || strstr(t,"BANK")))color=UI_GOLD;
+    if(context && hasNumber && (strstr(t,"GOLD") || strstr(t,"gold") || strstr(t,"金币") || strstr(t,"黄金") || strstr(t,"COST") || strstr(t,"价格") || strstr(t,"BANK")))color=UI_GOLD;
     const char* p = t;
     while (*p) {
         unsigned int cp = CjkDecodeOne(&p);
@@ -203,7 +209,7 @@ static void DrawUiTextRaw(int px, int py, const char* t, unsigned int color, int
                     int bx = px + c * s, by = py + r * s;
                     for (int dy = 0; dy < s; dy++)
                         for (int dx = 0; dx < s; dx++)
-                            PlotUiPixel(bx + dx, by + dy, color);
+                            PlotUiPixel(bx + dx, by + dy, color,opacity);
                 }
             }
             px += FONT_W * s;
@@ -211,11 +217,26 @@ static void DrawUiTextRaw(int px, int py, const char* t, unsigned int color, int
             int cs = s > 4 ? 4 : s;      /* 图集只烘到 4x；更大缩放极罕见 */
             int cell = CJK_CELL_W * cs;
             const unsigned long long* rows = CjkRows(cp, cs);
-            if (rows) DrawCjkGlyph(px, py, cell, rows, color);
-            else DrawMissingCjk(px, py, cell, color);
+            if (rows) DrawCjkGlyph(px, py, cell, rows, color,opacity);
+            else DrawMissingCjk(px, py, cell, color,opacity);
             px += cell;
         }
     }
+}
+
+static void DrawUiTextRaw(int px,int py,const char *text,unsigned color,int scale) {
+    DrawUiTextInk(px,py,text,color,scale,256,1);
+}
+
+/* Glyphs and their one-pixel contact shadows only; untouched negative space
+   shows the scene, even between adjacent instruments. */
+void UiDrawFloatingText(int x,int y,const char *text,unsigned color,int scale) {
+    if(!text || winW<=0 || winH<=0 || renderW<=0 || renderH<=0 || scale<1 || scale>4)return;
+    const int px=x*renderW/winW,py=y*renderH/winH;
+    UiTrack(x,y,(TextBaseWidth(text)*scale*winW+renderW-1)/renderW,
+            (FONT_H*scale*winH+renderH-1)/renderH,text);
+    DrawUiTextInk(px+1,py+1,text,0x080609u,scale,160,0);
+    DrawUiTextInk(px,py,text,color,scale,232,1);
 }
 
 void DrawTextWin(int xWin, int yWin, const char* t, unsigned int color) {

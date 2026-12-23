@@ -114,19 +114,21 @@ static int rescue_stress_glyphs(int width,int height,int lang){
     const char *const text[7]={zh?"确认救急":"CONFIRM RESCUE","100",zh?"携带金币":"CARRIED GOLD",
                               zh?"救急成功":"RESCUE USED","-100",zh?"已扣携带金币":"CARRIED GOLD SPENT",
                               zh?"银行余额未变":"BANK UNCHANGED"};
-    const unsigned color[7]={UI_GOLD,UI_INK_TITLE,UI_INK_TITLE,
-                             0x0092dcb3u,UI_INK_TITLE,UI_INK_TITLE,UI_INK_TITLE};
     RescueMask mask[7];Plan20RescueCard card;
     init();g_lang=lang;winW=width;winH=height;hudDetail=2;vignetteOn=1;InitPixels();
     CK(pixels && renderW>0 && renderH>0);
     const size_t bytes=(size_t)renderW*renderH*sizeof(*pixels);
     unsigned *scratch=malloc(bytes);CK(scratch);
-    for(int i=0;i<7;i++)CK(!rescue_mask(mask+i,scratch,bytes,text[i],color[i]));
-    free(scratch);
+
     sanity=2;ThreatTierRestore(currentLevel,3,0);
     ScavengerReset();ClearFx();ApplyFx(FX_SLOW,.30f/.45f,120);
     monHunters[0].active=1;monHunters[0].state=1;
     CK(MonsterChaseActive() && FxStrength(FX_SLOW)>0);
+    /* Title ink belongs to the established threat tier, not the preceding fixture. */
+    const unsigned color[7]={UI_GOLD,UI_INK_TITLE,UI_INK_TITLE,
+                             0x0092dcb3u,UI_INK_TITLE,UI_INK_TITLE,UI_INK_TITLE};
+    for(int i=0;i<7;i++)CK(!rescue_mask(mask+i,scratch,bytes,text[i],color[i]));
+    free(scratch);
     for(int phase=0;phase<2;phase++){
         unsigned now=PlatTicksMs();
         CK(Plan20RescuePress(now,0));

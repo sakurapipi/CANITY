@@ -8,4 +8,5 @@ void MusicPcmSeek(int sample44100);
 void MusicPcmMix(float* left, float* right, int count);
 int MusicPcmAvailable(int scene);
 void MusicPcmShutdown(void);
+int MusicPcmRequestedSlot(void);
 #endif

@@ -18,12 +18,13 @@
 /* Presentation only; never use this resolver for gameplay difficulty. */
 int UiThemeTier(void);
 unsigned int UiThemeColor(int role);
+unsigned UiThemeText(int role);
 /* ==================== ① 语义色 ==================== */
 /* 文字 */
-#define UI_INK        0x00C5D7E8u   /* 正文 */
-#define UI_INK_DIM    0x008DA6BDu   /* 次要提示（实际对比度另行测量） */
-#define UI_INK_FAINT  0x005F7891u   /* 极弱（装饰） */
-#define UI_INK_TITLE  0x00D9F0FFu   /* 标题 */
+#define UI_INK        (UiThemeText(0))   /* 正文 */
+#define UI_INK_DIM    (UiThemeText(1))   /* 次要提示（实际对比度另行测量） */
+#define UI_INK_FAINT  (UiThemeText(2))   /* 极弱（装饰） */
+#define UI_INK_TITLE  (UiThemeText(3))   /* 标题 */
 
 /* 语义 */
 #define UI_GOLD       0x00E5BD66u   /* Currency only; never use to represent the selected theme. */

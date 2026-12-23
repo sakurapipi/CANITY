@@ -346,6 +346,12 @@ void SpawnMonster(void) {
         if (!SpotClear(x + 0.5f, y + 0.5f, 1.4f, 4, -1)) continue;
         Hunter0()->x = x + 0.5f;
         Hunter0()->y = y + 0.5f;
+        Hunter0()->tx=Hunter0()->memX=Hunter0()->prevX=Hunter0()->x;
+        Hunter0()->ty=Hunter0()->memY=Hunter0()->prevY=Hunter0()->y;
+        Hunter0()->suspTarget=-1;
+        evolution.actors[0].phase=0;evolution.actors[0].flags|=1u;
+        evolution.actors[0].signal=evolution.actors[0].aux=0;
+        Hunter0()->huntTimer=Hunter0()->sightHold=Hunter0()->stillTimer=Hunter0()->memAge=0;
         return;
     }
     Hunter0()->active=0;
@@ -536,22 +542,24 @@ static void UpdateOneLightBeast(Monster* L, float dt) {
     /* 目标：看得见的玩家（手电开着）优先，其次是地上的荧光棒 */
     float tx = 0.0f, ty = 0.0f;
     int has = 0,lightSource=0;
-    if (hiddenIn<0 && flashlightOn && battery>0.0f && !PointInSmoke(posX,posY) && !PointInSmoke(L->x,L->y) &&
+    if (hiddenIn<0 && flashlightOn && battery>0.0f && !SegmentInSmoke(L->x,L->y,posX,posY) &&
         Dist2(posX, posY, L->x, L->y) < EvolutionLightRange()*EvolutionLightRange() &&
         HasLOS(L->x, L->y, posX, posY)) {
         tx = posX; ty = posY; has = 1;lightSource=1;
     } else {
-        for (int i = 0; i < MAX_THROWN; i++) {
-            if (!thrown[i].active || (thrown[i].type != 0 && thrown[i].type != 9)) continue;
-            if (Dist2(thrown[i].x, thrown[i].y, L->x, L->y) < 256.0f &&
-                HasLOS(L->x, L->y, thrown[i].x, thrown[i].y)) {
-                tx = thrown[i].x; ty = thrown[i].y; has = 1;lightSource=i+2; break;
+        float best=256.f;
+        for(int i=0;i<MAX_THROWN;i++){
+            if(!thrown[i].active || (thrown[i].type!=0 && thrown[i].type!=9))continue;
+            float d=Dist2(thrown[i].x,thrown[i].y,L->x,L->y);
+            if(d<best && HasLOS(L->x,L->y,thrown[i].x,thrown[i].y) &&
+               !SegmentInSmoke(L->x,L->y,thrown[i].x,thrown[i].y)){
+                best=d; tx=thrown[i].x;ty=thrown[i].y;has=1;lightSource=i+2;
             }
         }
     }
 
     if (!has && ProtocolOpticalTarget(&tx,&ty) && Dist2(tx,ty,L->x,L->y)<144 &&
-        HasLOS(L->x,L->y,tx,ty)) has=1;
+        HasLOS(L->x,L->y,tx,ty) && !SegmentInSmoke(L->x,L->y,tx,ty)) has=1;
     int evolutionAction=EvolutionLightUpdate(L,&has,lightSource,&tx,&ty,dt);
     if(evolutionAction==1)return;
     if(evolutionAction==2)goto LightContact;
@@ -560,6 +568,7 @@ static void UpdateOneLightBeast(Monster* L, float dt) {
         float side=L==&lightBeasts[0]?-.28f:.28f;
         float ax=tx+side,ay=ty-side;
         if(ax>1 && ay>1 && ax<MAP_WIDTH-1 && ay<MAP_HEIGHT-1 && !Blocked(ax,ay) && HasLOS(tx,ty,ax,ay)){tx=ax;ty=ay;}
+        if(L->state!=1 || (int)L->tx!=(int)tx || (int)L->ty!=(int)ty)L->repath=0;
         L->state = 1;
         L->stateTimer = 0;
         L->tx = tx; L->ty = ty;
@@ -786,8 +795,7 @@ static int PlaceHunter(int idx) {
         M->suspTarget=-1;
         M->x = x;
         M->y = y;
-        M->tx = posX;
-        M->ty = posY;
+        M->tx=M->memX=x; M->ty=M->memY=y; M->memAge=0;
         M->state = 0;
         M->huntTimer = 0.0f;
         M->stun = 0.0f;
@@ -935,337 +943,124 @@ void MonsterSearchAround(Monster* m, float cx, float cy) {
             return;
         }
     }
-    /* 环上都不通 → 退回原来的行为（至少别站着） */
-    MonsterWanderFor(m);
+    /* No accessible search spoke: do not wander off to an unrelated room. */
+    m->pathIdx=m->pathLen=0;
 }
 
-
-/* Private hunter phases. A zero result stops the original update tick. */
-static void HunterPerceive(Monster* M, float dt) {
-    if(!M->active)return;
-
-    /* ===== v2.4.14 **怪物扑到玩偶上** =====
-       用户反馈：怪贴到玩偶上之后「不消失、没有实际反应、直接走开了」。
-       这里补上：怪进入 0.7 格内 → 玩偶当场炸掉（消失）+ 怪顿一下 +
-       接下来 10 秒不再刷新目标（suspCool = 10），所以它会原地乱走而不是立刻改追别的。
-    */
-    if (DecoyHitNear(M->x,M->y)) {
-        M->stun=M->suspCool=SkillDecoyHoldSeconds();
-        M->state=0;M->suspTarget=-1;
-        M->pathLen=M->pathIdx=0;M->repath=0;
-        return;
+static void HunterClearPath(Monster *m){m->pathLen=m->pathIdx=0; m->repath=0;}
+static void HunterStartSearch(Monster *m,float seconds){
+    m->state=2; m->stateTimer=seconds; m->memAge=0;
+    m->memX=m->tx; m->memY=m->ty;
+    m->suspTarget=-1; m->huntTimer=0; m->stillTimer=0;
+    HunterClearPath(m);
+}
+static void HunterStartPatrol(Monster *m){
+    m->state=0; m->suspTarget=-1; m->huntTimer=m->stillTimer=0;
+    m->wanderTimer=.5f; HunterClearPath(m);
+}
+static void HunterSetCue(Monster *m,int idx,float x,float y){
+    if(m->state!=1 || (int)x!=(int)m->tx || (int)y!=(int)m->ty)HunterClearPath(m);
+    m->state=1; m->tx=x; m->ty=y; m->suspTarget=idx;
+    m->memX=x; m->memY=y; m->huntTimer=m->memAge=m->stillTimer=m->stateTimer=0;
+}
+static void HunterPerceive(Monster *m,float dt){
+    m->prevX=m->x;m->prevY=m->y;
+    m->sightHold=0; /* Blind by design, also when resuming older saves. */
+    if(!m->active)return;
+    if(DecoyHitNear(m->x,m->y)){
+        HunterStartPatrol(m);m->stun=m->suspCool=SkillDecoyHoldSeconds(); return;
     }
-
-    /* v3.0：**寻声怪要能看见玩家** ——
-       原来它只对噪音有反应（MakeNoise 是唯一的 state=1 入口），
-       于是玩家站在它面前 2 米，它依然在"游荡"，看起来像坏了。
-       这里补视线检测：视野内 + HasLOS 通 → 切追捕并把目标锁定到玩家。
-       手电关着时视野减半，这样"关灯潜行"才有实际收益。 */
-    if (M->active && !playerInSafe) {
-        float sdx = posX - M->x, sdy = posY - M->y;
-        float sd2 = sdx * sdx + sdy * sdy;
-        /* v3.0：BLACKOUT 生效期间追捕者完全失明 */
-
-        float sight = flashlightOn ? MONSTER_SIGHT : MONSTER_SIGHT_DARK;
-        if (!flashlightOn && SkillGhostFormOwned() && ghostStillT>=3) sight=fminf(sight,1.5f);
-        if (ultTimer > 0.0f) sight = 0.0f;
-        if (sd2 < sight * sight && HasLOS(M->x, M->y, posX, posY)) {
-            /* v3.0 削弱：**连续看见 0.6 秒才真的发现** ——
-               原来只要一帧视线通就立刻切追捕，玩家连反应的机会都没有。
-               现在有 0.6 秒的「察觉期」，这段时间内跑出视野就能断开。 */
-            M->sightHold += dt;
-            if (M->state != 1 && M->sightHold >= 0.6f) {
-                M->state = 1;
-        {  floorSpotted = 1; runSpotted = 1; }
-                M->repath = 0.0f;
-                M->stateTimer = 0.0f;
-                PlaySfx(SFX_HEART, 0.55f);   /* 心跳：它发现你了 */
-            }
-            /* 追捕中持续刷新目标（不然它只会跑向"最后一次听到的位置"） */
-            M->tx = posX;
-            M->ty = posY;
-        } else {
-            M->sightHold = 0.0f;    /* 视线断开 → 察觉计时清零 */
-        }
+    int h=HunterIndex(m);EvoActor *a=&evolution.actors[h];
+    if(h==0 && noiseDisplayTimer>0){
+        noiseDisplayTimer-=dt;if(noiseDisplayTimer<=0)noiseDisplay=0;
     }
-
-    /* ===== v7 **听声怪从可疑点表里挑目标** =====
-       只在「没在追人」的时候挑，而且要求强度够高（>28），
-       否则刚走到就会因为一条 15 强度的走路噪音又改向，来回抖。
-
-       distPenalty 0.9：越近的点越容易被选，
-       避免它一直跑去地图另一头追一条早就过期的线索。 */
-    /* v2.3.1 崩溃+闪烁修复：
-       原来条件是 state != 1，于是**每一帧**都会重新设 state=1 并清空路径，
-       而状态机自己又会把 state 打回 0/2 —— 两者打架，导致
-         · HUD 右侧的追击状态在 WANDERING / HUNTING 之间来回闪
-         · 路径被每帧强制重算，A* 反复写 M->path[]
-           → msvcrt 里 memcpy/memset 越界，c0000005 崩溃
-       现在：只在「游荡中」才接新线索，且冷却 1.5 秒，路径只在真正换目标时清。 */
-    int hunter=HunterIndex(M);
-    if (M->active && (M->state==0 || (hunter==2 && M->state==2))) {
-        if (M->suspCool > 0.0f) {
-            M->suspCool -= dt;
-        } else {
-#if CANITY_SOUND_PROP
-            /* v2.4-beta B03：隔墙的线索有效强度会掉下来。
-               距离也用路径步数，所以"绕一大圈"的点不会被选中。 */
-            float reach = 0.0f;
-            int idx = SuspicionBestReach(M->x, M->y, 0.9f, EvolutionHearingRange(22.0f), &reach);
-#else
-            int idx = SuspicionBest(M->x, M->y, 0.9f);
-            float reach = 1.0f;
-#endif
-            /* ============================================================
-             * 修：**阈值原来是 28，比几乎所有噪音源都高 → 等于没有耳朵**
-             * ------------------------------------------------------------
-             * MakeNoise 写进可疑点的强度是 radius * 2.6：
-             *     走路  9.0 → 23.4   ← 28 挡住
-             *     翻箱 10.0 → 26.0   ← 28 挡住
-             *     摇电 12.0 → 31.2   ← 只有这个能过
-             * 于是玩家正常走/搜全程「没反应」，三只只在摇电时动一下，
-             * 其余时间都在漫游 —— 就是"走一走卡一卡 + 没听觉"的来源。
-             *
-             * 基准取 15（按各噪音源的实际强度反推出来的）：
-             *
-             *   噪音源        半径   写入强度
-             *   走路           9.0     23.4
-             *   翻箱（轻）     8.0     20.8
-             *   翻箱（标准）  10.0     26.0
-             *   摇电          12.0     31.2
-             *   玩偶            —      75.0
-             *
-             * 于是三只的"能听见什么"是：
-             *   第 1 只  阈 15  → 全部听得见（走路都惊动它）
-             *   第 2 只  阈 20  → 走路以上；只有最轻的翻箱听不见
-             *   第 3 只  阈 30  → **正常走路听不见**，只有摇电/玩偶
-             * 这才是「第一只听力最好」，而且第 3 只靠速度而不是耳朵。
-             * ============================================================ */
-            float need = 15.0f / HunterHearMulAt(hunter);
-            /* B03：比较的是**有效强度**（强度 × 可达度），不是原始强度 */
-            float effStrength = (idx >= 0) ? susp[idx].strength * reach : 0.0f;
-            if (idx >= 0 && effStrength > need) {
-                M->state = 1;
-                EvolutionHunterHeard(HunterIndex(M),idx);
-                M->tx = susp[idx].x;
-                M->ty = susp[idx].y;
-                M->repath = 0.0f;
-                M->stateTimer = 0.0f;
-                M->sightHold = 0.0f;
-                M->suspTarget = idx;
-                M->huntTimer = 0.0f; /* age of this investigation, not every past clue */
-                M->suspCool = 1.5f;
-            } else {
-                M->suspTarget = -1;
-                /* B03：每次挑点要跑一次 BFS。没选中时给 0.2 秒冷却，
-                   把"每帧 8 次 BFS"降到 4Hz —— 和审查建议的低频感知一致。
-                   代价是反应最多慢 0.2 秒，属于可接受范围。 */
-#if CANITY_SOUND_PROP
-                M->suspCool = 0.2f;
-#endif
+    m->suspCool=fmaxf(0,m->suspCool-dt);
+    if(playerInSafe || m->stun>0)return;
+    if(m->suspCool<=0){
+        m->suspCool=.20f;
+        if(evolution.sequence && evolution.sequence!=a->event){
+            int idx=SuspicionFreshAudible(m->x,m->y,EvolutionHearingRange(22),
+                              15.f/HunterHearMulAt(h),a->event,m->suspTarget,m->state==1,a->phase==1);
+            if(idx>=0){
+                HunterSetCue(m,idx,susp[idx].x,susp[idx].y);
+                EvolutionHunterHeard(h,idx);
             }
         }
     }
-
-    float traceX,traceY;
-    int seesPlayer=!playerInSafe && hiddenIn<0 && M->sightHold>0;
-    if (ProtocolHearingTarget(HunterIndex(M),dt,M->state==1,seesPlayer,M->x,M->y,&traceX,&traceY)) {
-        M->tx=traceX;M->ty=traceY;M->suspTarget=-1;
-        M->huntTimer=0;
-        M->suspCool=fmaxf(M->suspCool,1.5f);
-        M->repath=0;
+    float x,y;
+    if(ProtocolHearingTarget(h,dt,m->state==1,0,m->x,m->y,&x,&y)){
+        HunterSetCue(m,-1,x,y); m->suspCool=1.5f;
+        a->flags|=1u;a->phase=0; /* the active character redirect owns this target */
     }
-
-    /* 到达可疑点 → 消费掉（不然它会一直站在那儿） */
-    if (M->active && M->state == 1 && M->suspTarget >= 0 &&
-        M->suspTarget < SUSP_MAX) {
-        float ddx = M->x - susp[M->suspTarget].x;
-        float ddy = M->y - susp[M->suspTarget].y;
-        if (ddx * ddx + ddy * ddy < 0.64f) {
-            SuspicionConsume(M->suspTarget);
-            M->suspTarget = -1;
-        }
-    }
-
-    /* v3.0：噪音显示衰减 */
-    {
-
-        if (noiseDisplayTimer > 0.0f) {
-            noiseDisplayTimer -= dt;
-            if (noiseDisplayTimer <= 0.0f) noiseDisplay = 0.0f;
-        }
-    }
-    /* v3.0：进入函数时先把**上一帧位置**推进 —— 函数末尾用它算位移，
-       从而得到「怪自己面朝哪」和「走了多远」。
-       原来朝向用的是屏幕方位角（16:9 下恒为正面，6 张侧面帧全废），
-       走路帧用的是全局时钟（静止也踏步、所有怪同相）。 */
-    {
-
-        M->prevX = M->x;
-        M->prevY = M->y;
-    }
-
 }
 
-static int HunterUpdateState(Monster* M, float dt) {
-    (void)dt;
-    if (!M->active) return 0;
-    /* v1.8：玩家进安全屋 → 怪物立刻丢目标 */
-    if (playerInSafe && M->state != 0) { M->state = 0; M->pathLen = 0; M->pathIdx = 0; }
-    if(!isfinite(M->hitCooldown) || M->hitCooldown<0)M->hitCooldown=0;
-    if(!isfinite(M->stun) || M->stun<0)M->stun=0;
-    if (M->hitCooldown > 0.0f) M->hitCooldown = fmaxf(0,M->hitCooldown-dt);
-    if (M->growlTimer > 0.0f) M->growlTimer -= dt;
-
-    /* 硬直：被玻璃瓶砸中后短暂不能动，也不能抓人 */
-    if (M->stun > 0.0f) {
-        M->stun -= dt;
-        if (M->stun < 0.0f) M->stun = 0.0f;
-        return 0;
-    }
-
-    if (M->state == 1) {
-        M->repath -= dt;
-        if (M->repath <= 0.0f) {
-            M->repath = 0.45f;
-            /* ============================================================
-                 * 修：**这句原来调的是 MonPath()，而 MonPath 写死了 &monster**
-                 * ------------------------------------------------------------
-                 *   static int MonPath(int sx,int sy,int tx,int ty)
-                 *       { return MonPathFor(&monster, sx,sy,tx,ty); }
-                 *
-                 * 于是第二、第三只算出来的路径全写进了**第一只**的 path[]，
-                 * 自己那个 M->pathLen 永远是 0 —— 没有路径就不会走，
-                 * 所以它们「召出来站着不动」。
-                 * 直接调带 Monster* 的 MonPathFor。
-                 * ============================================================ */
-                MonPathFor(M, (int)M->x, (int)M->y, (int)M->tx, (int)M->ty);
+static int HunterUpdateState(Monster *m,float dt){
+    if(!m->active)return 0;
+    if(playerInSafe && m->state!=0)HunterStartPatrol(m);
+    if(!isfinite(m->hitCooldown)||m->hitCooldown<0)m->hitCooldown=0;
+    if(!isfinite(m->stun)||m->stun<0)m->stun=0;
+    m->hitCooldown=fmaxf(0,m->hitCooldown-dt);m->growlTimer-=dt;
+    if(m->stun>0){ m->stun=fmaxf(0,m->stun-dt);return 0; }
+    m->repath-=dt;
+    if(m->state==1){
+        float limit=(HUNT_CHASE_MAX+ThreatChaseBonus())*
+                   (HunterIndex(m)==2?HUNTER3_CHASE_MUL:1)+(EventBloodMoon()?1:0);
+        m->huntTimer+=dt;
+        if(Dist2(m->x,m->y,m->tx,m->ty)<.45f &&
+           (int)m->x==(int)m->tx && (int)m->y==(int)m->ty){
+            HunterStartSearch(m,3.5f);
+        }else if(!CampaignNoGiveUp() && m->huntTimer>limit){
+            HunterStartSearch(m,6.f);
+        }else if(m->pathIdx>=m->pathLen && m->repath<=0){
+            MonPathFor(m,(int)m->x,(int)m->y,(int)m->tx,(int)m->ty); m->repath=.30f;
         }
-        if (Dist2(M->x, M->y, M->tx, M->ty) < 0.45f &&
-            !(!playerInSafe && hiddenIn<0 && ultTimer<=0 && M->sightHold>0 && HasLOS(M->x,M->y,posX,posY))) {
-            M->state = 2;
-                /* v3.4：甩脱追捕给金币 —— 这是逃生玩法的核心动作，
-                   但它原来是零奖励，玩家没有「主动甩怪」的动力。 */
-                {
-
-
-
-                    /* Escape reward is owned by the verified pursuit ledger. */
-                    /* Investigating a noise is not an escape. */
-                    (void)0; /* Enemy encounter narration removed. */
-                    (void)0; /* No encounter-toast timer. */
-                }          /* 到了声源，原地搜一圈 */
-            /* B04：把"它最后察觉你的地方"锁成搜查锚点。
-               没有这一步，memX/memY 一直是 0 —— 它会跑去地图左上角搜。 */
-            M->memX = M->tx;
-            M->memY = M->ty;
-            M->memAge = 0.0f;
-            M->stateTimer = 3.5f;
-            M->pathLen = 0;
-            M->pathIdx = 0;
+    }else if(m->state==2){
+        m->stateTimer-=dt;m->memAge+=dt;
+        if(m->stateTimer<=0)HunterStartPatrol(m);
+        else if(m->pathIdx>=m->pathLen && m->repath<=0){
+            MonsterSearchAround(m,m->memX,m->memY); m->repath=.35f;
         }
-            /* v3.0：**追捕要有超时** ——
-           用户实测「怪物不会离开」：只要视线通就一直贴着，
-           永远不放弃也永远抓不到（抓取要求 0.74 格内）。
-           追 8 秒还没抓到就降级为搜寻（3 秒），给玩家脱身窗口。 */
-        if(!playerInSafe && hiddenIn<0 && ultTimer<=0 && M->sightHold>0){M->tx=posX;M->ty=posY;M->huntTimer=0;}
-        else M->huntTimer += dt;
-        if (!CampaignNoGiveUp() && M->huntTimer > (HUNT_CHASE_MAX + ThreatChaseBonus())
-                        * (HunterIndex(M) == 2 ? HUNTER3_CHASE_MUL : 1.0f)+(EventBloodMoon()?1:0)) {
-            /* v7 第 50 轮：战役第 5 关的「永不放弃」原来只对第一只猎手生效
-               （第一只在上面有 CampaignNoGiveUp 判断，这只没有）
-               → 第 5 关实际上只有一半是"永不放弃"。 */
-            { 
-              if (CampaignNoGiveUp()) M->huntTimer = 0.0f; }
-            {  /* Escape knowledge uses the same verified ledger as gold. */ }   /* v6 图鉴：甩掉了 */
-            /* v3.0：**超时后要真的走开，不能原地搜** ——
-               用户截图「还是在堵门」：原来超时只切到 state=2「原地搜寻」，
-               而原地就在玩家旁边，于是它永远堵在那儿。
-               现在给它一个「背离玩家 10 格」的撤退目标，走远了再变游荡。 */
-            /* A silent player can move elsewhere; retreat relative to the last cue. */
-            float ax = M->x - M->tx, ay = M->y - M->ty;
-            float al = sqrtf(ax * ax + ay * ay);
-            if (al < 0.01f) { ax = 1.0f; ay = 0.0f; al = 1.0f; }
-            ax /= al; ay /= al;
-            float rx = M->x + ax * 10.0f;
-            float ry = M->y + ay * 10.0f;
-            /* 夹在地图内 */
-            if (rx < 1.5f) rx = 1.5f;
-            if (ry < 1.5f) ry = 1.5f;
-            if (rx > MAP_WIDTH - 1.5f) rx = MAP_WIDTH - 1.5f;
-            if (ry > MAP_HEIGHT - 1.5f) ry = MAP_HEIGHT - 1.5f;
-
-            M->state = 2;              /* 搜寻（会走开） */
-            M->stateTimer = 6.0f;
-            /* B04：撤退之前先记住"最后一次看到你"的位置。
-               撤退目标（背离 10 格）会走远，但记忆锚留在原地。 */
-            M->memX = M->tx;
-            M->memY = M->ty;
-            M->memAge = 0.0f;
-            M->tx = rx;
-            M->ty = ry;
-            M->huntTimer = 0.0f;
-            M->repath = 0.0f;
-            M->pathLen = 0;
-            M->pathIdx = 0;
-        }
-    } else if (M->state == 2) {
-        M->stateTimer -= dt;
-        M->memAge += dt;
-        if (M->pathLen == 0 || M->pathIdx >= M->pathLen) {
-            if (M->stateTimer <= 0.0f) {
-                M->state = 0;
-                M->wanderTimer = 0.5f;
-            } else {
-                /* v2.4-beta B04：绕**记忆点**定向搜查，不再随机漫游 */
-                MonsterSearchAround(M, M->memX, M->memY);
-            }
-        }
-    } else {
-        M->wanderTimer -= dt;
-        if (M->wanderTimer <= 0.0f) {
-            M->wanderTimer = 2.5f + (float)(DailyCandidateSimRandom() % 25) / 10.0f;
-            MonsterWanderFor(M);
+    }else{
+        m->wanderTimer-=dt;
+        if(m->wanderTimer<=0 && m->pathIdx>=m->pathLen){
+            m->wanderTimer=2.5f+(float)(DailyCandidateSimRandom()%25)/10.f;
+            MonsterWanderFor(m);
         }
     }
-
-    /* 沿路径走 */
-
     return 1;
 }
-
-static void HunterFollowPath(Monster* M, float dt) {
-    (void)dt;
-    if (M->pathIdx < M->pathLen) {
-        float tx = M->path[M->pathIdx][0] + 0.5f;
-        float ty = M->path[M->pathIdx][1] + 0.5f;
-        float dx = tx - M->x, dy = ty - M->y;
-        float d = sqrtf(dx * dx + dy * dy);
-        if (d < 0.12f) {
-            M->pathIdx++;
-        } else {
-            /* v3.3：踩到胶水 → 移速 x0.20（-80%）。还在动，只是变成慢动作。 */
-    float step = M->speed * dt * fminf(ProtocolHunterMul(M,0),MonsterInGlue(M->x,M->y)?GLUE_MONSTER_MUL:1) * GoldSpeedMul();
-            if (step > d) step = d;
-            M->x += dx / d * step;
-            M->y += dy / d * step;
-        }
+/* This is a swept, radius-aware move, not merely a test of the destination
+   tile. A door closing between two polls cannot drag a body through it. */
+static int MonLeg(Monster *m,float x,float y,float *budget){
+    float dx=x-m->x,dy=y-m->y,d=hypotf(dx,dy);
+    if(d<.005f)return 1;
+    float travel=fminf(d,*budget),done=0,ox=m->x,oy=m->y;
+    while(done+.00001f<travel){
+        float next=fminf(travel,done+.10f),nx=ox+dx*(next/d),ny=oy+dy*(next/d);
+        if(Blocked(nx,ny)){*budget-=done;return -1;}
+        m->x=nx;m->y=ny;done=next;
     }
-
-
-    /* Grid paths end at a cell, not at the exact heard position. Finish only
-       that final leg, never steering towards a nearby, silent player. */
-    if(M->state==1 && M->pathIdx>=M->pathLen &&
-       (int)M->x==(int)M->tx && (int)M->y==(int)M->ty &&
-       HasLOS(M->x,M->y,M->tx,M->ty)){
-        float dx=M->tx-M->x,dy=M->ty-M->y,d=sqrtf(dx*dx+dy*dy);
-        if(d>.04f){float step=fminf(d,M->speed*dt*GoldSpeedMul()*fminf(ProtocolHunterMul(M,0),MonsterInGlue(M->x,M->y)?GLUE_MONSTER_MUL:1));
-            float nx=M->x+dx/d*step,ny=M->y+dy/d*step;
-            if(!Blocked(nx,ny)){M->x=nx;M->y=ny;}
-            else if(!Blocked(nx,M->y))M->x=nx;
-            else if(!Blocked(M->x,ny))M->y=ny;
+    *budget-=done;return travel>=d-.005f;
+}
+static void HunterFollowPath(Monster *m,float dt){
+    float budget=m->speed*dt*GoldSpeedMul()*
+        fminf(ProtocolHunterMul(m,0),MonsterInGlue(m->x,m->y)?GLUE_MONSTER_MUL:1);
+    for(int hops=0;hops<=MON_MAXPATH && budget>.0001f && m->pathIdx<m->pathLen;hops++){
+        int x=m->path[m->pathIdx][0],y=m->path[m->pathIdx][1];
+        if(Blocked(x+.5f,y+.5f)){ HunterClearPath(m);break; }
+        int moved=MonLeg(m,x+.5f,y+.5f,&budget);
+        if(moved<0){
+            /* A changed destination at an elbow can cut a corner mid-cell.
+               Recover the current tile centre, then replan to the last cue. */
+            MonLeg(m,(int)m->x+.5f,(int)m->y+.5f,&budget);
+            HunterClearPath(m);break;
         }
+        if(!moved)break;
+        m->pathIdx++;
     }
+    if(budget>.0001f && m->state==1 && m->pathIdx>=m->pathLen &&
+       (int)m->x==(int)m->tx && (int)m->y==(int)m->ty)
+        MonLeg(m,m->tx,m->ty,&budget);
 }
 
 static int HunterResolveContact(Monster* M, float dt) {
@@ -1274,10 +1069,7 @@ static int HunterResolveContact(Monster* M, float dt) {
     if(!M->active || hiddenIn>=0 || playerInSafe || M->stun>0)return 1;
     float pd2 = Dist2(M->x, M->y, posX, posY);
     if(pd2<MONSTER_CATCH_R*MONSTER_CATCH_R && !HasLOS(M->x,M->y,posX,posY))return 1;
-    if (pd2 < 36.0f && M->growlTimer <= 0.0f) {
-        M->growlTimer = 3.8f+(M==&monHunters[1]?.45f:M==&monHunters[2]?.9f:0);
-        if (!monsterMuted) AudioPlayWorld(SFX_HUNTER_VOICE,M->x,M->y,pd2<9?.62f:.45f,10,3);
-    }
+
 
     /* 抓到玩家：掉理智 + 怪被弹开（以后可以换成真正的地图事件） */
     if (!playerInSafe && !PlayerInsidePoweredExitSafety() &&
@@ -1336,7 +1128,6 @@ static int HunterResolveContact(Monster* M, float dt) {
         {  floorTookDamage = 1; }
         tookDamage = 1;
         healFlash = 0.18f;
-        if (!monsterMuted) AudioPlayWorld(SFX_HUNTER_VOICE,M->x,M->y,.85f,10,4);
         if (M == &monHunters[0]) {
             SpawnMonster();          /* 第一只：重生并换位置（老行为） */
         } else {
@@ -1368,44 +1159,18 @@ static int HunterResolveContact(Monster* M, float dt) {
 }
 
 static void HunterUpdateFacing(Monster* M, float dt) {
-    (void)dt;
-{
-        float mdx = M->x - M->prevX;
-        float mdy = M->y - M->prevY;
-        float d2 = mdx * mdx + mdy * mdy;
-        if (d2 > 1e-7f) {
-            M->facing = atan2f(mdy, mdx);
-            M->walkPhase += sqrtf(d2) * 3.5f;   /* v3.0：1.2 太慢，腿看起来是滑行；3.5 步频自然又不闪 */
-            if (M->walkPhase > 1000.0f) M->walkPhase -= 1000.0f;
-        }
-
-        /* ===== v3.0：**站着不动 2 秒就丢失目标** =====
-           用户实测「老是堵门」：怪物卡在门口不移动，却一直保有你的位置，
-           于是它永远站在那儿等你出来。
-           现在统计「连续没移动」的时长，超过 2 秒就当作它跟丢了：
-           清空目标、回到游荡、并给一个新的漫游点，逼它走开。 */
-        if (d2 > (.04f*dt)*(.04f*dt)) {          /* 这一帧动了（约 2cm） */
-            M->stillTimer = 0.0f;
-        } else {
-            M->stillTimer += dt;
-            if(M->stillTimer>1.0f && M->state==1 && !playerInSafe && hiddenIn<0 && M->sightHold>0){
-                M->pathLen=0;M->pathIdx=0;M->repath=0;M->stillTimer=0;
-                MonPathFor(M,(int)M->x,(int)M->y,(int)posX,(int)posY);
-            }else if (M->stillTimer > 2.0f) {
-                M->state = 0;
-                M->pathLen = 0;
-                M->pathIdx = 0;
-                M->sightHold = 0.0f;
-                M->huntTimer = 0.0f;
-                M->stillTimer = 0.0f;
-                M->wanderTimer = 0.0f;   /* 立刻挑新漫游点，别又站着 */
-            }
-        }
-
-        M->prevX = M->x;
-        M->prevY = M->y;
+    float dx=M->x-M->prevX,dy=M->y-M->prevY,d2=dx*dx+dy*dy;
+    if(d2>1.e-7f){
+        M->facing=atan2f(dy,dx);M->walkPhase+=sqrtf(d2)*3.5f;
+        if(M->walkPhase>1000.f)M->walkPhase-=1000.f;
     }
-
+    if(d2>(.04f*dt)*(.04f*dt))M->stillTimer=0;
+    else if((M->stillTimer+=dt)>2.f){
+        if(M->state==1)HunterStartSearch(M,3.5f);
+        else if(M->state==2){HunterClearPath(M);M->stillTimer=0;}
+        else {M->wanderTimer=0;HunterClearPath(M);M->stillTimer=0;}
+    }
+    M->prevX=M->x;M->prevY=M->y;
 }
 
 static void UpdateOneHunter(Monster* M, float dt) {

@@ -76,6 +76,9 @@ int   SpiderTrySpawn(int level);    /* 返回 1 = 本层有蜘蛛 */
 void  SpiderTick(float dt);
 int   SpiderActive(void);
 int   SpiderState(void);
+/* Read-only snapshot of the visible pre-shot wind-up. No save or AI state. */
+float SpiderForelegLift(void);
+int   SpiderAimHeading(float *outRadians);
 float SpiderX(void);
 float SpiderY(void);
 

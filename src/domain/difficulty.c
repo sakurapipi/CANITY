@@ -13,6 +13,7 @@ static const float kThreatInterval[DIFF_COUNT] = { 1.55f, 1.00f, 0.72f };
 static const float kSanityDrain[DIFF_COUNT]    = { 0.65f, 1.00f, 1.35f };
 static const float kWardenBlockAdd[DIFF_COUNT] = { -6.0f, 0.0f, 6.0f };
 static const float kQteWindow[DIFF_COUNT]      = { 1.60f, 1.00f, 0.75f };
+static const float kWebHold[DIFF_COUNT]        = { 0.75f, 1.00f, 1.20f };
 static const float kWrenchWindow[DIFF_COUNT]   = { 1.45f, 1.00f, 0.85f };
 static const float kBreathWindow[DIFF_COUNT]   = { 30.0f, 18.0f, 8.0f };
 
@@ -26,6 +27,7 @@ float DiffThreatIntervalMul(void) { return kThreatInterval[idx()]; }
 float DiffSanityDrainMul(void)    { return kSanityDrain[idx()]; }
 float DiffWardenBlockAdd(void)    { return kWardenBlockAdd[idx()]; }
 float DiffQteWindowMul(void)      { return kQteWindow[idx()]; }
+float DiffWebHoldMul(void)        { return kWebHold[idx()]; }
 float DiffWrenchWindowMul(void)   { return kWrenchWindow[idx()]; }
 float DiffBreathWindow(void)      { return kBreathWindow[idx()]; }
 

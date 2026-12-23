@@ -3,7 +3,53 @@ static void item3(int id,V3 p,float size,int hand){
     int solid=hand?VOL_HAND:VOL_SOLID,lamp=hand?VOL_HAND_LIT:VOL_LAMP;
     unsigned ink=paint[(unsigned)id%14];
     V3 up=hand?v3(0,size,0):v3(0,0,size);
-    if(id<2){bulb3(p,size*.61f,size*.54f,size*.58f,ink,id==0?lamp:solid);return;}
+    V3 across=v3(size,0,0),fore=hand?v3(0,0,size):v3(0,size,0);
+    if(id==0){
+        bar3(minus3(p,times3(up,.65f)),plus3(p,times3(up,.37f)),size*.24f,size*.14f,0xa04530,solid,7);
+        for(int j=0;j<2;j++)bar3(minus3(p,times3(up,.43f-.13f*j)),minus3(p,times3(up,.38f-.13f*j)),size*.22f,size*.22f,0xa99061,solid,7);
+        /* The reserve in the glove is capped, not a second burning lamp.
+           Only the deployed flare shows a flame. This is visual, not an item rule. */
+        if(hand){
+            V3 collar=plus3(p,times3(up,.36f));
+            bar3(collar,plus3(collar,times3(up,.25f)),size*.167f,size*.158f,0x714c3d,solid,7);
+            return;
+        }
+        V3 wick=plus3(p,times3(up,.36f)),mid=plus3(wick,times3(up,.29f));
+        bar3(wick,mid,size*.11f,size*.22f,0xdb8d43,lamp,6);
+        bar3(mid,plus3(plus3(mid,times3(up,.43f)),times3(across,.115f)),size*.22f,0,0xe9b974,lamp,6);
+        return;
+    }
+    if(id==1){
+        bar3(minus3(p,times3(up,.32f)),p,size*.37f,size*.63f,0x686e73,solid,6);
+        bar3(p,plus3(plus3(p,times3(up,.33f)),times3(across,-.12f)),size*.63f,size*.24f,0x949d9e,solid,6);
+        return;
+    }
+    if(id==2){
+        bar3(minus3(p,times3(up,.47f)),plus3(p,times3(up,.33f)),size*.45f,size*.43f,0x7b8183,solid,8);
+        V3 ring=plus3(p,times3(up,.51f));
+        for(int k=0;k<7;k++){
+            float a=k*tau3/7,b=(k+1)*tau3/7;
+            V3 l=plus3(ring,plus3(times3(across,.23f*cosf(a)),times3(up,.23f*sinf(a))));
+            V3 r=plus3(ring,plus3(times3(across,.23f*cosf(b)),times3(up,.23f*sinf(b))));
+            bar3(l,r,.044f*size,.044f*size,0xa4a79c,solid,5);
+        }return;
+    }
+    if(id==3){
+        bar3(minus3(p,times3(up,.57f)),plus3(p,times3(up,.31f)),size*.42f,size*.38f,0xae9e56,solid,8);
+        V3 spout=plus3(p,times3(up,.3f));
+        bar3(spout,plus3(plus3(spout,times3(up,.43f)),times3(across,.27f)),size*.18f,size*.09f,0xcabb79,solid,6);
+        return;
+    }
+    if(id==4){
+        bulb3(p,size*.39f,size*.33f,size*.32f,0x606977,solid);
+        for(int s=-1;s<=1;s+=2){
+            V3 a=plus3(p,times3(across,.24f*s));
+            bar3(a,plus3(a,times3(up,1.04f)),size*.095f,size*.078f,0xa4b4b9,solid,6);
+        }
+        V3 badge=minus3(p,times3(fore,.29f));
+        bar3(badge,minus3(badge,times3(fore,.02f)),size*.105f,size*.105f,0x668c91,solid,8);
+        return;
+    }
     if(id==5){
         bulb3(p,size*.51f,size*.6f,size*.52f,ink,solid);
         bulb3(plus3(p,times3(up,.8f)),size*.44f,size*.44f,size*.44f,0xae9873,solid);
@@ -74,22 +120,30 @@ static void hands3(void){
     V3 axis=unit3(v3(.16f-.3f*push,.81f-.46f*push,.41f+push));
     V3 side=unit3(cross3(axis,v3(0,0,1)));
     V3 top=plus3(grip,times3(axis,.154f));
-    bar3(v3(.24f,-.31f,.29f),grip,.064f,.041f,0x30363b,VOL_HAND,9);
+    bar3(v3(.24f,-.31f,.29f),grip,.064f,.041f,0x343c40,VOL_HAND,9);
+    /* Canvas on the tool hand. */
+    V3 cuff=plus3(grip,v3(.016f,-.042f,-.030f));
+    bar3(cuff,plus3(cuff,v3(-.003f,.017f,.012f)),.044f,.043f,0x5b584c,VOL_HAND,8);
     bulb3(plus3(grip,v3(.021f,-.003f,.012f)),.037f,.049f,.024f,0x49362b,VOL_HAND);
     bar3(plus3(grip,v3(-.02f,-.018f,-.019f)),plus3(grip,v3(.012f,.041f,-.021f)),.012f,.011f,0x80634c,VOL_HAND,7);
-    bar3(minus3(grip,times3(axis,.112f)),top,.016f,.014f,0x827966,VOL_HAND,8);
+    bar3(minus3(grip,times3(axis,.112f)),top,.016f,.014f,0x677277,VOL_HAND,8);
     for(int k=0;k<4;k++){
         V3 p=plus3(grip,times3(axis,.019f*k-.027f));
         bulb3(p,.032f,.015f,.028f,k%2?0x53433a:0x655346,VOL_HAND);
     }
-    bar3(minus3(top,times3(side,.042f)),plus3(top,times3(side,.043f)),.024f,.022f,0x977e60,VOL_HAND,8);
+    /* Asymmetric forged jaws and a worn inner cutting, not a symmetric garden fork. */
+    bar3(minus3(top,times3(side,.042f)),plus3(top,times3(side,.043f)),.024f,.022f,0x879396,VOL_HAND,8);
     for(int i=-1;i<=1;i+=2){
         V3 p=plus3(top,times3(side,i*.034f));
-        bar3(p,plus3(p,times3(axis,.047f)),.016f,.011f,0xa69a85,VOL_HAND,6);
+        V3 jaw=plus3(p,plus3(times3(side,i*.004f),times3(axis,i<0?.054f:.039f)));
+        bar3(p,jaw,i<0?.019f:.015f,.012f,0x929897,VOL_HAND,6);
+        bar3(jaw,plus3(jaw,times3(side,-i*.009f)),.012f,.007f,0xb3b4a4,VOL_HAND,5);
     }
-    for(int i=0;i<2;i++){
-        V3 p=plus3(top,times3(side,(i?-.024f:.024f)));
-        bulb3(plus3(p,v3(0,0,-.019f)),.009f,.008f,.009f,0x45403c,VOL_HAND);
+    V3 adjust=plus3(top,v3(0,0,-.019f));
+    bar3(minus3(adjust,times3(side,.017f)),plus3(adjust,times3(side,.017f)),.008f,.008f,0x525954,VOL_HAND,8);
+    for(int i=0;i<3;i++){
+        V3 tooth=plus3(adjust,times3(side,-.012f+.011f*i));
+        bar3(tooth,plus3(tooth,times3(side,.003f)),.009f,.009f,0xa4aaa0,VOL_HAND,6);
     }
     for(int j=0;j<4;j++){
         V3 p=plus3(grip,times3(axis,.054f+.008f*j));
@@ -101,6 +155,7 @@ static void hands3(void){
     if(ability||(id>=0&&id<ITEM_SLOT_COUNT&&InventoryCount(id)>0)){
         V3 p=v3(-.135f-bob,-.171f+fabsf(bob),.407f);
         bar3(v3(-.21f,-.29f,.29f),p,.052f,.039f,0x4d403a,VOL_HAND,8);
+        /* No wearable light prop: the real switch controls the world beam only. */
         V3 held=plus3(p,v3(0,.043f,0));
         item3(ability?role+7:id,held,.055f,1);
         bulb3(plus3(p,v3(-.006f,.019f,.005f)),.039f,.03f,.033f,0x59483c,VOL_HAND);

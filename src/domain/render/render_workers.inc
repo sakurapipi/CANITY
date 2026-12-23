@@ -1,5 +1,5 @@
 /* Win32 worker pool, shared across software 3D, classic rendering and post-processing. */
-enum { WALL_REPLAY_PHASE=4, VOLUME_PREPARE=5, VOLUME_DRAW=6 };
+enum { WALL_REPLAY_PHASE=4, VOLUME_PREPARE=5, VOLUME_DRAW=6, SANITY_ECHO=7 };
 static void volumeWork(int phase,int part);
 static void RenderWallReplayBand(int x0,int x1);
 #define MAX_PARTS 9   /* 1 主线程 + 最多 8 个工作线程 */
@@ -25,6 +25,7 @@ static DWORD WINAPI WorkerMain(LPVOID param) {
         if (w->phase == 1) RenderFloorBand(w->y0, w->y1);
         else if (w->phase == 2) RenderWallBand(w->x0, w->x1);
         else if (w->phase == 3) RenderPostBand(w->y0, w->y1);
+        else if(w->phase==SANITY_ECHO)SanityEchoSource(w->y0,w->y1);
         else if (w->phase == WALL_REPLAY_PHASE) RenderWallReplayBand(w->x0,w->x1);
         else if (w->phase==VOLUME_PREPARE || w->phase==VOLUME_DRAW) volumeWork(w->phase,(int)(w-g_workers));
         SetEvent(w->hDone);
@@ -85,6 +86,7 @@ void RunPhase(int phase) {
         if (phase == 1) { RenderFloorBand(0, renderH); return; }
         if (phase == 2) { RenderWallBand(0, renderW); return; }
         if (phase == WALL_REPLAY_PHASE) { RenderWallReplayBand(0,renderW); return; }
+        if(phase==SANITY_ECHO){SanityEchoSource(0,renderH);return;}
         RenderPostBand(0, renderH);
         return;
     }
@@ -112,13 +114,14 @@ void RunPhase(int phase) {
         else RenderWallReplayBand(x0,x1);
     }
     else if (phase==VOLUME_PREPARE || phase==VOLUME_DRAW) volumeWork(phase,p);
-    else { SplitRange(0, renderH, p, g_parts, &y0, &y1); RenderPostBand(y0, y1); }
+    else { SplitRange(0, renderH, p, g_parts, &y0, &y1);
+        if(phase==SANITY_ECHO)SanityEchoSource(y0,y1);else RenderPostBand(y0, y1); }
 
     for (int i = 0; i < g_workerCount; i++) {
         /* v2.7：超时绝不能再往下走 —— worker 还在往 pixels/zBuffer 写，
            下一相位（甚至 InitPixels 重建 DIB）会跟它并发写同一块缓冲。 */
         /* Do not reuse the mesh bins until every writer has retired. */
-        DWORD waitMs=phase==VOLUME_PREPARE||phase==VOLUME_DRAW ? INFINITE:2000;
+        DWORD waitMs=phase==VOLUME_PREPARE||phase==VOLUME_DRAW||phase==SANITY_ECHO ? INFINITE:2000;
         if (WaitForSingleObject(g_workers[i].hDone, waitMs) != WAIT_OBJECT_0) {
             g_workersBroken = 1;
             break;
@@ -129,6 +132,7 @@ void RunPhase(int phase) {
         if (phase == 1) RenderFloorBand(0, renderH);
         else if (phase == 2) RenderWallBand(0, renderW);
         else if (phase == WALL_REPLAY_PHASE) RenderWallReplayBand(0,renderW);
+        else if(phase==SANITY_ECHO)SanityEchoSource(0,renderH);
         else RenderPostBand(0, renderH);
     }
 }

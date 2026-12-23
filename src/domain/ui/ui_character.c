@@ -1,3 +1,4 @@
+#include "ui_field_style.h"
 #include "common.h"
 #include "ui.h"
 
@@ -39,6 +40,14 @@ void UiDrawCharacterPortrait(int role,int cx,int cy,int pixel) {
     };
     if (role<0 || role>=4 || pixel<1) return;
     int left=cx-8*pixel,top=cy-9*pixel;
+    if(UiFieldCombine()){
+        /* Recessed ID-photo mount, behind the original authored operator portrait. */
+        int rr=left+16*pixel,bb=top+19*pixel;
+        BlendRectWin(left,top,rr,bb,UiFieldBg(),1);
+        FrameRectWin(left,top,rr,bb,UI_FIELD_EDGE,.75f,1);
+        for(int i=1;i<=3;i++){int yy=top+i*(bb-top)/4;
+            BlendRectWin(left+1,yy,left+pixel+1,yy+1,UI_FIELD_DIM,.8f);}
+    }
     for (int y=0;y<19;y++) {
         const char *row=portraits[role][y];
         for (int x=0;row[x];x++) {

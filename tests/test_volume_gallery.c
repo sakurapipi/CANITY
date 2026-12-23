@@ -13,8 +13,9 @@ int main(void){
     CHECK(currentState==STATE_PLAYING);
     g_timeSec=7;flashlightOn=1;battery=75;vignetteOn=0;
     RenderSetLookMode(1);UpdatePitch();
-    for(int i=0;i<60&&PlatGpuWallDisposition()!=PLAT_GPU_WALL_DISP_VOLUME;i++){
-        Render3D();Sleep(8);
+    double readyBy=PlatNow()+45.0;
+    while(PlatNow()<readyBy && PlatGpuWallDisposition()!=PLAT_GPU_WALL_DISP_VOLUME){
+        Render3D();Sleep(80);
     }
     CHECK(VolumeActive()&&PlatGpuWallDisposition()==PLAT_GPU_WALL_DISP_VOLUME);
     posX=17.5f;posY=17.5f;dirX=1;dirY=0;ApplyFov();

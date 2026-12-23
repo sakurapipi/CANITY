@@ -3,6 +3,7 @@
 #include "calibration.h"
 #include "lockbox.h"
 #include "ui_theme.h"
+#include "ui_field_style.h"
 #include "protocol.h"
 #include "ui_archive.h"
 #include "tutorial.h"
@@ -26,6 +27,31 @@ static int painted_text(unsigned int *actual,const char *text,int small,unsigned
     if(small) DrawTextSmallWin(0,0,text,ink);
     else DrawTextWin(0,0,text,ink);
     return painted_mask(actual,w,h,ink,fromY);
+}
+/* Entire glyph silhouette, not the obsolete opaque gray. The floating ink
+ * is blended over the scene with a one-pixel contact shadow. */
+static int floating_ink(unsigned px,unsigned ink){
+    for(int sh=0;sh<=16;sh+=8){
+        unsigned a=(px>>sh)&255u,c=(ink>>sh)&255u;
+        if(a<(c*232u>>8)||a>((c*232u+255u*24u)>>8))return 0;
+    }
+    return 1;
+}
+static int painted_floating_label(const unsigned* actual,const char* text,unsigned ink,int fromY){
+    int sc=TextScale(),w=(TextSmallLiteralWidth(text)-2)*sc,h=FONT_H*sc;
+    if(w<=0||h<=0||w>renderW/2||h>renderH)return 0;
+    memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
+    UiDrawLiteralAtScale(0,0,text,0xffffffu,sc);
+    int expected=0;
+    for(int j=0;j<h;j++)for(int i=0;i<w;i++)expected+=pixels[(size_t)j*renderW+i]==0xffffffu;
+    if(!expected)return 0;
+    for(int y=fromY;y+h<=renderH;y++)for(int x=0;x+w<=renderW/2;x++){
+        int match=1;
+        for(int j=0;j<h&&match;j++)for(int i=0;i<w;i++)
+            if((pixels[(size_t)j*renderW+i]==0xffffffu)!=floating_ink(actual[(size_t)(j+y)*renderW+x+i],ink)){match=0;break;}
+        if(match)return 1;
+    }
+    return 0;
 }
 static int painted_literal_scale(unsigned int *actual,const char *text,int scale,unsigned ink,int fromY) {
     memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
@@ -168,10 +194,15 @@ void TestUiScaledOverlays(void) {
               "native quality choice preserves the entire enlarged EXIT footer glyphs");
         currentState=STATE_PLAYING;memset(pixels,0,bytes);UiLayoutBegin();DrawHUD();
         memcpy(actual,pixels,bytes);
-        CHECK(painted_text(actual,"RUN",0,0x00A0A0A0u,renderH*2/3),
+        CHECK(painted_floating_label(actual,"RUN",UI_FIELD_DIM,renderH*2/3),
               "in-game RUN text remains visible at the bottom in low quality");
         CHECK(painted_text(actual,"HIDE TO USE",0,0x00505050u,renderH*3/4),
               "bottom calibration status displays all required glyphs");
+        g_lang=LANG_ZH;memset(pixels,0,bytes);UiLayoutBegin();DrawHUD();
+        memcpy(actual,pixels,bytes);
+        CHECK(painted_floating_label(actual,"\u51b2\u523a",UI_FIELD_DIM,renderH*2/3),
+              "the Chinese sprint label remains complete and bottom-left in low quality");
+        g_lang=LANG_EN;
         free(actual);
     }
     winW=oldW;winH=oldH;renderScaleIndex=oldQuality;g_lang=oldLang;

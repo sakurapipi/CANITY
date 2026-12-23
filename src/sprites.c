@@ -963,6 +963,38 @@ int SpriteBakeReferenceModel(int id) {
         (id>=SPR_GUIDE_CACHE_BASE && id<=SPR_GUIDE_CACHE_LAST);
 }
 
+/* Windows dossier plates are an offline projection of the embedded C3V1.
+   Reuse the ordinary atlas pipeline, including transparent bounds and shade LUT.
+   Web and standalone tools without a native archive keep the classic drawing. */
+static int BakeDepthDossier(int id, int model, int tier) {
+#ifndef CANITY_WEB
+    enum { W=128, STRIDE=768+W*W };
+    static const unsigned char* plates;
+    static int checked;
+    if (!checked) {
+        checked=1;
+        HRSRC res=FindResourceA(NULL,MAKEINTRESOURCEA(254),MAKEINTRESOURCEA(10));
+        if(res && SizeofResource(NULL,res)==4u+40u*STRIDE){
+            const unsigned char *data=LockResource(LoadResource(NULL,res));
+            if(data && !memcmp(data,"CP01",4))plates=data+4;
+        }
+    }
+    if(!plates || model<0 || model>=10 || tier<0 || tier>=4)return 0;
+    const unsigned char* pal=plates+(tier*10+model)*STRIDE;
+    const unsigned char* img=pal+768;
+    SpriteBakeCanvasState* b=SpriteBakeCanvas();
+    int old=b->scale;b->scale=1;
+    for(int y=0;y<CANVAS_H;y++)for(int x=0;x<CANVAS_W;x++){
+        int k=img[(y*W/CANVAS_H)*W+x*W/CANVAS_W],j=k*3;
+        b->pixels[y*CANVAS_W+x]=k?(0xff000000u|((unsigned)pal[j]<<16)|((unsigned)pal[j+1]<<8)|pal[j+2]):0;
+    }
+    cvFinish(SpriteBakeTarget(id)); b->scale=old; return 1;
+#else
+    (void)id;(void)model;(void)tier;
+    return 0;
+#endif
+}
+
 /* Three lazy cache slots serve the triple-hunter spread. Preview bakes only
  * these targets and restores the world bake tier without rebaking live actors. */
 int SpritesEvolutionPortrait(int family,int variant,int tier) {
@@ -977,7 +1009,10 @@ int SpritesEvolutionPortrait(int family,int variant,int tier) {
         int previous=evolutionBakeTier;
         evolutionBakeTier=tier;
         int kind=family==0?(slot==0?0:slot==1?11:12):kinds[family];
-        if(kind==16)BakeProp(id,kind);else BakeMonster(id,kind,0);
+        static const int ids[7]={0,3,7,4,5,6,9};
+        if(!BakeDepthDossier(id,family==0?slot:ids[family],tier)){
+            if(kind==16)BakeProp(id,kind);else BakeMonster(id,kind,0);
+        }
         evolutionBakeTier=previous;
         keys[slot]=key;
     }

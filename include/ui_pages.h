@@ -29,6 +29,7 @@ typedef struct {
 #define ACH_VISIBLE_ROWS 10
 
 void AchCompute(AchGeo* A);
+void UiDrawExitChoice(void);
 
 /* 成就页绘制（原来的 static DrawAchievementsWindow） */
 void UiDrawAchievementsPage(MenuGeo g);

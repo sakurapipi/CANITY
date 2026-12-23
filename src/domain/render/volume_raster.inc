@@ -107,14 +107,14 @@ static void drawTri3(const SoftTriangle *t,int start,int end){
             if(mat<21){
                 int tx=(int)((A*a.u+B*b.u+C*c.u)*127/z)&127;
                 int ty=(int)((A*a.v+B*b.v+C*c.v)*127/z)&127;
-                color=sceneTexture[mat/3][mat%3][ty][tx];
+                color=wearAtlas3[mat/3][mat%3][ty][tx];
                 unsigned noise=(tx*143719u+ty*65413u)^(tx*ty*21613u);
                 gain*=.76f+(noise&31)*.005f;
                 if(mat%3==0&&(ty<12||ty>115))gain*=.67f;
                 if(rgb!=0xffffff)color=((((color>>16)*(rgb>>16))>>8)<<16)|
                     (((((color>>8)&255)*((rgb>>8)&255))>>8)<<8)|(((color&255)*(rgb&255))>>8);
             }
-            if(mat==VOL_FLESH)gain*=.56f;
+            if(mat==VOL_FLESH)gain*=.68f;
             image3[i]=softColor3(color,gain,fog);
         }
     }
@@ -150,6 +150,7 @@ static void prepare3(int part){
                 }
             }
             gain*=.38f+.80f*fabsf(dot3(normal,d))/r;
+            if(hand)gain*=camera3.tone[2]>0?.95f:.42f;
             if(p->mat==VOL_LAMP||p->mat==VOL_HAND_LIT)gain=1.3f;
             if(!hand)for(int l=0;l<4;l++){
                 float *sm=camera3.smoke[l];
@@ -199,6 +200,7 @@ static void volumeWork(int phase,int part){
 }
 static int software3(void){
     if(renderW>MAX_SCREEN)return 0;
+    ensureWear3();
     if(!depth3)depth3=malloc(sizeof(float)*SOFT_W*SOFT_H);
     if(!image3)image3=malloc(sizeof(unsigned)*SOFT_W*SOFT_H);
     if(!depth3||!image3)return 0;
@@ -237,10 +239,13 @@ static int scene3(int lightOn){
                1/fmaxf(.65f,fminf(1.6f,gammaValue))},
         .haze={blood?.24f:.036f,blood?.035f:.057f,blood?.044f:.072f,levelEvent==EV_FOG?.24f:.068f}
     };
+    if(!storyMaterialActive&&!blood&&levelEvent!=EV_FOG&&levelEvent!=EV_BLACKOUT)
+        familyAir3(&camera3,SceneMaterialAt((int)posX,(int)posY));
     for(int x=0;x<renderW;x++)CastWallRay(x);
     architecture3();scenery3();walkers3();effects3();hands3();
     if(!sceneFailed&&vertCount>0){
-        if(PlatVolumeDraw(verts,vertCount,&camera3,&sceneTexture[0][0][0][0],s_wallAtlasGeneration,pixels,renderW,renderH))return 1;
+        ensureWear3();
+        if(PlatVolumeDraw(verts,vertCount,&camera3,&wearAtlas3[0][0][0][0],s_wallAtlasGeneration,pixels,renderW,renderH))return 1;
         if(software3())return 1;
     }
     sceneActive=0;

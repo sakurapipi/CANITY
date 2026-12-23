@@ -10,6 +10,12 @@
 void DrawEvolutionPortrait(int bestiary, int variant, int tier, RECT box, int identified) {
     if (winW <= 0 || winH <= 0 || box.right <= box.left || box.bottom <= box.top)
         return;
+    /* Discovery is a hard gate: never load an entry-specific silhouette. */
+    if (!identified) {
+        FrameRectWin(box.left,box.top,box.right,box.bottom,0x52666A,.60f,1);
+        UiFitSettingLine(box,"?",0x8DA6BD,0);
+        return;
+    }
     int id = SpritesEvolutionPortrait(bestiary, variant, tier);
     Sprite *model = SpriteGet(id);
     if (!model || model->bx1 < model->bx0 || model->by1 < model->by0)
@@ -29,11 +35,7 @@ void DrawEvolutionPortrait(int bestiary, int variant, int tier, RECT box, int id
         int yy = box.top + (box.bottom - box.top) * (row + 1) / 6;
         BlendRectWin(box.left, yy, box.right, yy + 1, 0x58707D, .13f);
     }
-    if (identified)
-        DrawSprite(id, x, y, (int)(model->w * scale), (int)(model->h * scale), 1, 1, 0, 0);
-    else
-        DrawSpriteTint(id, x, y, (int)(model->w * scale), (int)(model->h * scale), 1, 1, 0, 0,
-                       0x22333C, 1);
+    DrawSprite(id, x, y, (int)(model->w * scale), (int)(model->h * scale), 1, 1, 0, 0);
     BlendRectWin(box.left, box.bottom - 2, box.right, box.bottom, color, 1);
 }
 const char *EvolutionGuideText(int id, int tier) {

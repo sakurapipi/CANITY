@@ -143,12 +143,20 @@ EM_JS(void, js_play, (int id, float vol, float pan), {
         return s;
     }
 
-    if(id===27){
-        osc('triangle',153,101,.9,.18);
-        osc('sine',237,167,.8,.12);
-        noiseBurst(.78,750,260,.22,.04);
-        noiseBurst(.12,2200,1000,.08,0);
-        out.gain.setValueAtTime(peak,t0);setTimeout(function(){out.disconnect();},1500);return;
+    if(id===27 || id===32){
+        // Use the identical original mono PCM as Windows, panned by this emitter.
+        var light=id===32?1:0;
+        if(!Module._laughBuffers)Module._laughBuffers=[];
+        if(!Module._laughBuffers[light]){
+            var ptr=Module._CanityLaughPCM(light)>>>1;
+            var pcm=ctx.createBuffer(1,22050,22050),dst=pcm.getChannelData(0);
+            for(var i=0;i<22050;i++)dst[i]=HEAP16[ptr+i]/32768;
+            Module._laughBuffers[light]=pcm;
+        }
+        var src=ctx.createBufferSource();src.buffer=Module._laughBuffers[light];
+        out.gain.setValueAtTime(Math.min(1,vol),t0);src.connect(out);
+        src.onended=function(){src.disconnect();out.disconnect();if(sink!==Module._master)sink.disconnect();};
+        src.start(t0);return;
     }
     if(id===28){
         /* Two bounded pulses share one graph and never borrow the world noise bus. */
@@ -309,7 +317,10 @@ void PlaySfx(int id, float vol) { if(!(vol*volumeF>0))return; if(id==SFX_SCREAM 
    这样"背后的脚步"和"正前方的脚步"听起来不一样。 */
 void AudioPlayWorld(int id, float x, float y, float vol, float maxDist, int priority) {
     if(!(vol*volumeF>0))return;
-    if(priority>=2 && Dist2(x,y,posX,posY)<36)MusicDuck(.9f,.35f);
+    if(priority>=2 && Dist2(x,y,posX,posY)<36){
+        if(id==SFX_HUNTER_VOICE || id==SFX_LIGHT_LAUGH)MusicDuck(1.18f,.24f);
+        else MusicDuck(.9f,.35f);
+    }
 
 
     float l = 0.0f, r = 0.0f;

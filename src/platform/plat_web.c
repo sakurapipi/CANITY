@@ -13,6 +13,7 @@
  * ===================================================================== */
 #include "common.h"
 #include "plat.h"
+#include "lang.h"
 
 
 /* ---------------------------------------------------------------------
@@ -531,10 +532,13 @@ EM_JS(void, WebSetFullscreen, (int enabled), {
     else if(Module._CanityWebFullscreenState)Module._CanityWebFullscreenState(0);
 });
 
-void PlatRequestQuit(void) {
-    emscripten_run_script("var notice=document.getElementById('saveFeedback');"
-        "if(notice)notice.textContent='已保存。可关闭此标签页。 / Saved. You can close this tab.';");
+EM_JS(void, WebShowQuitMessage, (const char* message), {
+    var notice=document.getElementById('saveFeedback');
+    if(notice)notice.textContent=UTF8ToString(message);
+});
 
+void PlatRequestQuit(void) {
+    WebShowQuitMessage(Tr("Saved. You can close this tab.","已保存。可关闭此标签页。"));
 }
 
 int PlatTakeMouseMove(int* x, int* y) {

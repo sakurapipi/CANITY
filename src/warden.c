@@ -1,3 +1,5 @@
+#include "map_rooms.h"
+#include "sound_propagation.h"
 #include "plan20_prototypes.h"
 #include "daily_candidate.h"
 #include "event_runtime.h"
@@ -182,7 +184,7 @@ static void wdStepToward(float* x, float* y, float tx, float ty, float sp, float
         2.79f, -2.79f       /* ±160° */
     };
 
-    float stepLen = sp * dt;
+    float stepLen = fminf(d,sp*dt);
     for (int i = 0; i < 13; i++) {
         float a = base + offs[i];
         float nx = *x + cosf(a) * stepLen;
@@ -202,8 +204,9 @@ static void wdPBfsBuild(void) {
         for (int x = 0; x < MAP_WIDTH; x++)
             wdPB[y][x] = -1;
 
-    int sx = (int)posX, sy = (int)posY;
-    if (sx < 0 || sx >= MAP_WIDTH || sy < 0 || sy >= MAP_HEIGHT) { wdPBOK = 0; return; }
+    int sx = (int)warden.tx, sy = (int)warden.ty;
+    if (sx < 0 || sx >= MAP_WIDTH || sy < 0 || sy >= MAP_HEIGHT ||
+        worldMap[sy][sx] || PropBlocksAt(sx,sy)) { wdPBOK = 0; return; }
 
     static int qx[MAP_WIDTH * MAP_HEIGHT], qy[MAP_WIDTH * MAP_HEIGHT];
     int head = 0, tail = 0;
@@ -221,7 +224,7 @@ static void wdPBfsBuild(void) {
         for (int i = 0; i < 4; i++) {
             int nx = cx + dxs[i], ny = cy + dys[i];
             if (nx < 0 || ny < 0 || nx >= MAP_WIDTH || ny >= MAP_HEIGHT) continue;
-            if (worldMap[ny][nx] != 0) continue;
+            if (worldMap[ny][nx] || PropBlocksAt(nx,ny)) continue;
             if (wdPB[ny][nx] >= 0) continue;
             wdPB[ny][nx] = (short)nd;
             qx[tail] = nx; qy[tail] = ny; tail++;
@@ -236,8 +239,11 @@ static void wdStepAlongPlayerBfs(float* x, float* y, float sp, float dt) {
     if (cx < 0 || cy < 0 || cx >= MAP_WIDTH || cy >= MAP_HEIGHT) return;
 
     int here = wdPB[cy][cx];
-    if (here < 0) { wdPBfsBuild(); return; }
-    if (here == 0) return;                 /* 已经在玩家格 */
+    if (here < 0) return;
+    if(here==0){
+        if(!Blocked(warden.tx,warden.ty))wdStepToward(x,y,warden.tx,warden.ty,sp,dt);
+        return;
+    }
 
     static const int dxs[4] = { 1, -1, 0, 0 };
     static const int dys[4] = { 0, 0, 1, -1 };
@@ -667,6 +673,29 @@ float WardenSpotFrac(void) {
     float f = warden.spotT / total;
     return f < 0.0f ? 0.0f : (f > 1.0f ? 1.0f : f);
 }
+/* The same physical sensors admit initial lock and refresh a confirmed chase;
+   only the contact test reads the live player without an optical/acoustic cue. */
+static int WardenCue(float *x,float *y){
+    float dx=posX-warden.x,dy=posY-warden.y;
+    float sight=(playerMoveSpeedNow>=WARDEN_SPRINT_SPEED?WARDEN_SIGHT_SPRINT:WARDEN_SIGHT_WALK)
+                 +.35f*CurrentRunThreatTier();
+    float dist=hypotf(dx,dy);
+    if(hiddenIn<0 && playerMoveSpeedNow>WARDEN_MOVE_EPS && dist<sight &&
+       dx*cosf(warden.facing)+dy*sinf(warden.facing)>=cosf(WARDEN_CONE_HALF)*dist &&
+       HasLOS(warden.x,warden.y,posX,posY) && !SegmentInSmoke(warden.x,warden.y,posX,posY)){
+        *x=posX;*y=posY;return 1;
+    }
+    warden.hearNow=footstepTime>0?footstepRadius:0;
+    if(warden.hearNow>0 && !SegmentInSmoke(warden.x,warden.y,footstepX,footstepY) &&
+       Dist2(warden.x,warden.y,footstepX,footstepY)<warden.hearNow*warden.hearNow){
+        SoundPropBuild(warden.x,warden.y);
+        int steps=SoundPropCostAt(footstepX,footstepY);
+        if(steps!=PROP_UNREACHABLE && steps<=warden.hearNow){
+            *x=footstepX;*y=footstepY;return 1;
+        }
+    }
+    return 0;
+}
 static int WardenCanTouchPlayer(void) {
     return hiddenIn<0 && Dist2(posX, posY, warden.x, warden.y) < WARDEN_TOUCH_R * WARDEN_TOUCH_R &&
            HasLOS(warden.x, warden.y, posX, posY);
@@ -809,6 +838,11 @@ static int WardenTickState(float dt) {
         /* **追击**：走「从玩家出发的 BFS 梯度」，不是直线。
            原来用 AIMoveToward 直线 + 沿墙滑，墙角处会顶住不动。
            现在和清道夫同一套：隔房间也绕得过去。距离场 0.25 秒重建一次。 */
+        float cx,cy;
+        if(WardenCue(&cx,&cy)){
+            if((int)cx!=(int)warden.tx || (int)cy!=(int)warden.ty)wdPBOK=0;
+            warden.tx=cx;warden.ty=cy;
+        }
         wdPBRebuildT -= dt;
         if (!wdPBOK || wdPBRebuildT <= 0.0f) {
             wdPBfsBuild();
@@ -818,7 +852,7 @@ static int WardenTickState(float dt) {
         if(MonsterInGlue(warden.x,warden.y))speed*=GLUE_MONSTER_MUL;
         wdStepAlongPlayerBfs(&warden.x,&warden.y,speed,dt);
         {
-            float fx = posX - warden.x, fy = posY - warden.y;
+            float fx = warden.tx - warden.x, fy = warden.ty - warden.y;
             if (fx * fx + fy * fy > 0.01f) warden.facing = atan2f(fy, fx);
         }
         /* v2.4.52 **抓到就传送回去**（恢复）
@@ -897,89 +931,8 @@ static int WardenObservePlayer(float dt) {
     if((evolution.actors[EVO_WARDEN].flags&8u) && evolution.actors[EVO_WARDEN].signal>0)return 1;
     if (warden.coolT <= 0.0f) {
            /* 视野半径 / 听觉半径都按它分档 */
-        float mdx = posX - warden.x, mdy = posY - warden.y;
-        float md2 = mdx * mdx + mdy * mdy;
-
-        /* ============================================================
-         * 修：**视野半径用的是 8 格，而设计文档写的是 3 / 6 格**
-         * ============================================================
-         * 文件顶上写的设计是「走路 3 格、冲刺 6 格」，
-         * 常量 WARDEN_SIGHT_WALK / WARDEN_SIGHT_SPRINT 也确实定义着 ——
-         * 但真正生效的是 WARDEN_CONE_DIST（8 格），那两个常量一次都没被用过。
-         * 结果：玩家在 8 格外的走廊里正常走路，他就跨半张图盯上来。
-         * 现在按文档来。
-         * ============================================================ */
-        float sightR = (playerMoveSpeedNow >= WARDEN_SPRINT_SPEED)
-                     ? WARDEN_SIGHT_SPRINT : WARDEN_SIGHT_WALK;
-        sightR+=.35f*CurrentRunThreatTier();
-        int inCone = 0;
-        if (md2 < sightR * sightR) {
-            float angTo = atan2f(mdy, mdx);
-            float diff = angTo - warden.facing;
-            /* 归一到 -pi..pi */
-            while (diff >  3.14159265f) diff -= 6.28318530f;
-            while (diff < -3.14159265f) diff += 6.28318530f;
-            if (diff < 0.0f) diff = -diff;
-
-            /* 锥内 + 玩家在动 + 中间没墙 + 没被烟挡住。
-               2026-11-03：**原来只判距离和角度，他能隔墙看见你**
-               （HasLOS 一次都没调过），烟对它也完全无效。 */
-            if (diff <= WARDEN_CONE_HALF && playerMoveSpeedNow > WARDEN_MOVE_EPS) {
-
-                if (HasLOS(warden.x, warden.y, posX, posY) &&
-                    !SegmentInSmoke(warden.x, warden.y, posX, posY)) {
-                    inCone = 1;
-                }
-            }
-        }
-
-        /* ---- v2.4.53 **听觉：全向、穿墙、**立刻触发** ---- ----
-           上一版让听觉和视觉共用 0.28 秒的累积计时，
-           可声音是瞬间的 —— 你跑过去的那一下它早该听见了，
-           累积计时反而让它"迟钝"（用户：「听觉系统还是不行」）。
-           现在：听到就进追击，不累积。 */
-        int heard = 0;
-        {
-            float hearR=footstepTime>0?footstepRadius:0;
-            warden.hearNow=hearR;
-            /* 2026-11-03：**耳朵以前完全不吃烟**。
-               听觉本来就是「全向、穿墙」，所以烟雾弹对守门人一点用都没有 ——
-               他能看见你、也能听见你，两种通道都不受烟影响。
-               现在：你和他之间隔着烟，声音就被吞掉了。 */
-
-            if(hearR>0 && Dist2(warden.x,warden.y,footstepX,footstepY)<hearR*hearR &&
-               !SegmentInSmoke(warden.x,warden.y,footstepX,footstepY))heard=1;
-        }
-
-        /* ============================================================
-         * 2026-11-03 用户重做「探查机制」
-         * ------------------------------------------------------------
-         * 原来：看见玩家累积 0.28 秒就直接进追击 —— 玩家读感是
-         *       「一进视野就被锁死，跑不掉」。
-         * 现在：**看见之后先亮 1.5 秒倒计时**，数字会掉，
-         *       这 1.5 秒就是玩家的反应窗口：
-         *         · 退出视野 / 拐角   → 倒计时清零
-         *         · 关手电             → 视野半径砍到 WARDEN_SIGHT_WALK
-         *         · 丢烟雾             → 视线被吞，倒计时清零
-         *       走完 1.5 秒才真的开始追。
-         *
-         * 听觉不走这套 —— 听见就是听见，那是另一条通道。
-         * ============================================================ */
-        /* ============================================================
-         * **两条通道共用同一个倒计时**（2026-11-03 修）
-         * ------------------------------------------------------------
-         * 上一版只让「看见」累积 spotT，听觉仍然即时开追。
-         * 但这两件事是绑死的：
-         *   他要"看见"你 → 前提是 playerMoveSpeedNow > MOVE_EPS
-         *                 → 你在移动 → 你就在持续发声
-         *                 → 他先"听见"了 → heard 抢先，倒计时永远不开始
-         * 实测就是：不管怎么走进去，都是立刻被追，顶部一直不亮。
-         *
-         * 现在听见和看见都往 spotT 里累加，
-         * 玩家必须**连续 1.5 秒**处在他的感知里，他才真的开追。
-         * 中途停下 / 退开 / 关灯 / 丢烟 → spotT 清零，锁定中断。
-         * ============================================================ */
-        int noticed = inCone || heard;
+        float cueX=0,cueY=0;
+        int noticed=WardenCue(&cueX,&cueY);
         if (noticed) {
             warden.sightHold = 0.0f;          /* 旧字段保留但不再当计时用 */
             warden.spotT += dt;
@@ -1008,10 +961,11 @@ static int WardenObservePlayer(float dt) {
              * 会"从老远扑过来"的根因是**视野 8 格**（文档写 3/6），
              * 那个已经改成按文档取值了，所以追是追，但不会隔着半张图锁人。
              * ============================================================ */
+            warden.tx=cueX;warden.ty=cueY;wdPBOK=0;
             warden.state = WD_CHASE;
             UiThreatNotice(2);
             {   /* 锁定完成时把脸转过来，视觉上"他终于盯上你了" */
-                float fdx = posX - warden.x, fdy = posY - warden.y;
+                float fdx = cueX - warden.x, fdy = cueY - warden.y;
                 if (fdx * fdx + fdy * fdy > 0.01f) warden.facing = atan2f(fdy, fdx);
             }
             /* v2.4-beta B02：低频吼叫来自守门人所在方向 ——

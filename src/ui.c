@@ -53,6 +53,8 @@ int  ShopBackButtonAt(int mx, int my);
 #include "bench.h"
 #include "lockbox.h"   /* v3.0 锁盘 */   /* v2.7 改造树 */
 #include "ui_theme.h"
+#include "ui_field_style.h"
+#include "threat_tier.h"
 #include "sprites.h"
 #include "relics.h"
 #include "loop_api.h"
@@ -549,7 +551,6 @@ float SliderXToValue(MenuGeo g, int x, float lo, float hi, float step) {
 }
 
 extern int safehouseHoverRow;   /* v3.0：鼠标悬停行（定义在 game.c） */
-extern int safehouseHoverTab;   /* v3.0：悬停页签 */
 
 RECT RowRect(MenuGeo g, int i) {
     RECT r;
@@ -670,40 +671,7 @@ void DrawCalibBar(int bx, int by, int barW, int barH) {
 /* 页签按钮：几何由 DrawPageTabs 计算，ClickPageTabs 复用同一套 */
 
 
-void DrawPageTabs(void) {
-    static const char* names[SAFEHOUSE_PAGES] = { "SUPPLIES", "RUN TREE", "RECOVERY", "UPGRADES" };
-    static const char* namesZh[SAFEHOUSE_PAGES] = { "补给商店", "局内技能", "休整服务", "属性强化" };
 
-    int th = TextHeightWin();
-    int x0, y0, x1, y1;
-    PageTabRect(0, &x0, &y0, &x1, &y1);
-
-    /* 左侧竖分隔线：把 sidebar 和内容区切开 */
-    int sepX = x1 + UIS(10);
-    BlendRectWin(sepX, y0 - UIS(8), sepX + 1, winH - UIS(40), UI_ACCENT, 0.45f);
-
-    for (int i = 0; i < SAFEHOUSE_PAGES; i++) {
-        PageTabRect(i, &x0, &y0, &x1, &y1);
-        int active = (shopPage == ShopPageAtTab(i));
-        int hover  = (safehouseHoverTab == i);
-
-        BlendRectWin(x0, y0, x1, y1,
-                     active ? UI_ACCENT : (hover ? 0x00303838 : UI_BG_PANEL),
-                     active ? 0.95f : 0.85f);
-        FrameRectWin(x0, y0, x1, y1,
-                     active ? UI_ACCENT : (hover ? PAL_CYAN : PAL_DIM),
-                     0.9f, active ? 2 : 1);
-
-        /* 选中时左侧加一根粗竖条，扫一眼就知道在哪一页 */
-        if (active) {
-            BlendRectWin(x0 - UIS(6), y0, x0 - UIS(1), y1, UI_ACCENT, 0.95f);
-        }
-
-        const char* t = Tr(names[i], namesZh[i]);
-        DrawTextWin(x0 + UIS(12), y0 + (y1 - y0 - th) / 2, t,
-                    active ? 0x00100C08u : 0x0090A0A0u);
-    }
-}
 
 
 /* 弹窗面板：不透明，盖住下面的列表文字 */
@@ -912,43 +880,7 @@ int HubZoomButtonAt(int mx, int my) {
 /* ===== v6 **出口二选一面板** =====
    「带着这些钱走人，还是再贪一层？」—— 这是整个经济链的情绪核心。
    面板上必须写清楚：撤离能拿多少、深入大概能多赚多少。 */
-void ExitChoiceButtonRect(int index,RECT* rect) {
-    int width=UIS(540);if(width>winW-UIS(36))width=winW-UIS(36);
-    int row=TextHeightWin()+UIS(24),x=(winW-width)/2,y=(winH-row*5)/2;
-    *rect=(RECT){x+UIS(14),y+row*(index+1),x+width-UIS(14),y+row*(index+2)-UIS(6)};
-}
-static void DrawExitChoice(void) {
-    if(!exitChoiceOpen)return;
-    RECT first,last;ExitChoiceButtonRect(0,&first);ExitChoiceButtonRect(1,&last);
-    int row=TextHeightWin()+UIS(24),x=first.left-UIS(14),right=first.right+UIS(14),top=first.top-row;
-    BlendRectWin(0,0,winW,winH,0,.72f);
-    BlendRectWin(x,top,right,last.bottom+row*2,UI_BG_PANEL,.99f);
-    FrameRectWin(x,top,right,last.bottom+row*2,UI_EDGE_HOT,1,2);
-    DrawTextSmallLiteralWin(first.left,top+UIS(12),exitChoiceConfirm?Tr("CONFIRM EXTRACTION / THIS RUN WILL END","确认撤离：将结算并结束本局"):Tr("FLOOR COMPLETE / CHOOSE YOUR NEXT STEP","本层已完成，选择下一步"),UI_ACCENT);
-    for(int i=0;i<2;i++) {
-        RECT r;ExitChoiceButtonRect(i,&r);
-        UiRow(r.left,r.top,r.right,r.bottom,i==exitChoiceSelection?UI_ROW_SEL:UI_ROW_NORMAL,1);
-        const char* text=exitChoiceConfirm?(i?Tr("2  CONFIRM EXTRACTION","2  确认撤离"):Tr("1 / SPACE  BACK","1 / 空格  返回")):
-            (i?Tr("2  EXTRACT AND SETTLE","2  撤离并结算"):Tr("1 / SPACE  CONTINUE","1 / 空格  继续下一层"));
-        DrawTextCenterWin((r.left+r.right)/2,r.top+(r.bottom-r.top-TextHeightWin())/2,text,i?UI_WARN:UI_ACCENT);
-    }
-    char hint[128];
-    int estimate=BankPreviewGain(1),fit=right-first.left-UIS(14);
-    int dailyExpired=exitChoiceConfirm && dailyMode && dailySeed>0 && !DailyCanProgress();
-    if(exitChoiceConfirm)
-        snprintf(hint,sizeof(hint),Tr("EST. %d GOLD / ACHIEVEMENTS MAY CHANGE IT",
-                                     "预计%d金币 / 成就可能影响结算"),estimate);
-    else
-        snprintf(hint,sizeof(hint),Tr("EST. %d GOLD / NEXT FLOOR %d","预计%d金币 / 下一层%d"),estimate,currentLevel+1);
-    if(TextSmallLiteralWidth(hint)>fit)
-        snprintf(hint,sizeof(hint),Tr("EST. %d GOLD","预计%d金币"),estimate);
-    UiTrimSmallText(hint,fit);
-    DrawTextSmallLiteralWin(first.left,last.bottom+UIS(12),hint,UI_INK);
-    if(dailyExpired)
-        DrawTextSmallLiteralWin(first.left,last.bottom+row,Tr("DAILY REWARD EXPIRED","每日奖励已过期"),UI_WARN);
-    else
-        DrawTextSmallLiteralWin(first.left,last.bottom+row,Tr("CLICK / TAP TO CHOOSE  |  ENTER: SELECT","支持点击与触控  |  回车选择"),UI_INK_DIM);
-}
+
 
 /* ===== v6 **技能树（列表式，整体重写）** =====
    和局内改造树同一套视觉：一行一个节点，名字 + 等级 + 价格。
@@ -1601,7 +1533,7 @@ void RenderFrame(void) {
     }
     RenderFrameScene();
     if (currentState == STATE_PLAYING && exitChoiceOpen) {
-        DrawExitChoice();
+        UiDrawExitChoice();
         PresentComposedFrame();
         return;
     }
@@ -1632,6 +1564,7 @@ void RenderFrame(void) {
 #include "ui_theme.h"
 
 
+#include "field_hardware.h"
 #define UI_INSET 20
 
 /* A shared restrained chassis: a short left rule and a one-to-four notch
@@ -1639,10 +1572,17 @@ void RenderFrame(void) {
 static void UiPanelSignature(int x0,int y0,int x1,int y1,int hot) {
     const int width=x1-x0,height=y1-y0;
     if(width<UIS(74) || height<UIS(32))return;
-    const int inset=UIS(4),th=UIS(1),span=UIS(26),step=UIS(6);
+    const int inset=UIS(4),th=1+UIS(24)/15,span=UIS(26),step=UIS(6);
     const unsigned accent=UI_ACCENT;
     BlendRectWin(x0+inset,y0+inset,x0+inset+span,y0+inset+th,accent,hot?.86f:.60f);
     BlendRectWin(x0+inset,y0+inset+th,x0+inset+th,y0+inset+UIS(9),accent,hot?.72f:.44f);
+    if(width>=UIS(150) && height>=UIS(56)){
+        /* Wear the existing edge, not the quiet field behind words. */
+        const int x=x1-width/5;
+        BlendRectWin(x0+UIS(8),y1-2,x,y1-1,0xc6b59d,hot?.46f:.24f);
+        BlendRectWin(x,y1-2,x+UIS(3),y1-1,0x160f0b,.74f);
+        BlendRectWin(x+UIS(5),y1-2,x+UIS(12),y1-1,0xcac6b8,.50f);
+    }
     const int marks=UiThemeTier()+1;
     for(int i=0;i<marks;i++) {
         const int x=x1-inset-step*i-UIS(3);
@@ -1661,6 +1601,7 @@ static void UiSelectedRail(int x0,int y0,int x1,int y1,unsigned accent,float alp
 }
 
 void UiPanel9(int x0,int y0,int x1,int y1,int hot) {
+    if(UiFieldCombine()){UiFieldPlate(x0,y0,x1,y1,hot);UiCorrodeRect(x0,y0,x1,y1);UiPanelSignature(x0,y0,x1,y1,hot);return;}
     if(x1<=x0 || y1<=y0)return;
     BlendRectWin(x0,y0,x1,y1,UI_BG_PANEL,1.0f);
     FrameRectWin(x0,y0,x1,y1,hot?UI_EDGE_HOT:UI_EDGE,.98f,UIS(1));
@@ -1682,6 +1623,7 @@ void UiCursor(int x,int y,int size,float alpha) {
 
 
 void UiRowSel(int x0,int y0,int x1,int y1,float alpha) {
+    if(UiFieldCombine()){BlendRectWin(x0,y0,x1,y1,UI_BG_SEL,alpha);UiSelectedRail(x0,y0,x1,y1,UI_FIELD_ACCENT,alpha);return;}
     BlendRectWin(x0,y0,x1,y1,UI_BG_SEL,alpha);
     UiSelectedRail(x0,y0,x1,y1,UI_ACCENT,alpha);
 }
@@ -1696,6 +1638,7 @@ void UiRowSel(int x0,int y0,int x1,int y1,float alpha) {
 
 void UiPanel(int x0, int y0, int x1, int y1, int kind) {
     if (kind == UI_PANEL_BARE) return;
+    if(UiFieldCombine() && kind!=UI_PANEL_DANGER){UiFieldPlate(x0,y0,x1,y1,kind==UI_PANEL_HOT);UiCorrodeRect(x0,y0,x1,y1);UiPanelSignature(x0,y0,x1,y1,kind==UI_PANEL_HOT);return;}
     unsigned int edge, fill;
     switch (kind) {
     case UI_PANEL_HOT:    edge = UI_EDGE_HOT;  fill = UI_BG_PANEL; break;
@@ -1708,6 +1651,13 @@ void UiPanel(int x0, int y0, int x1, int y1, int kind) {
 }
 
 void UiRow(int x0, int y0, int x1, int y1, int state, float alpha) {
+    if(UiFieldCombine()){
+        if(state==UI_ROW_SEL){UiRowSel(x0,y0,x1,y1,alpha);return;}
+        int hover=state==UI_ROW_HOVER,disabled=state==UI_ROW_LOCKED||state==UI_ROW_DISABLED;
+        BlendRectWin(x0,y0,x1,y1,hover?UI_BG_HOVER:disabled?UI_BG_PANEL:UI_BG_ROW,.88f*alpha);
+        if(hover)FrameRectWin(x0,y0,x1,y1,UI_FIELD_ACCENT,.72f*alpha,1);
+        return;
+    }
     switch (state) {
     case UI_ROW_SEL:
         BlendRectWin(x0, y0, x1, y1, UI_BG_SEL, 0.85f * alpha);

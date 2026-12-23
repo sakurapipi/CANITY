@@ -1,4 +1,5 @@
 /* Skill-tree geometry, viewport ownership and drawing. */
+#include "ui_field_style.h"
 #include "common.h"
 #include "monster_rules.h"
 #include "hush.h"
@@ -324,8 +325,9 @@ static const unsigned rankInk[4]={0x83909E,0xF2C36B,0x76CAF0,0xE1D4FB};
 static const unsigned rankFill[4]={0x202A33,0x382F23,0x203746,0x342F43};
 static void SkillCardRank(RECT r,int rank,int canBuy,int selected,const char* name) {
     int w=r.right-r.left,h=r.bottom-r.top;
-    unsigned ink=rank?rankInk[rank]:(canBuy?0xC3D5DC:0x778592);
-    BlendRectWin(r.left,r.top,r.right,r.bottom,rankFill[rank],1);
+    unsigned ink=rank?rankInk[rank]:(canBuy?UI_INK:UI_INK_DIM);
+    if(UiFieldCombine())UiFieldPlate(r.left,r.top,r.right,r.bottom,selected);
+    else BlendRectWin(r.left,r.top,r.right,r.bottom,rank?rankFill[rank]:UI_BG_ROW,1);
     FrameRectWin(r.left,r.top,r.right,r.bottom,ink,rank?.85f:canBuy?.8f:.55f,1);
     if(rank) {
         unsigned stops[4]={0xF2C36B,0x90D8C9,0x76CAF0,0xCCA8E5};

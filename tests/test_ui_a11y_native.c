@@ -44,17 +44,21 @@ void __wrap_PlatWindowSize(int*w,int*h){if(w)*w=testWidth;if(h)*h=testHeight;}
 unsigned* __wrap_PlatAcquireTarget(int w,int h){
     static unsigned buffer[2560*1440];(void)w;(void)h;return buffer;
 }
-void __real_DrawTextWin(int x,int y,const char *text,unsigned color);
-void __wrap_DrawTextWin(int x,int y,const char *text,unsigned color){
+void __real_UiDrawFloatingText(int,int,const char*,unsigned,int);
+void __wrap_UiDrawFloatingText(int x,int y,const char *text,unsigned color,int scale){
     if(hudProbe){
         int i=!strncmp(text,"LEVEL ",6)?0:!strncmp(text,"THREAT ",7)?1:
               !strncmp(text,"SANITY:",7)?2:-1;
         if(i>=0){
-            const int w=(TextWidthWin(text)*winW+renderW-1)/renderW;
-            const int h=(TextHeightWin()*winH+renderH-1)/renderH;
+            const int w=((TextSmallLiteralWidth(text)-2)*scale*winW+renderW-1)/renderW;
+            const int h=(FONT_H*scale*winH+renderH-1)/renderH;
             hudLine[i]=(HudGeometry){x,y,w,h,1};
         }
     }
+    __real_UiDrawFloatingText(x,y,text,color,scale);
+}
+void __real_DrawTextWin(int x,int y,const char *text,unsigned color);
+void __wrap_DrawTextWin(int x,int y,const char *text,unsigned color){
     if(!strcmp(text,"COST 1300"))++skillPrice;
     __real_DrawTextWin(x,y,text,color);
 }

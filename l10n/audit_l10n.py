@@ -99,6 +99,15 @@ def main():
         print("ERROR duplicate TSV keys:", ", ".join(sorted(set(dups))[:20]))
         return 1
 
+    # Rendering of some legacy panels asks for translation twice. Chinese
+    # endonyms are fine; a localized phrase must never map back to English.
+    reversed_keys = [key for key, value in rows.items()
+                     if re.search(r"[\u3400-\u9fff]", key) and key != value
+                     and re.search(r"[A-Za-z]", value) and not re.search(r"[\u3400-\u9fff]", value)]
+    if reversed_keys:
+        print("ERROR reverse-language TSV keys:", ", ".join(reversed_keys))
+        return 1
+
     print("TSV entries:", len(rows))
 
     stale = []

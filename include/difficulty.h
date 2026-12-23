@@ -29,6 +29,8 @@ float DiffWardenBlockAdd(void);
 
 /* ④ 跳脸虫 QTE 窗口：0.42 秒 × 这个数 */
 float DiffQteWindowMul(void);
+/* Only after a web connects. This is loss of control, not a reaction window. */
+float DiffWebHoldMul(void);
 
 /* ⑤ 扳手命中窗口：挥击时长 × 这个数（越大越宽松） */
 float DiffWrenchWindowMul(void);

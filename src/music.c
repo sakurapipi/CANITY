@@ -6,8 +6,7 @@
 #include "music.h"
 #include "music_proc.h"
 #include "music_pcm.h"
-#include "player_api.h"
-#include "entity.h"
+#include "music_route.h"
 #include "audio.h"
 #include "steam_zone.h"
 
@@ -18,41 +17,73 @@ static MusicScene currentScene=MUSIC_MENU;
 static char tracks[MUSIC_SCENE_COUNT][MAX_PATH*3];
 static char loadedPcmTracks[MUSIC_SCENE_COUNT][MAX_PATH*3];
 static float master=0.5f,duckGain=1.0f,duckTime=0.0f,effective=0.5f,lastGain=-1.0f;
-static int calibrationMusic=0,moodTier=MUSIC_MOOD_CLEAN;
-static int ready=0,paused=0,localOpen=0,steamPausedByUs=0;
+static int calibrationMusic=0,moodTier=MUSIC_MOOD_CLEAN,physicalScene=-1;
+static MoodLatch moodLatch={-1,-1,0};
+static float mciBacking=1;
+static char physicalPath[MAX_PATH*3];
+static MusicWorldInput worldInput={1,1,0};
+void MusicSetWorldInput(MusicWorldInput input){worldInput=input;}
+static MusicScene backingScene(void){
+    MusicScene slot=MusicRouteBacking(currentScene,calibrationMusic);
+    /* Partial installs may still have the original menu track. */
+    if(currentScene==MUSIC_MENU && !tracks[slot][0] && tracks[MUSIC_MENU][0])return MUSIC_MENU;
+    return slot;
+}
+static int ready=0,paused=0,localOpen=0,localPaused=0,steamPausedByUs=0;
 static char errorText[128];
 static float clamp01(float v) { if(!(v>=0.0f)) return 0.0f;return v>1.0f?1.0f:v; }
 static ProviderSlot* active(void) { return &providers[current]; }
 static void localStop(void* context) {
     (void)context;if(localOpen) mciSendStringW(L"close canity_music",NULL,0,NULL);localOpen=0;
-    MusicPcmSelect(-1);MusicProcSetScene(MUSIC_PROC_SILENT);
+    MusicPcmSelect(-1);MusicProcSetScene(MUSIC_PROC_SILENT);physicalScene=-1;
 }
 static int localPlay(void* context,const char* track,int loop) {
-    (void)context;localStop(NULL);
-    if(track && track[0] && MusicPcmLoad((int)currentScene,track) && MusicPcmSelect((int)currentScene)) {
-        strcpy(loadedPcmTracks[currentScene],track);errorText[0]=0;return 1;
+    (void)context;
+    MusicScene slot=backingScene();
+    if(slot!=currentScene)track=tracks[slot];
+    /* Explore/chase may alternate repeatedly near a doorway. Preserve the
+       same transport; never restart the quiet introduction on every switch. */
+    if(!calibrationMusic && physicalScene==(int)slot && !strcmp(track?track:"",physicalPath)){
+        if(localOpen || !*physicalPath)return 1;
+        if(!strcmp(physicalPath,loadedPcmTracks[slot]) && MusicPcmSelect(slot))return 1;
     }
-    if(!track || !track[0]) {MusicProcSetScene((int)currentScene);return 1;}
+    localStop(NULL);physicalScene=slot;
+    size_t pathLen=track?strlen(track):0;
+    if(pathLen>=sizeof physicalPath){physicalPath[0]=0;MusicProcSetScene((int)slot);return 1;}
+    if(pathLen)memcpy(physicalPath,track,pathLen);
+    physicalPath[pathLen]=0;
+    if(track && track[0] && MusicPcmLoad((int)slot,track) && MusicPcmSelect((int)slot)) {
+        strcpy(loadedPcmTracks[slot],track);errorText[0]=0;return 1;
+    }
+    if(!track || !track[0]) {MusicProcSetScene((int)slot);return 1;}
     wchar_t path[MAX_PATH*3],command[MAX_PATH*3+80];
     if(strchr(track,'"') || !MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,track,-1,path,(int)(sizeof(path)/sizeof(path[0])))) {
-        snprintf(errorText,sizeof(errorText),"Invalid UTF-8 music path");return 0;
+        snprintf(errorText,sizeof(errorText),"Invalid music path; built-in fallback");MusicProcSetScene((int)slot);return 1;
     }
     _snwprintf(command,sizeof(command)/sizeof(command[0]),L"open \"%ls\" type mpegvideo alias canity_music",path);
     MCIERROR code=mciSendStringW(command,NULL,0,NULL);
-    if(code) {snprintf(errorText,sizeof(errorText),"Cannot open music (MCI %lu); built-in fallback",(unsigned long)code);MusicProcSetScene((int)currentScene);return 1;}
-    localOpen=1;
+    if(code) {snprintf(errorText,sizeof(errorText),"Cannot open music (MCI %lu); built-in fallback",(unsigned long)code);MusicProcSetScene((int)slot);return 1;}
+    localOpen=1;localPaused=0;
     code=mciSendStringW(loop?L"play canity_music repeat":L"play canity_music",NULL,0,NULL);
-    if(code) {localStop(NULL);snprintf(errorText,sizeof(errorText),"Cannot play music (MCI %lu); built-in fallback",(unsigned long)code);MusicProcSetScene((int)currentScene);return 1;}
+    if(code) {localStop(NULL);snprintf(errorText,sizeof(errorText),"Cannot play music (MCI %lu); built-in fallback",(unsigned long)code);MusicProcSetScene((int)slot);return 1;}
     errorText[0]=0;return 1;
 }
 static void localPause(void* context,int value) {
-    (void)context;if(localOpen) mciSendStringW(value?L"pause canity_music":L"resume canity_music",NULL,0,NULL);
+    (void)context;
+    if(!localOpen || value==localPaused)return;
+    if(!mciSendStringW(value?L"pause canity_music":L"resume canity_music",NULL,0,NULL)){
+        localPaused=value;return;
+    }
+    /* A device change can invalidate a legacy MCI alias. Do not stay silent. */
+    localStop(NULL);
+    MusicProcSetScene((int)backingScene());
+    lastGain=-1;
 }
 static void localGain(void* context,float gain) {
     (void)context;MusicPcmGain(gain);MusicProcSetGain(gain);
     if(!localOpen) return;
     wchar_t command[80];
-    _snwprintf(command,80,L"setaudio canity_music volume to %d",(int)(clamp01(gain)*1000.0f));
+    _snwprintf(command,80,L"setaudio canity_music volume to %d",(int)(clamp01(gain*mciBacking)*1000.0f));
     mciSendStringW(command,NULL,0,NULL);
 }
 /* Steam's player has transport controls, not per-game PCM mixing. Never
@@ -71,7 +102,7 @@ static int builtinPlay(void* context,const char* track,int loop) { /* FIXED_RESU
 }
 static void builtinStop(void* context) {(void)context;MusicProcSetScene(MUSIC_PROC_SILENT);}
 static void builtinGain(void* context,float gain) {(void)context;MusicProcSetGain(gain);MusicPcmGain(gain);}
-static void builtinScene(void* context,MusicScene scene) {(void)context;MusicProcSetScene((int)scene);}
+static void builtinScene(void* context,MusicScene scene) {(void)context;MusicProcSetScene((int)MusicRouteBacking(scene,calibrationMusic));}
 int MusicRegisterProvider(MusicProviderId id,const MusicProvider* api,void* context) {
     if(id<0 || id>=MUSIC_PROVIDER_COUNT || !api || api->version!=MUSIC_PROTOCOL_VERSION || !api->play || !api->stop) return 0;
     if(ready && current==id) active()->api.stop(active()->context);
@@ -79,7 +110,7 @@ int MusicRegisterProvider(MusicProviderId id,const MusicProvider* api,void* cont
 }
 void MusicInit(void) {
     if(ready) return;
-    MusicMoodInit();moodTier=MUSIC_MOOD_CLEAN;MusicMoodPublish(0,0,0,1);
+    MusicMoodInit();worldInput=(MusicWorldInput){1,1,0};effective=0;memset(loadedPcmTracks,0,sizeof loadedPcmTracks);moodLatch=(MoodLatch){-1,-1,0};mciBacking=1;physicalScene=-1;calibrationMusic=0;moodTier=MUSIC_MOOD_CLEAN;MusicMoodSetRing(0);MusicMoodPublish(0,0,0,1);
     memset(providers,0,sizeof(providers));memset(tracks,0,sizeof(tracks));
     MusicProvider local={1,localPlay,localStop,localPause,localGain,NULL,NULL};
     MusicProvider steam={1,steamPlay,steamStop,steamPause,NULL,NULL,NULL};
@@ -103,7 +134,9 @@ int MusicSetTrack(MusicScene scene,const char* path) {
     if(scene<0 || scene>=MUSIC_SCENE_COUNT || !path || strlen(path)>=sizeof(tracks[0])) return 0;
     strcpy(tracks[scene],path);
     /* A per-scene override immediately restarts only the active track. */
-    if(scene==currentScene) {lastGain=-1;return active()->api.play(active()->context,path,1);}
+    if(current==MUSIC_LOCAL ? scene==backingScene() : scene==currentScene) {
+        lastGain=-1;return active()->api.play(active()->context,path,1);
+    }
     return 1;
 }
 void MusicSetScene(MusicScene scene) {
@@ -137,10 +170,17 @@ void MusicTick(float dt) {
     if(duckTime>0.0f) {duckTime-=dt;if(duckTime<=0.0f){duckTime=0;duckGain=1;}}
     float target=master*(calibrationMusic?1.0f:duckGain);if(paused)target=0;
     float step=dt*4.0f;if(effective<target)effective=fminf(target,effective+step);else effective=fmaxf(target,effective-step);
-    int playable=current==MUSIC_BUILTIN || (current==MUSIC_LOCAL && !localOpen);
-    if(calibrationMusic || !playable || (currentScene!=MUSIC_EXPLORE && currentScene!=MUSIC_CHASE)) moodTier=MUSIC_MOOD_CLEAN;
-    else if(!paused)moodTier=MusicMoodTier(moodTier,sanity,SanityMax());
-    MusicMoodPublish(moodTier,effective,paused,calibrationMusic || !playable);
+    int playable=current==MUSIC_BUILTIN || current==MUSIC_LOCAL;
+    MusicMixPlan plan=MusicRouteMix(worldInput,&moodLatch,currentScene,playable,calibrationMusic,paused,dt);
+    moodTier=plan.tier;
+    MusicMoodSetTheme(plan.room);
+    MusicMoodSetRing(plan.ring);
+    if(localOpen){float to=plan.backing,was=mciBacking;
+        float d=fminf(1,dt*9);mciBacking+=(to-mciBacking)*d;
+        if(fabsf(mciBacking-to)<.001f)mciBacking=to;
+        if(fabsf(mciBacking-was)>.0001f)lastGain=-1;
+    }else mciBacking=1;
+    MusicMoodPublish(moodTier,effective,paused,plan.dry);
     MusicProcSetPaused(paused && effective==0);
     ProviderSlot* p=active();
     if(p->api.gain && (fabsf(effective-lastGain)>0.005f || (lastGain!=target && effective==target))) {p->api.gain(p->context,effective);lastGain=effective;}
@@ -170,12 +210,18 @@ void MusicLoadGameTracks(void) {
     int found=0;
     for(int i=0;i<MUSIC_SCENE_COUNT;++i) {
         wchar_t path[MAX_PATH*3+80];char utf8[MAX_PATH*3];
-        _snwprintf(path,sizeof(path)/sizeof(path[0]),L"%lsmusic\\%ls.mp3",base,names[i]);
-        if(bundled && *bundled)
-            _snwprintf(path,sizeof(path)/sizeof(path[0]),L"%ls\\%ls.mp3",bundled,names[i]);
-        if(GetFileAttributesW(path)==INVALID_FILE_ATTRIBUTES)
-            _snwprintf(path,sizeof(path)/sizeof(path[0]),L"%lsmusic\\%ls.wav",base,names[i]);
-        if(GetFileAttributesW(path)==INVALID_FILE_ATTRIBUTES)continue;
+        int located=0;
+        for(int location=0;location<2 && !located;location++) {
+            if(!location && (!bundled || !*bundled))continue;
+            for(int ext=0;ext<2 && !located;ext++){
+                const wchar_t *suffix=ext?L"wav":L"mp3";
+                int len=location?_snwprintf(path,sizeof(path)/sizeof(*path),L"%lsmusic\\%ls.%ls",base,names[i],suffix):
+                                 _snwprintf(path,sizeof(path)/sizeof(*path),L"%ls\\%ls.%ls",bundled,names[i],suffix);
+                if(len>0 && (size_t)len<sizeof(path)/sizeof(*path))
+                    located=GetFileAttributesW(path)!=INVALID_FILE_ATTRIBUTES;
+            }
+        }
+        if(!located)continue;
         if(WideCharToMultiByte(CP_UTF8,0,path,-1,utf8,sizeof(utf8),NULL,NULL)) {
             if(MusicSetTrack((MusicScene)i,utf8))found++;
         }
@@ -185,7 +231,7 @@ void MusicLoadGameTracks(void) {
        scene tracks in the startup phase, never at a normal scene boundary.
        A failed load keeps its original decoder/MCI/procedural fallback. */
     if(!builtin && found)for(int i=0;i<MUSIC_SCENE_COUNT;++i)
-        if(tracks[i][0])MusicPcmLoad(i,tracks[i]);
+        if(tracks[i][0] && MusicPcmLoad(i,tracks[i]))strcpy(loadedPcmTracks[i],tracks[i]);
     if(!builtin)MusicUseProvider(found?MUSIC_LOCAL:MUSIC_BUILTIN);
 }
 
@@ -194,20 +240,20 @@ int MusicCanCalibrate(void) {return current==MUSIC_LOCAL && AudioOutputLatencySe
 int MusicPrepareForCalibration(void) {
     if (current != MUSIC_LOCAL) return 0;
     if (currentScene < 0 || currentScene >= MUSIC_SCENE_COUNT || !tracks[currentScene][0]) return 0;
-    /* Lite builds load MP3s from the external music/ folder. If the scene's
-       PCM was freed while another track was playing, or this is the first
-       entry into the scene, reload it here once instead of reporting
-       "chart music not ready" before the normal scene tick can do it. */
-    if (!MusicPcmAvailable((int)currentScene) ||
-        strcmp(tracks[currentScene], loadedPcmTracks[currentScene]) != 0) {
-        if (!localPlay(NULL, tracks[currentScene], 1)) return 0;
+    if(AudioOutputLatencySeconds()<=0)return 0;
+    /* Calibration always selects the original chart-matched logical scene
+       (the exploration backing uses the exploration minigame chart). */
+    calibrationMusic=1;
+    if(!localPlay(NULL,tracks[currentScene],1) || !MusicCanCalibrate()){
+        calibrationMusic=0;localPlay(NULL,tracks[currentScene],1);return 0;
     }
-    if(!MusicCanCalibrate())return 0;
-    /* A decoded cache entry is not proof that the mixer is playing it. */
-    MusicPcmSelect((int)currentScene);
-    calibrationMusic=1;duckTime=0;duckGain=1;
+    duckTime=0;duckGain=1;mciBacking=1;MusicMoodSetRing(0);
     MusicMoodPublish(MUSIC_MOOD_CLEAN,0,0,1);
     MusicSetPaused(0);localPause(NULL,0);localGain(NULL,master);lastGain=-1;
     return 1;
 }
-void MusicEndCalibration(void) {calibrationMusic=0;}
+void MusicEndCalibration(void) {
+    if(!calibrationMusic)return;
+    calibrationMusic=0;
+    if(ready && current==MUSIC_LOCAL){localPlay(NULL,tracks[currentScene],1);lastGain=-1;}
+}

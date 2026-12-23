@@ -4,6 +4,7 @@
 #include "present_api.h"
 #include "state.h"
 #include "lang.h"
+#include "render.h"
 #include "save.h"
 #include "plat.h"
 #include <process.h>
@@ -43,6 +44,19 @@ static int run_case(int step) {
     }
     LoadSettings();
     REQUIRE(!g_saveError && g_langPreference==prefs[step] && g_lang==renders[step]);
+    REQUIRE(!strcmp(Tr("GOLD RESONANCE","黄金回响"),g_lang==LANG_ZH?"黄金回响":"GOLD RESONANCE"));
+    REQUIRE(!strcmp(Tr("GOLD TEST FIXTURE","测试回响"),g_lang==LANG_ZH?"测试回响":"GOLD TEST FIXTURE"));
+    REQUIRE(!strcmp(Transl("GOLD 123"),g_lang==LANG_ZH?"金币 123":"GOLD 123"));
+    REQUIRE(!strcmp(Transl(Tr("LEAVE  (ESC)","离开  (ESC)")),g_lang==LANG_ZH?"离开  (ESC)":"LEAVE  (ESC)"));
+    REQUIRE(!strcmp(Transl("None"),g_lang==LANG_ZH?"未绑定":"None"));
+    REQUIRE(!strcmp(VkName(0),g_lang==LANG_ZH?"未绑定":"None"));
+    REQUIRE(!strcmp(VkName(VK_F7),"F7"));
+    for(int scale=1;scale<=4;scale++){
+        REQUIRE(CjkRows(0x7EB5,scale) && CjkRows(0x8D81,scale));
+    }
+    REQUIRE(!strcmp(Transl("ENERGY"),g_lang==LANG_ZH?"能量":"ENERGY"));
+    REQUIRE(!strcmp(Transl("QTE Hint"),g_lang==LANG_ZH?"快速反应提示":"QTE Hint"));
+    REQUIRE(!strcmp(Transl("QTE"),g_lang==LANG_ZH?"快速反应":"QTE"));
     if(step>=5){REQUIRE(SaveTestBlob()->migratedFromV47==46 && SaveTestBlob()->bankGoldSave==42);return 0;}
     if(step==0) {
         REQUIRE(!strcmp(Transl(settings[row].options[LANG_PREF_AUTO]),"系统语言"));

@@ -785,6 +785,7 @@ int SaveConfirmRetiredStory(void) {
 
 /* 训练/教程退出后，菜单要知道「真正的存档里还有没有一局」。
    直接读 g_save.hasRun，而不是沿用训练局强行置上的 hasSave。 */
+int SavePendingThreatTier(void) { return EvolutionPendingTier(&s_carry,g_save.level); }
 int SavePendingFloor(void) { return g_save.level; }
 int SavePendingStory(void) { return g_save.protocolRunSave.story; }
 int SavePendingRole(void) {

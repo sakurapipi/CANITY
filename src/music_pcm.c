@@ -182,8 +182,12 @@ int MusicPcmAvailable(int scene){
     ReleaseSRWLockShared(&pcmCacheLock);return yes;
 }
 
+int MusicPcmRequestedSlot(void){return (int)InterlockedCompareExchange(&requestedScene,0,0);}
 void MusicPcmShutdown(void) {
-    InterlockedExchange(&requestedScene,-1);MusicPcmGain(0);
+    AcquireSRWLockExclusive(&pcmCacheLock);
+    InterlockedExchange(&requestedScene,-1);InterlockedExchange(&requestedSeek,-1);MusicPcmGain(0);
+    playingScene=-1;cursor=0;seekPending=-1;seekFade=1;busGain=0;
+    ReleaseSRWLockExclusive(&pcmCacheLock);
     /* Immutable score buffers live until process exit. ShutdownAudio has a
        bounded join; a late worker must never observe freed sample memory. */
 }

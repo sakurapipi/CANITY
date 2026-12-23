@@ -1,6 +1,38 @@
-static const unsigned lamps3[]={0xf8ae50,0x72c8c6,0xf85646,0x8bc6df,0xbfa3ef,0xe9be58,0xd35245};
 static void case3(float x,float y,float z,int open,int locked,unsigned accent){
-    block3(x,y,z+.174f,.50f,.374f,.33f,0x614332);
+    const int theme=SceneMaterialAt((int)x,(int)y);
+    unsigned body=mixPaint3(shell3[theme],0x303434,16),trim=mixPaint3(0x2d3231,body,34);
+    /* An open case has a real well. No solid block occupying the cavity. */
+    block3(x,y,z+.034f,.50f,.374f,.06f,trim);
+    for(int s=-1;s<=1;s+=2){
+        block3(x+s*.239f,y,z+.182f,.027f,.37f,.29f,body);
+        block3(x,y+s*.175f,z+.182f,.459f,.024f,.29f,body);
+        /* End caps also face a player approaching lengthwise. A blank metal
+           slab from that direction erased the distinct signs on the long sides. */
+        float X=x+s*.256f;
+        block3(X,y,z+.196f,.014f,.221f,.125f,trim);
+        if(theme==3){
+            block3(X+s*.009f,y,z+.196f,.010f,.112f,.032f,0xb6c7b1);
+            block3(X+s*.009f,y,z+.196f,.011f,.031f,.092f,0xb6c7b1);
+        }else{
+            for(int n=-1;n<=1;n++)block3(X+s*.009f,y+n*.053f,z+.191f,.011f,.014f,.061f,body);
+        }
+        block3(X,y,z+.08f,.018f,.31f,.018f,trim);
+        float Y=y+s*.197f;
+        if(theme==3){
+            block3(x,Y,z+.172f,.15f,.016f,.042f,0xbcd5b9);
+            block3(x,Y,z+.172f,.039f,.018f,.136f,0xbcd5b9);
+            limb3(v3(x-.31f,Y,z+.069f),v3(x+.31f,Y,z+.069f),.018f,.018f,trim);
+        }else if(theme==2||theme==6){
+            for(int k=-1;k<=1;k+=2){
+                V3 a=v3(x+k*.16f,Y,z+.091f),b=v3(x-k*(theme==2?.15f:.04f),Y,z+.264f);
+                limb3(a,b,theme==6?.021f:.013f,.01f,theme==2?0xb78452:0xb69077);
+            }
+        }else if(theme==4){
+            bar3(v3(x,Y,z+.172f),v3(x,Y+.018f*s,z+.172f),.055f,.046f,0x78a4b1,VOL_WET,10);
+        }else{
+            for(int k=-1;k<=1;k++)block3(x+.121f*k,Y,z+.164f,.018f,.013f,.176f,theme==0?trim:0x9b997f);
+        }
+    }
     for(int j=-1;j<=1;j+=2){
         for(int k=-1;k<=1;k+=2)block3(x+j*.23f,y+k*.176f,z+.18f,.041f,.042f,.355f,0x96968a);
         block3(x,y+j*.192f,z+.195f,.26f,.018f,.053f,0x241e1a);
@@ -8,9 +40,23 @@ static void case3(float x,float y,float z,int open,int locked,unsigned accent){
              locked?0xf1a73f:open?0x353232:accent,open?VOL_SOLID:VOL_LAMP);
         if(locked)block3(x,y+j*.22f,z+.206f,.019f,.021f,.037f,0x39271e);
     }
-    block3(x,y,z+.342f,.42f,.33f,.021f,0x171413);
-    block3(x,y+(open?.176f:0),z+(open?.467f:.371f),.53f,open?.052f:.416f,open?.264f:.069f,open?0x4a3727:0x926643);
+    block3(x,y,z+.067f,.44f,.306f,.021f,0x13191b);
+    block3(x,y+(open?.176f:0),z+(open?.479f:.356f),.53f,open?.052f:.416f,open?.302f:.065f,body);
     if(!open)for(int s=-1;s<=1;s+=2)block3(x+s*.16f,y,z+.378f,.038f,.42f,.078f,0x4a4642);
+    /* Shape cues without text or colour; stay attached to the shell/separate from hinge. */
+    if(theme==0)for(int s=-1;s<=1;s+=2)
+        block3(x,y+s*.205f,z+.101f,.53f,.041f,.044f,0x6c5845);
+    if(theme==1||theme==5)for(int s=-1;s<=1;s+=2){
+        if(theme==1){
+            /* A folded grab hoop at each end of the metal case. */
+            for(int k=-1;k<=1;k+=2)block3(x+s*.273f,y+k*.09f,z+.237f,.056f,.026f,.027f,0x88928e);
+            block3(x+s*.298f,y,z+.237f,.021f,.203f,.026f,0x899492);
+        }else{
+            /* Cast-iron side risers, proud of the lid, and their collars. */
+            limb3(v3(x+s*.208f,y-.209f,z+.045f),v3(x+s*.208f,y-.209f,z+.405f),.016f,.018f,0x8e7959);
+            block3(x+s*.208f,y-.209f,z+.36f,.055f,.054f,.027f,0xab9a72);
+        }
+    }
 }
 static void device3(float x,float y,float h,int kind,unsigned accent){
     int shape=kind%7;
@@ -31,6 +77,19 @@ static void device3(float x,float y,float h,int kind,unsigned accent){
     }else if(shape==1||shape==3){
         block3(x,y,h*.86f,.341f,.221f,h*.29f,0x332f2a);
         for(int j=-1;j<=1;j+=2)slab3(v3(x,y+j*.112f,h*.86f),.275f,.012f,h*.19f,accent,VOL_LAMP);
+    }else if(shape==0){
+        /* Shelf-mounted spindle: offset drive wheel, not another terminal screen. */
+        for(int s=-1;s<=1;s+=2){
+            V3 p=v3(x,y+s*.195f,h*.78f);
+            bar3(p,plus3(p,v3(0,s*.033f,0)),.131f,.121f,0x686d65,VOL_SOLID,10);
+            for(int k=0;k<3;k++)limb3(plus3(p,v3(0,s*.039f,0)),plus3(p,v3(.101f*cosf(k*tau3/3),s*.04f,.101f*sinf(k*tau3/3))),.014f,.012f,0xa39575);
+        }
+    }else if(shape==5){
+        for(int i=-1;i<=1;i++){
+            float X=x+.096f*i;
+            bar3(v3(X,y,h*.7f),v3(X,y,h*1.09f),.041f,.041f,0x88724e,VOL_SOLID,8);
+            bar3(v3(X,y,h*1.04f),v3(X,y,h*1.08f),.049f,.049f,accent,VOL_SOLID,8);
+        }
     }else{
         limb3(v3(x,y,h*.6f),v3(x,y,h),.143f,.119f,0x3e4d56);
         for(int i=0;i<3+shape;i++){
@@ -42,12 +101,18 @@ static void device3(float x,float y,float h,int kind,unsigned accent){
 static void gate3(float x,float y,float gap,int exitGate,unsigned tint){
     float h=exitGate?1.32f:1.06f;
     int horizontal=Blocked(x,y+.65f)||Blocked(x,y-.65f);
+    unsigned casing=shell3[SceneMaterialAt((int)x,(int)y)];
     for(int k=-1;k<=1;k+=2){
         float t=k*(.173f+gap*.199f);
         block3(x+(horizontal?t:0),y+(horizontal?0:t),h*.46f,horizontal?.339f:.102f,horizontal?.102f:.339f,h*.92f,0x37393a);
         for(int j=0;j<5;j++)
             block3(x+(horizontal?t:0),y+(horizontal?0:t),h*(.18f+j*.143f),horizontal?.312f:.128f,horizontal?.128f:.312f,.04f,0x5b5244);
-        block3(x+(horizontal?.384f*k:0),y+(horizontal?0:.384f*k),h*.5f,.082f,.084f,h,0x70533f);
+        block3(x+(horizontal?.384f*k:0),y+(horizontal?0:.384f*k),h*.5f,.082f,.084f,h,casing);
+        /* Reinforced post, mechanical bolt and handle: state remains readable without neon. */
+        for(int side=-1;side<=1;side+=2){
+            float X=x+(horizontal?t:side*.071f),Y=y+(horizontal?side*.071f:t);
+            block3(X,Y,h*.49f,horizontal?.091f:.023f,horizontal?.023f:.091f,.038f,0xa2987f);
+        }
     }
     block3(x,y,h-.046f,horizontal?.87f:.193f,horizontal?.193f:.87f,.104f,0x191e22);
     slab3(v3(x,y,h-.045f),horizontal?.49f:.21f,horizontal?.21f:.49f,.046f,tint,VOL_LAMP);
@@ -56,11 +121,29 @@ static void gate3(float x,float y,float gap,int exitGate,unsigned tint){
     }
     VolumeGround(x,y,.56f,tint,1);
 }
+static void switchboard3(float x,float y,int on){
+    int theme=SceneMaterialAt((int)x,(int)y);
+    unsigned c=shell3[theme],sw=on?0x75b29c:0xc98b56;
+    block3(x,y,.425f,.48f,.17f,.81f,c);
+    for(int side=-1;side<=1;side+=2){
+        for(int slot=0;slot<4;slot++)
+            block3(x+side*.242f,y,.40f+slot*.038f,.012f,.113f,.015f,0x364043);
+    }
+    for(int s=-1;s<=1;s+=2){
+        float Y=y+s*.095f;
+        block3(x,Y,.445f,.4f,.023f,.65f,0x283235);
+        for(int k=-1;k<=1;k++)block3(x+.079f*k,Y+s*.019f,.62f,.038f,.037f,.121f,0x8d958e);
+        for(int k=-1;k<=1;k+=2)
+            limb3(v3(x+.076f*k,Y+s*.027f,.42f),v3(x+.076f*k,Y+s*.076f,on?.505f:.335f),.012f,.012f,0x9c937d);
+        block3(x,Y+s*.075f,on?.505f:.335f,.18f,.035f,.032f,0x765b4a);
+        slab3(v3(x,Y+s*.017f,.23f),.113f,.023f,.036f,sw,VOL_LAMP);
+    }
+}
+#include "volume_room_landmarks.inc"
 static void room3(RoomProp *p){
     int k=p->kind;
     float x=p->x,y=p->y,h=fmaxf(.36f,fminf(1.15f,p->height*1.22f));
     unsigned accent=lamps3[SceneMaterialAt((int)x,(int)y)];
-    if(RoomPropIsControl(k)&&((k-ROOMPROP_CONTROL_FIRST)/2==HATCH_BRICK))return;
     if(k==ROOMPROP_SHELF){
         for(int s=-1;s<=1;s+=2)for(int t=-1;t<=1;t+=2)
             block3(x+s*.29f,y+t*.128f,h*.5f,.032f,.032f,h,0x695548);
@@ -73,10 +156,9 @@ static void room3(RoomProp *p){
         case3(x,y,0,!p->searchLeft,0,accent);
         if(p->searchLeft>1)case3(x+.042f,y,.42f,0,0,accent);
     }else{
-        int type=RoomPropIsLandmark(k)?k-ROOMPROP_LANDMARK_FIRST:k>=3&&k<=9?k-3:k;
-        if(RoomPropIsControl(k))accent=p->searched?0x93e396:0xedb657;
-        if(RoomPropIsLandmark(k)&&RoomThemeVisualStage()==1)VolumeGround(x,y,.39f,accent,1);
-        device3(x,y,h,type,accent);
+        if(RoomPropIsLandmark(k))themeLandmark3(p,k-ROOMPROP_LANDMARK_FIRST);
+        else if(RoomPropIsControl(k))themeControl3(p,k);
+        else device3(x,y,h,k>=3&&k<=9?k-3:k,accent);
     }
 }
 /* Each chapter has four distinct, non-interactive mounts. Keep their
@@ -151,13 +233,27 @@ static void story3(StoryDecoration d){
 static void shelter3(float x,float y,int theme){
     static const unsigned material[]={0x624738,0x444e52,0x56292a,0x607672,0x567181,0x524339,0x5b2124};
     unsigned c=material[theme];
-    if(theme==5||theme==6){
+    if(theme==6){
+        bulb3(v3(x,y,.48f),.29f,.235f,.50f,c,VOL_FLESH);
+        for(int face=-1;face<=1;face+=2){
+            float Y=y+.204f*face;
+            bulb3(v3(x,Y,.46f),.108f,.038f,.345f,0x312327,VOL_SOLID);
+            for(int j=0;j<4;j++)for(int side=-1;side<=1;side+=2)
+                bar3(v3(x+side*.239f,y+face*.113f,.27f+j*.159f),v3(x+side*.071f,Y,.215f+j*.159f),
+                     .024f,.014f,0x9c826e,VOL_SOLID,6);
+        }
+    }else if(theme==5){
         bar3(v3(x,y,.016f),v3(x,y,.87f),.231f,.248f,c,VOL_SOLID,12);
         for(int j=0;j<5;j++){
             V3 a=v3(x,y,.121f+j*.17f);
             bar3(a,plus3(a,v3(0,0,.03f)),.254f,.254f,theme==6?0x965851:0x878374,VOL_SOLID,12);
         }
         if(theme==5)for(int s=-1;s<=1;s+=2)limb3(v3(x+s*.267f,y,.04f),v3(x+s*.267f,y,.79f),.035f,.031f,0x9c6a48);
+        for(int s=-1;s<=1;s+=2){
+            V3 p=v3(x,y+s*.247f,.49f);
+            bar3(p,plus3(p,v3(0,s*.021f,0)),.116f,.112f,0x4b514a,VOL_SOLID,10);
+            for(int k=0;k<4;k++)limb3(plus3(p,v3(0,s*.024f,0)),plus3(p,v3(.099f*cosf(k*tau3/4),s*.025f,.099f*sinf(k*tau3/4))),.012f,.009f,0x9d9c75);
+        }
     }else{
         block3(x,y,.465f,.487f,.395f,.93f,c);
         for(int s=-1;s<=1;s+=2){
@@ -172,7 +268,10 @@ static void shelter3(float x,float y,int theme){
             if(theme==4)bar3(v3(x,y,.64f),v3(x,y+s*.23f,.64f),.131f,.107f,0x76a6bc,VOL_WET,12);
         }
     }
-    for(int s=-1;s<=1;s+=2)slab3(v3(x,y+s*.257f,.813f),.159f,.022f,.025f,0x52a190,VOL_LAMP);
+    for(int s=-1;s<=1;s+=2){
+        block3(x+.15f,y+s*.218f,.51f,.035f,.053f,.106f,0x25292a);
+        slab3(v3(x+.151f,y+s*.247f,.549f),.025f,.018f,.028f,lamps3[theme],VOL_LAMP);
+    }
 }
 static void scenery3(void){
     SpriteDrawEntry list[MAX_SPRITES];
@@ -204,7 +303,7 @@ static void scenery3(void){
         }
     }
     if(breaker.active&&near3(breaker.x,breaker.y,16))
-        device3(breaker.x,breaker.y,.94f,1,breakerOpen?0x53dcad:0xff6a32);
+        switchboard3(breaker.x,breaker.y,breakerOpen);
     if(near3(exitX,exitY,16)&&Dist2(posX,posY,exitX,exitY)>.20f){
         int open=breakerOpen&&ProtocolExitReady();
         gate3(exitX,exitY,open,1,open?0x65ffac:0xdf5040);

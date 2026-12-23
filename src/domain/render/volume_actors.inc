@@ -41,12 +41,21 @@ static V3 pitch3(V3 a,float theta){
     float c=cosf(theta),s=sinf(theta);
     return v3(a.x*c+a.z*s,a.y,a.z*c-a.x*s);
 }
+/* Blender X is forward. Loom's first leg on either flank is joint 2 or 6.
+ * Rotate the real geometry above its planted feet; no screen icon or new hitbox. */
+static float spiderRoll3(int bone,float lift){
+    return bone==2?lift*1.07f:bone==6?-lift*1.07f:0;
+}
 static void actor3(int model,int slot,float x,float y,float yaw,float phase,float speed,float scale,int stun){
     if(!near3(x,y,16))return;
     if(slot>=0&&slot<EVO_ACTORS)ArtGaitSample(slot,x,y,&yaw,&phase,&speed);
     if(stun)speed=0;
     float warning=slot>=0&&slot<EVO_ACTORS?fminf(1,evolution.actors[slot].signal):0;
-    float breath=sinf(clock3*2.5f+x),walk=sinf(phase)*speed;
+    float webLift=(model==7 && slot==EVO_SPIDER)?SpiderForelegLift():0;
+    /* The gait tracker wraps at 2*pi/3. Complete a full alternating step
+     * before it wraps rather than snapping both knees from one side. */
+    float cycle=slot>=0?phase*3:phase;
+    float breath=sinf(clock3*2.5f+x),walk=sinf(cycle)*speed;
     float side=cosf(yaw),front=sinf(yaw);
     V3 base=v3(x,y,.009f+.006f*breath+.018f*fabsf(walk));
     if(model>=7)base.z+=.018f;
@@ -61,7 +70,7 @@ static void actor3(int model,int slot,float x,float y,float yaw,float phase,floa
         float bend=0;
         float stride=(i%2?walk:-walk);
         if(model>=7){
-            if(i>=2)pivot.z+=.046f*fmaxf(0,sinf(clock3*7+i*3.74f));
+            if(i>=2)pivot.z+=.046f*(1-webLift)*speed*fmaxf(0,sinf(cycle+i*3.74f));
             if(i==1)bend=-.34f-.21f*sinf(clock3*5)-warning*.36f;
         }else if(i<=1){
             bend=i==1?.10f*breath+.22f*warning+(stun?.41f:0):.034f*breath;
@@ -77,8 +86,11 @@ static void actor3(int model,int slot,float x,float y,float yaw,float phase,floa
             }
         }
         float cb=cosf(bend),sb=sinf(bend);
+        float roll=spiderRoll3(i,webLift),cr=1,sr=0;
+        if(roll!=0){cr=cosf(roll);sr=sinf(roll);}
         for(unsigned n=0;n<p->nv;n++){
             V3 a=mesh->p[n];
+            if(roll!=0)a=v3(a.x,a.y*cr-a.z*sr,a.y*sr+a.z*cr);
             V3 q=plus3(pivot,v3(cb*a.x+sb*a.z,a.y,cb*a.z-sb*a.x));
             transformed[n]=plus3(base,times3(v3(q.x*side-q.y*front,q.x*front+q.y*side,q.z),scale));
         }
@@ -103,22 +115,45 @@ static void actor3(int model,int slot,float x,float y,float yaw,float phase,floa
         }
     }
 }
-static float facing3(float x,float y){return atan2f(posY-y,posX-x);}
+/* Actors without an AI yaw get a world-stable initial orientation. Their
+ * per-actor gait subsequently follows displacement/telegraphs, never the eye. */
+static float initialFacing3(int identity,float x,float y){
+    unsigned h=(unsigned)roomSeedUsed ^ ((unsigned)identity*2654435761u)
+        ^ ((unsigned)(int)floorf(x)*2246822519u) ^ ((unsigned)(int)floorf(y)*3266489917u);
+    return (float)((h^(h>>16))&15u)*.39269908f;
+}
+/* Legacy leeches have no evolution slot. Preserve their last real travel
+ * direction even when approached from behind; this creates no spawn path. */
+static struct {int valid,seed,level;float x,y,yaw;} leechTrack3[LEECH_MAX];
+static float leechFacing3(int i){
+    float x=leeches[i].x,y=leeches[i].y;
+    float dx=x-leechTrack3[i].x,dy=y-leechTrack3[i].y,d2=dx*dx+dy*dy;
+    if(!leechTrack3[i].valid || leechTrack3[i].seed!=roomSeedUsed ||
+       leechTrack3[i].level!=currentLevel || d2>1.f){
+        leechTrack3[i].yaw=initialFacing3(i+30,x,y);
+    }else if(d2>.00000004f)leechTrack3[i].yaw=atan2f(dy,dx);
+    leechTrack3[i].valid=1;leechTrack3[i].seed=roomSeedUsed;leechTrack3[i].level=currentLevel;
+    leechTrack3[i].x=x;leechTrack3[i].y=y;
+    return leechTrack3[i].yaw;
+}
 static void walkers3(void){
     for(int i=0;i<5;i++){
         Monster *m=i<3?&monHunters[i]:&lightBeasts[i-3];
         if(m->active)actor3(i<3?i:3,i,m->x,m->y,m->facing,m->walkPhase,m->stun>0?0:m->state==1?1:.35f,
                            i==0&&bossLevel?1.17f:i<3?.94f:1.035f,m->stun>0);
     }
-    if(CollectorActive())actor3(4,EVO_COLLECTOR,CollectorX(),CollectorY(),facing3(CollectorX(),CollectorY()),clock3,.6f,.88f,0);
-    if(ScavengerActive())actor3(5,EVO_SCAV,ScavengerX(),ScavengerY(),facing3(ScavengerX(),ScavengerY()),clock3,.75f,1.08f,0);
+    if(CollectorActive())actor3(4,EVO_COLLECTOR,CollectorX(),CollectorY(),initialFacing3(4,CollectorX(),CollectorY()),clock3,.6f,.88f,0);
+    if(ScavengerActive())actor3(5,EVO_SCAV,ScavengerX(),ScavengerY(),initialFacing3(5,ScavengerX(),ScavengerY()),clock3,.75f,1.08f,0);
     if(WardenActive())actor3(6,EVO_WARDEN,WardenX(),WardenY(),WardenRenderHeading(),clock3,.5f,1.09f,0);
-    if(SpiderActive())actor3(7,EVO_SPIDER,SpiderX(),SpiderY(),facing3(SpiderX(),SpiderY()),clock3,.5f,.87f,0);
-    for(int i=0;i<LEECH_MAX;i++)if(LeechVisible(i))
-        actor3(8,-1,leeches[i].x,leeches[i].y,facing3(leeches[i].x,leeches[i].y),clock3,.7f,.57f,0);
+    if(SpiderActive())actor3(7,EVO_SPIDER,SpiderX(),SpiderY(),initialFacing3(7,SpiderX(),SpiderY()),clock3,.5f,.87f,0);
+    for(int i=0;i<LEECH_MAX;i++){
+        if(!leeches[i].active){leechTrack3[i].valid=0;continue;}
+        float yaw=leechFacing3(i);
+        if(LeechVisible(i))actor3(8,-1,leeches[i].x,leeches[i].y,yaw,clock3,.7f,.57f,0);
+    }
     for(int i=0;i<mimicCount;i++)if(mimics[i].state==MIM_ANGRY)
-        actor3(9,EVO_MIMIC+i,mimics[i].x,mimics[i].y,facing3(mimics[i].x,mimics[i].y),clock3,.8f,1,mimics[i].stun>0);
+        actor3(9,EVO_MIMIC+i,mimics[i].x,mimics[i].y,initialFacing3(9+i,mimics[i].x,mimics[i].y),clock3,.8f,1,mimics[i].stun>0);
     if(levelEvent==EV_MIRROR)for(int i=0;i<2;i++){
-        float x,y;if(EventResidue(i,&x,&y))actor3(0,-1,x,y,facing3(x,y),clock3,0,.81f,0);
+        float x,y;if(EventResidue(i,&x,&y))actor3(0,-1,x,y,initialFacing3(50+i,x,y),clock3,0,.81f,0);
     }
 }

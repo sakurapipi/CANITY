@@ -32,6 +32,11 @@ void MusicSetMasterVolume(float volume);
 void MusicSetPaused(int paused);
 void MusicDuck(float seconds,float gain);
 void MusicNotify(MusicEvent event);
+/* World facts sampled by the gameplay adapter. Device and score backends must
+   not depend on simulation globals, geometry or save/monster implementations. */
+/* room is the physical material index of the player cell, never the hatch type. */
+typedef struct { float sanity, maximum; int room; } MusicWorldInput;
+void MusicSetWorldInput(MusicWorldInput input);
 void MusicTick(float dt);
 void MusicSeekSeconds(float seconds);
 int MusicCanCalibrate(void);

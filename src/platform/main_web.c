@@ -15,6 +15,7 @@
 #include "common.h"
 #include "entity.h"
 #include "music.h"
+#include "music_frame.h"
 #include "monster_rules.h"
 #include "calibration.h"
 #include "lockbox.h"
@@ -237,13 +238,7 @@ static void WebFrame(void) {
         SyncWindowSize();
     }
 
-    MusicScene scene=MUSIC_MENU;
-    if(currentState==STATE_GAMEOVER)scene=gameWon?MUSIC_VICTORY:MUSIC_DEFEAT;
-    else if(currentState==STATE_SAFEHOUSE)scene=MUSIC_SAFE;
-    else if(currentState==STATE_PLAYING || currentState==STATE_PAUSED || currentState==STATE_SKILL_PICK)scene=MonsterChaseActive()?MUSIC_CHASE:MUSIC_EXPLORE;
-    int pausedAudio=currentState==STATE_PAUSED || ((currentState==STATE_SETTINGS || currentState==STATE_HELP) && prevState==STATE_PAUSED);
-    if(calibActive || pausedAudio)scene=MusicCurrentScene();
-    MusicSetScene(scene);MusicSetMasterVolume(musicVolumeF);MusicSetPaused(pausedAudio || (calibActive && !PlatFocused()));MusicTick((float)dt);
+    MusicGameFrame((float)dt,0,PlatFocused());
     static double nextRender,measureAt;
     static int drawn,ready,lastCap=-1;
     int cap=fpsCaps[fpsCapIndex];

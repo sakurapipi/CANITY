@@ -23,10 +23,19 @@ os.chdir(root)
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--build-only', action='store_true')
+parser.add_argument('--local-renewal', action='store_true',
+                    help='Build a candidate EXE with an isolated default local profile.')
 parser.add_argument('--embed-music', action='store_true',
                     help='Full build: embed the six MP3s into the EXE (larger). '
                          'Default is Lite with external music/ files.')
+parser.add_argument('--local-horror2', action='store_true', help='Build the separately isolated second local candidate.')
+parser.add_argument('--local-horror3', action='store_true', help='Third independently isolated Windows candidate.')
+parser.add_argument('--local-horror4', action='store_true', help='Fourth independently isolated Windows candidate.')
 args = parser.parse_args()
+if sum((args.local_horror2,args.local_horror3,args.local_horror4)) > 1:
+    parser.error('Select exactly one local Horror candidate.')
+if args.local_horror2 or args.local_horror3 or args.local_horror4:
+    args.local_renewal = True
 
 
 def tool(env_name, exe):
@@ -56,6 +65,14 @@ cache = root / 'work' / 'codex-build'
 cache.mkdir(parents=True, exist_ok=True)
 
 compile_flags = ['-Iinclude', '-std=c99', '-O2', '-Wall', '-Wextra', '-Werror']
+if args.local_renewal:
+    compile_flags.append('-DCANITY_LOCAL_RENEWAL=1')
+if args.local_horror2:
+    compile_flags.append('-DCANITY_LOCAL_HORROR2=1')
+if args.local_horror3:
+    compile_flags.append('-DCANITY_LOCAL_HORROR3=1')
+if args.local_horror4:
+    compile_flags.append('-DCANITY_LOCAL_HORROR4=1')
 sources = game_sources(root)
 profile_path = cache / 'compile-profile.json'
 previous = read_profile(profile_path)
@@ -273,8 +290,14 @@ if objects_ok and run([GCC,'tests/test_hunter_perception_native.c',*objects,*fla
     with tempfile.TemporaryDirectory(prefix='native-hunter-routes-',dir=cache) as parent:
         directory,env=plan20_env(Path(parent),'off')
         run([hunter],env,label='native hearing and attack routes',cwd=directory,timeout=45,
-            required_output=(b'Native hearing and attack routes: 31/31 passed',),
+            required_output=(b'Native hearing and attack routes: 118/118 passed',),
             evidence_type='production 120 Hz acoustic clue, search, cover, contact and stun routes')
+    with tempfile.TemporaryDirectory(prefix='native-hunter-save-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        env['CANITY_QA_TRACKING_SAVE']='1'
+        run([hunter,'--save-roundtrip'],env,label='acoustic pursuit save and Continue',cwd=directory,
+            required_output=(b'isolated StartGame > hear > SaveGame > LoadSettings > Continue: 7/7',),
+            evidence_type='production generated floor and isolated native save, same-process Continue')
 
 
 orbit=cache/'test_creature_orbit_native.exe'
@@ -334,7 +357,7 @@ ui_a11y=cache/'test_ui_a11y_native.exe'
 ui_a11y_wrap=['-Wl,--wrap='+key for key in ('PlatFocused','PlatKeyDown','PlatShowCursor',
     'PlatSetCapture','PlatCenterCursor','PlatWindowSize','PlatAcquireTarget',
     'DrawTextWin','DrawTextSmallLiteralWin','DrawTextMediumLiteralWin','UiDrawLiteralAtScale',
-    'MusicPrepareForCalibration')]
+    'UiDrawFloatingText','MusicPrepareForCalibration')]
 if objects_ok and run([GCC,'tests/test_ui_a11y_native.c',*objects,*flags,*ui_a11y_wrap,*libs,'-o',ui_a11y],
                       label='compile native UI accessibility regression'):
     with tempfile.TemporaryDirectory(prefix='native-ui-a11y-',dir=cache) as parent:

@@ -35,18 +35,24 @@ static void CheckNoise(NoiseKind kind,float radius,float expected,int expectedKi
 
 static void CheckHunterHearing(void) {
     static void (*const update[])(float)={UpdateMonster,UpdateMonster2,UpdateMonster3};
-    posX=5.5f;posY=5.5f;playerInSafe=1;hiddenIn=-1;
+    /* Test an actual investigation on ordinary floor. In the safe room
+       pursuit is cancelled before this tick completes; a cached suspicion
+       index is not evidence that the hunter pursued an audible source. */
+    posX=5.5f;posY=5.5f;playerInSafe=0;hiddenIn=-1;
+    roomPropCount=0;
+    int acquired=0,rejected=0;
     levelEvent=-1;modNoiseMul=1;
     for(int bend=0;bend<=1;bend++) {
         for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++)worldMap[y][x]=1;
         for(int x=5;x<=19;x++)worldMap[5][x]=worldMap[7][x]=0;
         worldMap[6][5]=worldMap[6][19]=0;
+        SoundPropReset();
         for(int tier=0;tier<4;tier++)for(int h=0;h<MON_HUNTER_MAX;h++) {
             ThreatTierRestore(currentLevel,tier,0);
-            EvolutionResetFloor();
             for(int distance=2;distance<=14;distance+=2) {
                 int heard[2];
                 for(int high=0;high<2;high++) {
+                    EvolutionResetFloor();
                     carryGold=high?90000:0;
                     Monster *m=&monHunters[h];
                     memset(m,0,sizeof *m);m->active=1;m->x=posX+distance;m->y=posY+2*bend;
@@ -58,14 +64,27 @@ static void CheckHunterHearing(void) {
                     CHECK(fabsf(SoundEventLastStrength()-effective)<.001f,"shared hearing gets one economy multiplier");
                     float reach=SoundReach(m->x,m->y,posX,posY,EvolutionHearingRange(22));
                     update[h](.01f);
-                    heard[high]=m->suspTarget>=0;
+                    heard[high]=m->state==1;
                     CHECK(heard[high]==(effective*reach>15/HunterHearMulAt(h)),
                           "actual hunter update uses topology and the individual hearing threshold");
+                    if(heard[high]){
+                        acquired++;
+                        CHECK(m->suspTarget>=0 && m->tx==posX && m->ty==posY,
+                              "an audible event sets the search destination to the real source");
+                        /* Entering safety must cancel a previously confirmed chase. */
+                        playerInSafe=1;update[h](.01f);playerInSafe=0;
+                        CHECK(m->state==0 && m->suspTarget<0,
+                              "safe-room entry clears both active pursuit and the old cue");
+                    }else{
+                        rejected++;
+                        CHECK(m->suspTarget<0,"subthreshold sounds assign no destination");
+                    }
                 }
                 CHECK(heard[1]>=heard[0],"wealth makes the same sound at least as audible for each hunter");
             }
         }
     }
+    CHECK(acquired && rejected,"threshold fixtures exercise audible and inaudible routes");
     playerInSafe=0;
 }
 

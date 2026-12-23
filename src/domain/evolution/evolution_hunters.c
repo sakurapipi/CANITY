@@ -12,11 +12,9 @@ static int Shared(unsigned event) {
     return 0;
 }
 void EvolutionHunterHeard(int index, int source) {
-    if (index < 0 || index >= MON_HUNTER_MAX || source < 0 || source >= SUSP_MAX ||
-        !MonsterTierAtLeast(1))
+    if (index < 0 || index >= MON_HUNTER_MAX || source < 0 || source >= SUSP_MAX)
         return;
     EvoActor *a = &evolution.actors[index];
-    if(a->resist>0)return;
     unsigned event = evolution.soundIds[source];
     if (!event) {
         EvolutionSoundIssued(source);
@@ -25,6 +23,11 @@ void EvolutionHunterHeard(int index, int source) {
     if (a->event == event)
         return;
     a->event = event;
+    if(!MonsterTierAtLeast(1) || a->resist>0){
+        /* Remember the event for baseline hearing, without enabling evolution. */
+        a->x=susp[source].x; a->y=susp[source].y; a->flags|=1u;
+        return;
+    }
     a->flags &= ~3u;
     a->phase = 0;
     a->x = susp[source].x;
@@ -41,6 +44,10 @@ void EvolutionHunterHeard(int index, int source) {
         for (int i = 0; i < MON_HUNTER_MAX; i++)
             pending |= evolution.actors[i].aux > 0;
         if (other && !pending) {
+            /* The delayed relay must not become a different sound when this
+               actor learns a newer footstep before broadcasting. Existing Evo
+               wire fields retain the original position and ring slot. */
+            a->aimX=a->x; a->aimY=a->y; a->count=evolution.sharedCursor+1;
             a->aux = 1.2f;
             a->flags |= 2u;
             evolution.sharedEvents[evolution.sharedCursor] = event;
@@ -62,7 +69,11 @@ int EvolutionHunterOverride(Monster *actor, float dt) {
                 if (i != id && monHunters[i].active && monHunters[i].state == 0 &&
                     Dist2(actor->x, actor->y, monHunters[i].x, monHunters[i].y) <= 64 &&
                     HasLOS(actor->x, actor->y, monHunters[i].x, monHunters[i].y)) {
-                    float x = floorf(a->x) + .5f, y = floorf(a->y) + .5f;
+                    /* count==0 is an existing v2.5.3 in-flight relay. */
+                    int slot=a->count-1;
+                    int latched=(unsigned)slot<SUSP_MAX && evolution.sharedEvents[slot]!=0;
+                    float x=floorf(latched?a->aimX:a->x)+.5f;
+                    float y=floorf(latched?a->aimY:a->y)+.5f;
                     if (Blocked(x, y))
                         break;
                     Monster *peer = &monHunters[i];
@@ -74,7 +85,7 @@ int EvolutionHunterOverride(Monster *actor, float dt) {
                     peer->memY = y;
                     peer->pathLen = peer->pathIdx = 0;
                     peer->repath = 0;
-                    evolution.actors[i].event = a->event;
+                    evolution.actors[i].event = latched?evolution.sharedEvents[slot]:a->event;
                     evolution.actors[i].flags |= 3u;
                     a->cooldown = 12;
                     break;
@@ -89,10 +100,9 @@ int EvolutionHunterOverride(Monster *actor, float dt) {
         AudioPlayWorld(SFX_ECHO, actor->x, actor->y, .22f, 8, 1);
     }
     if (a->phase == 1) {
-        float reach = 0;
-        int source = SuspicionBestReach(actor->x, actor->y, .9f, EvolutionHearingRange(22), &reach);
-        if (source >= 0 && evolution.soundIds[source] != a->event &&
-            susp[source].strength * reach > 40) {
+        int source = SuspicionFreshAudible(actor->x,actor->y,EvolutionHearingRange(22),
+                                           40.f,a->event,-1,0,1);
+        if (source >= 0) {
             actor->state = 1;
             actor->tx = susp[source].x;
             actor->ty = susp[source].y;

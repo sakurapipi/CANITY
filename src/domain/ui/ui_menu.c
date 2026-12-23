@@ -1,3 +1,4 @@
+#include "ui_field_style.h"
 #include "audio.h"
 #include "events.h"
 #include "protocol.h"
@@ -131,6 +132,7 @@ static MainMenuAction MenuActionAt(int row) {
     }
     return MENU_NONE;
 }
+int MainMenuContinueFocused(void) {return MenuActionAt(menuSelection)==MENU_CONTINUE;}
 int MainMenuCount(void) {
     int count=0;
     for (const MainMenuAction *p=CurrentActions();*p!=MENU_NONE;p++)
@@ -206,7 +208,7 @@ static const char* MenuLabel(int i) {
                零调用，所以这里永远显示 LV0（假信息）。
                等级体系已废弃；状态机清理见下一轮。 */
             sprintf(wb, "%s   %s -%.0f", Tr(weaponDefs[i].dispName, weaponDefs[i].nameZh),
-                    resName[weaponDefs[i].resource], weaponDefs[i].cost);
+                    Transl(resName[weaponDefs[i].resource]), weaponDefs[i].cost);
             (void)weaponRank;
             return wb;
         }
@@ -383,24 +385,7 @@ static const char* MenuLabel(int i) {
     }
 }
 
-void PageTabRect(int idx, int* x0, int* y0, int* x1, int* y1) {
-    /* v3.0：页签改成**左侧竖排**。
-       调研结论：横向 5 个页签在窄面板里必然挤（要么截字、要么压余额），
-       商店类 UI 的通用解法是竖排 sidebar —— 宽度压力归零，
-       页签再多也只是往下排，不需要改布局。
 
-       布局：
-          面板左边 26% 宽的一列放 5 个页签
-          右边 74% 是内容区 */
-    MenuGeo pg=GetMenuGeo();
-    int th=TextHeightWin();
-    int sideW=(pg.panel.right-pg.panel.left)*26/100;
-    if(sideW<UIS(140)) sideW=UIS(140);
-    if(sideW>UIS(220)) sideW=UIS(220);
-    int tabH=th+UIS(14), gap=UIS(8);
-    *x0=pg.panel.left+UIS(14); *x1=*x0+sideW;
-    *y0=pg.panel.top+th+UIS(28)+idx*(tabH+gap); *y1=*y0+tabH;
-}
 
 int SafehouseTabAt(int x,int y) {
     for(int tab=0;tab<SAFEHOUSE_PAGES;tab++){
@@ -565,21 +550,6 @@ y - TH/2，主菜单第 10 行「Quit」正好被这条线横切
     }
 
 
-    /* v1.22b：Hub 分页指示**挪到面板外**（屏幕右下角），
-       原来画在面板里会和最后一行 Back 的高亮条重叠。 */
-    /* v3.3 **Help 页补页脚** ——
-       试玩实测：「Help 页没有 ESC BACK 页脚（成就页/技能树/设置页都有），
-       第一眼不知道怎么退」。改成和 Hub 一样放在面板外的右上角。 */
-    if (currentState == STATE_HELP) {
-        char hf[64];
-        sprintf(hf, "TAB  PAGE %d/2", helpPage + 1);
-        int tw3 = TextWidthWin(hf);
-        DrawTextWin(winW - tw3 - UIS(16), UIS(8), hf, 0x00C08040u);
-        const char* back = Tr("ESC  BACK", "ESC  返回");
-        DrawTextWin(winW - tw3 - UIS(16) - TextWidthWin(back) - UIS(24), UIS(8),
-                    back, 0x00707070u);
-    }
-
     /* v6：**页码要在 Hub 所有页上都显示，而且是 /3 不是 /2** ——
        用户截图：「点 HUB 进去页码已损坏」。原因是这里写死 hubPage==0，
        技能树页（页 1）和银行页（页 2）都不画，只剩面板边缘的残影。
@@ -721,18 +691,21 @@ static unsigned MenuTone(unsigned a,unsigned b,int strength) {
     }
     return result;
 }
+/* Preserve the old corridor on both routes. Only its light falloff changes. */
 static void DrawFacilityArt(RECT art) {
-    const unsigned accent=0x799BAB;
+    const int combined=UiFieldCombine();
+    const unsigned accent=MenuTone(UiFieldDim(),UiFieldAccent(),combined?75:65);
     int w=art.right-art.left,h=art.bottom-art.top;
     if (w<20 || h<20) return;
+    const unsigned backdrop=UiFieldBg(),rowFill=UI_BG_ROW;
     int cx=art.left+w*47/100,cy=art.top+h*49/100;
     int dw=w/10,dh=h/3;
     for (int y=art.top;y<art.bottom;y++) {
         float d=(float)abs(y-cy)/fmaxf(1,h/2);
         int left=cx-dw-(int)(d*w*.28f);
         int right=cx+dw+(int)(d*w*.28f);
-        unsigned wall=MenuTone(0x18242d,accent,9+(int)(d*12));
-        unsigned middle=y<cy?MenuTone(0x253740,accent,14):MenuTone(0x0d151d,accent,8);
+        unsigned wall=MenuTone(backdrop,accent,(combined?13:9)+(int)(d*12));
+        unsigned middle=y<cy?MenuTone(rowFill,accent,14):MenuTone(backdrop,accent,8);
         BlendRectWin(art.left,y,left,y+1,wall,1);
         BlendRectWin(left,y,right,y+1,middle,1);
         BlendRectWin(right,y,art.right,y+1,wall,1);
@@ -747,7 +720,7 @@ static void DrawFacilityArt(RECT art) {
         BlendRectWin(x0,cy-dh/2-y,x0+edge,cy+dh/2+y,accent,.24f);
         BlendRectWin(x1-edge,cy-dh/2-y,x1,cy+dh/2+y,accent,.24f);
     }
-    BlendRectWin(cx-dw,cy-dh/2,cx+dw,cy+dh/2,0x0c131a,1);
+    BlendRectWin(cx-dw,cy-dh/2,cx+dw,cy+dh/2,MenuTone(0x080a0c,accent,4),1);
     FrameRectWin(cx-dw,cy-dh/2,cx+dw,cy+dh/2,accent,.9f,2);
     BlendRectWin(cx-1,cy-dh/2,cx+1,cy+dh/2,accent,.28f);
     for (int i=0;i<4;i++) {
@@ -756,6 +729,16 @@ static void DrawFacilityArt(RECT art) {
         BlendRectWin(cx-half,y,cx+half,y+edge,accent,.95f);
     }
     FrameRectWin(art.left,art.top,art.right,art.bottom,accent,.55f,1);
+    MainMenuAction action=MenuActionAt(menuSelection);
+    const char *note=action==MENU_TRAINING||action==MENU_WELCOME_PRACTICE
+        ?Tr("TRAINING / 20 LESSONS","训练 / 二十节课程"):action==MENU_FIRST_STORY||action==MENU_STORY
+        ?Tr("B-17 / STORY ARCHIVE","B-17 / 剧情档案"):action==MENU_CLASSIC||action==MENU_CONTINUE
+        ?Tr("SEARCH / POWER / EXTRACT","搜查 / 通电 / 撤离"):Tr("B-17 / FACILITY ACCESS","B-17 / 设施终端");
+    int smallH=FONT_H*winH/(renderH?renderH:1),pad=UIS(5);
+    if(h>smallH*4 && TextSmallLiteralWidth(note)*winW/(renderW?renderW:1)<w-2*pad){
+        BlendRectWin(art.left+1,art.bottom-smallH-2*pad,art.right-1,art.bottom-1,UiFieldBg(),.92f);
+        DrawTextSmallLiteralWin(art.left+pad,art.bottom-smallH-pad,note,UiFieldInk());
+    }
 }
 static void DrawMainMenuDetails(const MainMenuLayout *M) {
     RECT card=M->detail;
@@ -775,19 +758,29 @@ static void DrawMainMenu(const MainMenuLayout* M) {
     if (menuSelection<0 || menuSelection>=M->count) menuSelection=0;
     int left=M->panel.left+M->padX;
     int th=TextMediumLiteralHeight();
-    unsigned tint=ThreatTierColor(PreviewThreatTier());
-    BlendRectWin(0,0,winW,winH,MenuTone(0x09131b,tint,8),1);
-    BlendRectWin(0,0,winW,UIS(2),tint,1);
+    unsigned tint=UiFieldAccent();
+    BlendRectWin(0,0,winW,winH,MenuTone(UiFieldBg(),tint,UiFieldCombine()?7:5),1);
+    /* Top rail always previews the next expedition, including immediately
+       after a bank change. The selected Continue scene belongs to its save. */
+    const int next=PreviewThreatTier();
+    const char *roman[4]={"I","II","III","IV"};
+    BlendRectWin(0,0,winW,UIS(2),ThreatTierColor(next),1);
     BlendRectWin(M->panel.left,M->titleY,M->panel.left+UIS(2),M->subY+FONT_H,tint,.85f);
-    DrawTextMediumLiteralWin(left,M->titleY,"C A N I T Y",0xe4e7de);
-    DrawTextSmallLiteralWin(left,M->subY,Tr("DISORDER PROTOCOL","失序协议"),UI_INK_DIM);
+    DrawTextMediumLiteralWin(left,M->titleY,"C A N I T Y",UiFieldInk());
+    char subtitle[112];
+    if(MainMenuContinueFocused() && SaveHasPendingRun())
+        snprintf(subtitle,sizeof subtitle,Tr("DISORDER PROTOCOL / SAVED %s / NEXT %s","失序协议 / 存档 %s / 新局 %s"),roman[UiThemeTier()],roman[next]);
+    else snprintf(subtitle,sizeof subtitle,Tr("DISORDER PROTOCOL / NEXT %s","失序协议 / 新局 %s"),roman[next]);
+    UiTrimSmallText(subtitle,(M->panel.right-left)*renderW/(winW?winW:1));
+    DrawTextSmallLiteralWin(left,M->subY,subtitle,UI_INK_DIM);
     for(int i=0;i<M->count;i++) {
         int y=M->firstY+i*M->rowH,sel=i==menuSelection;
         MainMenuAction action=MenuActionAt(i);
         int primary=action==MENU_CONTINUE || action==MENU_STORY || action==MENU_FIRST_STORY || action==MENU_CLASSIC;
         int bottom=y+M->rowH-UIS(3);
-        BlendRectWin(M->panel.left,y,M->panel.right,bottom,sel?MenuTone(0x112332,tint,28):primary?0x172a32:0x111e28,1);
-        FrameRectWin(M->panel.left,y,M->panel.right,bottom,sel?tint:MenuTone(0x314653,tint,10),.85f,1);
+        unsigned base=sel?UI_BG_SEL:primary?UI_BG_ROW:UiFieldBg();
+        BlendRectWin(M->panel.left,y,M->panel.right,bottom,base,1);
+        if(sel)FrameRectWin(M->panel.left,y,M->panel.right,bottom,tint,.70f,1);
         if (sel) UiRowSel(M->panel.left,y,M->panel.right,bottom,1);
         const char *label=MenuLabel(i);
         char line[128];
@@ -796,7 +789,7 @@ static void DrawMainMenu(const MainMenuLayout* M) {
                      SavePendingStory()?Tr("Story","剧情"):Tr("Saved","存档"),SavePendingFloor());
         else snprintf(line,sizeof line,"%s",label);
         int width=M->panel.right-left-UIS(8);
-        unsigned color=sel?MenuTone(0xe7f2f0,tint,50):UI_INK;
+        unsigned color=sel?UiFieldInk():UiFieldDim();
         if (th<=M->rowH-UIS(2) && TextMediumLiteralWidth(line)<=width)
             DrawTextMediumLiteralWin(left,y+(M->rowH-th)/2,line,color);
         else {
@@ -1159,7 +1152,6 @@ static void DrawMenuText(void) {
         return;
     }
 
-    if(currentState==STATE_HELP){HelpBookDraw();return;}
     DrawGenericMenuTitle(g);
     int sel = MenuItemIndex();
     int idx[SETTING_COUNT];
@@ -1572,58 +1564,6 @@ static void DrawSafehousePage(void) {
     }
     if(shopPage==SHP_REST)DrawRecoveryDetail();
 }
-void BankBackRect(RECT* rect) { *rect=(RECT){UIS(24),UIS(20),UIS(130),UIS(58)};
-     }
-void BankSaveRect(RECT* rect) {
-    RECT back;BankBackRect(&back);
-    *rect=(RECT){winW-UIS(202),back.top,winW-back.left,back.bottom};
-}
-void BankSliderRect(int slider,RECT* rect) {
-    int top=winH*34/100+slider*(winH*24/100);
-    *rect=(RECT){UIS(35),top,winW*55/100,top+UIS(18)};
-}
-/* The four colored plans are controls. The painter and both input backends
- * must agree about their logical bounds, including the gaps between cards. */
-void BankTierRect(int tier,RECT* rect) {
-    int pad=UIS(35),w=(winW-2*pad)/4,y=winH*81/100,h=UIS(23);
-    int textH=FONT_H*winH/(renderH>0?renderH:1);
-    if(h<textH+UIS(4))h=textH+UIS(4);
-    *rect=(RECT){pad+tier*w,y,pad+(tier+1)*w-UIS(5),y+h};
-}
-int BankTierAt(int x,int y) {
-    for(int tier=0;tier<4;tier++) {
-        RECT r;BankTierRect(tier,&r);
-        if(x>=r.left && x<r.right && y>=r.top && y<r.bottom)return tier;
-    }
-    return -1;
-}
-int BankSliderAt(int x,int y) {
-    for(int slider=0;slider<2;slider++) { RECT r;
-        BankSliderRect(slider,&r);
-    if(x>=r.left-UIS(10)&&x<=r.right+UIS(10)&&y>=r.top-UIS(16)&&y<=r.bottom+UIS(16))return slider;
-         }
-    return -1;
-}
-void BankAdjustSlider(int slider,int delta) {
-    int* value=slider==0?&bankCarryPct:&bankRiskPlan;
-    int limit=slider==0?BANK_CARRY_STEPS-1:3;
-    *value+=delta;
-    if(*value<0)*value=0;
-    if(*value>limit)*value=limit;
-    uiDirty=1;
-}
-void BankSetSliderFromPointer(int slider,int x) {
-    RECT r;
-    BankSliderRect(slider,&r);
-    if(r.right<=r.left)return;
-    float ratio=(float)(x-r.left)/(r.right-r.left);
-    if(ratio<0.0f)ratio=0.0f;
-    if(ratio>1.0f)ratio=1.0f;
-    int limit=slider==0?BANK_CARRY_STEPS-1:3;
-    if(slider==0)bankCarryPct=(int)(ratio*limit+.5f);
-    else bankRiskPlan=(int)(ratio*limit+.5f);
-    uiDirty=1;
-}
 /* Each fact owns a row: a wrapped upper line must not push the refund off the panel.
  * Prefer the large literal font; use two native-pixel lines when a locale is wider. */
 static void BankFact(int x,int y,int w,int h,const char *label,const char *value,unsigned color) {
@@ -1713,7 +1653,8 @@ static void DrawBankPage(void) {
     snprintf(text,sizeof text,Tr("%d%% of remaining run gold","剩余局内金币的 %d%%"),ThreatTierRefundPercent(tier));
     BankFact(x,y,w,rowH,Tr("ON DEATH AT THIS TIER","本档阵亡返还"),text,UI_INK);
     /* All four plans remain selectable without a minimum bank balance. */
-    static const char* tierNames[4] = {"I  / BLUE", "II / VIOLET", "III / AMBER", "IV / BLOOD"};
+    const char* tierNames[4] = {Tr("I / BLUE","I / 冷蓝"),Tr("II / VIOLET","II / 蓝紫"),
+                                Tr("III / AMBER","III / 琥珀"),Tr("IV / BLOOD","IV / 血红")};
     int smallH=FONT_H*winH/(renderH>0?renderH:1);
     RECT chip;
     for(int stage=0;stage<4;stage++) {
@@ -1737,6 +1678,8 @@ static void DrawBankPage(void) {
 
 /* 对外唯一入口：顺序与 RenderFrame 里原来那两行一致（面板 → 文字）。 */
 void UiDrawMenuPages(void) {
+    /* The survival guide owns all five tabs, exit and responsive layout. */
+    if(currentState==STATE_HELP){HelpBookDraw();return;}
     if(currentState==STATE_BESTIARY){UiDrawArchivePage(GetMenuGeo());return;}
     DrawMenuPanels();
     DrawMenuText();

@@ -57,6 +57,20 @@ def write_windows_launcher(path):
                       'exit /b %errorlevel%\r\n').encode('ascii'))
 
 
+def write_renewal_launcher(path, mode=None, profile_name="CANITY-253-Renewal-Local"):
+    """Local candidate only. Never share preview or retail saves by default."""
+    lines = ['@echo off', 'setlocal', 'if not defined LOCALAPPDATA exit /b 1',
+             f'if not defined CANITY_DATA_DIR set "CANITY_DATA_DIR=%LOCALAPPDATA%\\{profile_name}"',
+             'set "CANITY_DATA_DIR_AUTO=0"', 'set "CANITY_DEPTH_LOCAL=1"',
+             'set "CANITY_PLAN20_PROFILE=0"',
+             'if not exist "%CANITY_DATA_DIR%\\" mkdir "%CANITY_DATA_DIR%"',
+             'if not exist "%CANITY_DATA_DIR%\\" exit /b 1']
+    if mode:
+        lines.append(f'set "CANITY_DEPTH_MODE={mode}"')
+    lines += ['start "" /D "%~dp0." "%~dp0canity.exe"', 'exit /b %errorlevel%']
+    path.write_bytes(('\r\n'.join(lines)+'\r\n').encode('ascii'))
+
+
 def windows_instructions(version, save_version, single_exe, web, acceptance, focused):
     lines = [f'CANITY v{version}（存档格式 v{save_version}）', '',
              '完整解压后双击 canity.exe。',
@@ -264,6 +278,8 @@ def main():
                         (ROOT/'include/common.h').read_text(encoding='utf-8-sig'), re.M)[1]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, default=Path.home()/'Desktop'/'GAME1')
+    parser.add_argument('--local-renewal', action='store_true',
+                        help='Write isolated local candidate launchers instead of retail/preview profile launchers.')
     parser.add_argument('--include-web', action='store_true')
     parser.add_argument('--single-exe', action='store_true',
                         help='Only for a Full build made with build_validate.py --embed-music')
@@ -274,13 +290,23 @@ def main():
     parser.add_argument("--acceptance-report", type=Path)
     parser.add_argument("--source-commit", default=os.environ.get("GITHUB_SHA"),
                         help="Require this Git HEAD and matching package inputs (defaults to GITHUB_SHA if set)")
+    parser.add_argument('--local-horror2', action='store_true', help='Package the separately isolated second local candidate.')
+    parser.add_argument('--local-horror3', action='store_true', help='Third independently isolated Windows candidate.')
+    parser.add_argument('--local-horror4', action='store_true', help='Fourth independently isolated Windows candidate.')
     args = parser.parse_args()
+    if sum((args.local_horror2,args.local_horror3,args.local_horror4)) > 1:
+        parser.error('Select exactly one local Horror candidate.')
+    if args.local_horror2 or args.local_horror3 or args.local_horror4:
+        args.local_renewal = True
+    profile_name = ('CANITY-253-Horror4-Local' if args.local_horror4 else
+                    'CANITY-253-Horror3-Local' if args.local_horror3 else
+                    'CANITY-253-Horror2-Local' if args.local_horror2 else 'CANITY-253-Renewal-Local')
     if args.single_exe and not args.embed_music:
         raise SystemExit('默认是 Lite 构建：EXE 不含 MP3，必须保留 music/ 目录。'
                          '只有用 build_validate.py --embed-music 重建后才可使用 --single-exe --embed-music。')
     static = [ROOT/relative for relative in ('LICENSE', 'l10n/OFL-NotoSansSC.txt', str(args.notes),
               'docs/标准化创作工作流.md', 'third_party/minimp3/minimp3-LICENSE.txt')]
-    if not args.single_exe:
+    if not args.single_exe and not args.local_renewal:
         static += sorted((ROOT/'tools/launch-depth').glob('*.cmd'))
     commit_verified = verify_source_commit(ROOT, args.source_commit, static)
     acceptance = json.loads(args.acceptance_report.read_text(encoding="utf-8-sig")) if args.acceptance_report else None
@@ -296,6 +322,18 @@ def main():
     if not binary.is_file() or not profile_file.is_file():
         raise SystemExit('先运行 build_validate.py --build-only，生成当前运行程序。')
     profile = json.loads(profile_file.read_text(encoding='utf-8'))
+    has_local_default = '-DCANITY_LOCAL_RENEWAL=1' in profile.get('configuration',{}).get('flags',[])
+    has_horror2_default = '-DCANITY_LOCAL_HORROR2=1' in profile.get('configuration',{}).get('flags',[])
+    has_horror3_default = '-DCANITY_LOCAL_HORROR3=1' in profile.get('configuration',{}).get('flags',[])
+    has_horror4_default = '-DCANITY_LOCAL_HORROR4=1' in profile.get('configuration',{}).get('flags',[])
+    if has_horror4_default != args.local_horror4:
+        raise SystemExit('Fourth-local-candidate profile mismatch: match --local-horror4 in build and package.')
+    if has_horror3_default != args.local_horror3:
+        raise SystemExit('Third-local-candidate profile mismatch: match --local-horror3 in build and package.')
+    if has_horror2_default != args.local_horror2:
+        raise SystemExit('Second-local-candidate profile mismatch: match --local-horror2 in build and package.')
+    if has_local_default != args.local_renewal:
+        raise SystemExit('Candidate/retail profile mismatch: use the same --local-renewal flag to build and package.')
     if profile.get('configuration', {}).get('includes') != include_digest(ROOT):
         raise SystemExit('头文件已改变，请先重新编译再打包。')
     for source in game_sources(ROOT):
@@ -364,7 +402,12 @@ def main():
     launcher_hash = None
     if not args.single_exe:
         launcher = folder/'开始游戏.bat'
-        write_windows_launcher(launcher)
+        if args.local_renewal:
+            write_renewal_launcher(launcher,profile_name=profile_name)
+            write_renewal_launcher(folder/'Local-CPU.cmd','cpu',profile_name)
+            write_renewal_launcher(folder/'Local-Combine.cmd','combine',profile_name)
+        else:
+            write_windows_launcher(launcher)
         launcher_hash = file_digest(launcher)
     native_window_coverage = verified_window_coverage(acceptance, exe_hash, args.source_commit, launcher_hash)
     save_header = (ROOT/'include/save.h').read_text(encoding='utf-8-sig')
@@ -374,6 +417,15 @@ def main():
         shutil.copy2(args.acceptance_report,folder/'验收摘要.json')
         focused = copy_focused_evidence(ROOT,folder,acceptance['stages'])
     instructions = windows_instructions(version,save_version,args.single_exe,args.include_web,acceptance,focused)
+    if args.local_renewal:
+        instructions = ('本地独立翻新版（不是 GitHub 新发行版）\n'
+                        '请双击 开始游戏.bat，或选择 Local-CPU.cmd / Local-Combine.cmd。\n'
+                        '这三个入口默认使用独立测试存档：%LOCALAPPDATA%\\CANITY-253-Renewal-Local。'
+                        '直接运行本地候选 EXE 也默认使用同一独立目录。原正式版与旧预览版存档不受影响。\n'
+                        '新配置首选 GPU；硬件不支持可回退。用设置中的实际输出状态核实，不只看选择项。\n'
+                        '自动回归与专项结果不等于真人完整通关。详见随包本地说明。\n')
+    if args.local_horror2 or args.local_horror3 or args.local_horror4:
+        instructions = instructions.replace('CANITY-253-Renewal-Local',profile_name)
     (folder/'运行说明.txt').write_text(instructions,encoding='utf-8-sig')
     source_hashes, source_lf_hashes = source_file_hashes(ROOT)
     manifest = {'built_at':datetime.now().isoformat(timespec='seconds'),
@@ -381,6 +433,7 @@ def main():
                 'source_git_commit':args.source_commit, 'source_git_verified':commit_verified,
                 'source_git_verification_scope':'packaged_and_validation_inputs' if commit_verified else None,
                 'save_version':save_version,
+                'local_profile':profile_name if args.local_renewal else None,
                 'game_version':version, 'handoff':args.notes.name,
                 'map_size':[36,36], 'container_slots':12, 'sprite_capacity':64,
                 # Preserve the byte-exact historical receipt; the additional

@@ -1,3 +1,4 @@
+#include "ui_field_style.h"
 #include "events.h"
 #include "loop_api.h"
 #include "state.h"
@@ -234,7 +235,7 @@ static void DrawMonsterArchive(MenuGeo g) {
     snprintf(text,sizeof(text),"%s / %s",active ? Tr("ACTIVE","现行") : Tr("ARCHIVED","旧版记录"),seen?Tr(entry->tagEn,entry->tagZh):"???");
     y = UiDossierText(text,x,y,right-x,g.panel.bottom-pad,UI_INK_DIM);
     int threatTier=DisplayTier();
-    static const char* tierNames[5]={"1 / I","2 / II","3 / III","4 / IV","AUTO"};
+    const char* tierNames[5]={"1 / I","2 / II","3 / III","4 / IV",Tr("AUTO","自动")};
     for(int t=0;t<5;t++){RECT r=TierRect(g,t);UiPanel(r.left,r.top,r.right,r.bottom,(t==portraitTier || (t==4 && portraitTier<0))?UI_PANEL_HOT:UI_PANEL_NORMAL);DrawTextSmallLiteralWin(r.left+UIS(5),r.top+UIS(4),tierNames[t],t<4?ThreatTierColor(t):UI_INK);}
     RECT tierRow=TierRect(g,0);if(y<tierRow.bottom+UIS(7))y=tierRow.bottom+UIS(7);
     int bottom = g.panel.bottom-th-pad;
@@ -242,10 +243,21 @@ static void DrawMonsterArchive(MenuGeo g) {
     if (imageSize > (bottom-y)*42/100) imageSize = (bottom-y)*42/100;
     if (imageSize < 12) return;
     RECT image = {x,y+UIS(6),x+imageSize,y+UIS(6)+imageSize};
-    BlendRectWin(image.left,image.top,image.right,image.bottom,UI_BG_ROW,1.0f);
+    BlendRectWin(image.left,image.top,image.right,image.bottom,UiFieldCombine()?UI_BG_PANEL:UI_BG_ROW,1.0f);
+    if(UiFieldCombine()) {
+        int dx=(image.right-image.left)/6,dy=(image.bottom-image.top)/6;
+        if(dx>1 && dy>1)for(int i=1;i<6;i++){
+            int gx=image.left+i*dx,gy=image.top+i*dy;
+            BlendRectWin(gx,image.top,gx+1,image.bottom,UI_FIELD_EDGE,.25f);
+            BlendRectWin(image.left,gy,image.right,gy+1,UI_FIELD_EDGE,.25f);
+        }
+    }
     FrameRectWin(image.left,image.top,image.right,image.bottom,UI_EDGE,.9f,1);
     RECT inset = {image.left+UIS(5),image.top+UIS(5),image.right-UIS(5),image.bottom-UIS(5)};
-    if(id==BST_ID_HUNTER) {
+    /* Never draw an undiscovered identifier-specific mesh, even as a silhouette. */
+    if(!seen) {
+        DrawEvolutionPortrait(id,0,threatTier,inset,0);
+    } else if(id==BST_ID_HUNTER) {
         int width=(inset.right-inset.left)/3;
         for(int variant=0;variant<3;variant++) {
             RECT portrait={inset.left+variant*width,inset.top,inset.left+(variant+1)*width,inset.bottom};
@@ -478,7 +490,7 @@ static void DrawEventArchive(MenuGeo g) {
         if(event){
             snprintf(label,sizeof label,"%02d  %s",i+1,Tr(event->nameEn,event->nameZh));
             if(TextWidthWin(label)>width)
-                snprintf(label,sizeof label,"%02d  %s",i+1,Tr(event->shortEn,event->shortZh));
+                snprintf(label,sizeof label,"%02d  %s",i+1,g_lang==LANG_ZH?event->shortZh:event->shortEn);
         }else snprintf(label,sizeof label,"< %s",Tr("BACK","返回"));
         ClampRowText(label,width);
         DrawTextWin(row.left+UIS(6),row.top+(row.bottom-row.top-th)/2,
@@ -508,8 +520,9 @@ void UiDrawArchivePage(MenuGeo g){
     else DrawMonsterArchive(g);
     for(int tab=0;tab<ARCHIVE_TAB_COUNT;tab++){
         RECT r=UiArchiveTabRect(g,tab);
-        BlendRectWin(r.left,r.top,r.right,r.bottom,tab==archiveTab?UI_BG_SEL:UI_BG_PANEL,1);
-        FrameRectWin(r.left,r.top,r.right,r.bottom,UI_EDGE_HOT,.95f,1);
+        if(UiFieldCombine())UiFieldPlate(r.left,r.top,r.right,r.bottom,tab==archiveTab);
+        else {BlendRectWin(r.left,r.top,r.right,r.bottom,tab==archiveTab?UI_BG_SEL:UI_BG_PANEL,1);
+            FrameRectWin(r.left,r.top,r.right,r.bottom,UI_EDGE_HOT,.95f,1);}
         char label[96];snprintf(label,sizeof(label),"%s",tab==ARCHIVE_MONSTERS?Tr("MONSTERS","怪物图鉴"):tab==ARCHIVE_ROOMS?Tr("THEME ROOMS","主题房间"):Tr("SPECIAL EVENTS","特殊事件"));
         ClampRowText(label,r.right-r.left-UIS(12));
         DrawTextCenterWin((r.left+r.right)/2,r.top+(r.bottom-r.top-TextHeightWin())/2,label,tab==archiveTab?UI_ACCENT:UI_INK_DIM);

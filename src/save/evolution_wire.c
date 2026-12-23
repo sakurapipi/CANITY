@@ -18,6 +18,19 @@ static unsigned Get(Wire *w) {
         v |= (unsigned)w->in[w->at++] << (8 * i);
     return v;
 }
+/* Presentation-only metadata peek of the already accepted, memory-resident
+   payload. Same legacy fallback as RestoreEvolutionChunks; no disk read,
+   no full actor decode per draw, and no mutation of the live run. */
+int EvolutionPendingTier(const SaveCarryDirectory *dir,int floor) {
+    for (int i=0;dir && i<dir->count;i++) {
+        const SaveCarryChunk *c=&dir->chunks[i];
+        if(c->id!=SC_EVOLUTION_V1 || c->schema!=1 || c->size!=EVOLUTION_WIRE_BYTES || !c->data)continue;
+        Wire w={NULL,c->data,0,1};
+        if(Get(&w)!=0x314F5645 || Get(&w)!=1 || Get(&w)!=(unsigned)floor)continue;
+        unsigned tier=Get(&w);return tier<4?(int)tier:0;
+    }
+    return 0;
+}
 static void FloatPut(Wire *w, float f) {
     unsigned v;
     memcpy(&v, &f, 4);

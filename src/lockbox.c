@@ -1,4 +1,5 @@
 /* Lock puzzles own transient controls; Container owns persistent lock fields. */
+#include "ui_field_style.h"
 #include "common.h"
 #include "run_stats.h"
 #include "wallet.h"
@@ -734,9 +735,13 @@ static int LockHitTest(int mx, int my, int* a) {
 }
 
 /* 一个带悬停反馈的按钮 */
+#include "field_hardware.h"
+#include "domain/ui/lock_instrument.inc"
+
 static void LockDrawButton(LockBox b, const char* label, int hot, unsigned int accent) {
     BlendRectWin(b.x0, b.y0, b.x1, b.y1, hot ? 0x00323A42u : 0x001A2026u, 0.98f);
     FrameRectWin(b.x0, b.y0, b.x1, b.y1, hot ? accent : 0x004A525Au, 0.95f, hot ? 2 : 1);
+    FieldLip(b.x0+1,b.y0+1,b.x1-1,b.y1-1,LUIS(2),hot);
     DrawTextCenterWin((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2 - TextHeightWin() / 2,
                       label, hot ? 0x00FFE080u : 0x00C8D0D8u);
 }
@@ -766,6 +771,7 @@ static void LockDrawDialBody(int hit, int ha) {
                          0x0040FF80u, 0.85f, 2);
         }
 
+        LockDrumTeeth(dg);
         char dbuf[8];
         sprintf(dbuf, "%d", lockDigits[d] % LOCK_DIGITS);
         DrawTextCenterWin((dg.x0 + dg.x1) / 2, (dg.y0 + dg.y1) / 2 - TextHeightWin() / 2,
@@ -775,8 +781,8 @@ static void LockDrawDialBody(int hit, int ha) {
     /* 解谜提示：声音是主反馈，绿色圈是视觉兜底。
        拆成两行短句，避免在 800×600 下撑出 540px 面板。 */
     LockBox p = LockPanelBox();
-    DrawTextCenterWin(winW / 2, p.y0 + LUIS(274), "GREEN RING = RIGHT DIGIT", 0x00B0B8C0u);
-    DrawTextCenterWin(winW / 2, p.y0 + LUIS(302), "THUD = WRONG", 0x00889098u);
+    DrawTextCenterWin(winW / 2, p.y0 + LUIS(274), Tr("GREEN RING = RIGHT DIGIT","绿环表示数字正确"), 0x00B0B8C0u);
+    DrawTextCenterWin(winW / 2, p.y0 + LUIS(302), Tr("THUD = WRONG","闷响表示数字不对"), 0x00889098u);
 }
 
 /* 端子颜色：0 红 / 1 绿 / 2 蓝 */
@@ -825,16 +831,18 @@ static void LockDrawWireBody(int hit, int ha) {
                           : (hit == LOCK_HIT_NODE_L && ha == i) ? 0x00FFFFFFu : 0x00202020u;
         FrameRectWin(b.x0, b.y0, b.x1, b.y1, edge, 0.95f, selHere ? LUIS(3) : LUIS(2));
 
+        LockJack(b,LockWireColor(i));
         LockWireNodeBox(1, i, &b);
         BlendRectWin(b.x0, b.y0, b.x1, b.y1, LockTermColor(LockWireRightColor(i)), 0.95f);
         FrameRectWin(b.x0, b.y0, b.x1, b.y1,
                      (hit == LOCK_HIT_NODE_R && ha == i) ? 0x00FFFFFFu : 0x00202020u,
                      0.95f, LUIS(2));
+        LockJack(b,LockWireRightColor(i));
     }
 
     DrawTextCenterWin(winW / 2, p.y0 + LUIS(96),
-                      (lockWireSel >= 0) ? "PICK A MATCHING TERMINAL" : "PICK A LEFT TERMINAL",
-                      (lockWireSel >= 0) ? 0x00E0C060u : 0x00707880u);
+                      (lockWireSel >= 0) ? Tr("PICK A MATCHING TERMINAL","选择同色的右端子") : Tr("PICK A LEFT TERMINAL","选择左端子"),
+                      (lockWireSel >= 0) ? 0x00E0C060u : 0x00a1aba9u);
 }
 
 static void LockDrawEqBody(int hit, int ha) {
@@ -860,6 +868,13 @@ static void LockDrawEqBody(int hit, int ha) {
 
         /* 目标高度：一条绿色标线 —— 这就是视觉线索 */
         int thgt = barH * (LockEqTarget(band) + 1) / LOCK_EQ_STEPS;
+        /* Real fader shoe rides the live rail, keeping the target readable. */
+        int mx=(bar.x0+bar.x1)/2,fy=bar.y1-hgt;
+        if(fy<bar.y0+LUIS(5))fy=bar.y0+LUIS(5);
+        BlendRectWin(mx-LUIS(11),fy-LUIS(4),mx+LUIS(11),fy+LUIS(4),0xa6a39a,.95f);
+        FieldLip(mx-LUIS(11),fy-LUIS(4),mx+LUIS(11),fy+LUIS(4),LUIS(2),0);
+        for(int j=1;j<LOCK_EQ_STEPS;j++) {int yy=bar.y1-barH*j/LOCK_EQ_STEPS;
+            BlendRectWin(bar.x0+2,yy,bar.x0+LUIS(8),yy+1,0xd4cbb7,.81f);}
         int ty = bar.y1 - thgt;
         BlendRectWin(bar.x0 - LUIS(6), ty, bar.x1 + LUIS(6), ty + LUIS(3), 0x0040FF80u, 0.9f);
     }
@@ -887,8 +902,8 @@ static void LockTuneWave(LockBox a, int amp, int freq, int phase, unsigned int c
 }
 
 static void LockDrawTuneBody(int hit, int ha) {
-    static const char* knobNames[LOCK_TUNE_KNOBS] = {
-        "1.AMPLITUDE", "2.FREQUENCY", "3.PHASE"
+    const char* knobNames[LOCK_TUNE_KNOBS] = {
+        Tr("1.AMPLITUDE","1.振幅"),Tr("2.FREQUENCY","2.频率"),Tr("3.PHASE","3.相位")
     };
     LockBox scope;
     LockTuneScopeBox(&scope);
@@ -897,6 +912,20 @@ static void LockDrawTuneBody(int hit, int ha) {
     BlendRectWin(scope.x0, scope.y0, scope.x1, scope.y1, 0x00060C0Au, 0.96f);
     FrameRectWin(scope.x0, scope.y0, scope.x1, scope.y1, 0x00384A44u, 0.9f, LUIS(2));
     int midY = (scope.y0 + scope.y1) / 2;
+    int glass=LUIS(5),depth=scope.y1-scope.y0;
+    for(int stripe=0;stripe<6;stripe++){
+        int a=scope.y0+glass+(depth-2*glass)*stripe/12;
+        int b=scope.y0+glass+(depth-2*glass)*(stripe+1)/12;
+        BlendRectWin(scope.x0+glass,a,scope.x1-glass,b,0x669486,.14f-.021f*stripe);
+    }
+    for(int i=1;i<8;i++)if(i!=4){
+        int y=scope.y0+depth*i/8;
+        BlendRectWin(scope.x0+glass,y,scope.x1-glass,y+1,0x568876,.34f);
+    }
+    for(int j=1;j<32;j++){
+        int x=scope.x0+(scope.x1-scope.x0)*j/32,d=LUIS(j%4?3:7);
+        BlendRectWin(x,midY-d,x+LUIS(1),midY+d,0x547663,.68f);
+    }
     BlendRectWin(scope.x0 + LUIS(4), midY, scope.x1 - LUIS(4), midY + 1, 0x001A2624u, 0.9f);
     for (int q = 1; q <= 3; q++) {
         int gx = scope.x0 + (scope.x1 - scope.x0) * q / 4;
@@ -904,6 +933,7 @@ static void LockDrawTuneBody(int hit, int ha) {
     }
 
     /* 目标波形（暗）+ 玩家波形（亮）：重合即匹配 */
+    FieldLip(scope.x0+1,scope.y0+1,scope.x1-1,scope.y1-1,LUIS(3),1);
     LockTuneWave(scope, LockTuneTarget(0), LockTuneTarget(1), LockTuneTarget(2), 0x004A5A62u);
     LockTuneWave(scope, lockTuneVal[0], lockTuneVal[1], lockTuneVal[2], 0x0060FFC0u);
 
@@ -920,9 +950,17 @@ static void LockDrawTuneBody(int hit, int ha) {
                      onTarget ? 0x0040FF80u : 0x005A6268u, 0.95f, onTarget ? LUIS(2) : 1);
 
         /* 指针：0 档朝上，顺时针一圈 */
+        /* Reserve the numeric readout below the dial at every angle. */
+        LockBox dial=kn;
+        int space=kn.y1-kn.y0-TextHeightWin()-LUIS(10);
+        if(space>=LUIS(20) && space<kn.x1-kn.x0){
+            dial.x0=(kn.x0+kn.x1-space)/2;dial.x1=dial.x0+space;
+            dial.y1=dial.y0+space;
+        }
+        LockDialFace(dial,onTarget);
         float ang = (float)lockTuneVal[k] * 6.2831853f / (float)LOCK_TUNE_STEPS - 1.5707963f;
-        int cx = (kn.x0 + kn.x1) / 2, cy = (kn.y0 + kn.y1) / 2;
-        int r = (kn.x1 - kn.x0) / 2 - LUIS(8);
+        int cx = (dial.x0 + dial.x1) / 2, cy = (dial.y0 + dial.y1) / 2;
+        int r = (dial.x1 - dial.x0) / 2 - LUIS(5);
         LockDrawLine(cx, cy, cx + (int)(cosf(ang) * r), cy + (int)(sinf(ang) * r),
                      onTarget ? 0x0040FF80u : 0x00E0C060u);
 
@@ -957,23 +995,13 @@ static void LockHintFit(int y, const char* s, unsigned int col) {
     int maxW = (p.x1 - p.x0) - LUIS(56);
     if (maxW < LUIS(120)) maxW = LUIS(120);
     if (!s) return;
-    if (TextWidthWin(s) <= maxW) {
-        DrawTextCenterWin(winW / 2, y, s, col);
-        return;
-    }
-    {   /* 锁盘文案全是 ASCII，按字节截断安全 */
-        static char buf[160];
-        int n = (int)strlen(s);
-        if (n > (int)sizeof(buf) - 3) n = (int)sizeof(buf) - 3;
-        memcpy(buf, s, (size_t)n);
-        buf[n] = 0;
-        while (n > 0 && TextWidthWin(buf) > maxW) {
-            n--;
-            buf[n] = 0;
-        }
-        strcat(buf, "..");
-        DrawTextCenterWin(winW / 2, y, buf, col);
-    }
+    /* Fit localized glyphs, never truncate in the middle of a UTF-8 character. */
+    RECT line={winW/2-maxW/2,y,winW/2+maxW/2,y+TextHeightWin()*winH/(renderH?renderH:1)+2};
+    if(TextSmallLiteralWidth(s)*winW/(renderW?renderW:1)>maxW) {
+        char shortText[160];snprintf(shortText,sizeof shortText,"%s",s);
+        UiTrimSmallText(shortText,maxW*renderW/(winW?winW:1));
+        UiFitSettingLine(line,shortText,col,0);
+    } else UiFitSettingLine(line,s,col,0);
 }
 
 static void LockDrawOverloadBody(int hit, int ha) {
@@ -1026,8 +1054,9 @@ static void LockDrawOverloadBody(int hit, int ha) {
         DrawTextCenterWin(winW / 2, bar.y0 - TextHeightWin() - LUIS(10), buf,
                           lockOvFlash > 0.0f ? 0x00FF6050u : 0x00D8E0E8u);
     }
+    LockPhysicalScale(bar,0);
     LockHintFit(bar.y1 + LUIS(14),
-                lockMouseDown ? "RELEASE INSIDE THE GREEN" : "HOLD THE BAR TO CHARGE",
+                lockMouseDown ? Tr("RELEASE INSIDE THE GREEN","进入绿区时松开") : Tr("HOLD THE BAR TO CHARGE","按住充能"),
                 lockMouseDown ? 0x00FFE070u : 0x0090A0A8u);
     (void)p; (void)bh;
 }
@@ -1061,8 +1090,9 @@ static void LockDrawSawBody(int hit, int ha) {
         sprintf(buf, "%d%%", (int)(lockSawProgress * 100.0f));
         DrawTextCenterWin(winW / 2, bar.y0 - TextHeightWin() - LUIS(10), buf, 0x00D8E0E8u);
     }
+    LockPhysicalScale(bar,1);
     LockHintFit(bar.y1 + LUIS(14),
-                lockMouseDown ? "TOO FAST WILL STALL IT" : "HOLD AND FOLLOW THE BEAT",
+                lockMouseDown ? Tr("TOO FAST WILL STALL IT","过快会卡住") : Tr("HOLD AND FOLLOW THE BEAT","按住并跟随节拍"),
                 lockMouseDown ? 0x00FFE070u : 0x0090A0A8u);
 }
 
@@ -1081,36 +1111,60 @@ void DrawLockOverlay(void) {
 
     BlendRectWin(0, 0, winW, winH, 0x00000000u, 0.55f);
 
-    /* v3.0：**恢复上游的朴素画法** ——
-       我上一轮加的脏污层（噪点/锈斑/铆钉）虽然把绘制调用降到了百来次，
-       但实测仍会让界面卡死到「未响应」。
-       用户判断是渲染负担过高，要求换回原版 UI。
-       这里完全回到上游：两层矩形 + 一个标题，五次调用，不可能卡。 */
-    BlendRectWin(p.x0, p.y0, p.x1, p.y1, 0x000A0E12u, 0.97f);
-    FrameRectWin(p.x0, p.y0, p.x1, p.y1, 0x00C8A040u, 0.85f, LUIS(2));
-
-    DrawTextCenterWin(winW / 2, p.y0 + LUIS(24), "LOCKED", 0x00E05050u);
+    /* Pressed and folded sheet. One bounded fill per pixel, no texture
+       allocation or per-pixel noise while a puzzle is running. */
+    const int w=p.x1-p.x0,h=p.y1-p.y0;
+    if(w<4 || h<4)return;
+    const int field=UiFieldCombine();
+    const unsigned enamel=field?UiFieldEdge():0x805734;
+    for(int strip=0;strip<16;strip++){
+        int v=17+(15-strip)*(15-strip)/14;
+        unsigned color=(unsigned)((v<<16)|((v+4)<<8)|(v+4));
+        color+=((enamel&0xf8f8f8u)>>3);
+        BlendRectWin(p.x0,p.y0+strip*h/16,p.x1,p.y0+(strip+1)*h/16,color,.98f);
+    }
+    if(w>LUIS(300) && h>LUIS(160)){
+        int rim=LUIS(14),y=p.y0+LUIS(34),span=w/6;
+        for(int side=0;side<2;side++){
+            int a=side?p.x1-rim-span:p.x0+rim;
+            for(int notch=0;notch<4;notch++){
+                int yy=y+(notch-2)*LUIS(6);
+                BlendRectWin(a,yy,a+span,yy+LUIS(2),0x070909,.88f);
+                BlendRectWin(a,yy+LUIS(2),a+span,yy+LUIS(2)+1,0xa29679,.55f);
+            }
+        }
+        BlendRectWin(p.x0+rim,p.y0+rim,p.x0+rim+span/2,p.y0+rim+LUIS(4),
+                     field?UiFieldAccent():0xb8925b,.85f);
+        int bevel=LUIS(5);
+        int railBottom=p.y1-LUIS(38)-TextHeightWin()/2;
+        if(railBottom>p.y0+rim)FieldLip(p.x0+rim,p.y0+rim,p.x1-rim,railBottom,bevel,1);
+        BlendRectWin(p.x0+rim,p.y0+rim,p.x1-rim,p.y0+rim+bevel,0x040607,.51f);
+    }
+    FieldChassis(p.x0,p.y0,p.x1,p.y1,lockType);
+    const char *heads[LOCK_TYPE_COUNT]={Tr("DIAL LOCK","数字拨盘"),Tr("WIRE PANEL","接线面板"),
+        Tr("EQUALIZER","均衡面板"),Tr("TUNER","调波器"),Tr("OVERLOAD","过载锁"),Tr("SAW LOCK","锯锁")};
+    DrawTextCenterWin(winW/2,p.y0+LUIS(24),heads[lockType],UiFieldAccent());
 
     if (lockType == LOCK_TYPE_DIAL) {
-        LockHintFit(p.y0 + LUIS(52), "TURN EACH DIAL UNTIL IT CLICKS", 0x0090A0A8u);
+        LockHintFit(p.y0 + LUIS(52), Tr("TURN EACH DIAL UNTIL IT CLICKS","转动拨盘，听到轻响时停下"), 0x0090A0A8u);
         LockDrawDialBody(hit, ha);
     } else if (lockType == LOCK_TYPE_WIRE) {
-        LockHintFit(p.y0 + LUIS(52), "MATCH LEFT TERMINALS BY COLOR", 0x0090A0A8u);
+        LockHintFit(p.y0 + LUIS(52), Tr("MATCH LEFT TERMINALS BY COLOR","按颜色连接两侧端子"), 0x0090A0A8u);
         LockDrawWireBody(hit, ha);
     } else if (lockType == LOCK_TYPE_EQ) {
-        LockHintFit(p.y0 + LUIS(52), "PUSH BARS TO THEIR GREEN LINES", 0x0090A0A8u);
+        LockHintFit(p.y0 + LUIS(52), Tr("PUSH BARS TO THEIR GREEN LINES","将各推杆调到绿线"), 0x0090A0A8u);
         LockDrawEqBody(hit, ha);
     } else if (lockType == LOCK_TYPE_OVERLOAD) {
-        LockHintFit(p.y0 + LUIS(52), "LET GO INSIDE THE GREEN", 0x0090A0A8u);
+        LockHintFit(p.y0 + LUIS(52), Tr("LET GO INSIDE THE GREEN","进入绿区时松开"), 0x0090A0A8u);
         LockDrawOverloadBody(hit, ha);
     } else if (lockType == LOCK_TYPE_SAW) {
-        LockHintFit(p.y0 + LUIS(52), "SAW WITH THE BEAT", 0x0090A0A8u);
+        LockHintFit(p.y0 + LUIS(52), Tr("SAW WITH THE BEAT","跟随节拍来回锯动"), 0x0090A0A8u);
         LockDrawSawBody(hit, ha);
-    } else {        LockHintFit(p.y0 + LUIS(52), "MATCH THE BRIGHT WAVE TO THE DIM", 0x0090A0A8u);
+    } else {        LockHintFit(p.y0 + LUIS(52), Tr("MATCH THE BRIGHT WAVE TO THE DIM","将亮色波形与暗色波形重合"), 0x0090A0A8u);
         LockDrawTuneBody(hit, ha);
     }
 
-    LockDrawButton(LockBackBox(), "BACK", hit == LOCK_HIT_BACK, 0x00C05050u);
+    LockDrawButton(LockBackBox(), Tr("BACK","返回"), hit == LOCK_HIT_BACK, 0x00C05050u);
 
-    DrawTextCenterWin(winW / 2,p.y1-LUIS(32),Tr("MOUSE TO OPERATE / ESC OR M TO EXIT","鼠标操作 / ESC 或 M 退出"),0x00707880u);
+    DrawTextCenterWin(winW / 2,p.y1-LUIS(8)-TextHeightWin(),Tr("MOUSE TO OPERATE / ESC OR M TO EXIT","鼠标操作 / ESC 或 M 退出"),0x00a1aba9u);
 }

@@ -1,5 +1,6 @@
 /* Foreground notifications; composition order remains in ui.c. */
 #include "ui_overlay.h"
+#include "ui_field_style.h"
 #include "training_stations.h"
 #include "common.h"
 #include "monster_rules.h"
@@ -80,7 +81,7 @@ static int DrawLessonMarker(float wx, float wy,int panelLeft,int panelBottom) {
              ratio<-.85f?"<":ratio>.85f?">":"",distance);
     const int width=(TextSmallLiteralWidth(label)*winW+fbW-1)/fbW;
     const int captionPad=UIS(5);
-    int y=winH*42/100;
+    int y=winH*(UiFieldCombine()?34:42)/100;
     if(x+width/2+captionPad>=panelLeft && y-r<panelBottom) {
         const int clear=panelBottom+r+captionPad;
         if(clear+r+captionH+2*captionPad<winH)y=clear;
@@ -95,6 +96,7 @@ static int DrawLessonMarker(float wx, float wy,int panelLeft,int panelBottom) {
     BlendRectWin(x-width/2-captionPad,by,x+width/2+captionPad,by+captionH+2*captionPad,UI_BG_PANEL,.88f);
     DrawTextSmallLiteralWin(x-width/2,by+captionPad,label,UI_INK);
     const int captionBottom=by+captionH+2*captionPad;
+    UiTrack(x-width/2-captionPad,y-r,width+2*captionPad,captionBottom-y+r,"lesson marker");
     return captionBottom>panelBottom?captionBottom:panelBottom;
 }
 
@@ -115,8 +117,12 @@ void DrawTutorialPanel(void) {
             const int x=winW-boxW-UIS(12);
             const int bodyY=top+2*pad+UiDossierMeasure(title,width);
             const int height=bodyY-top+UiDossierMeasure(objective,width)+pad;
-            BlendRectWin(x,top,x+boxW,top+height,UI_BG_PANEL,.94f);
-            FrameRectWin(x,top,x+boxW,top+height,UI_EDGE,.85f,1);
+            if(UiFieldCombine())UiFieldPlate(x,top,x+boxW,top+height,1);
+            else {
+                BlendRectWin(x,top,x+boxW,top+height,UI_BG_PANEL,.94f);
+                FrameRectWin(x,top,x+boxW,top+height,UI_EDGE,.85f,1);
+            }
+            UiTrack(x,top,boxW,height,"story objective card");
             UiDossierText(title,x+pad,top+pad,width,bodyY,UI_ACCENT);
             UiDossierText(objective,x+pad,bodyY,width,top+height-pad,UI_INK);
         }
@@ -175,7 +181,9 @@ void DrawTutorialPanel(void) {
     const int hintEnd=objectiveEnd+gap+UiDossierMeasure(hint,width);
     const int assistEnd=hintEnd+gap+UiDossierMeasure(assist,width);
     const int bottom=assistEnd+pad;
-    BlendRectWin(x,top,x+w,bottom,UI_BG_PANEL,.96f);FrameRectWin(x,top,x+w,bottom,UI_EDGE_HOT,1,1);
+    if(UiFieldCombine())UiFieldPlate(x,top,x+w,bottom,1);
+    else {BlendRectWin(x,top,x+w,bottom,UI_BG_PANEL,.96f);FrameRectWin(x,top,x+w,bottom,UI_EDGE_HOT,1,1);}
+    UiTrack(x,top,w,bottom-top,"training objective card");
     UiDossierText(heading,x+pad,y,width,headingEnd,UI_ACCENT);
     UiDossierText(objective,x+pad,headingEnd+gap,width,objectiveEnd,UI_INK_TITLE);
     UiDossierText(hint,x+pad,objectiveEnd+gap,width,hintEnd,UI_INK);
@@ -319,8 +327,9 @@ static int DrawRescueCard(void){
     if(UiFindFreeBand(x,y,width,height,winH-pad,&placed))y=placed;
     if(y+height>winH-pad)y=winH-pad-height;
     unsigned accent=card.kind==P20_RESCUE_CONFIRM?UI_GOLD:
+                    /* A kind of transaction. Do not turn a success blood-red at tier IV. */
                     card.kind==P20_RESCUE_USED?0x0092dcb3u:UI_INK;
-    BlendRectWin(x,y,x+width,y+height,0x0013212cu,1.0f);
+    BlendRectWin(x,y,x+width,y+height,UI_FIELD_BG,1.0f);
     FrameRectWin(x,y,x+width,y+height,accent,.95f,2);
     for(int i=0;i<count;++i){
         int rowY=y+pad+i*(h+gap);
@@ -351,8 +360,20 @@ void DrawPickupToast(void) {
         int x=(winW-w)/2,y=winH*44/100;
         if(y+height>winH*61/100)y=winH*61/100-height;
         if(y<UIS(20))y=UIS(20);
-        BlendRectWin(x,y,x+w,y+height,UI_BG_PANEL,.97f);
-        FrameRectWin(x,y,x+w,y+height,UI_EDGE,.85f,1);
+        if(UiFieldCombine()) {
+            /* Radio is a caption, not a pause screen. Keep the crosshair and
+               the lesson objective visible, give the busy lower HUD priority. */
+            int freeY;
+            y=winH*64/100;
+            if(UiFindFreeBand(x,y,w,height,winH-UIS(8),&freeY))y=freeY;
+            if(y+height>winH-UIS(6))y=winH-UIS(6)-height;
+            if(y<0)y=0;
+            UiFieldPlate(x,y,x+w,y+height,1);
+        }else{
+            BlendRectWin(x,y,x+w,y+height,UI_BG_PANEL,.97f);
+            FrameRectWin(x,y,x+w,y+height,UI_EDGE,.85f,1);
+        }
+        UiTrack(x,y,w,height,"radio caption");
         UiDossierText(radio,x+pad,y+pad,w-2*pad,y+height-pad,UI_GOLD);
         return;
     }
@@ -567,19 +588,28 @@ void UiDrawThreatNotice(void) {
         ThreatAlertLines lines;
         if(!BreakThreatAlert(message,scale,maxWidth-2*padX,&lines))continue;
         const int width=lines.width+2*padX,height=2*padY+glyphH*lines.count+gap*(lines.count-1);
-        const int anchors[]={winW-width-margin,(winW-width)/2,margin};
+        const int anchors[]={winW-width-margin,margin,(winW-width)/2};
         int x=0,y=0,placed=0;
-        for(int i=0;i<3;i++) {
+        /* In a short window the lesson may occupy most of the upper-right
+           and the vitals the upper-left. Try the lower third as a second
+           safe band, rather than silently dropping a time-critical warning. */
+        for(int pass=0;pass<2 && !placed;pass++)for(int i=0;i<3;i++) {
             x=anchors[i];
             if(x<margin || x+width>winW-margin)continue;
-            int start=top;
-            if(trainingMode && guideMode && guidedLessonBottom>start)
-                start=guidedLessonBottom+padY;
-            if(UiFindFreeBand(x,start,width,height,winH/2,&y)){placed=1;break;}
+            int start=pass?winH*65/100:top;
+            const int end=pass?winH-UIS(5):winH/2;
+            /* The card and marker reserve their actual rectangles. A tall
+               lesson on the right must not block a free warning on the left. */
+            if(UiFindFreeBand(x,start,width,height,end,&y)){placed=1;break;}
         }
         if(!placed)continue;
-        BlendRectWin(x,y,x+width,y+height,UI_BG_PANEL,.97f);
-        FrameRectWin(x,y,x+width,y+height,UI_DANGER,.92f,1);
+        if(UiFieldCombine()){
+            UiFieldPlate(x,y,x+width,y+height,1);
+            BlendRectWin(x,y,x+UIS(3),y+height,UI_FIELD_WARN,1);
+        } else {
+            BlendRectWin(x,y,x+width,y+height,UI_BG_PANEL,.97f);
+            FrameRectWin(x,y,x+width,y+height,UI_DANGER,.92f,1);
+        }
         UiTrack(x,y,width,height,"threat alert panel");
         for(int i=0;i<lines.count;i++)
             UiDrawLiteralAtScale(x+padX,y+padY+i*(glyphH+gap),lines.lines[i],UI_WARN,scale);

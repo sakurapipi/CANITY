@@ -1,9 +1,19 @@
+#include "common.h"
+#include "economy.h"
+#include "state.h"
+#include "ui_menu.h"
+#include "loop_private.h"
+#include "shop.h"
+#include "run_rewards.h"
+#include "wallet.h"
+#include "daily.h"
+#include "threat_tier.h"
+#include "ui_field_style.h"
 /* src/domain/ui/ui_pages.c —— 成就页 + 文本工具
  *
  * 第 1 轮（2026-11-08）从 ui.c 原样搬过来，逻辑一行没改。
  * 契约：include/ui_pages.h
  */
-#include "common.h"
 #include "ui_theme.h"
 #include "render.h"
 #include "loop_api.h"
@@ -188,4 +198,157 @@ int HideStatusBand(float nearestDist) {
     if (nearestDist < 8.0f)  return 0;
     if (nearestDist <= 12.0f) return 1;
     return 2;
+}
+
+void ExitChoiceButtonRect(int index,RECT* rect) {
+    int width=UIS(540);if(width>winW-UIS(36))width=winW-UIS(36);
+    int row=TextHeightWin()+UIS(24),x=(winW-width)/2,y=(winH-row*5)/2;
+    *rect=(RECT){x+UIS(14),y+row*(index+1),x+width-UIS(14),y+row*(index+2)-UIS(6)};
+}
+void UiDrawExitChoice(void) {
+    if(!exitChoiceOpen)return;
+    RECT first,last;ExitChoiceButtonRect(0,&first);ExitChoiceButtonRect(1,&last);
+    int row=TextHeightWin()+UIS(24),x=first.left-UIS(14),right=first.right+UIS(14),top=first.top-row;
+    BlendRectWin(0,0,winW,winH,0,.72f);
+    if(UiFieldCombine())UiFieldPlate(x,top,right,last.bottom+row*2+row/2,1);
+    else {BlendRectWin(x,top,right,last.bottom+row*2+row/2,UI_BG_PANEL,.99f);
+        FrameRectWin(x,top,right,last.bottom+row*2+row/2,UI_EDGE_HOT,1,2);}
+    DrawTextSmallLiteralWin(first.left,top+UIS(12),exitChoiceConfirm?Tr("CONFIRM EXTRACTION / THIS RUN WILL END","确认撤离：将结算并结束本局"):Tr("FLOOR COMPLETE / CHOOSE YOUR NEXT STEP","本层已完成，选择下一步"),UiFieldCombine()?UI_FIELD_ACCENT:UI_ACCENT);
+    for(int i=0;i<2;i++) {
+        RECT r;ExitChoiceButtonRect(i,&r);
+        UiRow(r.left,r.top,r.right,r.bottom,i==exitChoiceSelection?UI_ROW_SEL:UI_ROW_NORMAL,1);
+        const char* text=exitChoiceConfirm?(i?Tr("2  CONFIRM EXTRACTION","2  确认撤离"):Tr("1 / SPACE  BACK","1 / 空格  返回")):
+            (i?Tr("2  EXTRACT AND SETTLE","2  撤离并结算"):Tr("1 / SPACE  CONTINUE","1 / 空格  继续下一层"));
+        DrawTextCenterWin((r.left+r.right)/2,r.top+(r.bottom-r.top-TextHeightWin())/2,text,i?UI_WARN:(UiFieldCombine()?UI_FIELD_ACCENT:UI_ACCENT));
+    }
+    char hint[144];
+    int estimate=BankPreviewGain(1);
+    const int baseWidth=(first.right-first.left)*renderW/(winW?winW:1);
+    int dailyExpired=exitChoiceConfirm && dailyMode && dailySeed>0 && !DailyCanProgress();
+    RECT a={first.left,last.bottom+UIS(3),first.right,last.bottom+row};
+    RECT b={first.left,a.bottom,first.right,last.bottom+row*2-UIS(3)};
+    snprintf(hint,sizeof hint,Tr("EST. %d GOLD TO BANK","现在撤离：预计 %d 金币入库"),estimate);
+    if(TextSmallLiteralWidth(hint)>baseWidth)snprintf(hint,sizeof hint,Tr("EST. %d GOLD","预计入库 %d"),estimate);
+    const int subH=(FONT_H*winH+renderH-1)/(renderH?renderH:1);
+    DrawTextSmallLiteralWin(a.left,a.top+(a.bottom-a.top-subH)/2,hint,UI_INK);
+    if(dailyExpired)
+        DrawTextSmallLiteralWin(b.left,b.top+(b.bottom-b.top-subH)/2,Tr("DAILY REWARD EXPIRED","每日奖励已过期"),UI_WARN);
+    else {
+        snprintf(hint,sizeof hint,Tr("Defeat at this tier: %d%% of remaining gold",
+                                     "本档阵亡：仅返还剩余局内金币的 %d%%"),
+                 ThreatTierRefundPercent(CurrentRunThreatTier()));
+        if(TextSmallLiteralWidth(hint)>baseWidth)snprintf(hint,sizeof hint,Tr("Defeat refund: %d%%","阵亡返还 %d%%"),ThreatTierRefundPercent(CurrentRunThreatTier()));
+        UiFitSettingLine(b,hint,UI_WARN,-1);
+    }
+    RECT keys={first.left,b.bottom,first.right,last.bottom+row*2+row/2};
+    UiFitSettingLine(keys,Tr("Up / Down + Enter, or click","上下选择、回车确认，也可点击"),UI_INK_DIM,-1);
+}
+
+void DrawPageTabs(void) {
+    static const char* names[SAFEHOUSE_PAGES] = { "SUPPLIES", "RUN TREE", "RECOVERY", "UPGRADES" };
+    static const char* namesZh[SAFEHOUSE_PAGES] = { "补给商店", "局内技能", "休整服务", "属性强化" };
+
+    int th = TextHeightWin();
+    int field=UiFieldCombine();
+    unsigned edge=field?UI_FIELD_ACCENT:UI_ACCENT;
+    int x0, y0, x1, y1;
+    PageTabRect(0, &x0, &y0, &x1, &y1);
+
+    /* 左侧竖分隔线：把 sidebar 和内容区切开 */
+    int sepX = x1 + UIS(10);
+    BlendRectWin(sepX, y0 - UIS(8), sepX + 1, winH - UIS(40), edge, 0.45f);
+
+    for (int i = 0; i < SAFEHOUSE_PAGES; i++) {
+        PageTabRect(i, &x0, &y0, &x1, &y1);
+        int active = (shopPage == ShopPageAtTab(i));
+        int hover  = (safehouseHoverTab == i);
+
+        BlendRectWin(x0, y0, x1, y1,
+                     active ? (field ? UI_BG_SEL : edge) : (hover ? UI_BG_HOVER : (field?UI_FIELD_BG:UI_BG_PANEL)),
+                     active ? 0.95f : 0.85f);
+        FrameRectWin(x0, y0, x1, y1,
+                     active ? edge : (hover ? UI_ACCENT : (field?UI_FIELD_EDGE:PAL_DIM)),
+                     0.9f, active ? 2 : 1);
+
+        /* 选中时左侧加一根粗竖条，扫一眼就知道在哪一页 */
+        if (active) {
+            BlendRectWin(x0 - UIS(6), y0, x0 - UIS(1), y1, edge, 0.95f);
+        }
+
+        const char* t = Tr(names[i], namesZh[i]);
+        DrawTextWin(x0 + UIS(12), y0 + (y1 - y0 - th) / 2, t,
+                    field ? (active ? UI_FIELD_INK : UI_FIELD_DIM) : (active ? 0x00100C08u : 0x0090A0A0u));
+    }
+}
+
+void PageTabRect(int idx, int* x0, int* y0, int* x1, int* y1) {
+    /* v3.0：页签改成**左侧竖排**。
+       调研结论：横向 5 个页签在窄面板里必然挤（要么截字、要么压余额），
+       商店类 UI 的通用解法是竖排 sidebar —— 宽度压力归零，
+       页签再多也只是往下排，不需要改布局。
+
+       布局：
+          面板左边 26% 宽的一列放 5 个页签
+          右边 74% 是内容区 */
+    MenuGeo pg=GetMenuGeo();
+    int th=TextHeightWin();
+    int sideW=(pg.panel.right-pg.panel.left)*26/100;
+    if(sideW<UIS(140)) sideW=UIS(140);
+    if(sideW>UIS(220)) sideW=UIS(220);
+    int tabH=th+UIS(14), gap=UIS(8);
+    *x0=pg.panel.left+UIS(14); *x1=*x0+sideW;
+    *y0=pg.panel.top+th+UIS(28)+idx*(tabH+gap); *y1=*y0+tabH;
+}
+
+void BankBackRect(RECT* rect) { *rect=(RECT){UIS(24),UIS(20),UIS(130),UIS(58)};
+     }
+void BankSaveRect(RECT* rect) {
+    RECT back;BankBackRect(&back);
+    *rect=(RECT){winW-UIS(202),back.top,winW-back.left,back.bottom};
+}
+void BankSliderRect(int slider,RECT* rect) {
+    int top=winH*34/100+slider*(winH*24/100);
+    *rect=(RECT){UIS(35),top,winW*55/100,top+UIS(18)};
+}
+/* The four colored plans are controls. The painter and both input backends
+ * must agree about their logical bounds, including the gaps between cards. */
+void BankTierRect(int tier,RECT* rect) {
+    int pad=UIS(35),w=(winW-2*pad)/4,y=winH*81/100,h=UIS(23);
+    int textH=FONT_H*winH/(renderH>0?renderH:1);
+    if(h<textH+UIS(4))h=textH+UIS(4);
+    *rect=(RECT){pad+tier*w,y,pad+(tier+1)*w-UIS(5),y+h};
+}
+int BankTierAt(int x,int y) {
+    for(int tier=0;tier<4;tier++) {
+        RECT r;BankTierRect(tier,&r);
+        if(x>=r.left && x<r.right && y>=r.top && y<r.bottom)return tier;
+    }
+    return -1;
+}
+int BankSliderAt(int x,int y) {
+    for(int slider=0;slider<2;slider++) { RECT r;
+        BankSliderRect(slider,&r);
+    if(x>=r.left-UIS(10)&&x<=r.right+UIS(10)&&y>=r.top-UIS(16)&&y<=r.bottom+UIS(16))return slider;
+         }
+    return -1;
+}
+void BankAdjustSlider(int slider,int delta) {
+    int* value=slider==0?&bankCarryPct:&bankRiskPlan;
+    int limit=slider==0?BANK_CARRY_STEPS-1:3;
+    *value+=delta;
+    if(*value<0)*value=0;
+    if(*value>limit)*value=limit;
+    uiDirty=1;
+}
+void BankSetSliderFromPointer(int slider,int x) {
+    RECT r;
+    BankSliderRect(slider,&r);
+    if(r.right<=r.left)return;
+    float ratio=(float)(x-r.left)/(r.right-r.left);
+    if(ratio<0.0f)ratio=0.0f;
+    if(ratio>1.0f)ratio=1.0f;
+    int limit=slider==0?BANK_CARRY_STEPS-1:3;
+    if(slider==0)bankCarryPct=(int)(ratio*limit+.5f);
+    else bankRiskPlan=(int)(ratio*limit+.5f);
+    uiDirty=1;
 }

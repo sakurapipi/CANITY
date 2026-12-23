@@ -2,6 +2,7 @@
    No visible window, host cursor, audio device, or user-owned save. */
 #include "common.h"
 #include "game.h"
+#include "tactical_tools.h"
 #include "state.h"
 #include "loop_api.h"
 #include "loop_private.h"
@@ -16,9 +17,41 @@
 #include "event_runtime.h"
 #include "control_effect.h"
 #include "present_api.h"
+#ifdef CANITY_FIELD_HUD_PROBE
+#include "ui_field_style.h"
+#include "ui_text.h"
+#include "threat_tier.h"
+#include "tutorial.h"
+static int route,disposition,nativeDevice;
+int __real_PlatGpuWallRoute(void);
+int __real_PlatGpuWallDisposition(void);
+static unsigned seenSearch,seenRepair;
+static RECT guideFrame,alertFrame;
+static int sawHeaderScale;
+static int inspectedMeters;static unsigned headerAccent;
+void __real_UiDrawFloatingText(int x,int y,const char *text,unsigned ink,int scale);
+int __wrap_PlatGpuWallRoute(void){return nativeDevice?__real_PlatGpuWallRoute():route;}
+int __wrap_PlatGpuWallDisposition(void){return nativeDevice?__real_PlatGpuWallDisposition():disposition;}
+static void InspectWords(const char *raw,int scale){
+    const char *text=Transl(raw);
+    if(strstr(text,"HOLD F  SEARCH") || strstr(text,"长按 F 翻找"))seenSearch++;
+    if(strstr(text,"PRESS F - REPAIR") || strstr(text,"按 F 修理"))seenRepair++;
+    if(strstr(text,"LEVEL ")||strstr(text," 层"))sawHeaderScale=scale;
+}
+void __wrap_UiDrawFloatingText(int x,int y,const char *t,unsigned c,int sc){
+    InspectWords(t,sc);
+    if(strstr(t,"THREAT ") || strstr(t,"威胁 "))headerAccent=c;
+    if(!strcmp(t,Tr("RUN","冲刺")) || !strcmp(t,Tr("LIGHT","手电"))) ++inspectedMeters;
+    __real_UiDrawFloatingText(x,y,t,c,sc);
+}
+void __wrap_DrawTextWin(int x,int y,const char *t,unsigned c){
+    extern void __real_DrawTextWin(int,int,const char*,unsigned);
+    InspectWords(t,TextScale());__real_DrawTextWin(x,y,t,c);
+}
+#endif
 
 typedef struct { RECT win,fb; unsigned color; int scale; char text[192]; } Word;
-static Word words[64];
+static Word words[256];
 static RECT mapBox;
 static int width,height,n,checks,errors;
 #define CHECK(c) do{++checks;if(!(c)){++errors;fprintf(stderr,"line %d failed: %s\n",__LINE__,#c);}}while(0)
@@ -33,12 +66,19 @@ void __wrap_PlatPresentFrame(const PlatPresentRect *r,const unsigned int *p,int 
 }
 void __wrap_UiTrack(int x,int y,int w,int h,const char* s){
     extern void __real_UiTrack(int,int,int,int,const char*);
+#ifdef CANITY_FIELD_HUD_PROBE
+    if(s&&!strcmp(s,"training objective card"))guideFrame=(RECT){x,y,x+w,y+h};
+    if(s&&!strcmp(s,"threat alert panel"))alertFrame=(RECT){x,y,x+w,y+h};
+#endif
     if(s&&!strcmp(s,"map panel"))mapBox=(RECT){x,y,x+w,y+h};
     __real_UiTrack(x,y,w,h,s);
 }
 void __wrap_UiDrawLiteralAtScale(int x,int y,const char* text,unsigned color,int scale){
     extern void __real_UiDrawLiteralAtScale(int,int,const char*,unsigned,int);
-    if(n<64){
+#ifdef CANITY_FIELD_HUD_PROBE
+    InspectWords(text,scale);
+#endif
+    if(n<(int)(sizeof(words)/sizeof(words[0]))){
         const int px=x*renderW/winW,py=y*renderH/winH;
         const int w=(TextSmallLiteralWidth(text)-2)*scale,h=FONT_H*scale;
         Word *s=&words[n++];
@@ -103,14 +143,42 @@ static void Capture(const char* dir,const char* tag) {
 int main(int argc,char **argv){
     if(argc<3)return 2;
     const int size=atoi(argv[1]),zh=atoi(argv[2]);
-    const char *out=argc>3?argv[3]:NULL;
+    const char *out=argc>3 && strcmp(argv[3],"-")?argv[3]:NULL;
+#ifdef CANITY_FIELD_HUD_PROBE
+    if(argc<5)return 2;
+    nativeDevice=!strcmp(argv[4],"d3d11") || !strcmp(argv[4],"physical_cpu");
+    if(nativeDevice){
+        PlatPresentLoadPreference();
+        CHECK(PlatPresentSetMode(!strcmp(argv[4],"d3d11")?PRESENT_GPU_COMBINE:PRESENT_CPU_ONLY));
+    }
+    if(!strcmp(argv[4],"combine")){route=PLAT_GPU_WALL_ACTIVE;disposition=PLAT_GPU_WALL_DISP_VOLUME;}
+    if(!strcmp(argv[4],"fallback")){route=PLAT_GPU_WALL_FALLBACK;disposition=PLAT_GPU_WALL_DISP_REPLAY;}
+    if(!nativeDevice)CHECK(UiFieldCombine()==!strcmp(argv[4],"combine"));
+    CHECK(!UiFieldRouteIsCombine(PLAT_GPU_WALL_PENDING,PLAT_GPU_WALL_DISP_VOLUME));
+    CHECK(!UiFieldRouteIsCombine(PLAT_GPU_WALL_ACTIVE,PLAT_GPU_WALL_DISP_FAST));
+#endif
     width=size?2560:640;height=size?1440:360;
     resIndex=size==2?2:size?6:RES_AUTO;isFullscreen=size!=0;renderScaleIndex=size==2?2:0;
     g_lang=zh?LANG_ZH:LANG_EN;
     InitPixels();SyncWindowSize();SpritesInit();BuildShadeTables();InitWorkers();
     srand(252);RunRngSeed(252);LoopQueueStart(START_NORMAL,0);StartGame();
     CHECK(currentState==STATE_PLAYING && clientW==width && clientH==height && winW==renderW && winH==renderH);
-    const int scale=renderH>=1080?3:renderH>=540?2:1;
+#ifdef CANITY_FIELD_HUD_PROBE
+    const float spawnX=posX,spawnY=posY,spawnDX=dirX,spawnDY=dirY;
+    if(nativeDevice){
+        for(int i=0;i<100;i++) {
+            Render3D();
+            if(strcmp(argv[4],"d3d11") || UiFieldCombine() || PlatGpuWallRoute()==PLAT_GPU_WALL_FALLBACK)break;
+            Sleep(15);
+        }
+        printf("native receipt mode=%d route=%d disposition=%d\n",PlatPresentMode(),PlatGpuWallRoute(),PlatGpuWallDisposition());
+        CHECK(UiFieldCombine()==!strcmp(argv[4],"d3d11"));
+    }
+#endif
+    int scale=renderH>=1080?3:renderH>=540?2:1;
+#ifdef CANITY_FIELD_HUD_PROBE
+    if(UiFieldCombine()&&scale>2)scale=2;
+#endif
     levelEvent=EV_GRID_SURGE;EventActivateFloor();EventTick(8.1f);
     CHECK(EventPhaseLine()!=NULL);
     protocolRun.role=0;ProtocolActivate();CHECK(ProtocolAbilityRemaining()>0);
@@ -119,6 +187,13 @@ int main(int argc,char **argv){
     ultUsed=0;hudDetail=2;
     /* Populate three real inventory rows and expose the actual corner map. */
     flares=bottles=smokeBombs=1;hiddenIn=-1;
+    throwSelected=0;
+    Frame();Capture(out,"rack");
+    CanityMouseWheel(60,0,0);CHECK(throwSelected==0);
+    CanityMouseWheel(60,0,0);CHECK(throwSelected==InventoryCycle(0,1) && throwSelected!=0);
+    CanityMouseWheel(-120,0,0);CHECK(throwSelected==0);
+    CanityMouseWheel(-240,0,0);CHECK(throwSelected==InventoryCycle(0,-2));
+    CanityMouseWheel(240,0,0);CHECK(throwSelected==0);
     CanityKeyDown(VK_TAB,0);CHECK(isMapOpen&&!mapFullScreen);
     Frame();
     Word *title=Find(zh?"\xe7\x89\xb9\xe6\xae\x8a\xe4\xba\x8b\xe4\xbb\xb6":"EVENT: ",1);
@@ -128,6 +203,7 @@ int main(int argc,char **argv){
     char ub[80];snprintf(ub,sizeof ub,"%s: %s",VkName(g_bindings[ACT_SWING]),
                          Tr(inRunDefs[runUltimate].name,inRunDefs[runUltimate].nameZh));
     Word *ult=Find(ub,0);Verify(ult,scale);if(ult)CHECK(ult->win.bottom<=winH-UIS(14));
+    CHECK(mapBox.bottom<=winH-UIS(235));
     Capture(out,"event-skill-map");
 
     CHECK(ControlBeginTimed(CTRL_SPIDER_WEB,5.f,.5f,1.f));qteHint=1;
@@ -145,6 +221,62 @@ int main(int argc,char **argv){
     Frame();if(hint&&*hint)Verify(Find(hint,0),scale);
     Capture(out,"story-map");
     CanityKeyUp(VK_TAB);
+#ifdef CANITY_FIELD_HUD_PROBE
+    g_bindings[ACT_INTERACT]='F';protocolRun.story=0;hoverKind=1;mapFullScreen=0;isMapOpen=0;
+    hideSpotNear=-1;seenSearch=seenRepair=0;sawHeaderScale=0;
+    DrawHUD();CHECK(seenSearch>0);CHECK(sawHeaderScale==(UiFieldCombine()&&TextScale()>2?2:TextScale()));
+    hoverKind=0;hideSpotNear=0;hideSpots[0].broken=1;hideRepairCount=0;carryGold=99999;
+    DrawHUD();CHECK(seenRepair>0);
+    hideSpotNear=-1;trainingMode=guideMode=1;tutorialDone=0;tutorialStep=TUT_MOVE;protocolRun.story=0;
+    CHECK(TutorialStepTotal()==20);
+    UiThreatNotice(1);Frame();
+    CHECK(guideFrame.right>guideFrame.left);CHECK(alertFrame.right>alertFrame.left);
+    CHECK(Apart(guideFrame,alertFrame));CHECK(alertFrame.bottom<=winH/2 || alertFrame.top>=winH*65/100);
+    CHECK(alertFrame.top>=0 && alertFrame.bottom<=winH);
+    Capture(out,"course-alert");
+    /* Real ASCII/CJK raster, not a string-only test. The glyph body changes
+       scene pixels, but the compositor must not replace them with opaque ink
+       or a rectangular backdrop. Test with a nonzero known background. */
+    {
+        const char *sample=Tr("LIGHT","手电");
+        const int sx=18,sy=18,sw=TextSmallLiteralWidth(sample)+4,sh=FONT_H+3;
+        const unsigned bg=0x283441u,ink=0xe2d3bcu;
+        for(int yy=sy;yy<sy+sh;++yy)for(int xx=sx;xx<sx+sw;++xx)pixels[(size_t)yy*renderW+xx]=bg;
+        UiDrawFloatingText(sx,sy,sample,ink,1);
+        int blended=0,unchanged=0,opaque=0;
+        for(int yy=sy;yy<sy+sh;++yy)for(int xx=sx;xx<sx+sw;++xx){
+            const unsigned c=pixels[(size_t)yy*renderW+xx];
+            unchanged+=c==bg;opaque+=c==ink;blended+=((c>>16)&255)>120 && c!=ink;
+        }
+        CHECK(blended>10);CHECK(opaque==0);CHECK(unchanged>sw*sh/3);
+    }
+    if(nativeDevice){
+        /* Real world pixels, unobstructed negative space between the two
+           bottom meters, all four tier palettes and both native backends. */
+        trainingMode=guideMode=protocolRun.story=isMapOpen=0;levelEvent=-1;hudDetail=1;
+        posX=spawnX;posY=spawnY;dirX=spawnDX;dirY=spawnDY;ApplyFov();flashlightOn=1;battery=73;stamina=64;
+        isCharging=0;hideSpotNear=-1;hoverKind=0;carryGold=12;
+        for(int tier=0;tier<4;++tier){
+            static const unsigned historical[]={0x79CDF2u,0xA99AFFu,0xF0C45Au,0xF12B1Cu};
+            ThreatTierRestore(currentLevel,tier,0);
+            CHECK(UiThemeTier()==tier && UiFieldAccent()==historical[tier]);
+            const int scaleNow=UiFieldCombine()&&TextScale()>2?2:TextScale();
+            const int lineH=FONT_H*scaleNow,gap=lineH+UIS(8);
+            const int bottom=gap+lineH>UIS(60)?gap+lineH:UIS(60);
+            const int label=(TextSmallLiteralWidth(Tr("LIGHT","手电"))-2)*scaleNow;
+            const int x0=UIS(20)+label+UIS(14),x1=x0+UIS(100),y=winH-bottom-UIS(5);
+            Render3D();
+            unsigned snapshot[MAX_SCREEN];CHECK(x1>x0 && x1<=renderW && y>0 && y<renderH);
+            for(int x=x0;x<x1;++x)snapshot[x]=pixels[(size_t)y*renderW+x];
+            inspectedMeters=0;headerAccent=0;DrawHUD();CHECK(inspectedMeters==2);CHECK(headerAccent==historical[tier]);
+            int restored=0;
+            for(int x=x0;x<x1;++x)if(snapshot[x]==pixels[(size_t)y*renderW+x])++restored;
+            CHECK(restored==x1-x0); /* historical slab changed every pixel here */
+            Frame();
+            char name[32];snprintf(name,sizeof name,"horror-tier-%d",tier+1);Capture(out,name);
+        }
+    }
+#endif
 
     printf("HUD %s window=%dx%d backing=%dx%d caption=%dpx: %d assertions, %d failures\n",
            zh?"zh":"en",width,height,renderW,renderH,scale*FONT_H,checks,errors);

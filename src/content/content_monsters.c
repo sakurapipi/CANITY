@@ -54,10 +54,10 @@ const BestiaryEntry bestiary[BESTIARY_COUNT] = {
     {
         "SOUND HUNTER", "听声鬼", "NOISE", "声音", SPR_MON_HUNTER,
         bstSpeedHunter, bstHearHunter, bstChaseHunter,
-        "It is blind. It walks to the last sound it heard.",
-        "它看不见。它走向最后听到的声音。",
-        "Walk quietly, or throw something far away and let it go there.",
-        "走轻一点；或者把东西扔远，让它过去。"
+        "It cannot see you. It follows sounds, including a thrown decoy.",
+        "它看不见你。脚步和投出的诱饵都可能吸引它。",
+        "Move quietly and throw a decoy off your route. Stay out of reach even if you are silent.",
+        "放轻脚步，朝别处投掷诱饵。即使不出声，也别与它碰上。"
     },
     {
         "LIGHT BEAST", "追光鬼", "LIGHT", "光", SPR_MON_LIGHT,
@@ -96,8 +96,8 @@ const BestiaryEntry bestiary[BESTIARY_COUNT] = {
         bstSpeedWarden, bstHearWarden, bstChaseWarden,
         "Once the breaker is on, something patrols the way out.",
         "配电箱通电之后，有东西在出口那条路上巡逻。",
-        "It only sees motion. Stand still and it walks past you.",
-        "它只对移动有反应。站着不动它会走过去。"
+        "It sees movement and hears footsteps. Stop before it locks on, or slip behind smoke.",
+        "它看得到移动，也听得到脚步。趁锁定前停步，或用烟雾阻断感知。"
     },
     {
         "MIMIC", "宝箱怪", "TRAP", "陷阱", SPR_MON_MIMIC,

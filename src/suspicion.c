@@ -60,8 +60,8 @@ void SuspicionAdd(float x, float y, float strength, float decay, float ttl, int 
         /* Sound clues on different sides of a wall have distinct destinations. */
         if (!ClueOnFloor(x, y) || !ClueOnFloor(susp[i].x, susp[i].y) ||
             !ClueOnFloor(midX, midY) || !HasLOS(susp[i].x, susp[i].y, x, y)) continue;
-        susp[i].x = midX;
-        susp[i].y = midY;
+        susp[i].x = source==SUSP_WALK?x:midX;
+        susp[i].y = source==SUSP_WALK?y:midY;
         if (strength > susp[i].strength) susp[i].strength = strength;
         if (ttl > susp[i].ttl) susp[i].ttl = ttl;
         if (decay < susp[i].decay) susp[i].decay = decay;
@@ -130,46 +130,59 @@ int SuspicionBest(float fromX, float fromY, float distPenalty) {
  * 成本：每次调用一次 BFS（576 格）。调用点有 suspCool 节流，
  *   不会出现 120Hz 每帧跑 8 次的情况。
  * ================================================================ */
-int SuspicionBestReach(float fromX, float fromY, float distPenalty,
-                       float maxListen, float* outReach) {
-    if (outReach) *outReach = 0.0f;
-    if (maxListen <= 0.01f) return -1;
-
-    SoundPropBuild(fromX, fromY);
-
-    int best = -1;
-    float bestScore = 0.0f;
-    float bestReach = 0.0f;
-
-    for (int i = 0; i < SUSP_MAX; i++) {
-        if (susp[i].strength <= 0.0f) continue;
-
-        int steps = SoundPropCostAt(susp[i].x, susp[i].y);
-        float d = steps==PROP_UNREACHABLE ? 9999.f : (float)steps;
-        int decoy = susp[i].source==SUSP_DECOY;
-        float reach;
-        if (decoy) {
-            /* A lure can be heard around bends, but only across connected floor. */
-            float straight=sqrtf(Dist2(fromX,fromY,susp[i].x,susp[i].y));
-            if (steps==PROP_UNREACHABLE || straight>=DECOY_SHOUT_R) continue;
-            reach=1.f-.55f*straight/DECOY_SHOUT_R;
-        } else {
-            reach=SoundReachBuilt(fromX,fromY,susp[i].x,susp[i].y,maxListen);
-        }
-        if (reach <= 0.0f) continue;
-        float score = susp[i].strength * reach - (decoy?fminf(d,DECOY_SHOUT_R):d) * distPenalty;
-        if (score > bestScore) {
-            bestScore = score;
-            best = i;
-            bestReach = reach;
-        }
+/* One acoustic flood per listener sample. A straight-line neighbour in a sealed
+   room is not a destination, even when the ambience mixer plays a muffled cue. */
+static float AcousticScore(int i,float x,float y,float radius,float penalty,float *eff,float *outReach){
+    if(susp[i].strength<=0)return -1;
+    int steps=SoundPropCostAt(susp[i].x,susp[i].y);
+    if(steps==PROP_UNREACHABLE)return -1;
+    float reach,dist=(float)steps;
+    if(susp[i].source==SUSP_DECOY){
+        float direct=sqrtf(Dist2(x,y,susp[i].x,susp[i].y));
+        if(direct>=DECOY_SHOUT_R)return -1;
+        /* Decoys are louder around bends, but cannot shortcut a winding hall. */
+        float travel=fmaxf(direct,.65f*dist);
+        if(travel>=DECOY_SHOUT_R)return -1;
+        reach=1.f-.55f*travel/DECOY_SHOUT_R;
+        dist=fminf(dist,DECOY_SHOUT_R);
+    }else reach=SoundReachBuilt(x,y,susp[i].x,susp[i].y,radius);
+    *eff=susp[i].strength*reach;
+    *outReach=reach;
+    return *eff-penalty*dist;
+}
+int SuspicionBestReach(float x,float y,float penalty,float radius,float *outReach){
+    if(outReach)*outReach=0;
+    if(radius<=.01f)return -1;
+    SoundPropBuild(x,y);
+    int best=-1;float bestScore=0;
+    for(int i=0;i<SUSP_MAX;i++){
+        float eff=0,reach=0,score=AcousticScore(i,x,y,radius,penalty,&eff,&reach);
+        if(score>bestScore){best=i;bestScore=score;if(outReach)*outReach=reach;}
     }
-
-    if (best >= 0 && outReach) *outReach = bestReach;
     return best;
 }
-
-
+int SuspicionFreshAudible(float x,float y,float radius,float threshold,unsigned afterEvent,
+                          int incumbent,int pursuing,int listening){
+    int best=-1;float bestScore=0,current=0,dummy=0;
+    SoundPropBuild(x,y);
+    if(pursuing && (unsigned)incumbent<SUSP_MAX && evolution.soundIds[incumbent]==afterEvent)
+        AcousticScore(incumbent,x,y,radius,.9f,&current,&dummy);
+    for(int i=0;i<SUSP_MAX;i++){
+        unsigned event=evolution.soundIds[i];
+        if(!event || (afterEvent && (int32_t)(event-afterEvent)<=0))continue;
+        if(susp[i].source==SUSP_SEEN || susp[i].source==SUSP_HIDE)continue;
+        float eff=0,reach=0,score=AcousticScore(i,x,y,radius,.9f,&eff,&reach);
+        if(score<=0 || eff<=threshold || (listening && eff<=40.f))continue;
+        /* A running trail can advance without being louder at each step.
+           An unrelated weak footfall cannot instantly cancel a clear decoy. */
+        if(pursuing && i!=incumbent && (unsigned)incumbent<SUSP_MAX &&
+           (susp[incumbent].source==SUSP_DECOY || susp[incumbent].source!=susp[i].source) &&
+           eff<current*1.12f)continue;
+        if(score>bestScore || (score==bestScore && best>=0 &&
+           (int32_t)(event-evolution.soundIds[best])>0)){bestScore=score;best=i;}
+    }
+    return best;
+}
 void SuspicionConsume(int idx) {
     if (idx < 0 || idx >= SUSP_MAX) return;
     susp[idx].strength = 0.0f;

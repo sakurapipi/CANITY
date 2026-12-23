@@ -1,3 +1,4 @@
+#include "ui_field_style.h"
 #include "room_theme.h"
 /* 2026-11-16：从 render.c 拆出的**地图渲染**（域内解耦，行为不变）。
    为什么单独成文件：render.c 已到 4200 行，超出模块预算（2500）；
@@ -11,6 +12,7 @@
 #include "map_rooms.h"
 #include "hatch.h"
 #include "player_api.h"
+#include "tactical_tools.h"
 #include "world_api.h"
 #include "lang.h"
 #include "state.h"
@@ -75,12 +77,15 @@ static void DrawMapLegend(void) {
     while(height>winH-12 && visible>1){visible--;height=row*(visible+1)+UIS(12);}
     int x=winW-width-UIS(8),y=(winH-height)/2;
     if(y<UIS(6))y=UIS(6);
-    BlendRectWin(x,y,x+width,y+height,0x0A1018,.95f);
-    FrameRectWin(x,y,x+width,y+height,0x526A80,.8f,1);
+    if(UiFieldCombine())UiFieldPlate(x,y,x+width,y+height,1);
+    else {
+        BlendRectWin(x,y,x+width,y+height,0x0A1018,.95f);
+        FrameRectWin(x,y,x+width,y+height,0x526A80,.8f,1);
+    }
     for(int rowIndex=0;rowIndex<visible;rowIndex++) {
         int i=indices[rowIndex];
         int ix=x+6,iy=y+6+rowIndex*row;
-        unsigned color=items[i].kind<0?0x30FF60:MapIconColor(items[i].kind);
+        unsigned color=items[i].kind<0?(UiFieldCombine()?UI_FIELD_ACCENT:0x30FF60):MapIconColor(items[i].kind);
         for(int gy=0;gy<5;gy++)for(int gx=0;gx<5;gx++)
             if(items[i].kind<0?(gx==2 || gy==2):MapIconPixel(items[i].kind,gx,gy))
                 BlendRectWin(ix+gx*2,iy+gy*2,ix+gx*2+2,iy+gy*2+2,color,1);
@@ -116,7 +121,11 @@ void RenderMap(void) {
         const int captionScale=isFullscreen && renderH>=900?2:1;
         const int margin=(UIS(14)*renderW+winW-1)/winW;
         const int itemsBottom=(UIS(115)*renderH+winH-1)/winH;
-        const int uiBandTop=renderH-UIS(152)*renderH/winH;
+        /* Reserve the full rack including the incoming stamp in mid-scroll.
+           UI units are in window pixels, map coordinates in backing pixels. */
+        const int hasRack=hudDetail>=1 && InventoryCount(throwSelected)>0;
+        const int band=UIS(hasRack?240:152);
+        const int uiBandTop=renderH-(band*renderH+winH-1)/winH;
         const int vertical=uiBandTop-itemsBottom-FONT_H*captionScale-8;
         const int horizontal=renderW/3;
         const int maxCellH=vertical/MAP_HEIGHT,maxCellW=horizontal/MAP_WIDTH;
@@ -148,6 +157,7 @@ void RenderMap(void) {
         }
     }
 
+    const int field=UiFieldCombine();
     int gridReveal=RoomThemeMapRevealed();
     for (int y = 0; y < MAP_HEIGHT; y++) {
         for (int x = 0; x < MAP_WIDTH; x++) {
@@ -155,7 +165,7 @@ void RenderMap(void) {
             float alpha = 0.8f;
             if (!gridReveal && explored[y][x] == 0) { color = 0x00050505; alpha = 0.95f; }
             else {
-                if (worldMap[y][x] == 1) color = gridReveal ? 0x00567380 : 0x00888888;
+                if (worldMap[y][x] == 1) color = gridReveal?UI_FIELD_EDGE:0x00888888;
                 else if (gridReveal) { color = 0x00214657; alpha = .8f; }
                 else { color = 0x00000000; alpha = 0.3f; }
             }
@@ -172,7 +182,7 @@ void RenderMap(void) {
     int pmY=mapStartY+(int)(posY*cellSize);
     int radius=(cellSize-1)/2;if(radius>2)radius=2;if(radius<1)radius=1;
     for(int dy=-radius;dy<=radius;dy++)for(int dx=-radius;dx<=radius;dx++)
-        if(dx*dx+dy*dy<=radius*radius)PutPixel(pmX+dx,pmY+dy,0x30FF60);
+        if(dx*dx+dy*dy<=radius*radius)PutPixel(pmX+dx,pmY+dy,field?UI_FIELD_ACCENT:0x30FF60);
     for(float t=0;t<.5f;t+=.1f)PutPixel(pmX+(int)(dirX*t*cellSize),pmY+(int)(dirY*t*cellSize),0xFFFFFF);
     UiTrack(mapStartX*winW/renderW,mapStartY*winH/renderH,
             mapW*winW/renderW,mapH*winH/renderH,"map panel");

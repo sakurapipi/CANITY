@@ -25,6 +25,7 @@
 #include "save.h"
 #include "steam_zone.h"
 #include "music.h"
+#include "music_frame.h"
 #include "monster_rules.h"
 #include "calibration.h"
 #include "shop.h"
@@ -182,7 +183,45 @@ static int CombinePreviewProfileIsolated(void) {
            !(attrs&FILE_ATTRIBUTE_REPARSE_POINT);
 }
 
+#ifdef CANITY_LOCAL_RENEWAL
+#include "qa_score_receipt.inc"
+#endif
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow) {
+#ifdef CANITY_LOCAL_RENEWAL
+    if(lpCmdLine && !strcmp(lpCmdLine,"--qa-audio-device"))return AudioEndpointProbe();
+    if(lpCmdLine && !strcmp(lpCmdLine,"--qa-score"))return ScoreReceiptRun(0);
+    if(lpCmdLine && !strcmp(lpCmdLine,"--qa-score-cues"))return ScoreReceiptRun(1);
+#endif
+#ifdef CANITY_LOCAL_RENEWAL
+    /* Desktop candidate bootstrap only. The production save backend already
+       treats an explicit profile with AUTO=0 as authoritative; do not add a
+       new save format, cloud sync path, migration, or fallback to retail. */
+    wchar_t localData[MAX_PATH], localCandidate[MAX_PATH];
+    if (!GetEnvironmentVariableW(L"CANITY_DATA_DIR",NULL,0)) {
+        DWORD count=GetEnvironmentVariableW(L"LOCALAPPDATA",localData,MAX_PATH);
+        if(!count || count>=MAX_PATH-30)return 70;
+#if defined(CANITY_LOCAL_HORROR4)
+        const wchar_t* candidateDir=L"CANITY-253-Horror4-Local";
+#elif defined(CANITY_LOCAL_HORROR3)
+        const wchar_t* candidateDir=L"CANITY-253-Horror3-Local";
+#elif defined(CANITY_LOCAL_HORROR2)
+        const wchar_t* candidateDir=L"CANITY-253-Horror2-Local";
+#else
+        const wchar_t* candidateDir=L"CANITY-253-Renewal-Local";
+#endif
+        if(swprintf(localCandidate,MAX_PATH,L"%ls\\%ls",localData,candidateDir)<0)return 70;
+        if(!CreateDirectoryW(localCandidate,NULL) && GetLastError()!=ERROR_ALREADY_EXISTS)return 70;
+        DWORD attrs=GetFileAttributesW(localCandidate);
+        if(attrs==INVALID_FILE_ATTRIBUTES || !(attrs&FILE_ATTRIBUTE_DIRECTORY) ||
+           (attrs&FILE_ATTRIBUTE_REPARSE_POINT))return 70;
+        if(!SetEnvironmentVariableW(L"CANITY_DATA_DIR",localCandidate) ||
+           _wputenv_s(L"CANITY_DATA_DIR",localCandidate))return 70;
+    }
+    if(!SetEnvironmentVariableW(L"CANITY_DATA_DIR_AUTO",L"0") ||
+       _wputenv_s(L"CANITY_DATA_DIR_AUTO",L"0") ||
+       !SetEnvironmentVariableW(L"CANITY_DEPTH_LOCAL",L"1") ||
+       _wputenv_s(L"CANITY_DEPTH_LOCAL",L"1"))return 70;
+#endif
     /* The normal Windows release uses the standard save path. Keep the
        old opt-in preview namespace fail-closed, never required for play. */
     wchar_t previewProfile[8];
@@ -361,18 +400,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         g_timeSec = absNow;
         SteamZoneTick((float)dt);
         SteamZoneMusicDuckTick((float)dt);
-        MusicScene scene=MUSIC_MENU;
-        if(currentState==STATE_GAMEOVER) scene=gameWon?MUSIC_VICTORY:MUSIC_DEFEAT;
-        else if(currentState==STATE_SAFEHOUSE) scene=MUSIC_SAFE;
-        else if(currentState==STATE_PLAYING || currentState==STATE_PAUSED || currentState==STATE_SKILL_PICK) {
-            scene=MonsterChaseActive() ? MUSIC_CHASE : MUSIC_EXPLORE;
-        }
-        int pausedAudio=currentState==STATE_PAUSED || ((currentState==STATE_SETTINGS || currentState==STATE_HELP) && prevState==STATE_PAUSED);
-        if(calibActive || pausedAudio)scene=MusicCurrentScene();
-        MusicSetScene(scene);
-        MusicSetMasterVolume(musicVolumeF);
-        MusicSetPaused(pausedAudio || (calibActive && !PlatFocused()) || (g_hwnd && IsIconic(g_hwnd)));
-        MusicTick((float)dt);
+        MusicGameFrame((float)dt,g_hwnd && IsIconic(g_hwnd),PlatFocused());
         AudioMaintain();
         if (dt > 0.25) dt = 0.25;
         if (dt < 0.0) dt = 0.0;

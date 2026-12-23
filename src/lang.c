@@ -30,13 +30,15 @@ typedef struct { const char* en; const char* zh; } TrEntry;
 
 #define KTR_N ((int)(sizeof(kTrTable) / sizeof(kTrTable[0])))
 
-const char* Transl(const char* en) {
-    if (!en) return en;
-    if (g_lang != LANG_ZH) return en;
+static const char* ExactZh(const char* en) {
+    if(en)for(int i=0;i<KTR_N;i++)if(!strcmp(en,kTrTable[i].en))return kTrTable[i].zh;
+    return NULL;
+}
 
-    for (int i = 0; i < KTR_N; i++) {
-        if (strcmp(en, kTrTable[i].en) == 0) return kTrTable[i].zh;
-    }
+const char* Transl(const char* en) {
+    if (!en || g_lang != LANG_ZH) return en;
+    const char* exact=ExactZh(en);
+    if(exact)return exact;
 
     /* 动态字符串：按前缀造 */
     static char buffers[8][320];
@@ -88,8 +90,9 @@ const char* Transl(const char* en) {
    这样改翻译只需要动 l10n/zh.tsv，不会再出现“表里改了、调用点没改”。 */
 const char* LangTr(const char* en,const char* zh) {
     if(g_lang!=LANG_ZH)return en;
-    const char* translated=Transl(en);
-    if(translated && translated!=en)return translated;
-    return zh && zh[0] ? zh : en;
+    /* Never mistake a contextual title such as GOLD RESONANCE for a numeric HUD label. */
+    const char* exact=ExactZh(en);
+    if(exact)return exact;
+    return zh && zh[0] ? zh : Transl(en);
 }
 
