@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 440" width="1280" height="440" role="img" aria-label="CANITY — Pure C99 First-Person 3D Horror Roguelike Engine">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 440" width="1280" height="440" role="img" aria-label="CANITY v2.5.4 — Pure C99 First-Person 3D Horror Roguelike Engine">
   <defs>
     <linearGradient id="cBgL" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#f8fafc"/>
@@ -29,7 +29,6 @@
   <rect x="1" y="1" width="1278" height="438" rx="22" fill="url(#cIceL)"/>
   <rect x="1" y="1" width="1278" height="438" rx="22" fill="url(#cBloodL)"/>
 
-  <!-- Left Brand + Typography -->
   <g transform="translate(56, 44)">
     <rect width="50" height="50" rx="12" fill="#0f172a"/>
     <rect x="10" y="10" width="30" height="30" fill="none" stroke="#8dc9ed" stroke-opacity="0.6" stroke-width="1.4"/>
@@ -38,7 +37,7 @@
   </g>
 
   <g transform="translate(120, 54)">
-    <rect width="296" height="30" rx="15" fill="#ffffff" stroke="#93c5fd" stroke-width="1.2"/>
+    <rect width="308" height="30" rx="15" fill="#ffffff" stroke="#93c5fd" stroke-width="1.2"/>
     <circle cx="16" cy="15" r="3.8" fill="#dc2626"/>
     <text x="29" y="19.5" fill="#0f172a" font-family="ui-monospace, 'Cascadia Code', Consolas, monospace" font-size="11.5" font-weight="700" letter-spacing="0.6">v2.5.4 FINAL · PURE C99 ENGINE</text>
   </g>
@@ -50,35 +49,34 @@
   </g>
 
   <text x="56" y="210" fill="#0f172a" font-family="ui-sans-serif, -apple-system, 'Segoe UI', sans-serif" font-size="20.5" font-weight="700">First-Person 3D Horror Roguelike Written in Pure C99</text>
-  <text x="56" y="240" fill="#334155" font-family="ui-sans-serif, -apple-system, 'Segoe UI', sans-serif" font-size="14.5">Zero external game engines. Survive by sound, flashlight, and sanity — or extract in time.</text>
-  <text x="56" y="268" fill="#475569" font-family="ui-sans-serif, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13.5">纯 C99 零引擎打造 · D3D11 混合渲染与多线程软光栅，40 变体 3D 恐怖猎手与高风险撤离</text>
+  <text x="56" y="240" fill="#334155" font-family="ui-sans-serif, -apple-system, 'Segoe UI', sans-serif" font-size="14.5">Zero external game engines. 7 decaying wall styles, 7 room soundscapes &amp; 40 3D hunters.</text>
+  <text x="56" y="268" fill="#475569" font-family="ui-sans-serif, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13.5">纯 C99 零引擎打造 · 纯 CPU / D3D11 双 3D 渲染、30 套重制高阶怪物、三段理智动态声景</text>
 
   <line x1="56" y1="292" x2="628" y2="292" stroke="#cbd5e1" stroke-width="1"/>
 
-  <g font-family="ui-monospace, 'Cascadia Code', Consolas, monospace" font-size="11.8" font-weight="600">
+  <g font-family="ui-monospace, 'Cascadia Code', Consolas, monospace" font-size="11.6" font-weight="600">
     <g transform="translate(56, 310)">
       <rect width="276" height="34" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.1"/>
       <circle cx="15" cy="17" r="3.5" fill="#0284c7"/>
-      <text x="27" y="21" fill="#0f172a">4.0 ms CPU-MT · D3D11 Combine</text>
+      <text x="27" y="21" fill="#0f172a">CPU Only (4ms) · D3D11 Combine</text>
     </g>
     <g transform="translate(344, 310)">
       <rect width="284" height="34" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.1"/>
       <circle cx="15" cy="17" r="3.5" fill="#dc2626"/>
-      <text x="27" y="21" fill="#0f172a">40 3D Hunters · 4 Threat Tiers</text>
+      <text x="27" y="21" fill="#0f172a">40 3D Hunters · 30 High-Tier New</text>
     </g>
     <g transform="translate(56, 354)">
       <rect width="276" height="34" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.1"/>
       <circle cx="15" cy="17" r="3.5" fill="#d97706"/>
-      <text x="27" y="21" fill="#0f172a">51-Node Skill Tree · 6 Modes</text>
+      <text x="27" y="21" fill="#0f172a">7 Wall Decay · 7 Soundscapes</text>
     </g>
     <g transform="translate(344, 354)">
       <rect width="284" height="34" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.1"/>
       <circle cx="15" cy="17" r="3.5" fill="#059669"/>
-      <text x="27" y="21" fill="#0f172a">Win64 Native + Single-File Web</text>
+      <text x="27" y="21" fill="#0f172a">14 Throwable Icons · Web Single</text>
     </g>
   </g>
 
-  <!-- Right Viewport: Dark Corridor Window Framed Cleanly in Light Mode -->
   <g transform="translate(664, 36)">
     <rect width="560" height="368" rx="14" fill="#0b131e" stroke="#64748b" stroke-width="1.5"/>
     <g stroke="#24384c" stroke-width="1.2">
@@ -100,9 +98,9 @@
       <rect x="206" y="297" width="148" height="8" fill-opacity="0.26"/>
     </g>
     <rect x="14" y="14" width="234" height="24" rx="6" fill="#070c14" fill-opacity="0.9" stroke="#334155"/>
-    <text x="24" y="30" fill="#9dddae" font-family="ui-monospace, Consolas, monospace" font-size="10.5" font-weight="700">CPU + GPU COMBINE · 165 C99 FILES</text>
-    <rect x="336" y="14" width="210" height="24" rx="6" fill="#070c14" fill-opacity="0.9" stroke="#334155"/>
-    <text x="347" y="30" fill="#e5bd66" font-family="ui-monospace, Consolas, monospace" font-size="10.5" font-weight="700">SAN 84% · BAT 72% · FUSE 2/4</text>
+    <text x="24" y="30" fill="#9dddae" font-family="ui-monospace, Consolas, monospace" font-size="10.5" font-weight="700">RENDER3D 4.0ms · 165 C99 FILES</text>
+    <rect x="320" y="14" width="226" height="24" rx="6" fill="#070c14" fill-opacity="0.9" stroke="#334155"/>
+    <text x="331" y="30" fill="#e5bd66" font-family="ui-monospace, Consolas, monospace" font-size="10.5" font-weight="700">SAN 42% · ROOM AUDIO · FUSE 2/4</text>
     <g transform="translate(14, 330)" font-family="ui-monospace, Consolas, monospace" font-size="9.8" font-weight="700">
       <rect width="128" height="24" rx="5" fill="#0b1f33" stroke="#8dc9ed" stroke-opacity="0.7"/>
       <text x="64" y="15.5" text-anchor="middle" fill="#8dc9ed">I · COLD BLUE</text>
