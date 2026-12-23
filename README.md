@@ -89,6 +89,22 @@
 
 ---
 
+## Dual Rendering Modes (Windows x64)
+
+CANITY v2.5.3 ships with **two selectable 3D rendering paths** sharing the exact same 40 hunter models, 3D corridors, dynamic flashlight shadows, and ±80° vertical camera:
+
+| Mode | How It Works | Best For |
+|---|---|---|
+| **CPU Only** (`纯 CPU 模式`) | Pure C99 multithreaded software 3D rasterizer — parallel triangle drawing, 384×384 flashlight shadow map, and scaling (`4.0 ms` maze @ 1280×720). | Integrated graphics, older laptops, VMs, or testing zero-GPU software 3D. |
+| **CPU + GPU Combine** (`GPU Combine`) | **Direct3D 11 GPU** renders 3D meshes, textures, depth occlusion, and dynamic shadows; **CPU** runs game logic, post-FX, and HUD compositing. Auto-falls back to `CPU Only` if D3D11 is unavailable. | Dedicated GPUs / modern Windows PCs for highest visual clarity & headroom. |
+
+**Three ways to switch:**
+1. **In-game menu:** `Settings → Display → Presentation Mode` → choose **`CPU Only`** or **`GPU Combine`** (displays live active route status).
+2. **Bundled launchers:** Double-click **`纯CPU启动.cmd`** or **`GPU Combine 启动.cmd`** (uses isolated `%LOCALAPPDATA%\CANITY-2.53-Local` saves).
+3. **Environment variable:** Set `CANITY_DEPTH_MODE=cpu` or `CANITY_DEPTH_MODE=combine` before launching `canity.exe`.
+
+---
+
 ## Inside the Facility
 
 <div align="center">
@@ -242,6 +258,20 @@ docs/              Release notes (v2.4–v2.5.3), Depth 3D guide & visual assets
 > **Windows 启动说明：** 完整解压并保留同目录的 `music/` 文件夹。直接双击 `canity.exe` 沿用原有 `v47` 存档；如需隔离试玩进度，可使用 `GPU Combine 启动.cmd` 或 `纯CPU启动.cmd`（共用独立目录 `%LOCALAPPDATA%\CANITY-2.53-Local`）。部分机型若不支持 D3D11，将自动无缝回退纯 CPU 3D 渲染。
 
 **核心键位：** `WASD` 移动 · `鼠标 / 右摇杆` 观察（上下 ±80°，`Home` 回正）· `F` 手电筒 · `R` 充电 · `Shift` 冲刺 · `E` 交互 · `G` 扳手反击 · `1 / 空格` 深入下一层 · `2` 确认撤离 · 藏身点内 `空格` 开启校准小游戏（`Q/W/E/R`）
+
+## 双渲染模式：纯 CPU 与 CPU + GPU Combine（Windows x64）
+
+CANITY v2.5.3 原生内置**两套可自由切换的 3D 渲染模式**，共享同一套 40 个猎手 3D 模型、立体走廊、动态手电阴影与 ±80° 上下视角：
+
+| 渲染模式 | 架构分工 | 适用场景 |
+|---|---|---|
+| **纯 CPU 模式** (`CPU Only`) | 纯 C99 多线程软件 3D 光栅化，并行绘制三角面、384×384 手电深度阴影与画面缩放（1280×720 迷宫平均 `4.0 ms`）。 | 核显、老电脑、虚拟机，或体验无显卡纯 CPU 3D 渲染。 |
+| **CPU + GPU 混合模式** (`GPU Combine`) | **Direct3D 11 GPU** 负责立体网格、材质、深度遮挡与动态阴影；**CPU** 负责游戏逻辑、后期效果与界面合成；设备不支持时自动无缝回退至纯 CPU。 | 现代 Windows 电脑与独立显卡，画质与性能余量最佳。 |
+
+**三种切换方式：**
+1. **游戏内直接切换**：进入 **「设置 → 显示 → 画面输出」**，在 **`CPU Only`（仅用 CPU）** 与 **`GPU Combine`（GPU 画面合成）** 之间切换，面板会实时显示当前生效通道。
+2. **双击附带启动脚本**：解压后直接运行 **`纯CPU启动.cmd`** 或 **`GPU Combine 启动.cmd`**（共用独立目录 `%LOCALAPPDATA%\CANITY-2.53-Local`）。
+3. **环境变量控制**：启动 `canity.exe` 前设置 `CANITY_DEPTH_MODE=cpu` 或 `CANITY_DEPTH_MODE=combine`。
 
 ## 猎手生态与求生反制
 

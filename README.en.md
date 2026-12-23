@@ -52,6 +52,12 @@
 - **Browser (`CANITY_v2.5.3_web_single.html`)**: Double-click to play offline immediately, or host `CANITY_v2.5.3_web.zip` with `python -m http.server 8080`.
 - **Controls**: `WASD` Move · `Mouse / Right Stick` Look (±80°, `Home` recenter) · `F` Flashlight · `R` Charge · `Shift` Sprint · `E` Interact · `G` Wrench · `1 / Space` Next floor · `2` Extract · `Space` (in hideout) Rhythm calibration (`Q/W/E/R`).
 
+## Dual Rendering Modes (Windows x64)
+
+- **CPU Only**: Multithreaded pure C99 software 3D rasterizer (parallel triangles, dynamic flashlight shadow map & scaling; `4.0 ms` maze @ 1280×720, zero GPU required).
+- **CPU + GPU Combine**: Direct3D 11 GPU renders 3D scenes, depth occlusion, and dynamic shadows while the CPU handles simulation, post-FX, and UI compositing (auto-falls back to `CPU Only` when D3D11 is unavailable).
+- **Switch anytime**: In-game via `Settings → Display → Presentation Mode` (`CPU Only` / `GPU Combine`), via bundled `纯CPU启动.cmd` / `GPU Combine 启动.cmd`, or by setting `CANITY_DEPTH_MODE=cpu|combine`.
+
 ## Gameplay &amp; Architecture
 
 <div align="center">

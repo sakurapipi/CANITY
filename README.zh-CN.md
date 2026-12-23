@@ -50,6 +50,12 @@
 - **浏览器单文件版**：下载 [`CANITY_v2.5.3_web_single.html`](https://github.com/sakurapipi/CANITY/releases/download/v2.5.3/CANITY_v2.5.3_web_single.html) 直接双击离线游玩，或解压 `web.zip` 运行 `python -m http.server 8080`。
 - **键位速览**：`WASD` 移动 · `鼠标/右摇杆` 观察（±80°，`Home` 回正）· `F` 手电筒 · `R` 充电 · `Shift` 冲刺 · `E` 交互 · `G` 扳手 · `1 / 空格` 继续深入 · `2` 撤离 · 藏身点 `空格` 节奏小游戏（`Q/W/E/R`）。
 
+## 双渲染模式（Windows x64）
+
+- **纯 CPU 模式（`CPU Only`）**：纯 C99 多线程软件 3D 光栅化，并行绘制三角面、动态手电阴影与画面缩放（1280×720 迷宫平均 `4.0 ms`），无需独立显卡也能运行完整 3D 场景与 40 个猎手模型。
+- **CPU + GPU 混合模式（`GPU Combine`）**：Direct3D 11 GPU 绘制 3D 立体场景、深度遮挡与动态阴影，CPU 处理游戏逻辑、后期效果与界面合成；若本机不支持 D3D11 自动无缝回退至纯 CPU。
+- **切换方式**：在游戏内 **「设置 → 显示 → 画面输出」** 选择 `CPU Only` / `GPU Combine`，或直接双击附带的 **`纯CPU启动.cmd`** / **`GPU Combine 启动.cmd`**，也可通过环境变量 `CANITY_DEPTH_MODE=cpu|combine` 指定。
+
 ## 实机画面与引擎基准
 
 <div align="center">
