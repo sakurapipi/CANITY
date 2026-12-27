@@ -1,0 +1,42 @@
+{
+  "time_local": "2026-12-28T06:37:39.188213+08:00",
+  "source_base": "7cd08a9e321bf48880856e521dd5290bf76428d5",
+  "game_changes_commit": "2ebbca572ddcd696bea0af473b6137ced040d42f",
+  "cppflags": [
+    "CANITY_LOCAL_RENEWAL=1",
+    "CANITY_LOCAL_256_RC5=1"
+  ],
+  "compiler": "16.2.0",
+  "checks": [
+    {
+      "launcher": "test_rc2_256_native <matrix.md>",
+      "exit": 0,
+      "passed": 349
+    },
+    {
+      "launcher": "test_runtime --suite actors",
+      "exit": 0,
+      "passed": 539
+    },
+    {
+      "launcher": "test_hunter_perception_native",
+      "exit": 0,
+      "passed": 118,
+      "scope": "legacy baseline, not 118 additional RC-only scenarios"
+    }
+  ],
+  "input_git_blobs": {
+    "tests/test_rc2_256_native.c": "3bd46c6c93006a6d451edb152502630486a7fd56",
+    "tests/domains/test_actors.c": "48855fb949fd1d49ee2ec1c2e57a44799afadba7",
+    "tests/test_hunter_perception_native.c": "5a24b8179828fe0577a7b14a196c3f182675dff6",
+    "src/domain/evolution/evolution_light.c": "79567f00b761f17dba12844920eb563ae36d8559",
+    "src/entity.c": "f3854984d18b20419fd0e298a442304ffba15c3b"
+  },
+  "evidence_sha256_lf": {
+    "actors.txt": "60b9f09fd4430abda5c8a73a76f2ea3e146c5ca371b8e418dc16e72d69a58c34",
+    "matrix.md": "58174a18e164054f71b123ae77569c2555f50367a7bb4f9d4dd06a77e3a30c61",
+    "perception.txt": "addd463e07ed6f32ba6c0a5da8693b9dbe5bbbe937f17d07a47f002dc2cc11c9",
+    "rc2.txt": "0d82dafc9a7e56a5a05da48088592a7ae5987379f5d1a304c734dbe3ce1c1006",
+    "red.txt": "2deffa1529ee459212e89506796d55749c9aaf3fef5192c1c3f10fc38cadf83f"
+  }
+}

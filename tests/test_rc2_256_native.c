@@ -8,6 +8,9 @@
  */
 #include "game.h"
 #include "environment_256.h"
+#include "sound_event.h"
+#include "sound_propagation.h"
+#include "evolution_save.h"
 #include "room_theme.h"
 #include "config_256.h"
 #include "predatory_256.h"
@@ -37,6 +40,7 @@
 #include <string.h>
 #include <math.h>
 
+extern void ScavengerForcePlace(float x, float y);
 extern void SpiderDebugPlace(float x, float y);
 extern void CollectorDebugPlace(float x, float y, int bounty, float flee);
 
@@ -715,6 +719,11 @@ static void VerifyEncounterRoutes(void) {
                       Dist2(lightBeasts[0].tx,lightBeasts[0].ty,seenX,seenY)<=4.0f &&
                       Dist2(lightBeasts[0].tx,lightBeasts[0].ty,posX,posY)>64.f,
                       "after 2.1s in darkness the beast sweeps ONLY the stale light area");
+            EvolutionSnapshot before={0}, after={0}; unsigned char wire[EVOLUTION_WIRE_BYTES];
+            before.floor=4; before.tier=1; before.state=evolution;
+            RC2_CHECK(EvolutionWireEncode(&before,wire,sizeof wire) &&
+                      EvolutionWireDecode(&after,wire,sizeof wire),"in-flight search round-trips in existing actor wire");
+            evolution=after.state;
             for(int f=0;f<312;f++){EvolutionTick(step);UpdateLightBeast(step);}
             RC2_CHECK(Pred256GetAction(EVO_LIGHT)==PRED_ACT_PATROL,
                       "search expires after the 1.8+2.5-second budget");
@@ -743,6 +752,18 @@ static void VerifyEncounterRoutes(void) {
         for(int frame=0;frame<55;frame++){EvolutionTick(step);UpdateMonster(step);UpdateMonster2(step);}
         RC2_CHECK(!CatchCountThisFloor() && sanity==100,"diagonal dodge after fresh warning avoids both contacts");
 
+        SetupFlatArena(6,t);SoundPropReset();playerInSafe=0;
+        posX=25.5f;posY=25.5f;
+        monHunters[0]=(Monster){.active=1,.x=6.5f,.y=8.5f,.suspTarget=-1,.wanderTimer=60};
+        for(int cue=0;cue<2;cue++){
+            SoundEvent ev={0};ev.kind=SK_WALK;ev.x=11.5f+cue;ev.y=8.5f;ev.strength=85;ev.sourceEntityId=-1;
+            SoundEmit(&ev);
+            for(int f=0;f<40;f++){SuspicionTick(step);EvolutionTick(step);UpdateMonster(step);}
+            printf("heard tier=%d cue=%d point=(%.2f,%.2f) target=(%.2f,%.2f) state=%d\n",t,cue,ev.x,ev.y,monHunters[0].tx,monHunters[0].ty,monHunters[0].state);
+            float expectedX=ev.x+((t>=2 && cue)?2.0f:0.f);
+            RC2_CHECK(monHunters[0].state==1 && monHunters[0].tx==expectedX && monHunters[0].ty==ev.y,
+                      "production hunter follows each successive heard point, not silent player coordinates");
+        }
         /* The hearing impulse enters the production relay handler; no new
            peer target may appear under dampening, including mid-warning. */
         if(t==3) for(int when=0;when<3;when++) {
@@ -788,6 +809,47 @@ static void VerifyEncounterRoutes(void) {
                 RC2_CHECK(WalletRun()==gold-expected,"fleeing collector does not debit twice on adjacent ticks");
             }
         }
+        /* Exercise the same real locker wind-up, exit and recovery at
+           each tier. More than one intact hide spot is NOT a precondition
+           for initiating the warning, but the final one must survive. */
+        SetupFlatArena(5,t); ScavengerReset(); playerInSafe=0; hideSpotCount=1;
+        hideSpots[0].active=1;hideSpots[0].broken=0;hideSpots[0].x=posX;hideSpots[0].y=posY;hiddenIn=0;
+        ScavengerForcePlace(posX+.12f,posY);
+        for(int f=0;f<60 && ScavengerWarnT()<=0;f++){EvolutionTick(step);UpdateScavenger(step);}
+        RC2_CHECK(ScavengerWarnT()>0 && hiddenIn==0 && !hideSpots[0].broken,
+                  "last locker gets a visible pre-grab warning at every tier");
+        for(int f=0;f<800 && ScavengerActive();f++){EvolutionTick(step);UpdateScavenger(step);}
+        RC2_CHECK(!ScavengerActive() && hiddenIn==-1 && !hideSpots[0].broken,
+                  "post-warning extraction leaves the last locker usable and scavenger disengaged");
+
+        SetupFlatArena(6,t);playerInSafe=0;breakerOpen=breaker.active=1;
+        WalletStealRun(WalletRun());WalletAddRun(3000);WardenSpawnIfPowered();
+        float oldX=WardenX(),oldY=WardenY();
+        posX=oldX+2;posY=oldY;playerMoveSpeedNow=2;
+        for(int f=0;f<420 && !WardenChasing();f++){
+            if(f%24==0) WardenHearFootstep(posX,posY,7.f,1);
+            EvolutionTick(step);UpdateWarden(step);
+        }
+        RC2_CHECK(WardenChasing(),"actual moving-player stimulus starts a warden chase");
+        hideSpots[0].x=posX=WardenX();hideSpots[0].y=posY=WardenY();hiddenIn=0;
+        oldX=posX;oldY=posY;playerMoveSpeedNow=0;
+        for(int f=0;f<180;f++){EvolutionTick(step);UpdateWarden(step);}
+        RC2_CHECK(hiddenIn==0 && posX==oldX && posY==oldY,"warden cannot displace a player already in cover");
+        WardenReset();RC2_CHECK(!WardenActive() && !WardenBlocking(),"reset releases gate actor and blockade");
+
+        SetupFlatArena(5,t);playerInSafe=0;containerCount=mimicCount=1;
+        containers[0].x=posX+2.5f;containers[0].y=posY;containers[0].active=containers[0].mimicHost=1;
+        mimics[0]=(Mimic){.state=MIM_DISGUISED,.containerIdx=0,.x=containers[0].x,.y=posY};
+        MimicOnEchoHit(0);
+        RC2_CHECK(mimics[0].marked && !MimicOnSearchStep(0,.60f),"echo exposes disguise safely before the bite threshold");
+        RC2_CHECK(MimicOnSearchStep(0,.66f) && mimics[0].state==MIM_ANGRY,"continued searching can provoke actual pursuit");
+        float scareSanity=sanity;
+        MimicOnGlue(mimics[0].x,mimics[0].y);
+        RC2_CHECK(mimics[0].stun>=1.9f,"glue staggers the pursuing mimic");
+        posX+=8.0f;hiddenIn=0;
+        for(int f=0;f<1800 && mimics[0].state==MIM_ANGRY;f++){EvolutionTick(step);MimicTick(step);}
+        RC2_CHECK(mimics[0].state==MIM_GONE && sanity==scareSanity,"hiding until timeout ends chase without a second bite");
+
         /* Paired route, exposed branch and local recovery after actual solvent. */
         SetupFlatArena(4,t);
         RC2_CHECK(Pred256PlaceWebPatch(13.5f,12.5f,.8f,20,0),
@@ -798,6 +860,12 @@ static void VerifyEncounterRoutes(void) {
         RC2_CHECK(Pred256WebPatchCount()==0 && !Pred256PlaceWebPatch(13.5f,12.5f,.8f,20,0),
                   "real solvent impact clears the local web and prevents immediate replacement");
     }
+    /* Compatibility control: legacy saves never gain the new local sweep. */
+    SetupFlatArena(4,1);CanitySetRuleVersion(CANITY_RULES_LEGACY);
+    lightBeasts[0]=(Monster){.active=1,.x=8.5f,.y=12.5f,.wanderTimer=60};flashlightOn=1;
+    UpdateLightBeast(step);flashlightOn=0;posX=24.5f;posY=23.5f;
+    for(int f=0;f<145;f++){EvolutionTick(step);UpdateLightBeast(step);}
+    RC2_CHECK(lightBeasts[0].state==0,"legacy light pursuit still ends after its 0.9-second memory");
     /* Observe the playable exit modal itself, not only WardenBlocking(). */
     for(int pass=0; pass<=1; pass++) {
         SetupFlatArena(5,2); playerInSafe=0; exitChoiceOpen=0;
@@ -870,6 +938,7 @@ static void WriteReport(const char* path) {
         "拾荒者 (Collector)", "清道夫 (Scavenger)", "守门人 (Warden)", "宝箱怪 (Mimic)"
     };
     fprintf(f, "# CANITY 2.56 RC2 7怪×4档(28形态)与全局仲裁实测验收报告\n\n");
+    fprintf(f, "- RC2 monster rules (integrated RC5 candidate); fixture/config checks and runtime scenarios are not full playthroughs.\n");
     fprintf(f, "- 规则版本：`CANITY 2.56 RC2` (`2.5.6-rc2`)\n");
     fprintf(f, "- 总断言数：%d passed / %d failed\n\n", g_checks - g_fails, g_fails);
     fprintf(f, "| 怪物 | I 档 | II 档 | III 档 | IV 档 |\n");

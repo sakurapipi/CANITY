@@ -1,0 +1,11 @@
+tier 0 same-cell sound: x 8.130 -> 8.182 target 8.89,8.89 state 1
+tier 1 same-cell sound: x 8.130 -> 8.184 target 8.89,8.89 state 1
+tier 2 same-cell sound: x 8.130 -> 8.185 target 8.89,8.89 state 1
+tier 3 same-cell sound: x 8.130 -> 8.187 target 8.89,8.89 state 1
+new noise after earlier chase: state 1, chase age 0.100s, destination 12.50
+five ordinary clue/search cycles: received=5 fresh=5 early give-ups=0
+same last cue, different silent player: search anchor (11.50,15.50) / (11.50,15.50)
+tongue interrupted=0 sidestep=0: stamina 92.0 phase 2
+tongue interrupted=0 sidestep=1: stamina 100.0 phase 2
+tongue interrupted=1 sidestep=0: stamina 100.0 phase 0
+Native hearing and attack routes: 118/118 passed
