@@ -1217,6 +1217,8 @@ static void test_powered_exit_protects_captures_before_panel(void) {
     memset(worldMap,0,sizeof(worldMap)); memset(thrown,0,sizeof(thrown));
     posX=posY=12.5f; exitY=posY; roomPropCount=0;
     for(int scenario=0;scenario<4;scenario++) {
+        /* A real forced cover exit moves the player; isolate each distance case. */
+        posX=posY=12.5f; exitY=posY;
         /* No HUD or cached safety flag yet, including just inside the radius. */
         exitX=posX+(scenario==2?1.41f:scenario==3?1.39f:.50f);
         breakerOpen=scenario!=0; exitChoiceOpen=0;
