@@ -1,3 +1,18 @@
+/* The exact same fixture descriptions are rasterized by the native shared
+   volume scene and the classic Web depth path. */
+static void EmitVolumeFixture(void *ctx,float x,float y,float z,float w,float d,float h,unsigned color,int lit){
+    (void)ctx;
+    if(h<=0||w<=0||d<=0)return;
+    slab3(v3(x,y,z),w,d,h,color,lit?VOL_LAMP:VOL_SOLID);
+}
+static void container3_visual(const Container *c,int idx,unsigned tint){
+    const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_CONTAINER,idx);
+    int theme=SceneMaterialAt((int)c->x,(int)c->y);
+    float range=levelEvent==EV_FOG?1.9f:levelEvent==EV_BLACKOUT?1.7f:3.6f;
+    int lit=!c->searched&&Dist2(posX,posY,c->x,c->y)<range*range&&HasLOS(posX,posY,c->x,c->y);
+    FixtureContainerGeometry(EmitVolumeFixture,NULL,c,a,Env256ContainerArchetypeFor(theme,c->content,idx),lit,tint);
+}
+
 static void case3(float x,float y,float z,int open,int locked,unsigned accent){
     const int theme=SceneMaterialAt((int)x,(int)y);
     /* Fall off to an unlit metal insert. No emissive pixels beyond reach. */
@@ -281,26 +296,8 @@ static void shelter3(float x,float y,int theme){
 }
 static void shelter3_visual(float x,float y,int theme,int spotIdx){
     if(CanityRules256Active()){
-        EnvHideArchetype arch=Env256HideArchetypeFor(theme,spotIdx);
-        EnvHideVisualState vis=Env256HideVisualStateAt(spotIdx);
-        if(arch==HIDE_ARCH_MED_BED){
-            /* 10.1 Under-hospital-bed low horizontal frame + curtain skirt. */
-            for(int s=-1;s<=1;s+=2)for(int t=-1;t<=1;t+=2)
-                block3(x+s*.27f,y+t*.18f,.18f,.032f,.032f,.36f,0x8c9aa0);
-            block3(x,y,.38f,.62f,.42f,.075f,vis==HIDE_VIS_BROKEN?0x584042:0x667d78);
-            block3(x,y,.45f,.58f,.38f,.06f,0xb8c2ba);
-            if(vis==HIDE_VIS_PATCHED)block3(x,y+.20f,.26f,.24f,.022f,.045f,0x988868);
-            return;
-        }
-        shelter3(x,y,theme);
-        if(vis==HIDE_VIS_BROKEN){
-            block3(x+.18f,y+.22f,.38f,.14f,.035f,.42f,0x362422);
-            slab3(v3(x+.15f,y+.255f,.55f),.032f,.02f,.032f,0xd84c3e,VOL_LAMP);
-        }else if(vis==HIDE_VIS_PATCHED){
-            block3(x,y+.225f,.48f,.32f,.026f,.06f,0x948a72);
-        }else if(vis==HIDE_VIS_INSPECTED){
-            block3(x-.16f,y+.225f,.46f,.08f,.04f,.62f,0x1d2022);
-        }
+        FixtureHideGeometry(EmitVolumeFixture,NULL,x,y,SpatialAnchorFind(ANCHOR_HIDESPOT,spotIdx),
+                            Env256HideArchetypeFor(theme,spotIdx),Env256HideVisualStateAt(spotIdx));
         return;
     }
     shelter3(x,y,theme);
@@ -338,22 +335,10 @@ static void envObject3(const EnvWorldObject *o){
         for(int s=-1;s<=1;s+=2)block3(x+s*.24f,y,.46f,.04f,.24f,.92f,0x645448);
         for(int j=0;j<3;j++)block3(x,y,.16f+j*.32f,.52f,.26f,.04f,0x7a6856);
         break;
-    case ENV_OBJ_ROLL_SHUTTER:{
-        float h=o->state&&o->timer>0.0f?.92f:.16f;
-        block3(x,y,1.02f-h*.5f,.64f,.09f,h,0x52575b);
-        slab3(v3(x,y+.06f,1.04f),.18f,.02f,.035f,o->state?0xe07e3c:0x6ea88c,VOL_LAMP);
-        break;}
-    case ENV_OBJ_ISO_CURTAIN:{
-        float sw=o->sway*.10f*sinf(clock3*9.0f);
-        block3(x,y,.98f,.62f,.05f,.05f,0x768084);
-        for(int j=0;j<7;j++){
-            float pitch=o->state?.083f:.031f,ox=x-.29f+(j+.5f)*pitch;
-            float oy=y+(j%2?.018f:-.018f);
-            panel3(v3(ox-pitch*.53f+sw,oy,0),v3(ox+pitch*.53f+sw,2*y-oy,0),
-                   .13f+.01f*(j%3),.95f,j%2?0x66817b:0x80968a,VOL_SOLID);
-            if(close)block3(ox,y,.949f,.015f,.055f,.065f,0xb59d75);
-        }
-        break;}
+    case ENV_OBJ_ROLL_SHUTTER:
+    case ENV_OBJ_ISO_CURTAIN:
+        FixtureBarrierGeometry(EmitVolumeFixture,NULL,o);
+        break;
     case ENV_OBJ_MINE_CART:
         block3(x,y,.26f,.52f,.36f,.30f,0x5c534c);
         block3(x,y,.413f,.56f,.39f,.035f,0x8d7660);
@@ -524,7 +509,8 @@ static void scenery3(void){
             Container *c=&containers[k];
             if(c->mimicHost)break;
             unsigned tint=levelEvent==EV_SUPPLY&&c->content==EVENT_CACHE_CONTENT?0x68efaf:lamps3[SceneMaterialAt((int)c->x,(int)c->y)];
-            case3(c->x,c->y,0,c->searched,c->locked&&!c->searched,tint);
+            if(CanityRules256Active())container3_visual(c,k,tint);
+            else case3(c->x,c->y,0,c->searched,c->locked&&!c->searched,tint);
             break;}
         case 12:{
             if(hiddenIn==k)break;
@@ -533,7 +519,15 @@ static void scenery3(void){
             break;}
         case 15:{
             Mimic *m=&mimics[k];
-            if(m->state!=MIM_ANGRY)case3(m->x,m->y,.006f*(1+sinf(m->breathPh)),0,m->containerIdx>=0&&m->containerIdx<containerCount&&containers[m->containerIdx].locked,lamps3[SceneMaterialAt((int)m->x,(int)m->y)]);
+            if(m->state!=MIM_ANGRY){
+                int host=m->containerIdx;
+                unsigned tint=lamps3[SceneMaterialAt((int)m->x,(int)m->y)];
+                if(CanityRules256Active()&&host>=0&&host<containerCount){
+                    Container disguise=containers[host];disguise.x=m->x;disguise.y=m->y;disguise.searched=0;
+                    container3_visual(&disguise,host,tint);
+                }else case3(m->x,m->y,.006f*(1+sinf(m->breathPh)),0,
+                           host>=0&&host<containerCount&&containers[host].locked,tint);
+            }
             break;}
         case 16:room3(&roomProps[k]);break;
         case 17:gate3(hatches[k].x,hatches[k].y,HatchOpen01(k),0,HatchLampRGB(hatches[k].themeId));break;

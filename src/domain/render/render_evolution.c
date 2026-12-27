@@ -185,10 +185,12 @@ void EvolutionDrawWorld(void) {
             if (!eo || !eo->active || Dist2(posX, posY, eo->x, eo->y) > 81.0f) continue;
             if (eo->kind == ENV_OBJ_STEAM_VALVE && eo->state && eo->timer > 0.0f) {
                 GroundMark(eo->x, eo->y, 1.50f, 0xC8DCE4, 1);
-            } else if (eo->kind == ENV_OBJ_ROLL_SHUTTER && eo->state && eo->timer > 0.0f) {
-                GroundMark(eo->x, eo->y, 0.65f, 0xE28848, 0);
+            /* Directional curtains and shutters are now actual upright
+               geometry in both backends, not circular ground obstacles. */
+            } else if (eo->kind == ENV_OBJ_ROLL_SHUTTER || eo->kind == ENV_OBJ_ISO_CURTAIN) {
+                continue;
             } else if (eo->kind == ENV_OBJ_LIGHT_SWITCH || eo->kind == ENV_OBJ_MOVABLE_SHELF ||
-                       eo->kind == ENV_OBJ_METAL_PIPE || eo->kind == ENV_OBJ_ISO_CURTAIN ||
+                       eo->kind == ENV_OBJ_METAL_PIPE ||
                        eo->kind == ENV_OBJ_STEAM_VALVE) {
                 unsigned c = eo->kind == ENV_OBJ_LIGHT_SWITCH ? (eo->state ? 0xD8D486 : 0x545A62) :
                              eo->kind == ENV_OBJ_STEAM_VALVE  ? 0x9AC2CE :

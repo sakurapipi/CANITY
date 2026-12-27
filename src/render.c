@@ -8,6 +8,7 @@
 #include "config_256.h"
 #include "predatory_256.h"
 #include "environment_256.h"
+#include "domain/render/fixture_visual_geometry.h"
 /*
  * Canity — 渲染层实现：像素缓冲 / 贴图与查表 / 多线程光栅 / 3D / 精灵 / 地图
  *
@@ -516,12 +517,15 @@ void DrawTrackedCreature(int slot,int spr,float wx,float wy,float halfH,float he
     DrawCreatureActor(spr,wx,wy,halfH,1,1,heading,phase,tint,tintMix,activity);
 }
 
+#include "domain/render/classic_fixture_geometry.inc"
+
 static void DrawCrateSprite(int i) {
     if (i < 0 || i >= containerCount) return;
     Container* c = &containers[i];
     /* 2026-11-05：这个槽被宝箱怪占着 —— 它由 DrawMimicSprite 自己画。
        这里再画一次就会出现「箱子上叠一个箱子」。 */
     if (c->mimicHost) return;
+    if(CanityRules256Active()){DrawClassicContainer(c,i);return;}
     int material=SceneMaterialAt((int)c->x,(int)c->y);
     int state=c->searched?1:c->locked?2:0;
     int sprite=storyMaterialActive?SPR_MISSION_CASE+2*(protocolRun.story-1)+!!c->searched:
@@ -544,6 +548,10 @@ static void DrawMimicSprite(int i) {
     if (m->state == MIM_ANGRY) {
         DrawTrackedCreature(EVO_MIMIC+i,SPR_MON_MIMIC,m->x,m->y,.52f,atan2f(posY-m->y,posX-m->x),m->breathPh,0,0,m->stun>0?0:1);
     } else {
+        if(CanityRules256Active()&&m->containerIdx>=0&&m->containerIdx<containerCount){
+            Container c=containers[m->containerIdx];c.x=m->x;c.y=m->y;c.searched=0;
+            DrawClassicContainer(&c,m->containerIdx);return;
+        }
         int material=SceneMaterialAt((int)m->x,(int)m->y);
         int locked=m->containerIdx>=0 && m->containerIdx<containerCount && containers[m->containerIdx].locked;
         float breath=.34f+.008f*sinf(m->breathPh);
@@ -560,6 +568,7 @@ static void DrawHideSpotSprite(int i) {
     if (i < 0 || i >= hideSpotCount) return;
     HideSpot* h = &hideSpots[i];
     if (!h->active) return;
+    if(CanityRules256Active()){if(hiddenIn!=i)DrawClassicHide(h,i);return;}
     float k = (h->kind == 0) ? 1.00f : (h->kind == 1 ? 0.90f : 0.82f);
     int material=SceneMaterialAt((int)h->x,(int)h->y);
     int sprite=storyMaterialActive?SPR_MISSION_COVER+2*(protocolRun.story-1):SPR_THEME_HIDE_BASE+material;
@@ -1396,6 +1405,7 @@ static void DrawSpriteEntries(const SpriteDrawEntry* list,int n,const StoryDecor
     for (int i = 0; i < n; i++) {
         switch (list[i].kind) {
             case 0: DrawCrateSprite(list[i].idx); break;
+            case FIXTURE_DRAW_ENTRY: DrawClassicBarrier(list[i].idx);break;
             case 1: DrawBreakerSprite(); break;
             case 2: DrawMonsterSprite(); break;
             case 13: DrawMonster2Sprite(); break;   /* v2.4.12 第二只听声怪 */
@@ -1483,12 +1493,17 @@ static void DrawSpriteOverlays(void) {
 }
 
 void RenderSprites(void) {
-    SpriteDrawEntry list[MAX_SPRITES];
+    SpriteDrawEntry list[MAX_SPRITES+ENV_WORLD_OBJ_MAX];
     StoryDecoration story[STORY_DRAW_COUNT];
     int n=CollectStoryVisuals(list,0,story);
     n = CollectSpriteScenery(list, n);
     n = CollectSpriteActorsAndMarkers(list, n);
     n = CollectSpriteEffectsAndExit(list, n);
+    if(CanityRules256Active())for(int j=0;j<Env256WorldObjectCount()&&n<MAX_SPRITES+ENV_WORLD_OBJ_MAX;j++){
+        const EnvWorldObject *o=Env256WorldObjectAt(j);EnvBarrierGeometry geometry;
+        if(o&&Env256BarrierGeometry(o,&geometry)&&Dist2(posX,posY,o->x,o->y)<196)
+            list[n++]=(SpriteDrawEntry){Dist2(posX,posY,o->x,o->y),FIXTURE_DRAW_ENTRY,j};
+    }
     SortSpriteEntries(list, n);
     DrawSpriteEntries(list,n,story);
     DrawSpriteOverlays();
