@@ -43,6 +43,7 @@
 #include "run_economy.h"
 #include "lockbox.h"   /* v3.0 锁盘 */   /* v2.7 改造树 */
 #include "ui_theme.h"
+#include "config_256.h"
 #include "ui_archive.h"
 #include "sprites.h"
 #include "relics.h"
@@ -723,24 +724,32 @@ static void DrawHudCoverAndThreat(void) {
 
 
             if (hideSpots[hideSpotNear].broken) {
-                   /* 它是 int，见 game.c */
-                float cost = HIDESPOT_REPAIR_BASE;
-                for (int rc = 0; rc < hideRepairCount; rc++) cost *= HIDESPOT_REPAIR_STEP;
-                if (cost > 99999.0f) cost = 99999.0f;
+                int repairPrice = 0;
+                int repairMaxed = 0;
+                if (CanityRules256Active()) {
+                    repairPrice = Config256HideRepairPrice(hideRepairCount);
+                    repairMaxed = (repairPrice < 0);
+                } else {
+                    float cost = HIDESPOT_REPAIR_BASE;
+                    for (int rc = 0; rc < hideRepairCount; rc++) cost *= HIDESPOT_REPAIR_STEP;
+                    if (cost > 99999.0f) cost = 99999.0f;
+                    repairPrice = (int)(cost + 0.5f);
+                    repairMaxed = (hideRepairCount >= HIDESPOT_REPAIR_MAX);
+                }
 
                 char rb[96];
-                if (hideRepairCount >= HIDESPOT_REPAIR_MAX) {
+                if (repairMaxed) {
                     snprintf(rb,sizeof(rb),"%s",Tr("BROKEN  -  TOO DAMAGED TO REPAIR",
                                    "柜子坏了  -  破得太狠，修不了"));
                     HudText(UIS(20), winH - UIS(214), rb, 0x00806060u);
-                } else if ((float)carryGold >= cost) {
+                } else if (carryGold >= repairPrice) {
                     snprintf(rb,sizeof rb,Tr("PRESS %s - REPAIR %d (YOU HAVE %d)","按 %s 修理 %d 金币（你有 %d）"),
-                             VkName(g_bindings[ACT_INTERACT]),(int)(cost+.5f),(int)(carryGold+.5f));
+                             VkName(g_bindings[ACT_INTERACT]), repairPrice, carryGold);
                     HudText(UIS(20), winH - UIS(214), rb, 0x0060FF90u);
                 } else {
                     sprintf(rb, Tr("REPAIR COST  %d   (SHORT %d)",
                                    "修复需要  %d 金币   （还差 %d）"),
-                            (int)(cost + 0.5f), (int)(cost - (float)carryGold + 0.5f));
+                            repairPrice, repairPrice - carryGold);
                     HudText(UIS(20), winH - UIS(214), rb, 0x00FF6050u);
                 }
             } else {

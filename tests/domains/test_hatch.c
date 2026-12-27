@@ -5,6 +5,7 @@
  */
 #include "../test_common.h"
 #include "room_theme.h"
+#include "config_256.h"
 #include "collapse.h"
 
 static void test_hatch_no_duplicate_kind_per_floor(void) {
@@ -217,7 +218,7 @@ static void test_all_hatch_effects(void){
     containerCount=3;memset(containers,0,sizeof(containers));
     for(int i=0;i<3;i++){containers[i].active=1;containers[i].x=10.5f+i;containers[i].y=10.5f;containers[i].content=10;cellMeta[10][10+i].roomId=1;}
     fire_test_hatch();RoomThemeSaveEvent(&kind,&time);
-    CHECK(carryGold==375 && kind==1 && time==75,"debt vault pays 25 percent of current gold for its 75-second risk window");
+    CHECK(carryGold==(CanityRules256Active()?400:375) && kind==1 && time==75,"debt vault pays active rule share (20% in 2.56, 25% legacy) for its 75-second risk window");
     CHECK(fabsf(RoomThemeLootMul()-1.0f)<.001f && fabsf(RoomThemeNoiseMul()-1.25f)<.001f,"vault uses its independent bounded payout, without multiplying ordinary crate rewards");
 
     hatch_effect_scene(HATCH_POWER);fire_test_hatch();

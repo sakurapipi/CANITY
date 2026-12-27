@@ -27,6 +27,7 @@
 #include "hatch.h"
 #include "upgrade_run.h"
 #include "lang.h"
+#include "config_256.h"
 
 static int secondWindUsed = 0;
 static int sprintExhausted;
@@ -65,9 +66,18 @@ int PlayerTickVitals(float dt,int inSafe){
     float drain=SanityDrainRate()*PositiveDrainFactor(SkillCalmMul())*
         PositiveDrainFactor(modSanityMul)*(1+fmaxf(0,FxStrength(FX_DRAIN))*1.5f)*
         PositiveDrainFactor(RelicSanityMul())*EventSanityScale();
-    if(hiddenIn<0 && Hunter0()->active && Hunter0()->state==1){
+    if(hiddenIn<0){
         float range=flashlightOn?MONSTER_SIGHT:MONSTER_SIGHT_DARK;
-        if(Dist2(posX,posY,Hunter0()->x,Hunter0()->y)<range*range)drain+=SEEN_SANITY_EXTRA*ProtocolPursuitDrain();
+        if(CanityRules256Active()){
+            int pursuers=0;
+            for(int i=0;i<MON_HUNTER_MAX;i++){
+                if(monHunters[i].active && monHunters[i].state==1 &&
+                   Dist2(posX,posY,monHunters[i].x,monHunters[i].y)<range*range) pursuers++;
+            }
+            if(pursuers>0) drain+=Config256HunterPursuitExtra(pursuers)*ProtocolPursuitDrain();
+        } else if(Hunter0()->active && Hunter0()->state==1){
+            if(Dist2(posX,posY,Hunter0()->x,Hunter0()->y)<range*range)drain+=SEEN_SANITY_EXTRA*ProtocolPursuitDrain();
+        }
     }
     int composed=SkillOwned(SK_COUNTER_COMPOSE) && isfinite(retaliateT) && retaliateT>0 && retaliateT<=10;
     if(!trainingMode && !inSafe && hiddenIn<0 && !composed){
@@ -85,7 +95,15 @@ int PlayerTickVitals(float dt,int inSafe){
         CalibAccumulateDrain(loss);sanity-=loss;
     }
     /* PAWN is now an explicit local-wallet purchase; the vitals tick never debits the bank. */
-    if(hiddenIn>=0){
+    if(CanityRules256Active()){
+        float sanGain=0.f, batGain=0.f;
+        Config256HideRegenStep(&g_c256.hideSegmentTime, &g_c256.hideOutsideTime,
+                               hiddenIn>=0, flashlightOn, dt, &sanGain, &batGain);
+        if(hiddenIn>=0){
+            battery = fminf((float)BatteryMax(), battery + batGain);
+            sanity  = fminf(SanityMax(), sanity + sanGain);
+        }
+    } else if(hiddenIn>=0){
         /* 藏身回电与 HUD 的速率一致：手电开着时半速，关灯时全速。
            原来只在关灯时回电，HUD 却按半速显示 +2/秒，玩家看到电池
            一边显示 +2 一边继续下降。 */

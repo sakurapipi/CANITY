@@ -18,6 +18,7 @@
 #include "wallet.h"
 #include "audio.h"
 #include "lang.h"
+#include "config_256.h"
 int RoomThemeIsCurrent(int idx) {
     if(idx<0 || idx>=hatchCount)return 0;
     for(int i=0;i<roomPropCount;i++)if(roomProps[i].active &&
@@ -25,6 +26,7 @@ int RoomThemeIsCurrent(int idx) {
     return 0;
 }
 int RoomThemeGoldCost(int kind,int gold) {
+    if (kind == HATCH_STORAGE && CanityRules256Active()) return Config256VaultStake(gold);
     int percent=kind==HATCH_STORAGE?25:kind==HATCH_HELL?35:0;
     if(!percent)return 0;
     if(gold<0)gold=0;

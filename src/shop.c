@@ -25,6 +25,7 @@
 #include "calibration.h"
 #include "music.h"
 #include "run_economy.h"
+#include "config_256.h"
 
 static float restCooldown=0,refreshCooldown=0;
 static int serviceUses[3]={0};
@@ -764,6 +765,15 @@ int ShopBasePriceAt(int row) {
         int gold=WalletRun();
         return gold>0?(int)(((long long)gold*percent+99)/100):1;
     }
+    if (CanityRules256Active()) {
+        if (!tool && kind >= 0 && kind < 8)
+            return Config256ShopQuote(kind, currentLevel, runTime);
+        double depth = currentLevel > 1 ? currentLevel - 1 : 0;
+        double minutes = floor((double)(runTime > 0.f ? runTime : 0.f) / 120.0);
+        double timePart = 1.0 + fmin(.30, .015 * minutes);
+        double price = ceil((double)(tool ? tool->price : kItemPrice[kind]) * (1.0 + .06 * depth) * timePart - 1e-9);
+        return price >= INT_MAX ? INT_MAX : price < 1 ? 1 : (int)price;
+    }
     double depth=currentLevel>1?currentLevel-1:0;
     double multiplier=(1.0+depth*.08)*(1.0+floor(fmaxf(0,runTime)/120)*.025);
     double price=ceil((tool?tool->price:kItemPrice[kind])*multiplier);
@@ -827,6 +837,7 @@ int ShopServiceCanUse(int row) {
 void ShopRestoreCooldowns(float rest,float refresh){restCooldown=isfinite(rest)?fmaxf(0,fminf(90,rest)):0;refreshCooldown=isfinite(refresh)?fmaxf(0,fminf(60,refresh)):0;}
 
 int ShopServicePrice(int row) {
+    if (CanityRules256Active()) return Config256ServicePrice(row, serviceUses[row], BenchRestPriceMul());
     static const int base[3]={12,10,8};if(row<0 || row>2)return 0;
     double quote=ceil(base[row]*BenchRestPriceMul())*pow(2.0,(double)serviceUses[row]);
     return quote>=INT_MAX?INT_MAX:(int)quote;

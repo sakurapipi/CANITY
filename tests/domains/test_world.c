@@ -19,6 +19,7 @@
 #include "present_api.h"
 #include "protocol.h"
 #include "run_rewards.h"
+#include "config_256.h"
 
 static void test_global_balance_invariants(void) {
     extern int BatteryMax(void);
@@ -1234,9 +1235,15 @@ static void test_collector_starts_inactive(void) {
 /* Regression cases for single-use room commits and scalable admission fees.
  * Written for the user's next validation run; not executed by this edit. */
 static void test_room_cost_and_single_commit(void) {
-    CHECK(RoomThemeGoldCost(HATCH_STORAGE,1000)==250,"debt admission scales with carried wealth");
+    int prevRule = CanityRuleVersion();
+    CanitySetRuleVersion(CANITY_RULES_LEGACY);
+    CHECK(RoomThemeGoldCost(HATCH_STORAGE,1000)==250,"legacy debt admission scales at 25 percent");
+    CHECK(RoomThemeGoldCost(HATCH_STORAGE,201)==51,"legacy percentage fees round up");
+    CanitySetRuleVersion(CANITY_RULES_256_RC1);
+    CHECK(RoomThemeGoldCost(HATCH_STORAGE,1000)==200,"2.56 debt admission scales at 20 percent");
+    CHECK(RoomThemeGoldCost(HATCH_STORAGE,201)==41,"2.56 percentage fees round up");
+    CanitySetRuleVersion(prevRule);
     CHECK(RoomThemeGoldCost(HATCH_HELL,1000)==350,"irreversible covenant charges a greater share");
-    CHECK(RoomThemeGoldCost(HATCH_STORAGE,201)==51,"percentage fees round up");
     CHECK(RoomThemeGoldCost(HATCH_STORAGE,0)==40,"empty wallets do not get a free investment");
     CHECK(RoomThemeGoldCost(HATCH_HELL,2147483647)==751619277,"large wallets cannot overflow percentage fees");
     StartFreshTestRun();roomPropCount=0;HatchReset();
@@ -1360,21 +1367,35 @@ static void test_broken_cover_cannot_override_furniture(void) {
           "ordinary furniture neither enters the broken locker nor spends gold to repair it");
     RoomPropReset();Update(.008f);
     CanityKeyDown(interact,0);Update(.008f);CanityKeyUp(interact);
-    CHECK(hiddenIn<0 && !hideSpots[0].broken && WalletRun()==200,
+    CHECK(hiddenIn<0 && !hideSpots[0].broken && WalletRun()==(CanityRules256Active()?350:200),
           "the same input can still repair the locker at its normal price when unobstructed");
     StartFreshTestRun();
 }
 
 /* Vault economics are a separate pool, not a multiplier on ordinary crates. */
 static void test_vault_pool_is_bounded_and_persistent(void) {
+    int prevRule = CanityRuleVersion();
+    CanitySetRuleVersion(CANITY_RULES_LEGACY);
     int loss=0,even=0,profit=0;
     for(int roll=0;roll<5;roll++) {
         int amount=RoomThemeVaultReturn(1000,roll);
-        CHECK(amount>=800 && amount<=1200,"completed vault pool stays inside the promised risk range");
+        CHECK(amount>=800 && amount<=1200,"legacy vault pool stays inside 80-120%");
         loss+=amount<1000;even+=amount==1000;profit+=amount>1000;
     }
-    CHECK(loss==2 && even==1 && profit==2,"five equal pool outcomes include loss, break-even and profit");
-    CHECK(RoomThemeVaultReturn(101,0)==81 && RoomThemeVaultReturn(101,4)==121,"integer rounding never increases the promised loss or gain cap");
+    CHECK(loss==2 && even==1 && profit==2,"legacy five outcomes include loss, break-even and profit");
+    CHECK(RoomThemeVaultReturn(101,0)==81 && RoomThemeVaultReturn(101,4)==121,"legacy integer rounding stays bounded");
+
+    CanitySetRuleVersion(CANITY_RULES_256_RC1);
+    loss=0;profit=0;
+    for(int roll=0;roll<5;roll++) {
+        int amount=RoomThemeVaultReturn(1000,roll);
+        CHECK(amount>=850 && amount<=1350,"2.56 vault pool stays inside 85-135%");
+        loss+=amount<1000;profit+=amount>1000;
+    }
+    CHECK(loss==2 && profit==3,"2.56 five outcomes have 2 loss tiers and 3 profit tiers");
+    CHECK(RoomThemeVaultReturn(101,0)==86 && RoomThemeVaultReturn(101,4)==136,"2.56 integer rounding stays bounded");
+    CanitySetRuleVersion(prevRule);
+
     StartFreshTestRun();RoomPropReset();HatchReset();
     CHECK(RoomPropAdd(5.5f,5.5f,ROOMPROP_LANDMARK_FIRST+HATCH_STORAGE),"vault ledger landmark exists");
     int hatch=HatchAdd(3.5f,3.5f,HATCH_STORAGE,1);RoomThemeBind();
@@ -1392,9 +1413,10 @@ static void test_vault_pool_is_bounded_and_persistent(void) {
         int amount=RoomThemeVaultReward(i);CHECK(amount>=0,"each allocated receipt is available after investment");
         total+=amount;containers[i].searched=1;RoomThemeBind();
     }
-    CHECK(total==201,"search order and rebinding preserve the originally rolled total");
+    int expectedTotal = CanityRules256Active() ? 213 : 201;
+    CHECK(total==expectedTotal,"search order and rebinding preserve the originally rolled total");
     int stake=0,paid=0;
-    CHECK(RoomThemeVaultResult(&stake,&paid) && stake==251 && paid==201,"final ledger reports the actual net loss");
+    CHECK(RoomThemeVaultResult(&stake,&paid) && stake==251 && paid==expectedTotal,"final ledger reports the actual net loss");
     CHECK(RoomThemeLootMul()<=1.25f,"vault pool does not retain the obsolete ordinary-loot multiplier");
     StartFreshTestRun();
 }

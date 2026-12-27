@@ -4,6 +4,7 @@
  */
 #include "common.h"
 #include "difficulty.h"
+#include "config_256.h"
 
 int difficulty = DIFF_NORMAL;
 
@@ -23,13 +24,13 @@ static int idx(void) {
     return difficulty;
 }
 
-float DiffThreatIntervalMul(void) { return kThreatInterval[idx()]; }
-float DiffSanityDrainMul(void)    { return kSanityDrain[idx()]; }
+float DiffThreatIntervalMul(void) { return Config256DiffThreatInterval(difficulty, kThreatInterval[idx()]); }
+float DiffSanityDrainMul(void)    { return Config256DiffSanityDrain(difficulty, kSanityDrain[idx()]); }
 float DiffWardenBlockAdd(void)    { return kWardenBlockAdd[idx()]; }
-float DiffQteWindowMul(void)      { return kQteWindow[idx()]; }
+float DiffQteWindowMul(void)      { return Config256DiffQteWindow(difficulty, kQteWindow[idx()]); }
 float DiffWebHoldMul(void)        { return kWebHold[idx()]; }
-float DiffWrenchWindowMul(void)   { return kWrenchWindow[idx()]; }
-float DiffBreathWindow(void)      { return kBreathWindow[idx()]; }
+float DiffWrenchWindowMul(void)   { return Config256DiffWrenchWindow(difficulty, kWrenchWindow[idx()]); }
+float DiffBreathWindow(void)      { return Config256DiffBreathWindow(difficulty, kBreathWindow[idx()]); }
 
 const char* DiffNameEn(int d) {
     if (d == DIFF_EASY) return "EASY";

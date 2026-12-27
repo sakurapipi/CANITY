@@ -5,6 +5,7 @@
  * 入口：TestSuite_save()
  */
 #include "../test_common.h"
+#include "config_256.h"
 #include "plat.h"
 #include "threat_tier.h"
 #include "throwing.h"
@@ -384,7 +385,9 @@ static void test_wallet_save(void) {
     clear_meta();bankGold=1000;bankHistMax=1000;bankCarryPct=5;
     StartFreshTestRun();CHECK(bankGold==750 && carryGold==250 && carryAtRunStart==250,"opening withdrawal stays in the player's pocket");
     carryGold=350;WalletSettle(1,100);CHECK(bankGold==1125,"settlement returns principal plus multiplied profit once");
-    static const int refunds[]={35,28,21,15};
+    static const int refundsLegacy[]={35,28,21,15};
+    static const int refunds256[]={40,32,24,15};
+    const int* refunds=CanityRules256Active()?refunds256:refundsLegacy;
     for(int tier=0;tier<4;tier++) {
         ThreatTierRestore(currentLevel,tier,ThreatTierCommittedPlan());
         carryGold=101;

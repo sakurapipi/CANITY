@@ -26,6 +26,7 @@
 #include "monster_rules.h"
 #include "item_effects.h"
 #include "mimic.h"
+#include "config_256.h"
 #include "bestiary.h"
 #include "loop_api.h"
 #include "player_api.h"
@@ -81,19 +82,32 @@ void MimicTrySpawn(int level, int containerTotal) {
     int pct = MonsterFloorChance(SPAWN_MIMIC,level);
     if ((DailyCandidateSimRandom() % 100) >= pct) return;
 
-    /* 挑一个普通空箱 */
+    /* 挑一个普通箱（2.56：在保险丝与直补保底之后选槽，严禁抢占保险丝、密库或唯一保底补给） */
+    int directSupplies = 0;
+    if (CanityRules256Active()) {
+        for (int i = 0; i < containerTotal && i < MAX_CONTAINERS; i++) {
+            if (!containers[i].active || containers[i].searched || containers[i].mimicHost) continue;
+            if (containers[i].content == 2 || containers[i].content == 3) directSupplies++;
+        }
+    }
     int cand[MAX_CONTAINERS];
     int n = 0;
     for (int i = 0; i < containerTotal && i < MAX_CONTAINERS; i++) {
         if (!containers[i].active) continue;
         if (containers[i].locked) continue;
-        if (containers[i].content != 0) continue;   /* 保险丝箱永不替换 */
         if (containers[i].searched || containers[i].mimicHost) continue;
+        if (CanityRules256Active()) {
+            if (containers[i].content == 1 || containers[i].content == 11) continue;
+            if (directSupplies <= 1 && (containers[i].content == 2 || containers[i].content == 3)) continue;
+        } else {
+            if (containers[i].content != 0) continue;   /* 保险丝箱永不替换 */
+        }
         cand[n++] = i;
     }
     if (n <= 0) return;
 
     int pick = cand[DailyCandidateSimRandom() % n];
+    if (CanityRules256Active()) containers[pick].content = 0;
     int slot = mimicCount++;
     Mimic* m = &mimics[slot];
     m->state        = MIM_DISGUISED;

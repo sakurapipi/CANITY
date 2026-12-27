@@ -78,6 +78,7 @@
 #include "save.h"
 #include "skills.h"
 #include "content_db.h"
+#include "config_256.h"
 #include "bestiary.h"
 #include "score.h"
 #include "loop_private.h"
@@ -227,7 +228,24 @@ static int UpdatePreflight(float dt) {
     /* 2026-11-05 用户要求：
        · **大地图不耗电**（全屏规划路线是免费的）
        · 小地图耗电，且可以被局内强化「小地图省电」降低（10 → 4 /秒） */
-    if (isMapOpen && !mapFullScreen && currentState == STATE_PLAYING && !ProtocolPeacefulStory()) {
+    if (CanityRules256Active() && currentState == STATE_PLAYING && !ProtocolPeacefulStory()) {
+        float drain = Config256MapDrainStep(&g_c256.mapDrainElapsed, &g_c256.mapDrainCool,
+                                            isMapOpen && !mapFullScreen, dt,
+                                            RoomThemeFreeMapRemaining(),
+                                            RunUpgMapDrainPct() / MAP_BATTERY_DRAIN);
+        if (drain > 0.0f) {
+            battery -= drain;
+            if (battery <= 0.0f) {
+                battery = 0.0f;
+                isMapOpen = 0;
+                mapFullScreen = 0;
+                flashlightOn = CampaignFlashlightLocked() ? 1 : 0;
+                ForceCursor(0);
+                firstMouseMove = 1;
+                uiDirty = 1;
+            }
+        }
+    } else if (isMapOpen && !mapFullScreen && currentState == STATE_PLAYING && !ProtocolPeacefulStory()) {
         float billedTime=fmaxf(0,dt-RoomThemeFreeMapRemaining());
         battery -= RunUpgMapDrainPct()*billedTime;
         if (billedTime>0 && battery<=0.0f) {
@@ -458,20 +476,28 @@ static int UpdateCoverInput(void) {
             /* ===== v2.4.17 **修复藏身点** =====
                清道夫撬坏的点按 E 花钱修。每修一次更贵。 */
 
-            float cost = HIDESPOT_REPAIR_BASE;
-            for (int rc = 0; rc < hideRepairCount; rc++) cost *= HIDESPOT_REPAIR_STEP;
-            int price=(int)(fminf(cost,99999.0f)+.5f);
+            int price = 0;
+            int repairMaxed = 0;
+            if (CanityRules256Active()) {
+                price = Config256HideRepairPrice(hideRepairCount);
+                repairMaxed = (price < 0);
+            } else {
+                float cost = HIDESPOT_REPAIR_BASE;
+                for (int rc = 0; rc < hideRepairCount; rc++) cost *= HIDESPOT_REPAIR_STEP;
+                price = (int)(fminf(cost, 99999.0f) + .5f);
+                repairMaxed = (hideRepairCount >= HIDESPOT_REPAIR_MAX);
+            }
 
             if (IsActionPressed(ACT_INTERACT)) {
                 hideKeyLatch = 1;
                 keyPressed[g_bindings[ACT_INTERACT]] = 0;
-                if (hideRepairCount<HIDESPOT_REPAIR_MAX && !DailyForbidHide() && WalletSpendRun(price)) {
+                if (!repairMaxed && !DailyForbidHide() && WalletSpendRun(price)) {
                     hideSpots[hideSpotNear].broken = 0;
                     hideRepairCount++;
                     pickupMsg = (g_lang == LANG_ZH) ? "藏身点修好了" : "HIDE SPOT REPAIRED";
                     pickupMsgTimer = 1.6f;
                     PlaySfx(SFX_GLASS, 0.6f);
-                } else if (hideRepairCount >= HIDESPOT_REPAIR_MAX) {
+                } else if (repairMaxed) {
                     pickupMsg = (g_lang == LANG_ZH) ? "修不了了（太破了）" : "TOO BROKEN TO REPAIR";
                     pickupMsgTimer = 1.6f;
                 } else {
@@ -1121,11 +1147,14 @@ static void CompleteHeldContainer(void) {
          * 为了省这点钱去改一大段缩进，只会增加出错面（铁律四十九）。
          * ============================================================ */
         if (c->mimicShell) {
-            int bigGold = MIM_GOLD_BASE + MIM_GOLD_STEP * currentLevel;
+            int bigGold = CanityRules256Active()
+                ? Config256MimicShellGold(currentLevel)
+                : (MIM_GOLD_BASE + MIM_GOLD_STEP * currentLevel);
             bigGold = (int)((float)bigGold * RelicShardMul() * modShardMul * RoomThemeLootMul() * SkillGoldMul() + 0.5f);
             bigGold+=EventGoldCredit(EVENT_MIMIC,bigGold,hoverIndex);
             WalletAddRun(bigGold);
             totalGoldEarned += bigGold;
+            if (CanityRules256Active()) c->mimicShell = 0;
 
             fusesHeld++;                 /* 必给一根保险丝 */
             fusesCollectedRun++;
@@ -1467,7 +1496,7 @@ static void UpdateWorldThreats(float dt, const PlayerFrameInput* movement) {
 
     TickMark(TICK_SMOKES);
     UpdateSmokes(dt);
-    if (flashlightOn) runLightUse=1;
+    if (flashlightOn) { runLightUse = 1; g_c256.floorLightUsed = 1; }
     ShopTickCooldown(dt);
     MoneyTick(dt);
     if (!ProtocolPeacefulStory()) UpdateWarden(dt);
@@ -1836,6 +1865,17 @@ static void UpdateExitProgression(float dt) {
         if (!runLightUse) floorsNoLight++;
         if (WardenActive() && !WardenCaughtOnFloor()) wardenCleanFloors++; else wardenCleanFloors=0;
         if (currentLevel<WIN_LEVEL || isEndlessRun) DailyObserve(DQ_NOHIT,floorsNoSanityLoss);
+        if (CanityRules256Active() && !campaignMode && !(currentLevel >= WIN_LEVEL && !isEndlessRun)) {
+            int addedBonus = Config256AccrueFloor(currentLevel, !floorTookDamage, !floorSpotted, !g_c256.floorLightUsed);
+            MapCheck mc;
+            MapValidateRequiredRoute256(&mc);
+            TelemetryFloorRecord256(g_c256.runUidLo, g_c256.runUidHi, currentLevel,
+                g_c256.floorSeed256 ? g_c256.floorSeed256 : roomSeedUsed,
+                1, 0, carryGold, addedBonus,
+                mc.ordinaryFuseCount, mc.unlockedFuseCount, mc.directSupplyCount, mc.minRouteSteps,
+                completedTime, sanity, battery,
+                !floorTookDamage, !floorSpotted, !g_c256.floorLightUsed);
+        }
         /* Floor gold already paid once on reaching the powered exit. */
         /* v6 **探索奖励** —— 按本层容器数折算，补上之前缺失的 GOLD_NEWROOM 渠道。
            原来 GOLD_NEWROOM 只定义不发放，「首次进新房间 +5」这条收入是空的。 */
@@ -1927,6 +1967,9 @@ static void UpdateExitProgression(float dt) {
     /* v3.3：换层时清空胶水，否则上一层扔的会残留到下一层 */
     for (int gi = 0; gi < MAX_GLUE; gi++) { glues[gi].active = 0; glues[gi].life = 0.0f; }
         floorTookDamage = 0;
+        Config256ResetFloor();
+        g_c256.hideSegmentTime = 0.0f;
+        g_c256.hideOutsideTime = 0.0f;
         floorStartTime = runTime;
         LoopCheckAchievements();
 

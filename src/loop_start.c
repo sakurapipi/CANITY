@@ -74,6 +74,7 @@
 #include "bestiary.h"
 #include "score.h"
 #include "loop_private.h"
+#include "config_256.h"
 
 static int pendingStartMode = START_NORMAL;
 static int pendingCampaignStage = 0;
@@ -286,6 +287,9 @@ static void InitializeRunScene(void) {
     totalThrown = 0;
     sprintedAnyFloor = 0;
     runSpotted = 0; runLightUse = 0;   /* v3.4 新局清零 */
+    Config256ResetFloor();
+    g_c256.hideSegmentTime = 0.0f;
+    g_c256.hideOutsideTime = 0.0f;
     InitAchievements();  /* 初始化成就定义（仅首次） */
     ClearFx();
     for (int i = 0; i < MAX_SHOTS; i++) shot[i].active = 0;
@@ -411,6 +415,13 @@ void StartGame(void) {
     bricks = 0;
     acids = 0;
     firePots = 0; mirrors = 0;
+    CanitySetRuleVersion(CANITY_RULES_256_RC1);
+    {
+        unsigned int lo = RunRngNext() ^ (unsigned int)time(NULL) ^ 0x2561C0DEu;
+        unsigned int hi = RunRngNext() ^ ((unsigned int)clock() * 2654435761u) ^ 0x51A7F00Du;
+        if (!lo && !hi) lo = 1u;
+        Config256ResetRun(lo, hi);
+    }
     InitializeRunEconomy();
     InitializeRunScene();
     if (protocolRun.story) {

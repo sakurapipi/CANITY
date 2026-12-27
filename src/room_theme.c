@@ -17,6 +17,7 @@
 #include "audio.h"
 #include "campaign.h"
 #include "daily.h"
+#include "config_256.h"
 RoomThemeState roomTheme={0};
 static int eventKind=-1,runMadness=0;
 static float eventTime=0,noteTime=0;
@@ -212,6 +213,7 @@ void RoomThemeTick(float dt) {
 void RoomThemePlaceVault(int containerLimit){
     if(trainingMode)return;
     if(roomTheme.active && roomTheme.theme==HATCH_STORAGE && RoomThemeIsCurrent(0)){RoomThemePopulateVault(containerLimit);return;}
+    if(CanityRules256Active() && containerCount>=containerLimit)return;
     if(roomTheme.layoutVersion>=ROOM_LAYOUT_COMPACT)for(int i=0;i<containerCount;i++) {
         Container* c=&containers[i];int x=(int)c->x,y=(int)c->y;
         if(c->active && !c->searched && x>0 && y>0 && x<MAP_WIDTH-1 && y<MAP_HEIGHT-1 && cellMeta[y][x].roomId) {
@@ -224,7 +226,7 @@ void RoomThemePlaceVault(int containerLimit){
         int clash=0;for(int i=0;i<containerCount;i++)if(Dist2(x+.5f,y+.5f,containers[i].x,containers[i].y)<2)clash=1;
         if(clash)continue;
         int index=containerCount<containerLimit && containerCount<MAX_CONTAINERS?containerCount:-1;
-        if(index<0)for(int i=containerCount-1;i>=0;i--){
+        if(index<0 && !CanityRules256Active())for(int i=containerCount-1;i>=0;i--){
             const Container* existing=&containers[i];
             if(existing->active && existing->content!=1 && !existing->searched &&
                !existing->mimicHost && !existing->mimicShell){index=i;break;}

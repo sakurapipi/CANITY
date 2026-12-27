@@ -17,6 +17,7 @@
 #include "bench.h"
 #include "run_economy.h"
 #include "daily.h"
+#include "config_256.h"
 
 int calibActive=0;
 float calibPos=.5f,calibCooldown=0;
@@ -166,9 +167,17 @@ void CalibTick(float dt) {
     if(currentLevel!=level || hiddenIn<0 || (stationSession && currentState!=STATE_SAFEHOUSE)){Finish(2);return;}
     if(waitingForStart){uiDirty=1;return;}
     if(hiddenIn>=0){
-        float regen = HIDE_BATTERY_REGEN * (flashlightOn ? 0.5f : 1.0f);
-        battery=fminf((float)BatteryMax(),battery+regen*dt);
-        sanity=fminf(SanityMax(),sanity+HIDE_SANITY_REGEN*dt);
+        if(CanityRules256Active()){
+            float sanGain=0.f, batGain=0.f;
+            Config256HideRegenStep(&g_c256.hideSegmentTime, &g_c256.hideOutsideTime,
+                                   1, flashlightOn, dt, &sanGain, &batGain);
+            battery=fminf((float)BatteryMax(),battery+batGain);
+            sanity=fminf(SanityMax(),sanity+sanGain);
+        } else {
+            float regen = HIDE_BATTERY_REGEN * (flashlightOn ? 0.5f : 1.0f);
+            battery=fminf((float)BatteryMax(),battery+regen*dt);
+            sanity=fminf(SanityMax(),sanity+HIDE_SANITY_REGEN*dt);
+        }
     }
 
     float recoveryDt=fmaxf(0,dt-staminaIdle);

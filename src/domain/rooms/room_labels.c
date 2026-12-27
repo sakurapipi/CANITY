@@ -12,6 +12,7 @@
 #include "run_economy.h"
 #include "present_api.h"
 #include "skills.h"
+#include "config_256.h"
 static const char* roomControlEn[7][2]={
         {"TUNE THE TRANSMITTER; COST PAID AT THE CENTRAL DEVICE", "ALIGN THE RETURN PIPE; THEN ACTIVATE THE CENTRAL DEVICE"},
         {"AUTHORIZE: 25% CARRIED GOLD (MIN 40) / VAULT POOL 80-120% RETURN / NOISE +25%", "CANCEL AUTHORIZATION; NO GOLD HAS BEEN PAID"},
@@ -51,10 +52,16 @@ static const char* roomEffectZh[7]={
     };
 
 const char* RoomThemeGuideEffect(int theme){
+    if (theme == HATCH_STORAGE && CanityRules256Active())
+        return Tr("20% CARRIED GOLD (MIN 40): 3-5 VAULT CHESTS RETURN 85-135% OF STAKE IN TOTAL. 40% LOSS / 60% PROFIT.",
+                  "携带金币20%（至少40）：3至5个独立密库箱总回款为本金85%至135%；五档回报、整体正期望。");
     return theme>=0 && theme<7?(g_lang==LANG_ZH?roomEffectZh[theme]:roomEffectEn[theme]):"";
 }
 const char* RoomThemeGuideControl(int theme,int side){
     if(theme<0 || theme>=7 || side<0 || side>1)return "";
+    if (theme == HATCH_STORAGE && side == 0 && CanityRules256Active())
+        return Tr("AUTHORIZE: 20% CARRIED GOLD (MIN 40) / VAULT POOL 85-135% RETURN / NOISE +25%",
+                  "确认风险：携带金币20%（至少40），独立奖池回款85%至135%，噪音+25%");
     return g_lang==LANG_ZH?roomControlZh[theme][side]:roomControlEn[theme][side];
 }
 const char* RoomThemeFixtureLine(int index) {
@@ -63,7 +70,7 @@ const char* RoomThemeFixtureLine(int index) {
     int side=(roomProps[index].kind-ROOMPROP_CONTROL_FIRST)%2;
     if(theme<0 || theme>=7)return "";
     static char status[384];
-    const char* action=g_lang==LANG_ZH?roomControlZh[theme][side]:roomControlEn[theme][side];
+    const char* action=RoomThemeGuideControl(theme,side);
     if(roomTheme.spent)return Tr("SPENT / NO SECOND ACTIVATION", "已结算，不可再次启动");
     if(roomProps[index].searched) {
         snprintf(status,sizeof(status),Tr("READY / %s / ACTIVATE THE CENTRAL DEVICE TO COMMIT", "已校准 / %s / 请在中央装置启动生效"),action);
@@ -109,9 +116,13 @@ const char* RoomThemeEffectLine(int index) {
     if(hatches[index].state==HATCH_FIRED || roomTheme.spent)
         return Tr("SPENT / ONCE PER FLOOR / EFFECT ALREADY COMMITTED", "已使用 / 每层仅一次 / 效果已结算");
     if(kind==HATCH_STORAGE || kind==HATCH_HELL) {
+        int pct=kind==HATCH_STORAGE?(CanityRules256Active()?20:25):35;
+        const char* storageDesc=CanityRules256Active()
+            ? Tr("VAULT POOL: 3-5 CHESTS TOTAL 85-135% / NOISE +25%","独立奖池3至5箱总回款85%至135% / 噪音+25%")
+            : Tr("VAULT POOL: TOTAL 80-120% / NOISE +25%","独立奖池总回款80%至120% / 噪音+25%");
         snprintf(dynamic,sizeof(dynamic),Tr("COST NOW %d GOLD (%d%%, MIN %d) / %s", "当前费用%d金币（%d%%，至少%d） / %s"),
-                 RoomThemeGoldCost(kind,carryGold),kind==HATCH_STORAGE?25:35,
-                 kind==HATCH_STORAGE?40:80,kind==HATCH_STORAGE?Tr("VAULT POOL: TOTAL 80-120% / NOISE +25%","独立奖池总回款80%至120% / 噪音+25%"):Tr("RUN-LONG BASE CHEST GOLD +25% / NOISE +35%","本局普通宝箱金币+25% / 噪音+35%"));
+                 RoomThemeGoldCost(kind,carryGold),pct,
+                 kind==HATCH_STORAGE?40:80,kind==HATCH_STORAGE?storageDesc:Tr("RUN-LONG BASE CHEST GOLD +25% / NOISE +35%","本局普通宝箱金币+25% / 噪音+35%"));
         return dynamic;
     }
     if(kind==HATCH_WARD && RoomThemeIsCurrent(index) && roomTheme.choice) {

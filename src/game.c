@@ -43,6 +43,7 @@
 #include "detect_alert.h"
 #include "core_tick.h"   /* 第 4 轮：每帧 tick 顺序守卫 */
 #include "control_effect.h"
+#include "config_256.h"
 #include "spider.h"
 #include "plat.h"
 #include "build_tags.h"
@@ -624,7 +625,12 @@ float energy = 120.0f;
 /* ==================== 进度 · 存档 ==================== */
 
 int BankPreviewGain(int survived) {
-    return WalletPreviewSettle(survived,EconomyRewardedProfit(survived,NULL));
+    int base = WalletPreviewSettle(survived,EconomyRewardedProfit(survived,NULL));
+    if (survived && CanityRules256Active() && !trainingMode && !protocolRun.story) {
+        int bonus = Config256StagedPreview(currentLevel, !floorTookDamage, !floorSpotted, !g_c256.floorLightUsed);
+        if (bonus > 0) base = bonus > INT_MAX - base ? INT_MAX : base + bonus;
+    }
+    return base;
 }
 
 
@@ -647,8 +653,17 @@ int BankRetrySettlement(void) {
 void BankSettle(int survived) { BankSettleWithBonus(survived,0); }
 
 void BankSettleWithBonus(int survived,int endingBonus) {
+    if (CanityRules256Active() && g_c256.settleCommitted) return;
     lastRunGold=carryGold; lastRunCaught=CatchCountThisRun();
     int profit = EconomyRewardedProfit(survived,&lastPerfMul);
+    int staged256 = 0;
+    if (CanityRules256Active() && !trainingMode && !protocolRun.story) {
+        if (survived)
+            Config256AccrueFloor(currentLevel, !floorTookDamage, !floorSpotted, !g_c256.floorLightUsed);
+        staged256 = survived ? g_c256.stagedFloorBonus : 0;
+        g_c256.stagedFloorBonus = 0;
+        g_c256.settleCommitted = 1;
+    }
 
     /* v6：结算统一走 WalletSettle */
     {
@@ -669,14 +684,26 @@ void BankSettleWithBonus(int survived,int endingBonus) {
         int afterAwards=WalletBank();
         WalletApplySettlement(survived,price.actualBaseGain);
         WalletAddBank(endingBonus);
+        if (staged256 > 0) WalletAddBank(staged256);
         /* Sealed funds, if explicitly entrusted in an isolated P1 run, never
          * counted as wallet/principal/profit. Consume them exactly once. */
         int sealed=EconomySealClose(survived && Plan20PrototypeEnabled(P20_SEALED));
         if(sealed>0)WalletAddBank(sealed);
-        if(!trainingMode)
+        if(!trainingMode) {
             TelemetryPlan20Settle(&runAccount,price,shadow,beforeBank,WalletBank(),endingBonus,sealed,
                 currentLevel,protocolRun.story?4:dailyMode?2:campaignMode?3:isEndlessRun?1:0,
                 protocolRun.role,CurrentRunThreatTier(),roomSeedUsed,runTime);
+            if (CanityRules256Active() && !protocolRun.story) {
+                MapCheck mc;
+                MapValidateRequiredRoute256(&mc);
+                TelemetryFloorRecord256(g_c256.runUidLo, g_c256.runUidHi, currentLevel,
+                    g_c256.floorSeed256 ? g_c256.floorSeed256 : roomSeedUsed,
+                    survived, survived, lastRunGold, staged256,
+                    mc.ordinaryFuseCount, mc.unlockedFuseCount, mc.directSupplyCount, mc.minRouteSteps,
+                    runTime - floorStartTime, sanity, battery,
+                    !floorTookDamage, !floorSpotted, !g_c256.floorLightUsed);
+            }
+        }
         EconomyStateImport(NULL);
         EconomyReceiptSet(runAccount.known && !trainingMode,runAccount.bankStart,price.actualBaseGain,sealed,
                           ThreatTierRefundPercent(CurrentRunThreatTier()));

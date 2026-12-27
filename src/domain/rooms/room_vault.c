@@ -12,8 +12,19 @@
 #include "core_rng.h"
 #include "lockbox.h"
 #include "entity.h"
+#include "config_256.h"
 
 #define VAULT_CHEST_CONTENT 11
+#define VAULT_CODE_256_BASE 1000
+static int VaultCodeValid(int code) {
+    if (code >= VAULT_CODE_256_BASE && code <= VAULT_CODE_256_BASE + 4) return 1;
+    return code >= 80 && code <= 120 && code % 10 == 0;
+}
+static int VaultTotalForCode(int stake, int code) {
+    if (code >= VAULT_CODE_256_BASE && code <= VAULT_CODE_256_BASE + 4)
+        return Config256VaultReturn(stake, code - VAULT_CODE_256_BASE);
+    return Config256LegacyVaultReturn(stake, (code - 80) / 10);
+}
 static RoomProp* Ledger(void) {
     if(!roomTheme.active || roomTheme.theme!=HATCH_STORAGE)return NULL;
     for(int i=0;i<roomPropCount;i++)if(roomProps[i].active &&
@@ -32,16 +43,13 @@ int RoomThemeVaultChest(int index) {
     return x>=0 && y>=0 && x<MAP_WIDTH && y<MAP_HEIGHT && cellMeta[y][x].roomId!=0;
 }
 int RoomThemeVaultReturn(int stake,int roll) {
-    if(stake<=0)return 0;
-    if(roll<0)roll=0;
-    if(roll>4)roll=4;
-    long long amount=(long long)stake+(long long)stake*(roll-2)*10/100;
-    return amount>INT_MAX?INT_MAX:(int)amount;
+    return CanityRules256Active() ? Config256VaultReturn(stake, roll)
+                                  : Config256LegacyVaultReturn(stake, roll);
 }
 int RoomThemeVaultPrepare(int stake,unsigned roll) {
     RoomProp* ledger=Ledger();
     if(!ledger || roomTheme.spent || stake<=0)return 0;
-    if(ledger->searched>0 && ledger->searchLeft>=80 && ledger->searchLeft<=120 && ledger->searchLeft%10==0)
+    if(ledger->searched>0 && VaultCodeValid(ledger->searchLeft))
         return ledger->searched==stake; /* An interrupted prepared ledger never rolls twice. */
     int count=0;
     for(int i=0;i<containerCount;i++)if(RoomThemeVaultChest(i) && !containers[i].searched)count++;
@@ -49,29 +57,30 @@ int RoomThemeVaultPrepare(int stake,unsigned roll) {
     for(int i=0;i<containerCount;i++)if(RoomThemeVaultChest(i) && !containers[i].searched)
         containers[i].content=VAULT_CHEST_CONTENT;
     ledger->searched=stake;
-    ledger->searchLeft=80+(int)(roll%5)*10; /* Secret until the chests are opened. */
+    ledger->searchLeft=CanityRules256Active()
+        ? (VAULT_CODE_256_BASE + (int)(roll % 5u))
+        : (80 + (int)(roll % 5u) * 10); /* Secret until the chests are opened. */
     return 1;
 }
 int RoomThemeVaultReward(int index) {
     RoomProp* ledger=Ledger();
     if(!ledger || index<0 || index>=containerCount ||
        containers[index].content!=VAULT_CHEST_CONTENT || !roomTheme.spent ||
-       ledger->searched<=0 || ledger->searchLeft<80 || ledger->searchLeft>120 ||
-       ledger->searchLeft%10)return -1;
+       ledger->searched<=0 || !VaultCodeValid(ledger->searchLeft))return -1;
     int count=0,rank=0;
     for(int i=0;i<containerCount;i++)if(containers[i].content==VAULT_CHEST_CONTENT){
         if(i<index)rank++;
         count++;
     }
     if(!count)return -1;
-    int total=RoomThemeVaultReturn(ledger->searched,(ledger->searchLeft-80)/10);
+    int total=VaultTotalForCode(ledger->searched,ledger->searchLeft);
     /* Allocate rounding remainder once. Search order never changes total return. */
     return total/count+(rank<total%count);
 }
 
 int RoomThemeVaultResult(int* stake,int* total) {
     RoomProp* ledger=Ledger();
-    if(!ledger || !roomTheme.spent || ledger->searched<=0 || ledger->searchLeft<80 || ledger->searchLeft>120 || ledger->searchLeft%10)return 0;
+    if(!ledger || !roomTheme.spent || ledger->searched<=0 || !VaultCodeValid(ledger->searchLeft))return 0;
     int count=0;
     for(int i=0;i<containerCount;i++)if(containers[i].content==VAULT_CHEST_CONTENT){
         if(!containers[i].searched)return 0;
@@ -79,7 +88,7 @@ int RoomThemeVaultResult(int* stake,int* total) {
     }
     if(!count)return 0;
     if(stake)*stake=ledger->searched;
-    if(total)*total=RoomThemeVaultReturn(ledger->searched,(ledger->searchLeft-80)/10);
+    if(total)*total=VaultTotalForCode(ledger->searched,ledger->searchLeft);
     return 1;
 }
 
@@ -108,17 +117,20 @@ void RoomThemePopulateVault(int containerLimit) {
         for(int y=2;y<MAP_HEIGHT-2 && !moved;y++)for(int x=2;x<MAP_WIDTH-2 && !moved;x++)
             if(!InRoom(x+.5f,y+.5f) && CratePositionFree(x+.5f,y+.5f)){c->x=x+.5f;c->y=y+.5f;moved=1;count--;}
     }
-    int target=3+(int)(rng_world_next()%8);
-    if(target<count)target=count;
-    if(target>10)target=10;
-    /* Slots stay capped at twelve. Fuse and mimic slots are never repurposed. */
+    int maxVault = CanityRules256Active() ? 5 : 10;
+    int target = CanityRules256Active()
+        ? Config256VaultChestCount(rng_world_next())
+        : (3 + (int)(rng_world_next() % 8));
+    if (target < count) target = count;
+    if (target > maxVault) target = maxVault;
+    /* Slots stay capped at twelve. Fuse, mimic and sole guaranteed supply slots are never repurposed. */
     int spots[MAP_WIDTH*MAP_HEIGHT],n=0;
     for(int y=2;y<MAP_HEIGHT-2;y++)for(int x=2;x<MAP_WIDTH-2;x++)
         if(InRoom(x+.5f,y+.5f) && CratePositionFree(x+.5f,y+.5f))spots[n++]=y*MAP_WIDTH+x;
     for(int i=n-1;i>0;i--){int j=(int)(rng_world_next()%(unsigned)(i+1));int swap=spots[i];spots[i]=spots[j];spots[j]=swap;}
     for(int p=0;p<n && count<target;p++) {
         int slot=containerCount<containerLimit && containerCount<MAX_CONTAINERS?containerCount:-1;
-        if(slot<0)for(int i=containerCount-1;i>=0;i--) {
+        if(slot<0 && !CanityRules256Active())for(int i=containerCount-1;i>=0;i--) {
             Container* c=&containers[i];
             if(c->active && !InRoom(c->x,c->y) && c->content!=1 && !c->searched && !c->mimicHost && !c->mimicShell){slot=i;break;}
         }

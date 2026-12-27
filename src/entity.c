@@ -910,7 +910,9 @@ void TickSecondSpawn(float dt) {
     if(s_hunterSpawned==1)adv-=DailySecondSpawnOffset();
 
     /* 第 2 轮：难度把间隔拉长/缩短（轻松 ×1.55 / 硬核 ×0.72） */
-    float base = (HunterSpawnDelay(currentLevel)*s_hunterSpawned)
+    float delay = HunterSpawnDelay(currentLevel);
+    if (delay <= 0.0f) return;
+    float base = (delay * s_hunterSpawned)
                  * DiffThreatIntervalMul();
     if (adv > base * 0.25f) adv = base * 0.25f;
     if (adv < 0.0f) adv = 0.0f;

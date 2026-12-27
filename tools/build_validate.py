@@ -31,10 +31,11 @@ parser.add_argument('--embed-music', action='store_true',
 parser.add_argument('--local-horror2', action='store_true', help='Build the separately isolated second local candidate.')
 parser.add_argument('--local-horror3', action='store_true', help='Third independently isolated Windows candidate.')
 parser.add_argument('--local-horror4', action='store_true', help='Fourth independently isolated Windows candidate.')
+parser.add_argument('--local-256-rc1', action='store_true', help='CANITY 2.56 RC1 isolated local candidate.')
 args = parser.parse_args()
 if sum((args.local_horror2,args.local_horror3,args.local_horror4)) > 1:
     parser.error('Select exactly one local Horror candidate.')
-if args.local_horror2 or args.local_horror3 or args.local_horror4:
+if args.local_horror2 or args.local_horror3 or args.local_horror4 or args.local_256_rc1:
     args.local_renewal = True
 
 
@@ -73,6 +74,8 @@ if args.local_horror3:
     compile_flags.append('-DCANITY_LOCAL_HORROR3=1')
 if args.local_horror4:
     compile_flags.append('-DCANITY_LOCAL_HORROR4=1')
+if args.local_256_rc1:
+    compile_flags.append('-DCANITY_LOCAL_256_RC1=1')
 sources = game_sources(root)
 profile_path = cache / 'compile-profile.json'
 previous = read_profile(profile_path)
@@ -185,7 +188,7 @@ if run([GCC,*test_canity_sources(root),'-Iinclude','-std=c99','-Wall','-Wextra',
     run([smoke],label='offline contracts')
 
 rules=cache/'test_v5_rules.exe'
-rule_sources=['tests/test_v5_rules.c','src/perception.c','src/map_topology.c','src/room_material.c','src/monster_rules.c','src/room_template.c']
+rule_sources=['tests/test_v5_rules.c','src/perception.c','src/map_topology.c','src/room_material.c','src/monster_rules.c','src/room_template.c','src/config_256.c']
 if run([GCC,*rule_sources,'-Iinclude','-std=c99','-Wall','-Wextra','-o',rules,'-lm'],label='compile gameplay rules'):
     run([rules],label='gameplay rules')
 
@@ -413,6 +416,17 @@ if objects_ok and run([GCC,'tests/test_daily_extraction_native.c',*objects,*flag
         run([daily_extraction],env,label='native economy and daily extraction regression',cwd=directory,timeout=60,
             evidence_type='native economy and controls; isolated synthetic profile')
 
+rc1_verify=cache/'test_rc1_256_native.exe'
+if objects_ok and run([GCC,'tests/test_rc1_256_native.c',*objects,*flags,*libs,'-o',rc1_verify],
+                      label='compile native 2.56 RC1 verification'):
+    with tempfile.TemporaryDirectory(prefix='native-rc1-256-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        report_file=root/'work'/'rc1_1600_seed_comparison.md'
+        run([rc1_verify,str(report_file),str(directory)],env,label='native 2.56 RC1 1600-seed & rules verification',
+            cwd=root,timeout=180,
+            evidence_type='native 2.56 RC1 paired 1600-seed, same-seed repro, v48 migration and rules',
+            required_output=(b'0 failed',))
+
 trials=cache/'test_plan20_prototypes.exe'
 trial_ok=objects_ok and run([GCC,'tests/plan20_prototypes_native.c',*objects,*flags,*libs,'-o',trials],
                             label='compile Plan20 runtime harness')
@@ -427,7 +441,7 @@ for arm in PLAN20_ARMS:
             evidence_type='native full-game objects; controlled runtime; not a playthrough',arm_receipt=arm)
 
 fixture_specs={
-    'economy':(['src/economy.c','src/wallet.c','src/plan20_ledger.c','src/telemetry.c'],
+    'economy':(['src/economy.c','src/wallet.c','src/plan20_ledger.c','src/telemetry.c','src/config_256.c'],
                'native production accounting objects with synthetic gameplay inputs'),
     'ghost':(['src/domain/evolution/ghost_shift.c'],
              'native production ghost state machine; ownership and other-silence fixtures'),

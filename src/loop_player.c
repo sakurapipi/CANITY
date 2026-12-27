@@ -14,6 +14,7 @@
 #include "skills.h"
 #include "relics.h"
 #include "upgrade_run.h"
+#include "config_256.h"
 
 int FlashlightUseAllowed(void) {
     /* ==================================================================
@@ -32,8 +33,9 @@ int FlashlightUseAllowed(void) {
 
 float BatteryDrainRate(void) {
     float eventMul=isfinite(modBatteryMul) && modBatteryMul>0?modBatteryMul:1;
-    float rate=BATTERY_DRAIN*SkillEcoMul()*RelicBatteryMul()*eventMul*BenchFlashDrainMul()*RunUpgFlashMul();
-    return isfinite(rate)?fmaxf(BATTERY_DRAIN*.05f,rate):BATTERY_DRAIN;
+    float base=CanityRules256Active()?Config256FlashlightDrainBase():BATTERY_DRAIN;
+    float rate=base*SkillEcoMul()*RelicBatteryMul()*eventMul*BenchFlashDrainMul()*RunUpgFlashMul();
+    return isfinite(rate)?fmaxf(base*.05f,rate):base;
 }   /* v2.7 省电 */
 
 int EnergyMax(void) { return (int)ENERGY_MAX; }
@@ -64,6 +66,7 @@ int BatteryMax(void) {
 }
 
 float SanityDrainRate(void) {
+    if (CanityRules256Active() && !isEndlessRun) return Config256ClassicSanityDrain(currentLevel);
     float base = isEndlessRun ? ENDLESS_SANITY_DRAIN : SANITY_DRAIN;
     int lv = currentLevel > 0 ? currentLevel - 1 : 0;
     float d = base + SANITY_DRAIN_STEP * (float)lv;

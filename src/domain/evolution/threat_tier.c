@@ -8,6 +8,7 @@
 #include "threat.h"
 #include "player_api.h"
 #include "lang.h"
+#include "config_256.h"
 static int activeTier = 0, activeFloor = 0;
 static float confirmedPlan = 0;
 int ThreatTierFromPressure(float p) {
@@ -18,6 +19,7 @@ int ThreatTierFromPressure(float p) {
 static float GoldPressure(int tier) { return tier * 1.5f; }
 
 int ThreatTierRefundPercent(int tier) {
+    if (CanityRules256Active()) return Config256RefundPercent(tier);
     static const int percent[] = {35, 28, 21, 15};
     return percent[tier >= 0 && tier < 4 ? tier : 0];
 }

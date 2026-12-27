@@ -21,6 +21,7 @@
 #include "loop_api.h"
 #include "player_api.h"
 #include "world_api.h"
+#include "config_256.h"
 
 /* Carry pressure bands are independent of bank balance. A normal expedition can
  * cross several early bands; later bands remain reachable through deeper play.
@@ -73,7 +74,7 @@ float GoldTierMul(void) {
     int t = GoldTier();
     if (t < 0) t = 0;
     if (t > 15) t = 15;
-    return kGoldTiers[t].mul;
+    return CanityRules256Active() ? Config256GoldTierMul(t) : kGoldTiers[t].mul;
 }
 
 
@@ -147,10 +148,17 @@ float EconomyPressureRatio(void) {
 int EconomyRewardedProfit(int survived, float* performance) {
     float pm=1.0f;
     if(survived) {
-        if(!tookDamage)pm*=1.5f;
-        if(!runSpotted)pm*=1.3f;
-        if(!runLightUse)pm*=1.2f;
-        if(pm>2.34f)pm=2.34f;
+        if(CanityRules256Active()) {
+            if(!tookDamage)pm*=CONFIG256_PERF_NO_DAMAGE;
+            if(!runSpotted)pm*=CONFIG256_PERF_UNSEEN;
+            if(!runLightUse)pm*=CONFIG256_PERF_NO_LIGHT;
+            if(pm>1.940625f)pm=1.940625f;
+        } else {
+            if(!tookDamage)pm*=1.5f;
+            if(!runSpotted)pm*=1.3f;
+            if(!runLightUse)pm*=1.2f;
+            if(pm>2.34f)pm=2.34f;
+        }
     }
     if(performance)*performance=pm;
     double profit=(double)WalletRun()-(carryAtRunStart>0?carryAtRunStart:0);
@@ -180,7 +188,9 @@ int BankPreviewTier(void) {
 }
 float BankPreviewHearing(void) {
     float skill=(float)SkillClampRank(SK_GREEDHAND,skillRank[SK_GREEDHAND]);
-    return kGoldTiers[BankPreviewTier()].mul+skill*THREAT_HEAR_PER_POINT;
+    int t=BankPreviewTier();
+    float base=CanityRules256Active()?Config256GoldTierMul(t):kGoldTiers[t].mul;
+    return base+skill*THREAT_HEAR_PER_POINT;
 }
 float BankRiskExitMul(int plan) {
     static const float value[4]={.8f,1.0f,1.2f,1.5f};

@@ -4,6 +4,7 @@
  * 入口：TestSuite_progress()
  */
 #include "../test_common.h"
+#include "config_256.h"
 #include "player_api.h"
 #include "loop_private.h"
 #include "daily_candidate.h"
@@ -329,7 +330,7 @@ static void test_candidate_carto_fuses(void) {
     clear_meta();LoopQueueStart(START_NORMAL,0);StartFreshTestRun();
     skillRank[SK_CARTO]=1;runSkillMask=0;
     for(int mode=0;mode<2;mode++)for(int floor=1;floor<=9;floor+=4){
-        int expected=2+floor/3,baselineCount=0;
+        int expected=(!mode && CanityRules256Active())?Config256FloorQuota(floor)->fuses:(2+floor/3),baselineCount=0;
         for(int rank=0;rank<=1;rank++) {
             isEndlessRun=mode;currentLevel=floor;skillRank[SK_FUSE_LESS]=rank;
             GenerateLevel();

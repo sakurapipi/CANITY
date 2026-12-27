@@ -35,6 +35,8 @@
 #include "campaign.h"
 #include "achievements.h"
 #include "save.h"
+#include "config_256.h"
+#include "spatial_anchor.h"
 #include "calibration.h"
 #include "mimic.h"
 #include "warden.h"
@@ -93,6 +95,70 @@ static void RestoreRunPerformance(unsigned bits) {
     runLightUse=!!(bits & SAVE_PERF_LIGHT);
     floorTookDamage=!!(bits & SAVE_PERF_FLOOR_DAMAGE);
     floorSpotted=!!(bits & SAVE_PERF_FLOOR_SPOTTED);
+}
+
+static void CaptureV48Tail(SaveBlob* dst, int activeRun) {
+    memset(&dst->v48, 0, sizeof dst->v48);
+    dst->v48.tailMagic = CANITY_256_TAIL_MAGIC;
+    if (!activeRun) return;
+    dst->v48.ruleVersion          = CanityRuleVersion();
+    dst->v48.mapGenVersion        = g_c256.mapGenVersion;
+    dst->v48.floorSeed256         = g_c256.floorSeed256;
+    dst->v48.noDirectSupplyStreak = g_c256.noDirectSupplyStreak;
+    dst->v48.repairUsesRun        = hideRepairCount;
+    dst->v48.stagedFloorBonus     = g_c256.stagedFloorBonus;
+    dst->v48.stagedFloorMask      = g_c256.stagedFloorMask;
+    dst->v48.hideSegmentTime      = g_c256.hideSegmentTime;
+    dst->v48.hideOutsideTime      = g_c256.hideOutsideTime;
+    dst->v48.mapDrainElapsed      = g_c256.mapDrainElapsed;
+    dst->v48.mapDrainCool         = g_c256.mapDrainCool;
+    dst->v48.floorLightUsed       = g_c256.floorLightUsed ? 1 : 0;
+    dst->v48.runUidLo             = g_c256.runUidLo;
+    dst->v48.runUidHi             = g_c256.runUidHi;
+    dst->v48.settleCommitted      = g_c256.settleCommitted ? 1 : 0;
+}
+
+static int ValidateV48Tail(const SaveBlob* b) {
+    if (b->v48.tailMagic == 0u) return 1; /* Pre-v48 migrated tail zero-filled */
+    if (b->v48.tailMagic != CANITY_256_TAIL_MAGIC) return 0;
+    if (b->v48.ruleVersion != CANITY_RULES_LEGACY &&
+        b->v48.ruleVersion != CANITY_RULES_256_RC1) return 0;
+    if (b->v48.mapGenVersion != 0 &&
+        b->v48.mapGenVersion != CANITY_RULES_256_RC1) return 0;
+    if (b->v48.noDirectSupplyStreak < 0 || b->v48.noDirectSupplyStreak > 1000) return 0;
+    if (b->v48.repairUsesRun < 0 || b->v48.repairUsesRun > HIDESPOT_REPAIR_MAX) return 0;
+    if (b->v48.stagedFloorBonus < 0) return 0;
+    if (!isfinite(b->v48.hideSegmentTime) || b->v48.hideSegmentTime < 0.f) return 0;
+    if (!isfinite(b->v48.hideOutsideTime) || b->v48.hideOutsideTime < 0.f) return 0;
+    if (!isfinite(b->v48.mapDrainElapsed) || b->v48.mapDrainElapsed < 0.f) return 0;
+    if (!isfinite(b->v48.mapDrainCool) || b->v48.mapDrainCool < 0.f) return 0;
+    if (b->v48.floorLightUsed != 0 && b->v48.floorLightUsed != 1) return 0;
+    if (b->v48.settleCommitted != 0 && b->v48.settleCommitted != 1) return 0;
+    return 1;
+}
+
+static void RestoreV48Tail(const SaveBlob* b) {
+    memset(&g_c256, 0, sizeof g_c256);
+    if (b->v48.tailMagic != CANITY_256_TAIL_MAGIC) {
+        CanitySetRuleVersion(CANITY_RULES_LEGACY);
+        return;
+    }
+    CanitySetRuleVersion(b->v48.ruleVersion);
+    g_c256.mapGenVersion        = b->v48.mapGenVersion;
+    g_c256.floorSeed256         = b->v48.floorSeed256;
+    g_c256.noDirectSupplyStreak = b->v48.noDirectSupplyStreak;
+    if (b->v48.repairUsesRun >= 0 && b->v48.repairUsesRun <= HIDESPOT_REPAIR_MAX)
+        hideRepairCount = b->v48.repairUsesRun;
+    g_c256.stagedFloorBonus     = b->v48.stagedFloorBonus;
+    g_c256.stagedFloorMask      = b->v48.stagedFloorMask;
+    g_c256.hideSegmentTime      = b->v48.hideSegmentTime;
+    g_c256.hideOutsideTime      = b->v48.hideOutsideTime;
+    g_c256.mapDrainElapsed      = b->v48.mapDrainElapsed;
+    g_c256.mapDrainCool         = b->v48.mapDrainCool;
+    g_c256.floorLightUsed       = b->v48.floorLightUsed ? 1 : 0;
+    g_c256.runUidLo             = b->v48.runUidLo;
+    g_c256.runUidHi             = b->v48.runUidHi;
+    g_c256.settleCommitted      = b->v48.settleCommitted ? 1 : 0;
 }
 
 static SaveBlob g_save;
@@ -869,6 +935,7 @@ static void CaptureSaveWorld(void) {
         EconomyStateExport(&g_save.candidateRun.ledger);
         BalanceGhostCapture(g_save.candidateRun.ghost);
     }
+    CaptureV48Tail(&g_save, runInProgress);
     g_save.level = currentLevel;
     g_save.sanity = sanity;
     g_save.battery = battery;
@@ -1679,11 +1746,12 @@ int SaveRetryStory(void) {
     int i=StoryCheckpointIndex();
     if (!ProtocolPeacefulStory() || i<0 || s_carry.chunks[i].schema!=1) return 0;
     const SaveCarryChunk *chunk=&s_carry.chunks[i];
-    int legacy=chunk->size==offsetof(SaveBlob,migratedFromV47) && g_save.migratedFromV47==46;
-    if(!legacy && chunk->size!=sizeof g_save) return 0;
+    int legacy46=chunk->size==offsetof(SaveBlob,migratedFromV47) && g_save.migratedFromV47==46;
+    int legacy47=chunk->size==offsetof(SaveBlob,v48);
+    if(!legacy46 && !legacy47 && chunk->size!=sizeof g_save) return 0;
     SaveBlob entry={0};
     memcpy(&entry,chunk->data,chunk->size);
-    if(legacy && entry.version==46) entry.version=SAVE_VERSION;
+    if((legacy46 && entry.version==46) || (legacy47 && entry.version==47)) entry.version=SAVE_VERSION;
     if (entry.magic!=SAVE_MAGIC || entry.version!=SAVE_VERSION || !entry.hasRun ||
         entry.saveSlot!=g_saveSlot || !(entry.protocolRunSave.flags&PROTOCOL_MISSIONS) ||
         entry.protocolRunSave.story!=protocolRun.story) return 0;
@@ -1693,6 +1761,7 @@ int SaveRetryStory(void) {
     memcpy(&g_save.roomSeed,&entry.roomSeed,offsetof(SaveBlob,rngVersion)+sizeof(int)-offsetof(SaveBlob,roomSeed));
     memcpy(&g_save.roomEventSpent,&entry.roomEventSpent,offsetof(SaveBlob,protocolProfileSave)-offsetof(SaveBlob,roomEventSpent));
     g_save.candidateRun=entry.candidateRun;
+    g_save.v48=entry.v48;
     g_save.threatSave=entry.threatSave;
     g_save.isEndlessRunSaved=0;
     g_save.campaignMode=0;
@@ -1860,11 +1929,12 @@ static int ReadSettingsCandidate(LoadedSaveInfo* info) {
         int i=StoryCheckpointIndex(),from=g_save.saveSlot;
         if(i>=0 && s_carry.chunks[i].schema==1 &&
            (s_carry.chunks[i].size==sizeof g_save ||
+            s_carry.chunks[i].size==offsetof(SaveBlob,v48) ||
             s_carry.chunks[i].size==offsetof(SaveBlob,migratedFromV47))){
             unsigned char *at=s_carry.chunks[i].data;
             int version,slot;memcpy(&version,at+offsetof(SaveBlob,version),sizeof version);
             memcpy(&slot,at+offsetof(SaveBlob,saveSlot),sizeof slot);
-            if((version==SAVE_VERSION || version==46) && slot==from) memcpy(at+offsetof(SaveBlob,saveSlot),&g_saveSlot,sizeof g_saveSlot);
+            if((version==SAVE_VERSION || version==47 || version==46) && slot==from) memcpy(at+offsetof(SaveBlob,saveSlot),&g_saveSlot,sizeof g_saveSlot);
         }
         g_save.saveSlot=g_saveSlot;
     }
@@ -1885,7 +1955,7 @@ static int CandidateRunValid(const SaveBlob *b) {
     const int migrated=!SaveUsesPreviewProfile() && b->migratedFromV47>=25 &&
                        b->migratedFromV47<SAVE_VERSION;
     const RoleRuntimeWire emptyRole={0};
-    return RunPerformanceValid(b->protocolRunSave.used) &&
+    return ValidateV48Tail(b) && RunPerformanceValid(b->protocolRunSave.used) &&
       (RoleRuntimeValid(&b->candidateRun.role,b->protocolRunSave.role,b->level,b->roomSeed) ||
        (migrated && !memcmp(&b->candidateRun.role,&emptyRole,sizeof emptyRole))) &&
       DailyCandidateValidate(&b->candidateRun.daily) &&
@@ -1902,18 +1972,28 @@ static int CandidateRunValid(const SaveBlob *b) {
 /* Rank, money and receipt live in the SAME atomically replaced envelope.
    No separate success flag, temporary runtime credit, or original-file rename. */
 static int CommitCandidateProfile(LoadedSaveInfo *info,int source) {
-    int raw=g_save.skillRank[14],refund=SkillLegacyFuseRefund(raw);
-    if(refund<0 || g_save.bankGoldSave<0)return CandidateRefuse(SAVE_ERR_CANDIDATE);
-    if(refund>INT_MAX-g_save.bankGoldSave){
-        if(SaveUsesPreviewProfile())return CandidateRefuse(SAVE_ERR_CANDIDATE);
-        refund=INT_MAX-g_save.bankGoldSave;
+    if(source<47) {
+        int raw=g_save.skillRank[14],refund=SkillLegacyFuseRefund(raw);
+        if(refund<0 || g_save.bankGoldSave<0)return CandidateRefuse(SAVE_ERR_CANDIDATE);
+        if(refund>INT_MAX-g_save.bankGoldSave){
+            if(SaveUsesPreviewProfile())return CandidateRefuse(SAVE_ERR_CANDIDATE);
+            refund=INT_MAX-g_save.bankGoldSave;
+        }
+        g_save.skillRank[14]=raw>0?1:0;
+        g_save.bankGoldSave+=refund;
+        if(g_save.bankGoldSave>g_save.bankHistMaxSave)g_save.bankHistMaxSave=g_save.bankGoldSave;
+        g_save.migratedFromV47=(uint64_t)source;g_save.fuseRefundV47=refund;
+        memset(&g_save.candidateRun,0,sizeof g_save.candidateRun);
+    } else {
+        if(g_save.bankGoldSave<0)return CandidateRefuse(SAVE_ERR_CANDIDATE);
+        if(g_save.migratedFromV47==0)g_save.migratedFromV47=(uint64_t)source;
     }
-    g_save.skillRank[14]=raw>0?1:0;
-    g_save.bankGoldSave+=refund;
-    if(g_save.bankGoldSave>g_save.bankHistMaxSave)g_save.bankHistMaxSave=g_save.bankGoldSave;
     g_save.gameVersion=CANITY_VERSION_NUM;
-    g_save.migratedFromV47=(uint64_t)source;g_save.fuseRefundV47=refund;
-    memset(&g_save.candidateRun,0,sizeof g_save.candidateRun);
+    /* Migrated pre-v48 runs keep legacy 2.55 rules; fresh runs start on 2.56. */
+    memset(&g_save.v48,0,sizeof g_save.v48);
+    g_save.v48.tailMagic=CANITY_256_TAIL_MAGIC;
+    g_save.v48.ruleVersion=CANITY_RULES_LEGACY;
+    g_save.v48.mapGenVersion=0;
     if(!CandidateRunValid(&g_save))return CandidateRefuse(SAVE_ERR_CANDIDATE);
     char primary[MAX_PATH];snprintf(primary,sizeof primary,"%s",info->usedPath);
     size_t len=strlen(primary);if(len>4&&!strcmp(primary+len-4,".bak"))primary[len-4]=0;
@@ -1928,8 +2008,9 @@ static int CommitCandidateProfile(LoadedSaveInfo *info,int source) {
 static int MigrateSettingsCandidate(LoadedSaveInfo* info) {
     int originalVersion=g_save.version;
     if(originalVersion==SAVE_VERSION)return CandidateRunValid(&g_save)?1:CandidateRefuse(SAVE_ERR_CANDIDATE);
-    /* The isolated preview importer only accepts a settled profile. */
-    if(SaveUsesPreviewProfile() && g_save.hasRun)return CandidateRefuse(SAVE_ERR_CANDIDATE);
+    /* The isolated preview importer only accepts a settled pre-v47 profile;
+       in-flight v47 candidate saves migrate forward to v48 preserving legacy rules. */
+    if(SaveUsesPreviewProfile() && originalVersion<47 && g_save.hasRun)return CandidateRefuse(SAVE_ERR_CANDIDATE);
     if((originalVersion>=25 && originalVersion<=30) || (originalVersion>=31 && originalVersion<SAVE_VERSION)){
         int error=SaveBackendPreserveVersion(info->usedPath,originalVersion);
         if(error){g_saveState=2;g_saveError=error;s_saveReadOnly=1;return 0;}
@@ -1970,7 +2051,7 @@ static int MigrateSettingsCandidate(LoadedSaveInfo* info) {
     if (g_save.version == 37 || g_save.version == 38 || g_save.version == 39 ||
         g_save.version == 40 || g_save.version == 41 || g_save.version == 42 ||
         g_save.version == 43 || g_save.version == 44 || g_save.version == 45 ||
-        g_save.version == 46) g_save.version = SAVE_VERSION;
+        g_save.version == 46 || g_save.version == 47) g_save.version = SAVE_VERSION;
     if(originalVersion>=25 && originalVersion<40){
         g_save.archivedJumperKnowledge[0]=(g_save.seenMonsters>>2)&1;
         for(int i=0;i<3;i++){g_save.archivedJumperKnowledge[i+1]=g_save.bestiaryKnowledge[i*6+2];g_save.bestiaryKnowledge[i*6+2]=0;}
@@ -2575,6 +2656,7 @@ static void ContinueSavedRun(int fromCheckpoint) {
         return;
     }
     ResetRunModeFlags();
+    RestoreV48Tail(&g_save);
     RestoreFloorRules(fromCheckpoint);
     { 
 
@@ -2691,6 +2773,7 @@ static void ContinueSavedRun(int fromCheckpoint) {
     EconomyStateImport(&g_save.candidateRun.ledger);
     (void)BalanceGhostRestore(g_save.candidateRun.ghost);
     DailyCandidateRestore(&g_save.candidateRun.daily);
+    SpatialAnchorRebuildForFloor(g_c256.floorSeed256, currentLevel);
     if(dailyMode && dailySeed>0 && !g_save.candidateRun.daily.rules){
         DailyCandidateBegin((uint32_t)dailySeed);
         DailyCandidateSeedFloor(currentLevel,0);

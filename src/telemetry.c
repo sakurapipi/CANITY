@@ -66,3 +66,30 @@ void TelemetryPlan20Settle(const P20LedgerState *s, P20ShadowInput i, P20ShadowR
         (long long)bankAfter-bankBefore,o.b,o.c);
     fclose(f);
 }
+
+void TelemetryFloorRecord256(unsigned uidLo, unsigned uidHi, int level, int floorSeed,
+                             int survived, int extracted, int carryGoldNow, int stagedBonus,
+                             int ordinaryFuses, int unlockedFuses, int directSupplies,
+                             int minRouteSteps, float floorSeconds, float sanityEnd,
+                             float batteryEnd, int noDamage, int noSpotted, int noLight) {
+    char path[MAX_PATH + 64];
+    if (!telemetryPath(path, sizeof path, "canity_256_floor_stats.csv")) return;
+    FILE *f = fopen(path, "ab+");
+    if (!f) return;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return; }
+    long pos = ftell(f);
+    if (pos < 0 || pos >= 2 * 1024 * 1024) { fclose(f); return; }
+    if (!pos) {
+        fputs("schema,run_uid,floor,floor_seed,survived,extracted,carry_gold,staged_bonus,"
+              "ordinary_fuses,unlocked_fuses,direct_supplies,min_route_steps,"
+              "floor_seconds,sanity_end,battery_end,no_damage,no_spotted,no_light\n", f);
+    }
+    fprintf(f, "256rc1,%08x%08x,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.2f,%.2f,%.2f,%d,%d,%d\n",
+            uidHi, uidLo, level, floorSeed, !!survived, !!extracted, carryGoldNow, stagedBonus,
+            ordinaryFuses, unlockedFuses, directSupplies, minRouteSteps,
+            (double)(isfinite(floorSeconds) ? floorSeconds : 0.f),
+            (double)(isfinite(sanityEnd) ? sanityEnd : 0.f),
+            (double)(isfinite(batteryEnd) ? batteryEnd : 0.f),
+            !!noDamage, !!noSpotted, !!noLight);
+    fclose(f);
+}

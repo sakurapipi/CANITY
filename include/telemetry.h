@@ -16,4 +16,11 @@
 void TelemetryRunEnd(int level, int banked, int carried,
                      int survived, float seconds, int caught);
 
+/* 2.56 RC1 local anonymous per-floor stats (no user/host identifiers, <= 2 MiB). */
+void TelemetryFloorRecord256(unsigned uidLo, unsigned uidHi, int level, int floorSeed,
+                             int survived, int extracted, int carryGoldNow, int stagedBonus,
+                             int ordinaryFuses, int unlockedFuses, int directSupplies,
+                             int minRouteSteps, float floorSeconds, float sanityEnd,
+                             float batteryEnd, int noDamage, int noSpotted, int noLight);
+
 #endif /* CANITY_TELEMETRY_H */

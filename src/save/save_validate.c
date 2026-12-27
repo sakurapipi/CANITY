@@ -27,7 +27,8 @@ static size_t MinimumBlobBytes(int version) {
     case 44: return offsetof(SaveBlob, moneyBagPositionsV45);
     case 45: return offsetof(SaveBlob, pitchLook); /* Original v45 lacked this optional setting. */
     case 46: return offsetof(SaveBlob,migratedFromV47);
-    case 47: return sizeof(SaveBlob);
+    case 47: return offsetof(SaveBlob,v48);
+    case 48: return sizeof(SaveBlob);
     default: return SIZE_MAX;
     }
 }
@@ -96,9 +97,9 @@ int SaveValidateStatus(const void* bytes, size_t length) {
         if (desc.id == SC_LEGACY29) {
             int status = BlobStatus(body, desc.size);
             if (status != 1) return status;
-            if(desc.size==sizeof(SaveBlob)) {
-                SaveBlob blob;
-                memcpy(&blob,body,sizeof blob);
+            if(desc.size>=offsetof(SaveBlob,v48) && desc.size<=sizeof(SaveBlob)) {
+                SaveBlob blob={0};
+                memcpy(&blob,body,desc.size);
                 if(blob.hasRun && !blob.protocolRunSave.story && !blob.dailyMode && !blob.campaignMode)
                     activeFloor=blob.level;
             }
