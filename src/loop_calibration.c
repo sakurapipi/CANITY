@@ -37,7 +37,9 @@ void CalibSuspendClock(void) {
     calibClock=-1;
 #endif
 }
-#define CALIB_ENTRY_SECONDS 2.40f
+/* Only the pre-play intro is shortened; the score and scroll ramp stay in song time. */
+#define CALIB_ENTRY_SECONDS 1.20f
+#define CALIB_READY_SECONDS .625f
 static int errors=0,combo=0,pending=0,level=-1,startLatch=0;
 static int hits=0,bestCombo=0;static float restored=0,charged=0;
 static unsigned char laneLatch[4];
@@ -250,7 +252,7 @@ void CalibInputKey(int key) {
     if(key==VK_ESCAPE){Finish(2);return;}
     if(key==VK_SPACE){CalibLock();return;}
     for(int lane=0;lane<4;lane++)if(key=="QWER"[lane]){
-        if(waitingForStart){waitingForStart=0;leadIn=1.25f;laneLatch[lane]=1;lanePressAt[lane]=elapsed;keyPressed[key]=0;uiDirty=1;return;}
+        if(waitingForStart){waitingForStart=0;leadIn=CALIB_READY_SECONDS;laneLatch[lane]=1;lanePressAt[lane]=elapsed;keyPressed[key]=0;uiDirty=1;return;}
         if(leadIn>0 || !musicStarted)return;
         /* 同一次按住产生的重复 keydown（系统重复 / 平台重复边沿）不能
            每一个都算一次判定：laneLatch 未松键、或距离上次判定太近，

@@ -517,6 +517,18 @@ if objects_ok and run([GCC,'tests/test_rc5_preview_native.c',*objects,*flags,*pr
             cwd=directory,timeout=80,evidence_type='4 actual roles x 3 difficulties, real frame logic, 3 sizes x 2 languages',
             required_output=(b'0 failures',))
 
+rhythm_start=cache/'test_rhythm_startup_native.exe'
+rhythm_wrappers=['-Wl,--wrap='+name for name in (
+    'PlatFocused','PlatKeyDown','PlatShowCursor','MusicPrepareForCalibration',
+    'MusicSeekSeconds','MusicCurrentScene','AudioOutputLatencySeconds')]
+if objects_ok and run([GCC,'tests/test_rhythm_startup_native.c',*objects,*flags,*rhythm_wrappers,*libs,'-o',rhythm_start],
+                      label='compile native rhythm startup timing'):
+    with tempfile.TemporaryDirectory(prefix='native-rhythm-start-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        run([rhythm_start],env,label='native rhythm startup, score clock and acceleration invariants',
+            cwd=directory,timeout=60,evidence_type='actual UI input/score logic, modeled audio seek and host latency',
+            required_output=(b'0 failures',))
+
 trials=cache/'test_plan20_prototypes.exe'
 trial_ok=objects_ok and run([GCC,'tests/plan20_prototypes_native.c',*objects,*flags,*libs,'-o',trials],
                             label='compile Plan20 runtime harness')
