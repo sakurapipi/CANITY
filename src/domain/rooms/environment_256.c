@@ -796,7 +796,7 @@ int Env256InteractObject(int index, float px, float py, char *feedback, int cap)
         o->cooldown = 12.0f;
         MakeNoise(o->x, o->y, 12.0f);
         AudioPlayWorld(SFX_HUM, o->x, o->y, 0.55f, 12.0f, 2);
-        if (feedback && cap > 0) snprintf(feedback, (size_t)cap, "%s", o->timer>8?Tr("STEAM VENTING 11s","蒸汽喷射 11秒（挡视/显丝）"):Tr("STEAM VENTING 8s", "蒸汽喷射 8秒（挡视/显丝）"));
+        if (feedback && cap > 0) snprintf(feedback, (size_t)cap, "%s", o->timer>8?Tr("STEAM VENTING 11s","蒸汽喷射11秒（遮挡视线、显露蛛网）"):Tr("STEAM VENTING 8s", "蒸汽喷射8秒（遮挡视线、显露蛛网）"));
         return 1;
     case ENV_OBJ_METAL_PIPE:
         /* ★ Pipe knock: 18-cell far echo */
@@ -818,6 +818,7 @@ int Env256InteractObject(int index, float px, float py, char *feedback, int cap)
         Env256SyncMovedSupport(oldX, oldY, nx, ny);
         MakeNoise(nx, ny, 16.0f);
         AudioPlayWorld(SFX_METAL_SCRAPE, nx, ny, 0.70f, 16.0f, 3);
+        if (feedback && cap > 0) snprintf(feedback, (size_t)cap, "%s", Tr("MINE CART MOVED / NOISE GENERATED","矿车已移动，产生噪音"));
         return 1;
     }
     case ENV_OBJ_MOVABLE_SHELF: {
@@ -841,12 +842,14 @@ int Env256InteractObject(int index, float px, float py, char *feedback, int cap)
         o->state = 1; o->timer = 8.0f; o->cooldown = 16.0f;
         MakeNoise(o->x, o->y, 16.0f);
         AudioPlayWorld(SFX_GATE, o->x, o->y, 0.70f, 16.0f, 3);
+        if (feedback && cap > 0) snprintf(feedback, (size_t)cap, "%s", Tr("ROLL SHUTTER CLOSED FOR 8 SECONDS","卷帘门已关闭，持续8秒"));
         return 1;
     case ENV_OBJ_ISO_CURTAIN:
         /* ★ Soft sight blocker (monsters can pass; sways visibly). */
         o->state = !o->state;
         o->sway = 1.0f;
         o->cooldown = 0.4f;
+        if (feedback && cap > 0) snprintf(feedback, (size_t)cap, "%s", o->state?Tr("ISOLATION CURTAIN CLOSED / SIGHT OBSCURED","隔离帘已拉上，可遮挡视线"):Tr("ISOLATION CURTAIN OPENED","隔离帘已拉开"));
         return 1;
     case ENV_OBJ_FIRE_ALARM:
         if (o->usesLeft <= 0) return 0;
@@ -854,6 +857,7 @@ int Env256InteractObject(int index, float px, float py, char *feedback, int cap)
         o->state = 1; o->timer = 10.0f; o->cooldown = 20.0f;
         MakeNoise(o->x, o->y, 26.0f);
         AudioPlayWorld(SFX_SCREAM, o->x, o->y, 0.65f, 26.0f, 3);
+        if (feedback && cap > 0) snprintf(feedback, (size_t)cap, "%s", Tr("FIRE ALARM ACTIVE FOR 10 SECONDS","火警铃已启动，持续10秒"));
         return 1;
     case ENV_OBJ_EMERG_GEN:
         if (o->usesLeft <= 0 || battery >= (float)BatteryMax() - 0.5f) return 0;
@@ -862,25 +866,30 @@ int Env256InteractObject(int index, float px, float py, char *feedback, int cap)
         o->cooldown = 10.0f;
         MakeNoise(o->x, o->y, 15.0f);
         AudioPlayWorld(SFX_CRANK, o->x, o->y, 0.55f, 15.0f, 2);
+        if (feedback && cap > 0) snprintf(feedback, (size_t)cap, "%s", Tr("EMERGENCY GENERATOR RECHARGED FLASHLIGHT","应急发电机已为手电补电"));
         return 1;
     case ENV_OBJ_SERVICE_CAB:
     case ENV_OBJ_ACCESS_DOOR:
         o->state = 1; o->cooldown = 3.0f;
         AudioPlayWorld(SFX_CRANK, o->x, o->y, 0.45f, 10.0f, 1);
+        if (feedback && cap > 0) snprintf(feedback, (size_t)cap, "%s", o->kind==ENV_OBJ_SERVICE_CAB?Tr("SERVICE CABINET ADJUSTED","维修电柜已检修"):Tr("ACCESS DOOR MECHANISM SERVICED","检修门机构已处理"));
         return 1;
     case ENV_OBJ_VENT_FAN:
         o->state = !o->state; o->cooldown = 1.0f;
         AudioPlayWorld(SFX_HUM, o->x, o->y, 0.30f, 8.0f, 1);
+        if (feedback && cap > 0) snprintf(feedback, (size_t)cap, "%s", o->state?Tr("VENTILATION FAN ON","通风扇已启动"):Tr("VENTILATION FAN OFF","通风扇已关闭"));
         return 1;
     case ENV_OBJ_MECH_CLOCK:
         /* Delayed sound lure after 4.0s */
         o->state = 1; o->timer = 4.0f; o->cooldown = 10.0f;
         AudioPlayWorld(SFX_PICKUP, o->x, o->y, 0.40f, 6.0f, 1);
+        if (feedback && cap > 0) snprintf(feedback, (size_t)cap, "%s", Tr("MECHANICAL CLOCK SET / SOUND IN 4 SECONDS","机械钟已设定，4秒后发出声响"));
         return 1;
     default:
         /* Passive reactive objects (chain, glass, puddle, bio membrane) also react cleanly. */
         o->sway = 1.0f;
         MakeNoise(o->x, o->y, 8.0f);
+        if (feedback && cap > 0) snprintf(feedback, (size_t)cap, "%s", Tr("OBJECT DISTURBED / NOISE GENERATED","物件受到扰动，产生噪音"));
         return 1;
     }
 }

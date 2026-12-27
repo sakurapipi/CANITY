@@ -49,6 +49,7 @@
 #include "config_256.h"
 #include "tactical_256.h"
 #include "environment_256.h"
+#include "spatial_anchor.h"
 #include "difficulty.h"
 #include "ui_archive.h"
 #include "sprites.h"
@@ -716,6 +717,38 @@ static void DrawHudSafeHints(void) {
 
 }
 
+/* Match the label to the actual generated cover/anchor (a freestanding
+   barrel or locker is not an in-wall alcove). */
+static int Hud256MaterialAt(int x,int y){
+    if(!protocolRun.story && (unsigned)x<MAP_WIDTH && (unsigned)y<MAP_HEIGHT){
+        const CellMeta *m=&cellMeta[y][x];
+        if((m->roomId||(m->flags&CELLFLAG_ROOMWALL))&&m->themeId<THEME_COUNT)return m->themeId;
+    }
+    return themeId;
+}
+static const char *Hud256ContainerName(int i){
+    const Container *c=&containers[i];
+    int material=Hud256MaterialAt((int)c->x,(int)c->y);
+    EnvContainerArchetype arch=Env256ContainerArchetypeFor(material,c->content,i);
+    const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_CONTAINER,i);
+    if(arch==CONT_ARCH_WALL_SAFE&&(!a||!a->recess))return Tr("SAFE","保险柜");
+    return Env256ContainerArchetypeName(arch);
+}
+static const char *Hud256HideName(int i){
+    const HideSpot *h=&hideSpots[i];int material=Hud256MaterialAt((int)h->x,(int)h->y);
+    const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_HIDESPOT,i);
+    EnvHideArchetype arch=Env256HideArchetypeFor(material,i);
+    if((a&&a->recess)||arch==HIDE_ARCH_MED_BED||material==3)return Env256HideArchetypeName(arch);
+    static const char *const en[]={"STORAGE CABINET","METAL LOCKER","IRON LOCKER","ISOLATION CABINET","COLD ROOM LOCKER","MAINTENANCE DRUM","ORGANIC HIDE POD"};
+    static const char *const zh[]={"储物柜","金属储物柜","铁皮藏身柜","医疗隔离柜","冰库储物柜","维修藏身桶","生物藏身囊"};
+    return (unsigned)material<7?Tr(en[material],zh[material]):Tr("HIDE SPOT","藏身点");
+}
+static const char *Hud256FurnitureName(int kind){
+    static const char *const en[]={"STORAGE SHELF","CONTROL CONSOLE","CRATE STACK","DRIVE ASSEMBLY","ARCHIVE TERMINAL","POWER UNIT","MEDICAL DEVICE","SIGNAL DEVICE","MACHINE PARTS","ORGANIC SUPPLY DEVICE"};
+    static const char *const zh[]={"储物货架","控制台","物资箱堆","驱动装置","档案终端","配电装置","医疗设备","信标装置","机械装置","生物补给装置"};
+    return (unsigned)kind<10?Tr(en[kind],zh[kind]):Tr("ROOM DEVICE","房间装置");
+}
+
 static void DrawHudCoverAndThreat(void) {
     /* ===== v3.0 逃生向 HUD：藏身提示 + 被发现状态 =====
        怪已经打不死了，「它现在有没有在追我」是唯一需要盯的信息。 */
@@ -780,8 +813,10 @@ static void DrawHudCoverAndThreat(void) {
                    "BRESE 272 HIDE"。靠条件让位不可靠（钱袋判定和藏身
                    判定不是同一帧状态），所以直接给它们各自的行。
                    底→上：150 钱袋 / 182 长按搜索 / 214 藏身-修理。 */
-                char label[64];
-                snprintf(label,sizeof label,Tr("PRESS %s - HIDE","按 %s 躲进去"),VkName(g_bindings[ACT_INTERACT]));
+                char label[128];
+                if(CanityRules256Active())snprintf(label,sizeof label,Tr("PRESS %s - HIDE IN %s","按 %s 藏入：%s"),
+                    VkName(g_bindings[ACT_INTERACT]),Hud256HideName(hideSpotNear));
+                else snprintf(label,sizeof label,Tr("PRESS %s - HIDE","按 %s 躲进去"),VkName(g_bindings[ACT_INTERACT]));
                 HudText(UIS(20), winH - UIS(214),
                             g_bindings[ACT_INTERACT] ? label : Tr("HIDE KEY UNBOUND","躲藏键未绑定"), 0x0090D0F0u);
             }
@@ -1115,8 +1150,13 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
         /* v2.7：提示要用当前绑定，改过键之后写死 E 就是骗人 */
         if(hoverKind==3 && campaignMode && CampaignOpLabel(hoverIndex))
             snprintf(pbuf,sizeof pbuf,Tr("HOLD %s  %s","长按 %s  %s"),VkName(g_bindings[ACT_INTERACT]),CampaignOpLabel(hoverIndex));
-        else if (hoverKind == 1)
-            snprintf(pbuf,sizeof pbuf,Tr("HOLD %s  SEARCH","长按 %s 翻找"),VkName(g_bindings[ACT_INTERACT]));
+        else if (hoverKind == 1) {
+            if(CanityRules256Active()&&hoverIndex>=0&&hoverIndex<containerCount){
+                int locked=containers[hoverIndex].locked;
+                snprintf(pbuf,sizeof pbuf,locked?Tr("PRESS %s  UNLOCK %s","按 %s 开锁：%s"):Tr("HOLD %s  SEARCH %s","长按 %s 搜索：%s"),
+                         VkName(g_bindings[ACT_INTERACT]),Hud256ContainerName(hoverIndex));
+            }else snprintf(pbuf,sizeof pbuf,Tr("HOLD %s  SEARCH","长按 %s 搜索"),VkName(g_bindings[ACT_INTERACT]));
+        }
         else if (hoverKind == 4) {
             /* AD-46：舱门提示**独占一行**，不和时间/搜索提示抢坐标 */
             char why[96];
@@ -1137,7 +1177,10 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
             if (hoverIndex >= 0 && hoverIndex < MAX_ROOM_PROPS)
                 left = roomProps[hoverIndex].searchLeft;
             const char* action=(hoverIndex>=0 && hoverIndex<roomPropCount && roomProps[hoverIndex].kind>=ROOMPROP_THEME_FIRST)?Tr("INSPECT DEVICE","检修装置"):Tr("SEARCH","搜查");
-            snprintf(pbuf,sizeof(pbuf),Tr("HOLD %s  %s  (%d LEFT)","按住%s  %s（剩%d次）"),VkName(g_bindings[ACT_INTERACT]),action,left);
+            if(CanityRules256Active()&&hoverIndex>=0&&hoverIndex<roomPropCount)
+                snprintf(pbuf,sizeof pbuf,Tr("HOLD %s  %s %s (%d LEFT)","长按 %s %s：%s（剩%d次）"),
+                         VkName(g_bindings[ACT_INTERACT]),action,Hud256FurnitureName(roomProps[hoverIndex].kind),left);
+            else snprintf(pbuf,sizeof(pbuf),Tr("HOLD %s  %s  (%d LEFT)","按住%s  %s（剩%d次）"),VkName(g_bindings[ACT_INTERACT]),action,left);
         }
         else if (fusesHeld >= fusesNeeded)
             snprintf(pbuf,sizeof pbuf,Tr("HOLD %s  POWER ON","长按 %s 接通电源"),VkName(g_bindings[ACT_INTERACT]));
@@ -1370,7 +1413,7 @@ static void DrawHudActionHints(const HudBarLayout* layout) {
 /* Five positions on a selector dial, with a separate numbered pickup rail.
    All hit choices come from the same category table as keyboard input. */
 static void FieldFittedLabel(int x,int y,int width,int height,const char *label,unsigned ink,int centered){
-    char buf[128];
+    char buf[256];
     snprintf(buf,sizeof buf,"%s",label);
     int scale=HudCaptionScale();
     while(scale>1 && HudCaptionHeight(scale)>height)scale--;
@@ -1469,7 +1512,7 @@ void DrawHUD(void) {
             int index=Env256FindNearestObject(posX,posY,1.8f);
             const EnvWorldObject *o=Env256WorldObjectAt(index);
             const EnvSpatialGate *gate=Env256SpatialGateState();
-            char line[120]={0};
+            char line[192]={0};
             if(gate->active && gate->unlocked &&
                (Dist2(posX,posY,gate->ax,gate->ay)<=6.25f || Dist2(posX,posY,gate->bx,gate->by)<=6.25f)){
                 if(gate->castT>0)snprintf(line,sizeof line,Tr("TRANSIT  %.1fs","传送中  %.1f秒"),(double)gate->castT);
@@ -1479,17 +1522,44 @@ void DrawHUD(void) {
             }else if(o){
                 const char *name=Env256ObjectName(o->kind);
                 const WrenchEnvSpec *spec=DailyForbidWrench()?NULL:Tact256FixtureSpec(index);
-                if(Tact256EnvActive() && spec)snprintf(line,sizeof line,"%s   %d%%",Tr(spec->en,spec->zh),(int)(Tact256EnvProgress()*100));
-                else if(o->usesLeft<=0)snprintf(line,sizeof line,"%s  /  %s",name,Tr("EMPTY","已耗尽"));
-                else if(o->cooldown>0)snprintf(line,sizeof line,"%s  /  %.1fs",name,(double)o->cooldown);
+                const char *specAction=spec?Tr(spec->en,spec->zh):"";
+                if(spec){
+                    if(o->kind==ENV_OBJ_BREAKER_SUB)specAction=o->state?Tr("SWITCH BREAKER OFF","断开分路电源"):Tr("SWITCH BREAKER ON","接通分路电源");
+                    if(o->kind==ENV_OBJ_MOVABLE_SHELF)specAction=Tr("SHIFT SHELF","移开货架");
+                    if(o->kind==ENV_OBJ_ACCESS_DOOR)specAction=Tr("PRY ACCESS DOOR","撬开检修门");
+                    if(o->kind==ENV_OBJ_SERVICE_CAB)specAction=Tr("PRY SERVICE PANEL","撬开维修电柜");
+                }
+                if(Tact256EnvActive() && spec)snprintf(line,sizeof line,"%s   %d%%",specAction,(int)(Tact256EnvProgress()*100));
+                else if(o->usesLeft<=0)snprintf(line,sizeof line,Tr("%s / USES DEPLETED","%s / 次数已耗尽"),name);
+                else if(o->kind==ENV_OBJ_ROLL_SHUTTER && o->state&&o->timer>0)
+                    snprintf(line,sizeof line,Tr("%s / CLOSED %.1fs","%s / 已落下 %.1f秒"),name,(double)o->timer);
+                else if(o->cooldown>0)snprintf(line,sizeof line,Tr("%s / COOLDOWN %.1fs","%s / 冷却 %.1f秒"),name,(double)o->cooldown);
                 else if(o->kind==ENV_OBJ_MOVABLE_SHELF && o->state)snprintf(line,sizeof line,"%s",Tr("PASSAGE OPEN","通道已打开"));
                 else if((o->kind==ENV_OBJ_ACCESS_DOOR || o->kind==ENV_OBJ_SERVICE_CAB) && o->state)
-                    snprintf(line,sizeof line,"%s",Tr("OPEN","已打开"));
+                    snprintf(line,sizeof line,"%s",Tr("DEVICE ALREADY OPENED","装置已打开"));
                 else if(o->kind==ENV_OBJ_MOVABLE_SHELF && stamina<15)snprintf(line,sizeof line,"%s",Tr("NEED 15 STAMINA","需要 15 体力"));
-                else if(spec)snprintf(line,sizeof line,Tr("Hold [%s] %s  %.1fs / NOISE %.0f","按住 [%s] %s  %.1f秒 / 噪声 %.0f"),VkName(g_bindings[ACT_INTERACT]),Tr(spec->en,spec->zh),(double)spec->duration*(Sys256EndlessHasAnomaly(END_ANOM_RUST_FACILITY)?1.25:1.),(double)spec->noise);
+                else if(spec)snprintf(line,sizeof line,Tr("Hold [%s] %s  %.1fs / NOISE %.0f","按住 [%s] %s  %.1f秒 / 噪声 %.0f"),VkName(g_bindings[ACT_INTERACT]),specAction,(double)spec->duration*(Sys256EndlessHasAnomaly(END_ANOM_RUST_FACILITY)?1.25:1.),(double)spec->noise);
                 else if(o->kind==ENV_OBJ_BROKEN_GLASS || o->kind==ENV_OBJ_IRON_CHAIN || o->kind==ENV_OBJ_PUDDLE)
-                    snprintf(line,sizeof line,"%s  /  %s",name,Tr("NOISE","踩碰会发声"));
-                else snprintf(line,sizeof line,"[%s]  %s",VkName(g_bindings[ACT_INTERACT]),name);
+                    snprintf(line,sizeof line,Tr("%s / NOISE ON CONTACT","%s / 踩碰会发声"),name);
+                else if(o->kind==ENV_OBJ_BIO_MEMBRANE)
+                    snprintf(line,sizeof line,Tr("%s / MOVE THROUGH OR DISTURB","%s / 可穿过，按键触碰会发声"),name);
+                else {
+                    const char *action=NULL;
+                    switch(o->kind){
+                    case ENV_OBJ_LIGHT_SWITCH:action=o->state?Tr("TURN OFF","关灯"):Tr("TURN ON","开灯");break;
+                    case ENV_OBJ_METAL_PIPE:action=Tr("KNOCK TO LURE","敲击引诱");break;
+                    case ENV_OBJ_MINE_CART:action=Tr("PUSH CART","推动矿车");break;
+                    case ENV_OBJ_ISO_CURTAIN:action=o->state?Tr("DRAW OPEN","拉开"):Tr("DRAW CLOSED / BLOCK SIGHT","拉合遮挡视线");break;
+                    case ENV_OBJ_ROLL_SHUTTER:action=Tr("LOWER FOR 8s","放下卷帘8秒");break;
+                    case ENV_OBJ_FIRE_ALARM:action=Tr("TRIGGER ALARM","触发警报");break;
+                    case ENV_OBJ_EMERG_GEN:action=Tr("RECHARGE UP TO 25","补充最多25电量");break;
+                    case ENV_OBJ_VENT_FAN:action=o->state?Tr("STOP FAN","关闭风扇"):Tr("START FAN","开启风扇");break;
+                    case ENV_OBJ_MECH_CLOCK:action=Tr("LURE AFTER 4s","4秒后发声引诱");break;
+                    default:break;
+                    }
+                    if(action)snprintf(line,sizeof line,Tr("[%s] %s: %s","[%s] %s：%s"),VkName(g_bindings[ACT_INTERACT]),name,action);
+                    else snprintf(line,sizeof line,"[%s]  %s",VkName(g_bindings[ACT_INTERACT]),name);
+                }
             }
             if(*line)FieldFittedLabel(winW/4,winH/2+UIS(52),winW/2,UIS(25),line,UI_FIELD_INK,1);
         }

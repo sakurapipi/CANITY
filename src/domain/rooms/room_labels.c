@@ -61,16 +61,16 @@ const char* RoomThemeGuideEffect(int theme){
             "OPTION A: 25 BATTERY / REVEAL 40s (15s FREE MAP). OPTION B: CRANK 4s FOR UP TO +65 BATTERY.",
             "3-WAY POD: 20 BAT->35 SAN / 20 SAN->50 BAT / EMERGENCY STABILIZE (80 G, +45 SAN & 30s -20% DRAIN).",
             "25 STAMINA: FIXED TWO-WAY SPATIAL GATE (16-40 CELLS, 1.2s CAST, 2 USES, 12s CD; REFUSES OCCUPIED PAD).",
-            "3-WAY RUN COVENANT: GREED (25% GOLD/+30% NOISE -> +40% CRATE GOLD) / DARK / PREY.",
+            "3-WAY RUN COVENANT: GREED (25% GOLD/+30% NOISE/+40% CRATE GOLD) / DARK (+30% FLASHLIGHT/-25% SANITY DRAIN) / PREY (+20% SEARCH/+35% EXIT AND LOCK GOLD).",
             "OFFER 1 TOOL (NO BEACON): SLING/FLARE 10s, SMOKE/GLUE/DAMPENER 15s, DECOY/ECHO/OTHER 20s STALL."
         };
         static const char* zh256[7] = {
             "15电量：声源井持续45秒诱导28格内猎手；离开后仍持续工作。",
-            "携带金币20%（至少40）：3至5个独立密库箱总回款为本金85%至135%；五档正期望。",
+            "携带金币20%（至少40金币）：3至5个密库箱合计返还本金的85%至135%，四成亏损、六成盈利。",
             "方案A：25电量揭示40秒（前15秒小地图免电）；方案B：手摇4秒最多回65电（满电不耗）。",
-            "中央应急稳定收80金币，侧舱可选：20电换35理智 / 20理智换50电 / 应急稳定（+45理智且30秒自然流失-20%）。",
+            "三种选择：20电换35理智／20理智换50电（需25理智）／应急稳定（80金币恢复45理智，30秒自然流失降低20%）。",
             "25体力激活固定双向空间门（16-40格，1.2秒启动，共2次，12秒冷却；落点被占拒传不扣次）。",
-            "本局三选一契约：贪婪（25%金/+30%噪->箱金+40%）/ 黑暗 / 猎物，中央默认猎物，重按侧台取消。",
+            "本局三选一契约：贪婪（支付25%金币、噪音加30%、普通箱金币加40%）／黑暗（手电耗电加30%、理智自然流失降低25%）／猎物（怪物搜寻加20%、撤离和锁箱奖励加35%）。",
             "献祭1件道具（禁相位信标）：投石光球10秒、烟雾黏胶吸声15秒、人偶回声及专项20秒停滞。"
         };
         if (theme >= 0 && theme < 7) return g_lang == LANG_ZH ? zh256[theme] : en256[theme];
@@ -82,6 +82,9 @@ const char* RoomThemeGuideControl(int theme,int side){
     if(CanityRules256Active() && theme==HATCH_HELL)
         return side?Tr("DARK / FLASHLIGHT COST +30%, SANITY DRAIN -25%","黑暗 / 手电耗电+30%，理智自然流失-25%"):
                     Tr("GREED / PAY 25%, NOISE +30%, CRATE GOLD +40%","贪婪 / 支付25%随身金币，噪音+30%，普通箱金币+40%");
+    if(CanityRules256Active()&&theme==HATCH_BRICK&&Env256SpatialGateState()->active)
+        return side?Tr("CALIBRATE RIGHT SPATIAL RELAY","校准右侧空间门继电器"):
+                    Tr("CALIBRATE LEFT SPATIAL RELAY","校准左侧空间门继电器");
     if (theme == HATCH_STORAGE && side == 0 && CanityRules256Active())
         return Tr("AUTHORIZE: 20% CARRIED GOLD (MIN 40) / VAULT POOL 85-135% RETURN / NOISE +25%",
                   "确认风险：携带金币20%（至少40），独立奖池回款85%至135%，噪音+25%");
@@ -220,7 +223,9 @@ void RoomThemeGuideStep(int step,const char **label,float *progress,int *alterna
         *alternate=!*progress;
         return;
     }
-    *label=(g_lang==LANG_ZH?zh:en)[theme][step];
+    if(CanityRules256Active()&&theme==HATCH_BRICK&&Env256SpatialGateState()->active)
+        *label=step?Tr("Calibrate right spatial relay","校准右侧空间继电器"):Tr("Calibrate left spatial relay","校准左侧空间继电器");
+    else *label=(g_lang==LANG_ZH?zh:en)[theme][step];
     if ((theme==HATCH_WARD && roomTheme.choice && roomTheme.choice!=step+1) ||
         (step==1 && (theme==HATCH_STORAGE || theme==HATCH_HELL))) *alternate=1;
     *progress=((roomTheme.prepared>>step)&1u)?1:0;

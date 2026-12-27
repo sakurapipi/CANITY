@@ -137,6 +137,8 @@ int RoomThemeCanActivate(int idx,char* reason,int cap) {
         const RoomArchetype* def=RoomArchetypeGet(kind);
         if(!def)return 0;
         if(!(kind==HATCH_STORAGE && RoomLayoutVersion(roomSeedUsed)==ROOM_LAYOUT_LEGACY) && (roomTheme.prepared&def->preparationMask)!=def->preparationMask) {
+            if(CanityRules256Active()&&kind==HATCH_BRICK&&Env256SpatialGateState()->active)
+                return Missing(reason,cap,Tr("CALIBRATE BOTH SPATIAL RELAYS FIRST","请先校准双侧空间门继电器"));
             static const char* en[7]={"TUNE BOTH SOUND PIPES FIRST","AUTHORIZE THE PERCENTAGE INVESTMENT FIRST","CHARGE BOTH TOWERS FIRST","SELECT AN EXCHANGE","CALIBRATE BOTH SWAP RELAYS FIRST","CONFIRM THE IRREVERSIBLE COVENANT FIRST","WIND THE HEART AND PREPARE AN OFFERING FIRST"};
             static const char* zh[7]={"先校准两根声管","先在柜台确认比例风险投资","先给左右两座电塔充电","先选择转换方向","先校准左右两台换位装置","先确认本局不可撤销的契约","先为心脏上弦并准备投掷物"};
             return Missing(reason,cap,g_lang==LANG_ZH?zh[kind]:en[kind]);
