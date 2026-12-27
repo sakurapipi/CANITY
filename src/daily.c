@@ -346,6 +346,8 @@ void DailyObserve(int goal, int value) {
     }
 }
 
+unsigned int DailyLastPrimaryReceipt(void){return s_daily.lastCompleted;}
+
 static float s_dailyRewardRetryAt;
 void DailyMarkDone(void) {
     /* ==================================================================
@@ -369,7 +371,8 @@ void DailyMarkDone(void) {
          · lastCompleted = 今天已经领过 800
        分开之后，「读旧档把 done 顶回 0」只能让任务重新显示为未完成，
        但**领不到第二份钱**。 */
-    if (s_daily.seed <= s_daily.lastCompleted) return; /* A local calendar rollback cannot reopen a paid day. */
+    if (s_daily.seed <= s_daily.lastCompleted ||
+        (CanityRules256Active() && s_daily.seed<SaveLastDailyClearReceipt())) return; /* A local calendar rollback cannot reopen a paid day. */
 
     int previousStreak=s_daily.streak;
     unsigned int previousDate=s_daily.lastCompleted;

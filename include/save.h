@@ -40,6 +40,7 @@ int SaveAwardTrainingGraduation(void);
 
 int SaveAwardDailyClear(void);
 int SaveHasDailyClear(unsigned date);
+unsigned int SaveLastDailyClearReceipt(void);
 int SaveCommitSettlement(int dailyClear);
 /* Commit only a completed-run bank achievement; negative means no committed award. */
 int SaveAwardSettlementBankAchievement(int idx);

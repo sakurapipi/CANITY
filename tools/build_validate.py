@@ -493,6 +493,15 @@ if objects_ok and run([GCC,'tests/test_rc5_modes_route_native.c',*objects,*flags
             cwd=directory,timeout=150,evidence_type='gameplay input and persisted profile with scripted positions, not human play',
             required_output=(b'failures=0',))
 
+rc5_receipts=cache/'test_rc5_receipts_native.exe'
+if objects_ok and run([GCC,'tests/test_rc5_receipts_native.c',*objects,*flags,*libs,'-o',rc5_receipts],
+                      label='compile native daily receipt fault and date rollback'):
+    with tempfile.TemporaryDirectory(prefix='native-rc5-receipts-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        run([rc5_receipts],env,label='native dated receipt atomic write and cross-date rollback',
+            cwd=directory,timeout=60,evidence_type='real Win32 sharing denial and simulated local calendar dates',
+            required_output=(b'0 failures',))
+
 trials=cache/'test_plan20_prototypes.exe'
 trial_ok=objects_ok and run([GCC,'tests/plan20_prototypes_native.c',*objects,*flags,*libs,'-o',trials],
                             label='compile Plan20 runtime harness')

@@ -42,6 +42,7 @@ void DailyGenerateForDate(unsigned int seed);
 void DailyBeginRun(void);
 void DailyResetProfile(void);
 int DailyCanProgress(void);
+unsigned int DailyLastPrimaryReceipt(void);
 void DailyObserve(int goal, int value);
 float DailyBatteryCapMul(void);
 float DailyCrateCountMul(void);

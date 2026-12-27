@@ -2687,21 +2687,25 @@ int SaveAwardSettlementBankAchievement(int idx) {
     return -1;
 }
 
-int SaveHasDailyClear(unsigned date){
+unsigned int SaveLastDailyClearReceipt(void){
     for(int i=0;i<s_carry.count;i++){
         const SaveCarryChunk *c=&s_carry.chunks[i];
         if(c->id!=SC_DAILY_CLEAR || c->schema!=1 || c->size!=4 || !c->data)continue;
         unsigned claimed=0;
         for(int b=0;b<4;b++)claimed|=(unsigned)c->data[b]<<(8*b);
-        return date!=0 && claimed==date;
+        return claimed;
     }
     return 0;
 }
+int SaveHasDailyClear(unsigned date){return date!=0 && SaveLastDailyClearReceipt()==date;}
 static int AwardDailyClear(int *attempted) {
     if (!DailyCanProgress() || currentState != STATE_GAMEOVER || !gameWon ||
         runInProgress || currentLevel < Sys256RunLastFloor() || s_saveReadOnly)
         return 0;
     unsigned date = (unsigned)dailySeed;
+    /* Once either reward item opens a later paid date, rolling the calendar
+       back must not reopen the other receipt (nor its completion bonus). */
+    if(CanityRules256Active() && date<DailyLastPrimaryReceipt())return 0;
     int index = -1, hasLegacy = 0;
     for (int i = 0; i < s_carry.count; i++) {
         if (s_carry.chunks[i].id == SC_DAILY_CLEAR) index = i;
