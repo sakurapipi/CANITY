@@ -1,0 +1,95 @@
+#include "lockbox.h"
+#include "map_rooms.h"
+#include "tactical_tools.h"
+#include "game.h"
+#include "state.h"
+#include "loop_api.h"
+#include "loop_private.h"
+#include "protocol.h"
+#include "config_256.h"
+#include "system_256.h"
+#include "core_rng.h"
+#include "player_api.h"
+#include "player_tick.h"
+#include "world_api.h"
+#include "predatory_256.h"
+#include "environment_256.h"
+#include "tactical_256.h"
+#include "entity.h"
+#include "sound_event.h"
+#include "suspicion.h"
+#include "wrench.h"
+#include "room_theme.h"
+#include "event_runtime.h"
+#include "wallet.h"
+#include "render.h"
+#include "threat_tier.h"
+#include "difficulty.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <math.h>
+#include <string.h>
+float VerifyRepairTick(void),VerifyAmbient(void);
+int VerifyBreathTick(float);
+void VerifySearch(void);void VerifyThrow(float);
+static int mask(unsigned seed,int depth){int a[3],m=0,n=Sys256EndlessRollAnomalies(seed,Sys256EndlessStageFor(depth),a); for(int i=0;i<n;i++)m|=1<<a[i];return m;}
+static unsigned findAn(int depth,int target,int match,int exclude){for(unsigned r=1;r<100000;r++){int m=mask(r,depth);if((m&(1<<target)) && (match<0 || (m&~(1<<target))==match) && (exclude<0||!(m&(1<<exclude))))return r;}return 0;}
+static unsigned findWithout(int depth,int target){for(unsigned r=1;r<100000;r++)if(!(mask(r,depth)&(1<<target)))return r;return 0;}
+static unsigned findBoon(int depth,int id){int a[3];for(unsigned r=1;r<100000;r++){Sys256ResetRun(r);int n=Sys256EndlessRollBoons(r,(depth-1)/5,a);for(int i=0;i<n;i++)if(a[i]==id)return r;}return 0;}
+static void live(int depth,unsigned seed,unsigned map){LoopQueueStart(START_ENDLESS,0);StartGame();if(LoopRunReplacementPending())LoopResolveRunReplacement(1);currentLevel=depth;Config256ResetRun(seed,1);Sys256ResetRun(seed);g_forceMod=-2;EventResetRun();srand(map);rng_set_version(2);rng_world_seed(map);GenerateLevel();hiddenIn=-1;difficulty=DIFF_NORMAL;flashlightOn=0;}
+static void rean(unsigned seed,int d){Sys256ResetRun(seed);Sys256EndlessBeginFloor(d);}
+static void pick(int id,int d,unsigned seed){int a[3],n=Sys256EndlessOffer(d-1,a,NULL);for(int i=0;i<n;i++)if(a[i]==id){if(!Sys256EndlessPickBoon((d-1)/5,i))abort();return;}fprintf(stderr,"bad offer id=%d d=%d seed=%u\n",id,d,seed);exit(4);}
+static float noise(void){SuspicionReset();SoundEventResetStats();MakeActionNoise(posX,posY,3,NOISE_WALK);return SoundEventLastStrength();}
+static float batloss(void){battery=90;flashlightOn=1;hiddenIn=-1;PlayerTickBattery(1);flashlightOn=0;return 90-battery;}
+static float regen(void){stamina=30;staminaIdle=0;hiddenIn=-1;memset(keys,0,sizeof keys);PlayerPrepareMovement(1);return stamina-30;}
+static float hideregen(void){sanity=30;battery=30;g_c256.hideSegmentTime=0;g_c256.hideOutsideTime=0;hiddenIn=0;flashlightOn=0;PlayerTickVitals(1,0);hiddenIn=-1;return sanity-30;}
+static int lampCount(int *on){int n=0;*on=0;for(int i=0;i<Env256WorldObjectCount();i++){const EnvWorldObject*o=Env256WorldObjectAt(i);if(o->active&&o->kind==ENV_OBJ_LIGHT_SWITCH){n++;*on+=o->state!=0;}}return n;}
+static float steam(void){for(int i=0;i<Env256WorldObjectCount();i++){const EnvWorldObject*o=Env256WorldObjectAt(i);if(o->active&&o->kind==ENV_OBJ_STEAM_VALVE){char text[80];if(Env256InteractObject(i,o->x,o->y,text,sizeof text))return o->timer;}}return -1;}
+static float pressureStage(void){Pred256ResetFloor();for(int i=0;i<4;i++)Pred256ScavNotifyHideEnter(0);Pred256ScavTickAlert(30.0f,1,0,posX,posY,0,0);return Pred256ScavAlertStage();}
+static float charge(void){lockActive=0;isCharging=0;keys['K']=0;g_bindings[ACT_CANCEL_CHARGE]='K';WrenchKnockUpdate(.01f);resetInputState=0;keys['K']=1;WrenchKnockUpdate(.1f);float c=wrenchCharge;keys['K']=0;WrenchConsumeCancelPress();WrenchKnockUpdate(.01f);return c;}
+static float salvage(void){bottles=3;throwSelected=1;throwCd=0;holdingNow=cranking=lockActive=0;g_bindings[ACT_THROW]='Y';keys['Y']=0;VerifyThrow(.01f);keys['Y']=1;VerifyThrow(.22f);keys['Y']=0;VerifyThrow(.01f);return bottles;}
+static float branchBreath(void){sanity=15;hiddenIn=-1;VerifyBreathTick(.1f);return sanity;}
+static float gold(void){int k=0;for(;k<containerCount;k++)if(!RoomThemeVaultChest(k)&&!containers[k].mimicHost&&!containers[k].mimicShell&&containers[k].content!=EVENT_CACHE_CONTENT)break;if(k==containerCount)return -1;hoverIndex=k;containers[k].searched=0;containers[k].content=1;int b=carryGold;VerifySearch();return carryGold-b;}
+static float deep(void){for(int k=0;k<containerCount;k++)if(!RoomThemeVaultChest(k)&&!containers[k].mimicHost&&!containers[k].mimicShell&&containers[k].content!=EVENT_CACHE_CONTENT&&((unsigned)roomSeedUsed*2654435761u+(unsigned)k*2246822519u)%100<12u){hoverIndex=k;containers[k].searched=0;containers[k].content=1;battery=50;VerifySearch();return battery-50;}return -1;}
+static float knock(void){float x=posX,y=posY;memset(monHunters,0,sizeof monHunters);dirX=1;dirY=0;for(int i=0;i<MAP_HEIGHT;i++)for(int j=0;j<MAP_WIDTH;j++)worldMap[i][j]=(i==0||j==0||i==MAP_HEIGHT-1||j==MAP_WIDTH-1);posX=10.5f;posY=10.5f;monHunters[0]=(Monster){.active=1,.x=11.3f,.y=10.5f};sanity=20;stamina=StaminaMax();wrenchCd=0;wrenchSwingT=0;WrenchStartSwing(1);WrenchTick(1.f);float push=monHunters[0].x-11.3f;posX=x;posY=y;return push;}
+int main(void){
+ puts("section,depth,id,seed,mask,metric,before,after,other");
+ InitPixels();
+ for(int d=11;d<=36;d+=25)for(int a=0;a<END_ANOM_COUNT;a++){
+   unsigned seed=findAn(d,a,-1,-1),off=findWithout(d,a);live(d,seed,57);int m=mask(seed,d);float p=0,q=0,other=0;const char*label="";
+   switch(a){
+   case END_ANOM_PERMA_DARK:{int on;int n=lampCount(&on);q=VerifyAmbient();rean(off,d);p=VerifyAmbient();other=on;label=n?"ambient_and_switch_on":"ambient_no_switch";break;}
+   case END_ANOM_METAL_ECHO:
+   case END_ANOM_MUTE_ZONE:{q=noise();float f=modNoiseMul;modNoiseMul/=a==END_ANOM_METAL_ECHO?1.25f:.8f;p=noise();modNoiseMul=f;other=f;label="actual_sound_event_strength";break;}
+   case END_ANOM_POWER_FAIL:q=batloss();rean(off,d);p=batloss();label="actual_lamp_drain";break;
+   case END_ANOM_HYPOTHERMIA:q=regen();other=hideregen();rean(off,d);p=regen();label="actual_stamina_regen_and_hide_sanity";break;
+   case END_ANOM_SPIDER_NEST:p=0;q=tactical.inventory[TOOL_SOLVENT];label="actual_counter_inventory";break;
+   case END_ANOM_GOLD_CURSE:q=gold();modShardMul/=1.3f;p=gold();label="actual_gold_chest_credit";break;
+   case END_ANOM_RUST_FACILITY:q=steam();live(d,off,57);p=steam();label="actual_steam_seconds";break;
+   case END_ANOM_LIVING_WALLS:q=containerCount;live(d,off,57);p=containerCount;label="actual_container_count";break;
+   case END_ANOM_HUNT_NIGHT:q=pressureStage();other=Pred256ScavAlert();rean(off,d);p=pressureStage();label="actual_scavenger_alert_stage";break;
+   case END_ANOM_FRACTURE_SPACE:{const EnvSpatialGate*g=Env256SpatialGateState();q=g->active;other=g->unlocked;live(d,off,57);p=Env256SpatialGateState()->active;label="actual_spatial_gate_active_unlocked";break;}
+   case END_ANOM_SILENT_PACT:q=tactical.inventory[TOOL_ACOUSTIC];other=bottles;label="actual_acoustic_inventory_stone";break;
+   }
+   printf("anomaly,%d,%d,%u,%d,%s,%.3f,%.3f,%.3f\n",d,a,seed,m,label,p,q,other);fflush(stdout);
+ }
+ for(int d=11;d<=36;d+=25)for(int b=0;b<END_BOON_COUNT;b++){
+   unsigned seed=findBoon(d,b);live(d,seed,57);float p=0,q=0,other=0;const char*label="";
+   switch(b){
+   case END_BOON_EMERG_POWER:p=BatteryMax();pick(b,d,seed);q=BatteryMax();label="live_battery_cap";break;
+   case END_BOON_CALM_WILL:p=SanityMax();pick(b,d,seed);q=SanityMax();label="live_sanity_cap";break;
+   case END_BOON_MECH_WRIST:p=charge();pick(b,d,seed);q=charge();label="actual_held_charge_point1s";break;
+   case END_BOON_LIGHT_PACK:p=BottleCap();pick(b,d,seed);q=BottleCap();label="live_bag_cap";break;
+   case END_BOON_DARK_ADAPT:p=VerifyAmbient();pick(b,d,seed);q=VerifyAmbient();label="actual_render_ambient";break;
+   case END_BOON_SILENT_STEP:p=noise();pick(b,d,seed);srand(57);rng_set_version(2);rng_world_seed(57);GenerateLevel();q=noise();label="actual_noise_with_generated_modifier";break;
+   case END_BOON_FAST_REPAIR:p=VerifyRepairTick();pick(b,d,seed);q=VerifyRepairTick();label="actual_repair_hold_progress";break;
+   case END_BOON_DEEP_SEARCH:{for(unsigned map=57;map<65 && (p=deep())<0;map++)live(d,seed,map);pick(b,d,seed);q=deep();label="actual_bonus_battery_search";break;}
+   case END_BOON_EMERG_BREATH:p=branchBreath();pick(b,d,seed);q=branchBreath();other=branchBreath();label="actual_low_sanity_first_second";break;
+   case END_BOON_MECH_INSTINCT:pick(b,d,seed);label="source_only_no_response_timing";p=q=-1;break;
+   case END_BOON_TACT_SALVAGE:p=salvage();pick(b,d,seed);q=salvage();other=salvage();label="actual_throw_inventory_once";break;
+   case END_BOON_DESP_COUNTER:p=knock();pick(b,d,seed);q=knock();label="actual_low_sanity_knockback";break;
+   }
+   printf("boon,%d,%d,%u,%d,%s,%.3f,%.3f,%.3f\n",d,b,seed,mask(seed,d),label,p,q,other);fflush(stdout);
+ }
+ return 0;
+}
