@@ -110,6 +110,7 @@ typedef struct { LONG x, y; } POINT;
 #define VK_NUMPAD9   0x69
 #define VK_F5        0x74
 #define VK_F9        0x78
+#define VK_F10       0x79
 #define VK_F1        0x70
 #define VK_F12       0x7B
 #define VK_DELETE    0x2E

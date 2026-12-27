@@ -223,7 +223,35 @@ def live_save_export(ctx, page):
     return {"pass": True}
 
 
-CASES=(keyboard_html_focus,horizontal_wheel_zoom,side_specific_modifiers,
+def practice_function_keys(ctx, page):
+    press(page, "b")
+    page.wait_for_function("Module._CanityWebInputState(7)===-1")
+    press(page, "F9")
+    page.wait_for_function("Module._CanityWebInputState(7)===0")
+    role = probe(page, 8)
+    # Simulate a standards-based DOM event where legacy keyCode is absent:
+    # preventDefault must win over browser menu-focus behavior.
+    blocked = page.evaluate("""() => {
+        const event = new KeyboardEvent("keydown", {key:"F10",code:"F10",bubbles:true,cancelable:true});
+        document.getElementById("canvas").dispatchEvent(event);
+        return event.defaultPrevented;
+    }""")
+    page.wait_for_function("(Module._CanityWebInputState(8))===%d" % ((role+1)%4))
+    page.evaluate("""() => document.getElementById("canvas").dispatchEvent(
+        new KeyboardEvent("keyup",{key:"F10",code:"F10",bubbles:true,cancelable:true}))""")
+    tier = probe(page, 9)
+    press(page, "F6")
+    press(page, "F7")
+    pause = probe(page, 10)
+    press(page, "F7")
+    assert blocked and probe(page, 9)==(tier+1)%4 and pause==1 and probe(page, 10)==0
+    for d in range(1,8):
+        press(page, "F9")
+        assert probe(page,7)==d
+    return {"pass": True, "drills": 8, "role_switch": True, "browser_default_prevented": blocked}
+
+
+CASES=(practice_function_keys, keyboard_html_focus,horizontal_wheel_zoom,side_specific_modifiers,
        empty_export_visible,live_save_export,touch_lift_stop,touch_forward_binding)
 
 

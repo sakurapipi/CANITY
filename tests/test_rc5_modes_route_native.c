@@ -134,6 +134,10 @@ static void drills(void){
    RC5_CHECK(tier==Sys256TrainingCfg()->tierOverride && pause==Sys256TrainingCfg()->aiPaused,"rebound F6/F7 must not trigger training action");
    if(isMapOpen)press(vk);
  }
+ int oldRole=protocolRun.role;
+ g_bindings[ACT_MAP]=VK_F10;press(VK_F10);
+ RC5_CHECK(protocolRun.role==oldRole,"rebound F10 is not taken by the practice role selector");
+ if(isMapOpen)press(VK_F10);
  g_bindings[ACT_MAP]=oldKey;
  int tier=Sys256TrainingCfg()->tierOverride;press(VK_F6);
  RC5_CHECK(Sys256TrainingCfg()->tierOverride==(tier+1)%4,"F6 controls practice tier when unbound");
@@ -193,5 +197,3 @@ int main(void){
  exits(START_NORMAL);exits(START_ENDLESS);probeCampaign();drills();campaignMenuMatrix();
  printf("route checks=%d failures=%d\n",g_checks,g_fails);return !!g_fails;
 }
-
-
