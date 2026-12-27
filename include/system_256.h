@@ -140,6 +140,7 @@ typedef struct {
     float wrenchHeavyCd;
     float wrenchPerfectCd;
     float perfectWindowSec;
+    float sanityCap, batteryCap, staminaCap;
 } SysBuildPreview;
 
 /* ---- Lifecycle ---- */

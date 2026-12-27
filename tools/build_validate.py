@@ -502,6 +502,17 @@ if objects_ok and run([GCC,'tests/test_rc5_receipts_native.c',*objects,*flags,*l
             cwd=directory,timeout=60,evidence_type='real Win32 sharing denial and simulated local calendar dates',
             required_output=(b'0 failures',))
 
+rc5_preview=cache/'test_rc5_preview_native.exe'
+preview_wrappers=['-Wl,--wrap='+name for name in (
+    'UiFitSettingLine','PlatAcquireTarget','PlatShowCursor','PlatFocused','MakeFootstepNoise')]
+if objects_ok and run([GCC,'tests/test_rc5_preview_native.c',*objects,*flags,*preview_wrappers,*libs,'-o',rc5_preview],
+                      label='compile native skill synthesis production comparison'):
+    with tempfile.TemporaryDirectory(prefix='native-rc5-preview-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        run([rc5_preview],env,label='native skill preview production movement, resource ticks and bilingual rendering',
+            cwd=directory,timeout=80,evidence_type='4 actual roles x 3 difficulties, real frame logic, 3 sizes x 2 languages',
+            required_output=(b'0 failures',))
+
 trials=cache/'test_plan20_prototypes.exe'
 trial_ok=objects_ok and run([GCC,'tests/plan20_prototypes_native.c',*objects,*flags,*libs,'-o',trials],
                             label='compile Plan20 runtime harness')

@@ -645,12 +645,13 @@ void Sys256ArchivePreviewLeave(void) {
 /* ================================================================== */
 void Sys256ComputeBuildPreview(int role, int difficultyVal, SysBuildPreview *out) {
     if (!out) return;
-    (void)role;
+    /* Preview the next normal expedition at healthy, lit F1. The hub may
+       still hold a prior run's relics, cooldowns or anomalies; never use them. */
     float baseMove = MOVE_SPEED;
-    float noise = SkillNoiseMul() * RunNoiseMul();
-    float flash = Config256FlashlightDrainBase() * SkillEcoMul() * RunUpgFlashMul() * RunBatteryDrainMul();
+    float noise = SkillNoiseMul()*QuietSoleMul();
+    float flash = Config256FlashlightDrainBase() * SkillEcoMul() * SkillGhostStepDrainMul();
     float san = Config256ClassicSanityDrain(1) * Config256DiffSanityDrain(difficultyVal, 1.0f) * SkillCalmMul();
-    int wLv = RunUpgWrenchLevel();
+    int wLv = 0;
     WrenchActionSpec sl, sh, sp;
     Tact256WrenchSpec(WRENCH_ACT_LIGHT, wLv, &sl);
     Tact256WrenchSpec(WRENCH_ACT_HEAVY, wLv, &sh);
@@ -663,6 +664,9 @@ void Sys256ComputeBuildPreview(int role, int difficultyVal, SysBuildPreview *out
     out->wrenchHeavyCd = sh.cooldown;
     out->wrenchPerfectCd = sp.cooldown;
     out->perfectWindowSec = Tact256PerfectCounterWindow(difficultyVal);
+    out->sanityCap=(float)ProtocolRoleBase(role,0);
+    out->batteryCap=(float)(ProtocolRoleBase(role,1)+SkillBatteryAdd());
+    out->staminaCap=(float)ProtocolRoleBase(role,2)*(SilentRunOwned()?.70f:1.f);
 }
 
 int Sys256MigrationRefundClaimed(unsigned int receiptId) {
