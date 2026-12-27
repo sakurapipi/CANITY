@@ -30,6 +30,10 @@
 #include "plat.h"
 #include "run_stats.h"
 #include "player_api.h"
+#include "player_tick.h"
+#include "evolution_save.h"
+#include "entity.h"
+#include "loop_private.h"
 #include "world_api.h"
 #include "loop_api.h"
 #include "state.h"
@@ -492,6 +496,91 @@ static void TestSaveMigrationV48(const char* tempDir) {
     }
 }
 
+/* Exercise resource ownership through the same player ticks as a live run.
+ * Formula-only tests cannot tell whether the caller gates on a zero radius. */
+static void TestPlayerResourcesInRun(void) {
+    static const int caps[4][3]={{100,150,100},{100,165,95},{110,145,95},{100,140,110}};
+    static const float extras[4]={0.f,.75f,.95f,1.10f};
+    const int oldForward=g_bindings[ACT_MOVE_FWD],oldSprint=g_bindings[ACT_SPRINT];
+    g_bindings[ACT_MOVE_FWD]='W';g_bindings[ACT_SPRINT]=VK_LSHIFT;
+    for (int d=0;d<DIFF_COUNT;d++) for(int role=0;role<4;role++) {
+        LoopQueueStart(START_NORMAL,0);StartGame();
+        if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
+        protocolRun.role=role;difficulty=d;currentLevel=1;hiddenIn=-1;flashlightOn=0;
+        RC1_CHECK(SanityMax()==caps[role][0] && BatteryMax()==caps[role][1] &&
+                  StaminaMax()==caps[role][2],"in-run role-specific caps match the design at each difficulty");
+        float base=0;
+        for(int count=0;count<=3;count++) {
+            memset(monHunters,0,sizeof monHunters);
+            for(int i=0;i<count;i++) {
+                Monster *h=&monHunters[i];
+                h->active=1;h->state=1;h->x=posX+.5f;h->y=posY;
+                h->tx=posX;h->ty=posY;
+            }
+            sanity=60;PlayerTickVitals(1.f,0);
+            float loss=60-sanity;
+            if(!count)base=loss;
+            RC1_CHECK(Approx(loss,base+extras[count]*DiffSanityDrainMul(),1e-4f),
+                      "in-run nearby Listener pursuit surcharge: one, two and three apply once to the base");
+        }
+        /* Non-pursuers: far monster, near monster after distant lure, stunned. */
+        monHunters[0].x=posX+6.1f;monHunters[1].tx=posX+2.1f;monHunters[2].stun=1.f;
+        sanity=60;PlayerTickVitals(1.f,0);
+        RC1_CHECK(Approx(60-sanity,base,1e-4f),"no pursuit pressure for distance, decoy or stun");
+        monHunters[0].x=posX+.5f;sanity=60;PlayerTickVitals(1.f,1);
+        RC1_CHECK(sanity==60,"safe-area protection is not overridden by close pursuit");
+        keys['W']=keys[VK_LSHIFT]=1;stamina=StaminaMax();PlayerPrepareMovement(.1f);
+        RC1_CHECK(sprinting && stamina<StaminaMax(), "actual sprint input spends stamina across roles");
+        keys['W']=keys[VK_LSHIFT]=0;hiddenIn=0;sanity=battery=30;PlayerTickVitals(1.f,0);
+        RC1_CHECK(Approx(sanity,32.5f,1e-4f)&&Approx(battery,34.f,1e-4f),
+                  "hidden player regenerates and takes no nearby pursuit pressure");
+        hiddenIn=-1;flashlightOn=1;battery=50;PlayerTickBattery(1.f);
+        RC1_CHECK(Approx(battery,48.95f,1e-4f),"active flashlight spends 1.05 battery per elapsed second");
+    }
+    g_bindings[ACT_MOVE_FWD]=oldForward;g_bindings[ACT_SPRINT]=oldSprint;
+    LoopClearInputEdges();
+}
+
+/* Exercise the actual IV interaction, disk write and Continue. Its harmless
+ * remainder survives; no attack windup, future phase or invalid timer is legalized. */
+static void test_light_swallow_save(void) {
+    LoopQueueStart(START_NORMAL,0); StartGame();
+    if (LoopRunReplacementPending()) LoopResolveRunReplacement(1);
+     ThreatTierRestore(currentLevel,3,13.f); EvolutionResetFloor();
+    hiddenIn=-1; playerInSafe=0;
+    lightBeasts[0].active=1;lightBeasts[0].stun=0;
+    lightBeasts[0].x=posX;lightBeasts[0].y=posY;
+    thrown[0].active=1;thrown[0].type=0;
+    float x=posX+.1f, y=posY;thrown[0].x=x;thrown[0].y=y;int has=1;
+    RC1_CHECK(EvolutionLightUpdate(&lightBeasts[0],&has,2,&x,&y,.1f) &&
+          !thrown[0].active && evolution.actors[EVO_LIGHT].phase==6,"IV light beast really swallowed a thrown orb");
+    has=0; EvolutionLightUpdate(&lightBeasts[0],&has,0,&x,&y,.8f);
+    float remaining=evolution.actors[EVO_LIGHT].aux;
+    RC1_CHECK(fabsf(remaining-2.2f)<.001f, "save starts inside, not at the start of, the three-second pause");
+    SaveGame(); RC1_CHECK(g_saveState==1 && !g_saveError,"saving mid-swallow succeeds");
+    evolution.actors[EVO_LIGHT].phase=0;evolution.actors[EVO_LIGHT].aux=0;
+    RC1_CHECK(LoadSettings() && SaveHasPendingRun(),"mid-swallow slot survives a fresh disk read");
+    ContinueRun();
+    RC1_CHECK(evolution.actors[EVO_LIGHT].phase==6 && fabsf(evolution.actors[EVO_LIGHT].aux-remaining)<.001f &&
+          !thrown[0].active,"Continue preserves exactly the harmless remaining time without restoring the orb");
+    EvolutionSnapshot snapshot={.floor=currentLevel,.tier=3,.plan=13.f,.state=evolution},out;
+    unsigned char bytes[EVOLUTION_WIRE_BYTES];
+    for(int c=0;c<4;c++) {
+        EvolutionSnapshot bad=snapshot;
+        if(c==0)bad.state.actors[EVO_LIGHT].phase=7;
+        if(c==1)bad.state.actors[EVO_HUNTER]=bad.state.actors[EVO_LIGHT];
+        if(c==2)bad.state.actors[EVO_LIGHT].aux=3.01f;
+        if(c==3)bad.tier=2;
+        int n=EvolutionWireEncode(&bad,bytes,sizeof bytes);
+        RC1_CHECK(n==EVOLUTION_WIRE_BYTES&&!EvolutionWireDecode(&out,bytes,n),
+              "future phase, wrong family, unbounded duration or wrong tier are rejected");
+    }
+    int n=EvolutionWireEncode(&snapshot,bytes,sizeof bytes);
+    RC1_CHECK(!EvolutionWireDecode(&out,bytes,n-1),"partial evolution chunk remains rejected");
+    has=0;EvolutionLightUpdate(&lightBeasts[0],&has,0,&x,&y,remaining+.01f);
+    RC1_CHECK(evolution.actors[EVO_LIGHT].phase==0,"resumed orb duration expires once rather than restarting");
+}
+
 int main(int argc, char** argv) {
     const char* reportPath = argc > 1 ? argv[1] : "work/rc1_1600_seed_comparison.md";
     const char* tempDir = argc > 2 ? argv[2] : "work/rc1_test_profile";
@@ -501,7 +590,17 @@ int main(int argc, char** argv) {
 
     RunPaired1600(reportPath);
     TestSameSeedRepro();
+    /* This live load/continue test owns an isolated nested slot, never a
+     * hand-written migration fixture or the runtime domain suite's slot. */
+    char swallowDir[1024];
+    snprintf(swallowDir,sizeof swallowDir,"%s/orb-resume",tempDir);
+    PlatMakeDir(swallowDir);_putenv_s("CANITY_DATA_DIR",swallowDir);
+    test_light_swallow_save();
+    ResetRunModeFlags(); currentState=STATE_MAIN_MENU;
+    _putenv_s("CANITY_DATA_DIR",tempDir);
+
     TestSurvivalAndEconomyCurves();
+    TestPlayerResourcesInRun();
     TestSaveMigrationV48(tempDir);
 
     printf("RC1 2.56 native verification: %d checks, %d failed\n", g_checks, g_fails);

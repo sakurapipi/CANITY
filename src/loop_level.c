@@ -979,7 +979,15 @@ static int ConfigureFloorResources(void) {
      * 保证至少有 3 个非保险丝箱子能出金币/道具。
      * 上限仍然是 MAX_CONTAINERS。
      * ================================================================ */
-    if(Sys256EndlessHasAnomaly(END_ANOM_LIVING_WALLS))contCap+=2;
+    if (Sys256EndlessHasAnomaly(END_ANOM_LIVING_WALLS)) {
+        /* Add optional loot up to the physical budget, but preserve one
+         * observable slot per stronger modifier. Event caches and the vault
+         * use this same budget; neither can overflow the final cap. */
+        const int headroom = levelMod == 2 ? 2 : (levelMod == 4 ? 0 : 1);
+        contCap += 2;
+        if (contCap > MAX_CONTAINERS - headroom)
+            contCap = MAX_CONTAINERS - headroom;
+    }
     if (contCap < fusesNeeded + 3) contCap = fusesNeeded + 3;
     if (contCap > MAX_CONTAINERS) contCap = MAX_CONTAINERS;
     if (contCap < fusesNeeded) contCap = fusesNeeded;

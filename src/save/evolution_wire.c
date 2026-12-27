@@ -59,7 +59,7 @@ static void ActorPut(Wire *w, const EvoActor *a) {
     Put(w, (unsigned)a->phase);
     Put(w, (unsigned)a->count);
 }
-static void ActorGet(Wire *w, EvoActor *a) {
+static void ActorGet(Wire *w, EvoActor *a, int index, int tier) {
     a->x = FloatGet(w);
     a->y = FloatGet(w);
     a->timer = FloatGet(w);
@@ -73,9 +73,13 @@ static void ActorGet(Wire *w, EvoActor *a) {
     a->event = Get(w);
     a->phase = (int)Get(w);
     a->count = (int)Get(w);
+    /* The only defined extension to the old phase range is an already
+     * consumed orb: tier IV Light Beast, stationary for at most 3 seconds. */
+    const int orbPause = index>=EVO_LIGHT && index<EVO_SPIDER &&
+                         tier==3 && a->phase==6 && a->aux>0.f && a->aux<=3.f;
     if (a->x < 0 || a->y < 0 || a->x >= MAP_WIDTH || a->y >= MAP_HEIGHT || fabsf(a->aimX) > 64 ||
         fabsf(a->aimY) > 64 || a->timer < -64 || a->timer > 90 || a->aux < -64 || a->aux > 90 ||
-        a->signal < 0 || a->signal > 64 || a->phase < 0 || a->phase > 5 || a->count < 0 ||
+        a->signal < 0 || a->signal > 64 || a->phase < 0 || (a->phase > 5 && !orbPause) || a->count < 0 ||
         a->count > 100000 || a->cooldown < 0 || a->cooldown > 64 || a->resist < 0 || a->resist > 64)
         w->ok = 0;
 }
@@ -132,7 +136,7 @@ int EvolutionWireDecode(EvolutionSnapshot *v, const void *bytes, int length) {
         v->state.previousHide >= HIDESPOT_MAX)
         w.ok = 0;
     for (int i = 0; i < EVO_ACTORS; i++)
-        ActorGet(&w, &v->state.actors[i]);
+        ActorGet(&w, &v->state.actors[i], i, v->tier);
     for (int i = 0; i < EVO_ZONES; i++) {
         EvoZone *z = &v->state.zones[i];
         z->x = FloatGet(&w);

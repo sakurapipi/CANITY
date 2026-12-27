@@ -75,8 +75,13 @@ int PlayerTickVitals(float dt,int inSafe){
         if(CanityRules256Active()){
             int pursuers=0;
             for(int i=0;i<MON_HUNTER_MAX;i++){
-                if(monHunters[i].active && monHunters[i].state==1 &&
-                   Dist2(posX,posY,monHunters[i].x,monHunters[i].y)<range*range) pursuers++;
+                /* Listener vision is deliberately zero. Use the existing six-cell
+                 * nearby-warning and two-cell pursuit-target bands, not sight.
+                 * A hunter stunned or tracking a distant lure is not chasing us. */
+                const Monster *h=&monHunters[i];
+                if(h->active && h->state==1 && h->stun<=0 &&
+                   Dist2(posX,posY,h->x,h->y)<36.f &&
+                   Dist2(posX,posY,h->tx,h->ty)<4.f) pursuers++;
             }
             if(pursuers>0) drain+=Config256HunterPursuitExtra(pursuers)*ProtocolPursuitDrain();
         } else if(Hunter0()->active && Hunter0()->state==1){

@@ -1058,6 +1058,10 @@ static int RestoreEvolutionChunks(int tierOnly) {
         evolution = snapshot.state;
         for (int i = 0; i < EVO_ACTORS; i++) {
             EvoActor *a = &evolution.actors[i];
+            /* Keep only the validated, harmless pause after consuming an orb.
+             * Do not restart it or restore an in-flight offensive telegraph. */
+            if (a->phase == 6 && i >= EVO_LIGHT && i < EVO_LIGHT + LIGHTBEAST_MAX)
+                continue;
             if (a->phase && i >= EVO_LIGHT && i < EVO_LIGHT + 2)
                 a->cooldown = fmaxf(a->cooldown, 14);
             int disrupted = (a->flags & 8u) &&

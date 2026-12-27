@@ -20,6 +20,7 @@
 #include "protocol.h"
 #include "run_rewards.h"
 #include "config_256.h"
+#include "system_256.h"
 
 static void test_global_balance_invariants(void) {
     extern int BatteryMax(void);
@@ -1270,24 +1271,47 @@ static void test_room_cost_and_single_commit(void) {
 /* Themed-room and anomaly placement must not silently refill the slots that
  * CRAMPED intentionally removes, or consume the headroom promised by RICH. */
 static void test_endless_crate_modifiers_survive_room_generation(void) {
-    const int depths[]={18,36,54,72};
+    /* Real seed pairs, not synthetic mutations of event or anomaly state.
+     * Seed 31 naturally gives Supply at 54; every depth has both event arms. */
+    const struct { int depth; unsigned wallsSeed, noSupplySeed, supplySeed; } cases[] = {
+        {18,11,31,33}, {36,9,31,84}, {54,9,33,31}, {72,9,31,57}
+    };
     const int mods[]={-2,2,4}; /* neutral, CRAMPED, RICH */
     const int oldForce=g_forceMod;
-    for(unsigned f=0;f<sizeof depths/sizeof *depths;f++){
-        int counts[3];
-        for(unsigned m=0;m<sizeof mods/sizeof *mods;m++){
-            StartFreshTestRun();EventResetRun();
-            isEndlessRun=1;dailyMode=campaignMode=trainingMode=0;
-            g_forceMod=mods[m];currentLevel=depths[f];srand(31);rng_world_seed(31);
-            GenerateLevel();
-            int fuses=0;
-            for(int i=0;i<containerCount;i++)if(containers[i].active && containers[i].content==1)fuses++;
-            counts[m]=containerCount;
-            CHECK(fuses==fusesNeeded && containerCount>=fuses+3 && containerCount<=MAX_CONTAINERS,
-                  "deep Endless preserves all mandatory fuses and space for ordinary loot");
+    for (unsigned f=0; f<sizeof cases/sizeof *cases; f++) {
+        for (int walls=0; walls<=1; walls++) for (int supply=0; supply<=1; supply++) {
+            int counts[3];
+            unsigned run=walls?cases[f].wallsSeed:1u;
+            unsigned map=supply?cases[f].supplySeed:cases[f].noSupplySeed;
+            for (unsigned m=0; m<sizeof mods/sizeof *mods; m++) {
+                StartFreshTestRun(); EventResetRun();
+                isEndlessRun=1; dailyMode=campaignMode=trainingMode=protocolRun.story=0;
+                currentLevel=cases[f].depth; g_forceMod=mods[m];
+                Config256ResetRun(run,1u); Sys256ResetRun(run);
+                srand(map); rng_set_version(2); rng_world_seed(map);
+                GenerateLevel();
+                int fuses=0, active=0;
+                for(int i=0;i<containerCount;i++) if(containers[i].active) {
+                    active++;
+                    if(containers[i].content==1) fuses++;
+                }
+                counts[m]=active;
+                CHECK(Sys256EndlessHasAnomaly(END_ANOM_LIVING_WALLS)==walls &&
+                      (levelEvent==EV_SUPPLY)==supply, "natural fixture hits requested anomaly and supply state");
+                CHECK(active==containerCount && fuses==fusesNeeded &&
+                      active>=fuses+3 && active<=MAX_CONTAINERS,
+                      "deep Endless preserves all mandatory fuses and space for ordinary loot");
+                MapCheck route;
+                MapValidateRequiredRoute256(&route);
+                CHECK(route.breakerReachable && route.exitReachable && route.allFusesReachable &&
+                      route.minRouteSteps>=0, "all fuses, the breaker and the exit remain reachable");
+            }
+            if (!(counts[1]<counts[0] && counts[0]<counts[2]))
+                fprintf(stderr,"depth=%d run=%u map=%u walls=%d supply=%d C/N/R=%d/%d/%d\n",
+                        cases[f].depth,run,map,walls,supply,counts[1],counts[0],counts[2]);
+            CHECK(counts[1]<counts[0] && counts[0]<counts[2],
+                  "CRAMPED and RICH change final crate counts after themed rooms are placed");
         }
-        CHECK(counts[1]<counts[0] && counts[0]<counts[2],
-              "CRAMPED and RICH change final crate counts after themed rooms are placed");
     }
     g_forceMod=oldForce;
     StartFreshTestRun();

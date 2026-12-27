@@ -1,0 +1,48 @@
+--- rc1-final ---
+1600-seed paired: old(missing=436 noUnlock=115 routeFail=436 f13NoDir=232 f48Consec=66) -> new(missing=0 noUnlock=0 routeFail=0 anchorFail=0 f13NoDir=0 f48Consec=0)
+RC1 2.56 native verification: 232 checks, 0 failed
+--- light-before ---
+halted=1 orb=0 livePhase=6 duration=3.00 enc=792 decode=0
+writeState=2 error=-1
+load=0 pending=0 resumedPhase=0 remaining=0.00
+--- light-after ---
+halted=1 orb=0 livePhase=6 duration=3.00 enc=792 decode=1
+writeState=1 error=0
+load=1 pending=1 resumedPhase=6 remaining=3.00
+--- envsave-124 ---
+envWords=124 active=1 depth=6 rank=0 cap=150 battery=150.0
+--- envsave-140 ---
+envWords=140 active=1 depth=6 rank=1 cap=170 battery=169.0
+--- wrist ---
+Wrist meter: 19 range, priority, transition and reset checks passed
+--- release-world ---
+CANITY runtime suite world: PASS (958 checks)
+--- release-map_rooms ---
+CANITY runtime suite map_rooms: PASS (25 checks)
+--- release-rooms ---
+CANITY runtime suite rooms: PASS (665 checks)
+--- release-events ---
+CANITY runtime suite events: PASS (24368 checks)
+--- release-progress ---
+CANITY runtime suite progress: PASS (15345 checks)
+--- release-save ---
+  ---- 历史存档迁移（tests/fixtures/saves）----
+  [fixture] sav_v2_3_6.sav       OK    level=3 sanity=61.5 pos=(12.5,9.5)
+  [fixture] sav_v2_3_9.sav       OK    level=3 sanity=61.5 pos=(12.5,9.5)
+  [fixture] sav_v2_4-rc.sav      OK    level=3 sanity=61.5 pos=(12.5,9.5)
+  [fixture] sav_v2_4.sav         OK    level=3 sanity=61.5 pos=(12.5,9.5)
+  [fixture] sav_v2_4_1.sav       OK    level=3 sanity=61.5 pos=(12.5,9.5)
+  ---- 迁移结果: 5/5 正确 ----
+CANITY runtime suite save: PASS (794 checks)
+--- release-legacy_fixtures ---
+  ---- 历史存档迁移（tests/fixtures/saves）----
+  [fixture] sav_v2_3_6.sav       OK    level=3 sanity=61.5 pos=(12.5,9.5)
+  [fixture] sav_v2_3_9.sav       OK    level=3 sanity=61.5 pos=(12.5,9.5)
+  [fixture] sav_v2_4-rc.sav      OK    level=3 sanity=61.5 pos=(12.5,9.5)
+  [fixture] sav_v2_4.sav         OK    level=3 sanity=61.5 pos=(12.5,9.5)
+CANITY runtime suite legacy_fixtures: PASS (23 checks)
+  [fixture] sav_v2_4_1.sav       OK    level=3 sanity=61.5 pos=(12.5,9.5)
+  ---- 迁移结果: 5/5 正确 ----
+--- release-existing_save ---
+EXISTING SAVE: legacy run safely deferred to original EXE
+CANITY runtime suite existing_save: PASS (4 checks)
