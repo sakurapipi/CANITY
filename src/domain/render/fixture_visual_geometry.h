@@ -50,12 +50,12 @@ typedef struct {float w,d,h;unsigned shell,trim;} FixtureContainerStyle;
 static inline FixtureContainerStyle FixtureContainerStyleFor(int a){
     static const FixtureContainerStyle styles[CONT_ARCH_COUNT]={
         {.48f,.36f,.28f,0x705842,0xb19971}, /* wood crate */
-        {.40f,.26f,.23f,0x555e64,0xa4aaab}, /* toolbox */
-        {.56f,.38f,.31f,0x44494a,0xa49b68}, /* industrial */
-        {.42f,.25f,.28f,0x9aa89b,0xe0ddcd}, /* med kit */
+        {.40f,.26f,.23f,0x485158,0x717c7e}, /* toolbox */
+        {.56f,.38f,.31f,0x414849,0x6e705b}, /* industrial */
+        {.42f,.25f,.28f,0x64736a,0x8e9a89}, /* med kit */
         {.49f,.34f,.20f,0x62564e,0xa99980}, /* drawer */
-        {.50f,.30f,.32f,0x424a50,0x9da9a9}, /* wall safe */
-        {.41f,.29f,.38f,0x4c5f5e,0xb6aa68}, /* power */
+        {.50f,.30f,.32f,0x3e484c,0x71817e}, /* wall safe */
+        {.41f,.29f,.38f,0x465451,0x857d56}, /* power */
         {.30f,.24f,.39f,0x655841,0x969175}, /* backpack */
         {.51f,.34f,.30f,0x5a5c54,0x939d93}, /* parts */
         {.54f,.40f,.30f,0x77716a,0xa79b86}, /* stone */
@@ -74,14 +74,23 @@ static inline void FixtureContainerGeometry(FixtureEmitBox emit,void *ctx,
     /* Raised containers have a real board and structural support rather than
        a crate floating in midair. Supports occupy the same narrow footprint. */
     if(z>.06f){
-        FX(b,0,0,z-.028f,w+.13f,d+.13f,.055f,t.trim);
+        unsigned rack=0x47504d;
+        FX(b,0,0,z-.028f,w+.13f,d+.13f,.055f,rack);
         if(a&&a->recess){
-            for(int s=-1;s<=1;s+=2)FX(b,s*(w*.38f),-.10f,z-.113f,.047f,d*.75f,.16f,t.shell);
+            for(int s=-1;s<=1;s+=2){
+                FX(b,s*(w*.38f),-.19f,z-.11f,.043f,.41f,.12f,rack);
+                FX(b,s*(w*.38f),-.387f,z*.5f,.053f,.045f,z,rack);
+            }
         }else{
             int furniture=a&&(a->mountLayer==MOUNT_BENCH||a->supportKind==SUPPORT_FURNITURE);
             for(int s=-1;s<=1;s+=2)for(int f=-1;f<=1;f+=2)
-                FX(b,s*(w*.46f),f*d*.42f,z*.5f,.046f,.044f,z,t.trim);
-            if(!furniture && z>.55f)FX(b,0,0,z*.45f,w+.08f,d+.08f,.044f,t.shell);
+                FX(b,s*(w*.46f),f*d*.42f,z*.5f,.046f,.044f,z,rack);
+            if(z>.55f){
+                FX(b,0,0,z*.36f,w+.08f,d+.08f,.038f,rack);
+                if(!furniture||a->mountLayer>=MOUNT_MID_SHELF)
+                    FX(b,0,0,z*.69f,w+.08f,d+.08f,.038f,rack);
+            }
+            if(furniture&&a->mountLayer==MOUNT_BENCH)FX(b,0,-d*.37f,z-.11f,w*.91f,.042f,.12f,rack);
         }
     }
     /* Same case type, dimensions and mounting for an untransformed mimic. */
@@ -106,6 +115,13 @@ static inline void FixtureContainerGeometry(FixtureEmitBox emit,void *ctx,
         FX(b,0,d*.50f,z+h*.62f,w*.32f,.028f,.048f,0x303031);
         if(lit)FXL(b,0,d*.53f,z+h*.61f,.030f,.022f,.028f,locked?0xe5a05d:accent);
         if(locked)FX(b,0,d*.54f,z+h*.36f,.044f,.040f,.055f,0x8e795a);
+    }
+    /* End faces retain visible fittings when the placement forces the player
+       to approach the shelf from its accessible side. */
+    if(!open)for(int side=-1;side<=1;side+=2){
+        FX(b,side*w*.513f,0,z+h*.57f,.016f,d*.46f,.035f,0x333b39);
+        FX(b,side*w*.514f,0,z+h*.57f,.018f,d*.32f,.013f,t.trim);
+        for(int j=-1;j<=1;j+=2)FX(b,side*w*.513f,j*d*.36f,z+h*.22f,.017f,.024f,.030f,t.trim);
     }
     /* Archetype details are silhouette/shape cues, not only palette swaps. */
     switch(arch){

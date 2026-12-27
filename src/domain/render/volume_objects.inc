@@ -296,8 +296,33 @@ static void shelter3(float x,float y,int theme){
 }
 static void shelter3_visual(float x,float y,int theme,int spotIdx){
     if(CanityRules256Active()){
-        FixtureHideGeometry(EmitVolumeFixture,NULL,x,y,SpatialAnchorFind(ANCHOR_HIDESPOT,spotIdx),
-                            Env256HideArchetypeFor(theme,spotIdx),Env256HideVisualStateAt(spotIdx));
+        const SpatialAnchor *anchor=SpatialAnchorFind(ANCHOR_HIDESPOT,spotIdx);
+        if(anchor&&anchor->recess){
+            FixtureHideGeometry(EmitVolumeFixture,NULL,x,y,anchor,Env256HideArchetypeFor(theme,spotIdx),Env256HideVisualStateAt(spotIdx));
+            return;
+        }
+        /* Standalone and shallow fallback covers retain their established
+           family silhouettes; no artificial wall cavity or displaced object. */
+        EnvHideArchetype arch=Env256HideArchetypeFor(theme,spotIdx);
+        EnvHideVisualState vis=Env256HideVisualStateAt(spotIdx);
+        if(arch==HIDE_ARCH_MED_BED){
+            /* 10.1 Under-hospital-bed low horizontal frame + curtain skirt. */
+            for(int s=-1;s<=1;s+=2)for(int t=-1;t<=1;t+=2)
+                block3(x+s*.27f,y+t*.18f,.18f,.032f,.032f,.36f,0x8c9aa0);
+            block3(x,y,.38f,.62f,.42f,.075f,vis==HIDE_VIS_BROKEN?0x584042:0x667d78);
+            block3(x,y,.45f,.58f,.38f,.06f,0xb8c2ba);
+            if(vis==HIDE_VIS_PATCHED)block3(x,y+.20f,.26f,.24f,.022f,.045f,0x988868);
+            return;
+        }
+        shelter3(x,y,theme);
+        if(vis==HIDE_VIS_BROKEN){
+            block3(x+.18f,y+.22f,.38f,.14f,.035f,.42f,0x362422);
+            slab3(v3(x+.15f,y+.255f,.55f),.032f,.02f,.032f,0xd84c3e,VOL_LAMP);
+        }else if(vis==HIDE_VIS_PATCHED){
+            block3(x,y+.225f,.48f,.32f,.026f,.06f,0x948a72);
+        }else if(vis==HIDE_VIS_INSPECTED){
+            block3(x-.16f,y+.225f,.46f,.08f,.04f,.62f,0x1d2022);
+        }
         return;
     }
     shelter3(x,y,theme);

@@ -26,7 +26,7 @@ static void ClassicFixtureBox(const FixtureClassicBox *b){
     if(partial){left=0;right=renderW-1;}
     if(left<0)left=0;
     if(right>=renderW)right=renderW-1;
-    float light=fminf(1.f,fmaxf(.12f,SpriteShade(sqrtf(b->d2),.18f)*ArtPropLight(b->x,b->y)));
+    float light=fminf(1.f,fmaxf(.001f,SpriteShade(sqrtf(b->d2),.18f)*ArtPropLight(b->x,b->y)));
     if(b->lit)light=fmaxf(light,.64f);
     for(int col=left;col<=right;col++){
         float camera=2*(col+.5f)/renderW-1;

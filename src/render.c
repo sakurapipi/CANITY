@@ -568,7 +568,10 @@ static void DrawHideSpotSprite(int i) {
     if (i < 0 || i >= hideSpotCount) return;
     HideSpot* h = &hideSpots[i];
     if (!h->active) return;
-    if(CanityRules256Active()){if(hiddenIn!=i)DrawClassicHide(h,i);return;}
+    if(CanityRules256Active()){
+        const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_HIDESPOT,i);
+        if(a&&a->recess){if(hiddenIn!=i)DrawClassicHide(h,i);return;}
+    }
     float k = (h->kind == 0) ? 1.00f : (h->kind == 1 ? 0.90f : 0.82f);
     int material=SceneMaterialAt((int)h->x,(int)h->y);
     int sprite=storyMaterialActive?SPR_MISSION_COVER+2*(protocolRun.story-1):SPR_THEME_HIDE_BASE+material;
