@@ -1,4 +1,6 @@
 #include "system_256.h"
+#include "daily.h"
+#include "wallet.h"
 #include "present_api.h"
 #include "environment_256.h"
 #include "state.h"
@@ -70,9 +72,9 @@ static const unsigned char kMatrix[ITEM_SLOT_COUNT][7] = {
 static const WrenchEnvSpec kEnvSpecs[ENV_WRENCH_COUNT] = {
     { ENV_WRENCH_PIPE_KNOCK,   "KNOCK PIPE",    "敲管引声", 0.0f, 18.0f },
     { ENV_WRENCH_TEMP_POWER,   "PATCH POWER",   "临时修电", 2.2f, 10.0f },
-    { ENV_WRENCH_PRY_SHELF,    "PRY SHELF",     "撬开货架", 1.8f, 12.0f },
+    { ENV_WRENCH_PRY_SHELF,    "PRY SHELF",     "撬开货架", 1.8f, 14.0f },
     { ENV_WRENCH_BREAK_PLANK,  "BREAK PLANK",   "破薄木板", 1.2f, 14.0f },
-    { ENV_WRENCH_TURN_VALVE,   "TURN VALVE",    "扳动阀门", 2.0f, 11.0f },
+    { ENV_WRENCH_TURN_VALVE,   "TURN VALVE",    "扳动阀门", 2.0f, 12.0f },
     { ENV_WRENCH_FIX_LAMP,     "PATCH LAMP",    "临时修灯", 1.6f,  8.0f },
     { ENV_WRENCH_CLEAR_WEB,    "SCRAPE WEB",    "清除蛛网", 0.8f,  6.0f },
     { ENV_WRENCH_PROBE_CRATE,  "PROBE CRATE",   "试探箱体", 0.5f,  7.0f },
@@ -114,7 +116,7 @@ typedef struct {
     int   wrenchWasCooling;
 
     /* 10 environmental interactions progress */
-    int   envActive, fixtureSlot;
+    int   envActive, fixtureSlot, coverSlot, targetSlot;
     WrenchEnvKind envKind;
     float envX, envY, envElapsed, envDuration;
 
@@ -490,6 +492,8 @@ int Tact256EnvStart(WrenchEnvKind kind, float x, float y) {
     const WrenchEnvSpec *sp = Tact256EnvSpec(kind);
     if (!sp || ControlActive() || s_t.envActive) return 0;
     s_t.fixtureSlot=0;
+    s_t.coverSlot=0;
+    s_t.targetSlot=0;
     s_t.envActive = 1;
     s_t.envKind = kind;
     s_t.envX = x;
@@ -534,6 +538,59 @@ int Tact256FixtureStart(int index){
     s_t.fixtureSlot=index+1;
     return 1;
 }
+/* A broken locker is not a generated world fixture. Bind the hold to its real
+   identity and charge exactly once, only after a still-valid completed hold. */
+static int CoverRepairReady(int index) {
+    if(index<0 || index>=hideSpotCount || !hideSpots[index].active ||
+       !hideSpots[index].broken || hiddenIn>=0 || DailyForbidHide() ||
+       ControlActive() || Pred256CoverTempBrokenLeft(index)>0) return 0;
+    int price=Config256HideRepairPrice(hideRepairCount);
+    if(price<0 || WalletRun()<price)return 0;
+    float dx=hideSpots[index].x-posX,dy=hideSpots[index].y-posY,d2=dx*dx+dy*dy;
+    return d2<1.44f && dx*dirX+dy*dirY>=.35f*sqrtf(d2) &&
+        HasLOS(posX,posY,hideSpots[index].x,hideSpots[index].y);
+}
+int Tact256CoverRepairStart(int index) {
+    if(!CoverRepairReady(index) ||
+       Tact256EnvStart(ENV_WRENCH_REPAIR_COVER,hideSpots[index].x,hideSpots[index].y)!=1)return 0;
+    s_t.coverSlot=index+1;
+    return 1;
+}
+static int AimServiceSpot(float x,float y){
+    float dx=x-posX,dy=y-posY,d2=dx*dx+dy*dy;
+    return d2 <= 1.45f*1.45f && dx*dirX+dy*dirY>=.65f*sqrtf(d2) && HasLOS(posX,posY,x,y);
+}
+static int ServiceSpot(WrenchEnvKind kind,int index,float *x,float *y){
+    if(kind==ENV_WRENCH_PROBE_CRATE && index>=0 && index<containerCount){
+        const Container *c=&containers[index];
+        if(!c->active || c->searched)return 0;
+        *x=c->x;*y=c->y;
+    }else if(kind==ENV_WRENCH_CLEAR_WEB && index>=0 && index<PRED_WEB_MAX){
+        const PredWebPatch *w=Pred256WebPatchAt(index);
+        if(!w || !(w->ttl>0))return 0;
+        *x=w->x;*y=w->y;
+    }else if(kind==ENV_WRENCH_CLEAR_WEB && index>=PRED_WEB_MAX && index<PRED_WEB_MAX+2){
+        const EvoZone *w=&evolution.zones[index-PRED_WEB_MAX];
+        if(!(w->ttl>0) || w->kind!=EVO_ZONE_WEB)return 0;
+        *x=w->x;*y=w->y;
+    }else return 0;
+    return AimServiceSpot(*x,*y);
+}
+int Tact256FindScrapeWeb(void){
+    float best=1.45f*1.45f; int index=-1;
+    for(int i=0;i<PRED_WEB_MAX+2;i++){
+        float x,y;if(!ServiceSpot(ENV_WRENCH_CLEAR_WEB,i,&x,&y))continue;
+        float d=Dist2(x,y,posX,posY);if(d<best){best=d;index=i;}
+    }
+    return index;
+}
+int Tact256ServiceTargetStart(WrenchEnvKind kind,int index){
+    float x,y;
+    if(hiddenIn>=0 || ControlActive() || DailyForbidWrench() || !ServiceSpot(kind,index,&x,&y) ||
+        Tact256EnvStart(kind,x,y)!=1)return 0;
+    s_t.targetSlot=index+1;
+    return 1;
+}
 int Tact256EnvActive(void) { return s_t.envActive; }
 WrenchEnvKind Tact256EnvCurrentKind(void) { return s_t.envKind; }
 float Tact256EnvProgress(void) {
@@ -549,6 +606,16 @@ void Tact256EnvInterruptByHit(void) {
 int Tact256EnvTick(float dt) {
     if (!s_t.envActive || !(dt > 0.0f)) return 0;
     int index=s_t.fixtureSlot-1;
+    int cover=s_t.coverSlot-1, target=s_t.targetSlot-1;
+    if(target>=0){
+        float x,y;
+        if(hiddenIn>=0 || ControlActive() || (s_t.envKind==ENV_WRENCH_PROBE_CRATE && (hoverKind!=1 || hoverIndex!=target)) ||
+           !ServiceSpot(s_t.envKind,target,&x,&y) ||
+           Dist2(s_t.envX,s_t.envY,x,y)>.0001f){
+            Tact256EnvInterruptByHit();return 0;
+        }
+    }
+    if(cover>=0 && !CoverRepairReady(cover)){Tact256EnvInterruptByHit();return 0;}
     if(index>=0 && (!FixtureReady(index) || ControlActive() || hiddenIn>=0)){
         Tact256EnvInterruptByHit();
         return 0;
@@ -556,12 +623,41 @@ int Tact256EnvTick(float dt) {
     s_t.envElapsed += dt;
     if (s_t.envElapsed >= s_t.envDuration) {
         const WrenchEnvSpec *sp = Tact256EnvSpec(s_t.envKind);
+        if(target>=0){
+            Tact256EnvInterruptByHit();
+            if(s_t.envKind==ENV_WRENCH_CLEAR_WEB){
+                EvolutionClearWeb(s_t.envX,s_t.envY,.15f);
+                pickupMsg=Tr("WEB CLEARED","蛛网已清除");
+            }else{
+                /* Probe exactly the selected box. Never unlock, search, award loot or strike another actor. */
+                int found=0;
+                for(int i=0;i<mimicCount;i++)if(mimics[i].containerIdx==target && mimics[i].state==MIM_DISGUISED){
+                    found=MimicWrenchArc(posX,posY,atan2f(dirY,dirX),1.45f,.65f,i,0,0);break;
+                }
+                pickupMsg=found?Tr("MIMIC REVEALED","已识破宝箱怪"):Tr("NO REACTION","箱体无反应");
+            }
+            MakeNoise(s_t.envX,s_t.envY,sp->noise);
+            pickupMsgTimer=1.2f;return 1;
+        }
+        if(cover>=0){
+            int price=Config256HideRepairPrice(hideRepairCount);
+            Tact256EnvInterruptByHit();
+            if(price<0 || !WalletSpendRun(price)) return 0;
+            hideSpots[cover].broken=0;
+            Pred256CoverSetTempBroken(cover,0);
+            hideRepairCount++;
+            MakeNoise(s_t.envX,s_t.envY,sp->noise);
+            PlaySfx(SFX_GLASS,.6f);
+            pickupMsg=Tr("HIDE SPOT REPAIRED","藏点已修好");
+            pickupMsgTimer=1.6f;
+            return 1;
+        }
         if(index>=0){
             static char message[128];
             Tact256EnvInterruptByHit();
             if(!Env256InteractObject(index,posX,posY,message,sizeof message))return 0;
             if(sp && sp->kind!=ENV_WRENCH_TURN_VALVE && sp->kind!=ENV_WRENCH_PRY_SHELF)
-                MakeNoise(s_t.envX,s_t.envY,sp->noise*TacticalNoiseMul(s_t.envX,s_t.envY));
+                MakeNoise(s_t.envX,s_t.envY,sp->noise);
             pickupMsg=message[0]?message:Tr("SERVICE COMPLETE","检修完成");
             pickupMsgTimer=1.5f;
             return 1;

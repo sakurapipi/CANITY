@@ -41,6 +41,12 @@
 #include "world_api.h"
 #include "loop_api.h"
 #include "state.h"
+#include "render.h"
+#include "hatch.h"
+#include "run_stats.h"
+#include "throwing.h"
+#include "environment_256.h"
+#include "present_api.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -520,6 +526,262 @@ static void WriteReport(const char *path) {
     fclose(f);
 }
 
+static void TestActionLanes(void) {
+    const float l[] = {6,5.5f,5,5}, h[] = {8,7,6,5};
+    for(int lv=0;lv<4;lv++)for(int mode=0;mode<3;mode++){
+        SetupArena(4,2,DIFF_NORMAL);
+        RunUpgSetLevel(4,lv);
+        memset(&monHunters[0],0,sizeof monHunters[0]);
+        if(mode==2){
+            monHunters[0].active=1;monHunters[0].x=13.5f;monHunters[0].y=posY;
+            Pred256SetAction(EVO_HUNTER,PRED_ACT_WINDUP,.10f);
+        }
+        WrenchStartSwing(mode==1?1.f:(.449f/.45f));
+        for(int f=0;f<20;f++)WrenchTick(.02f);
+        float paid=100-stamina, cd=wrenchCd;
+        RC3_CHECK(Tact256LastWrenchAction()==(WrenchActionKind)(mode+1) &&
+            fabsf(cd-(mode==0?l[lv]:mode==1?h[lv]:5))<.01f &&
+            fabsf(paid-(mode==0?6:mode==1?12:0))<.01f,
+            "four tiers: 449ms release / full charge / actual parry and resource changes");
+        WrenchStartSwing(1.f);
+        RC3_CHECK(fabsf(stamina-(100-paid))<.001f && wrenchCd==cd,"repeat inside cooldown cannot double-spend");
+    }
+    SetupArena(4,2,DIFF_NORMAL);
+    memset(shot,0,sizeof shot);
+    tactical.inventory[TOOL_REVEAL]=2;
+    for(int i=0;i<MAX_SHOTS;i++)shot[i].active=1;
+    RC3_CHECK(!TacticalTryUse(TOOL_FIRST_ITEM+TOOL_REVEAL,1) && tactical.inventory[TOOL_REVEAL]==2,"full pool: no dust charged");
+    shot[0].active=0;
+    RC3_CHECK(TacticalTryUse(TOOL_FIRST_ITEM+TOOL_REVEAL,.1f) && tactical.inventory[TOOL_REVEAL]==1 &&
+        !TacticalTryUse(TOOL_FIRST_ITEM+TOOL_REVEAL,.1f) && tactical.inventory[TOOL_REVEAL]==1,"last slot succeeds once; immediate repeated throw refused");
+    for(int i=1;i<MAX_SHOTS;i++)shot[i].active=0;
+    for(int i=0;i<240;i++)UpdateShots(1.f/120.f);
+    RC3_CHECK(!shot[0].active && Tact256DustRevealsAt(shot[0].x,shot[0].y),"projectile lands and reveals actual touchdown region");
+    Tact256AddDustField(posX,posY,1.8f,1.0f); Tact256StartEchoScan(posX,posY);
+    TacticalResetFloor();
+    RC3_CHECK(!Tact256DustRevealsAt(posX,posY) && !Tact256EchoWaveActive() && tactical.inventory[TOOL_REVEAL]==1,"floor transition clears fields, not remaining supplies");
+}
+static void TestCoverEntry(void){
+    SetupArena(1,0,DIFF_NORMAL);
+    hideSpotCount=1;hideSpots[0].active=1;hideSpots[0].broken=1;
+    hideSpots[0].x=posX+.8f;hideSpots[0].y=posY;
+    hideRepairCount=0;carryGold=550;
+    g_bindings[ACT_INTERACT]='E';CanityKeyUp('E');Update(.016f);CanityKeyDown('E',0);Update(.016f);
+    printf("locker: state=%d hover=%d near=%d active=%d broken=%d balance=%d count=%d\n",currentState,hoverKind,hideSpotNear,Tact256EnvActive(),hideSpots[0].broken,carryGold,hideRepairCount);
+    RC3_CHECK(Tact256EnvActive() && hideSpots[0].broken && carryGold==550 && hideRepairCount==0,"pressing repair starts a cancellable hold, not instant payment");
+    CanityKeyUp('E');Update(.016f);
+    RC3_CHECK(!Tact256EnvActive() && hideSpots[0].broken && carryGold==550,"release before completion costs nothing");
+    CanityKeyDown('E',0);Update(.01f);posY+=3;Update(.01f);
+    RC3_CHECK(!Tact256EnvActive() && carryGold==550 && hideRepairCount==0,"leaving a locker cancels before payment");
+    CanityKeyUp('E');posY-=3;Update(.02f);CanityKeyDown('E',0);Update(.01f);
+    float before=sanity; mimicCount=1; memset(&mimics[0],0,sizeof mimics[0]);
+    mimics[0].containerIdx=-1;mimics[0].state=MIM_ANGRY;mimics[0].x=posX+.1f;mimics[0].y=posY;
+    for(int f=0;f<4 && Tact256EnvActive();f++)Update(.02f);
+    RC3_CHECK(!Tact256EnvActive() && sanity<before-1 && carryGold==550 && hideSpots[0].broken && !hideRepairCount,"real mimic contact cancels repair without spending or protecting player");
+    MimicReset();CanityKeyUp('E');Update(.02f);CanityKeyDown('E',0);Update(.01f);
+    for(int i=0;i<170;i++)Update(.02f);
+    RC3_CHECK(!Tact256EnvActive() && !hideSpots[0].broken && hideRepairCount==1 &&
+        carryGold==550-Config256HideRepairPrice(0),"hold repairs and charges precisely once, even if still held");
+    CanityKeyUp('E');Update(.02f);
+}
+
+static void TestWorldFixtureInput(void){
+    const int floors[]={1,3,2,5,1,1,4};
+    const EnvObjectKind kinds[]={ENV_OBJ_METAL_PIPE,ENV_OBJ_BREAKER_SUB,ENV_OBJ_MOVABLE_SHELF,ENV_OBJ_ACCESS_DOOR,ENV_OBJ_STEAM_VALVE,ENV_OBJ_LIGHT_SWITCH,ENV_OBJ_SERVICE_CAB};
+    for(int j=0;j<7;j++){
+        SetupArena(floors[j],0,DIFF_NORMAL);hideSpotCount=0;
+        CanityKeyUp('E');Update(.01f);g_bindings[ACT_INTERACT]='E';
+        Env256BuildFloor(floors[j],floors[j]-1);
+        int idx=-1;
+        for(int i=0;i<Env256WorldObjectCount();i++)if(Env256WorldObjectAt(i)->kind==kinds[j])idx=i;
+        RC3_CHECK(idx>=0,"concrete fixture in generated floor");
+        if(idx<0)continue;
+        const EnvWorldObject *o=Env256WorldObjectAt(idx);
+        posX=o->x-.67f;posY=o->y;dirX=1;dirY=0;
+        if(posX<1.2f){posX=o->x+.67f;dirX=-1;}
+        if(kinds[j]==ENV_OBJ_LIGHT_SWITCH && o->state){
+            CanityKeyDown('E',0);Update(.02f);CanityKeyUp('E');Update(.02f);Env256Tick(.6f);
+        }
+        int oldState=o->state;float oldX=o->x,oldY=o->y;
+        CanityKeyDown('E',0);Update(.01f);
+        if(j==0){
+            RC3_CHECK(o->cooldown>1.6f && noiseDisplayTimer>0,"pipe press emits a real noise and enters its cooldown");continue;
+        }
+        RC3_CHECK(Tact256EnvActive(),"E key starts bound fixture, not generic helper");
+        if(!Tact256EnvActive()){printf("fixture %d: did not start hover=%d near=%d state=%d\n",j,hoverKind,hideSpotNear,currentState);continue;}
+        float d=Tact256EnvSpec(Tact256EnvCurrentKind())->duration;
+        Update(.04f);CanityKeyUp('E');Update(.02f);
+        RC3_CHECK(!Tact256EnvActive() && oldState==o->state && oldX==o->x && oldY==o->y,"release cancels; world state unchanged");
+        CanityKeyDown('E',0);Update(.01f);dirX=-dirX;Update(.02f);
+        RC3_CHECK(!Tact256EnvActive() && oldState==o->state,"turning away cancels");
+        CanityKeyUp('E');Update(.02f);dirX=-dirX;CanityKeyDown('E',0);Update(.02f);
+        for(int f=0;f<(int)(d/.02f)+3;f++)Update(.02f);
+        RC3_CHECK(!Tact256EnvActive() && o->state!=oldState,"continuous E completes this exact fixture");
+        if(j==2)RC3_CHECK(fabsf(o->x-oldX)+fabsf(o->y-oldY)>.9f && stamina<92.f,"shelf moved and stamina spent");
+        CanityKeyUp('E');Update(.02f);
+    }
+}
+static int CountPixels(void){int n=0;for(int i=0;i<renderW*renderH;i++)n+=pixels[i]!=0;return n;}
+static void TestDustRendering(void){
+    SetupArena(4,2,DIFF_NORMAL);Env256ResetFloor();planeX=0;planeY=.66f;
+    unsigned *old=pixels;int oldW=renderW,oldH=renderH; renderW=640;renderH=360;
+    size_t bytes=sizeof(*pixels)*renderW*renderH;
+    pixels=calloc(1,bytes); RC3_CHECK(pixels!=NULL,"offscreen software pixel buffer"); if(!pixels){pixels=old;renderW=oldW;renderH=oldH;return;}
+    for(int i=0;i<renderW;i++)zBuffer[i]=100;
+    RC3_CHECK(Pred256PlaceWebPatch(posX+3,posY,.65f,40.f,0),"live spider web placed");
+    EvolutionDrawWorld();unsigned *snap=malloc(bytes);if(!snap){g_fails++;free(pixels);pixels=old;renderW=oldW;renderH=oldH;return;}
+    memcpy(snap,pixels,bytes);int normalWeb=CountPixels();
+    TacticalImpact(TOOL_SHOT_FIRST+TOOL_REVEAL,posX+3,posY);memset(pixels,0,bytes);EvolutionDrawWorld();
+    int diff=0;for(int i=0;i<renderW*renderH;i++)diff+=snap[i]!=pixels[i];
+    RC3_CHECK(normalWeb>0 && diff>0 && CountPixels()>normalWeb,"dust changes actual world pixels: broken web becomes bright solid ring");
+    containerCount=1;memset(&containers[0],0,sizeof containers[0]);containers[0].active=1;containers[0].x=posX+3;containers[0].y=posY;
+    memset(pixels,0,bytes);TacticalDrawWorld();memcpy(snap,pixels,bytes);int crate=CountPixels();
+    containers[0].mimicHost=1;memset(pixels,0,bytes);TacticalDrawWorld();
+    diff=0;for(int i=0;i<renderW*renderH;i++)diff+=snap[i]!=pixels[i];
+    RC3_CHECK(crate>0 && CountPixels()>crate && diff>0,"dusted mimic draws a visible extra mark compared to a real chest");
+    printf("software overlay pixels: web=%d; mimic marker changed=%d; real chest=%d\n",normalWeb,diff,crate);
+    free(snap);free(pixels);pixels=old;renderW=oldW;renderH=oldH;
+}
+
+static void TestServiceTargets(void){
+    SetupArena(1,0,DIFF_NORMAL);Env256ResetRun();hideSpotCount=0;containerCount=0;
+    CanityKeyUp('E');Update(.01f);
+    RC3_CHECK(Pred256PlaceWebPatch(posX+.95f,posY,.7f,10,0),"test web in front");
+    CanityKeyDown('E',0);Update(.01f);
+    RC3_CHECK(Tact256EnvActive() && Tact256EnvCurrentKind()==ENV_WRENCH_CLEAR_WEB,"E on real web starts scrape hold");
+    CanityKeyUp('E');Update(.01f);
+    RC3_CHECK(!Tact256EnvActive() && Pred256WebPatchCount()>0,"cancel scrape leaves real web");
+    CanityKeyDown('E',0);Update(.01f);for(int i=0;i<45;i++)Update(.02f);
+    RC3_CHECK(!Tact256EnvActive() && Pred256WebPatchCount()==0 && wrenchCd==0,"completed scrape clears actual web without combat");
+    CanityKeyUp('E');Update(.01f);
+    for(int mimic=0;mimic<=1;mimic++){
+        SetupArena(1,0,DIFF_NORMAL);Env256ResetRun();hideSpotCount=0;containerCount=1;
+        memset(&containers[0],0,sizeof containers[0]);containers[0].active=1;containers[0].locked=1;containers[0].x=posX+.9f;containers[0].y=posY;
+        containers[0].mimicHost=mimic;mimicCount=mimic;
+        if(mimic){memset(&mimics[0],0,sizeof mimics[0]);mimics[0].state=MIM_DISGUISED;mimics[0].x=containers[0].x;mimics[0].y=posY;mimics[0].containerIdx=0;}
+        g_bindings[ACT_CANCEL_CHARGE]='V';
+        CanityKeyUp('E');CanityKeyUp('V');Update(.01f);
+        CanityKeyDown('V',0);CanityKeyDown('E',0);Update(.01f);
+        RC3_CHECK(Tact256EnvActive() && Tact256EnvCurrentKind()==ENV_WRENCH_PROBE_CRATE && !lockActive,"rebound wrench+E probes not opens a locked chest");
+        if(lockActive){CanityKeyUp('V');CanityKeyUp('E');lockActive=0;continue;}
+        CanityKeyUp('V');Update(.01f);CanityKeyUp('E');Update(.01f);
+        RC3_CHECK(!Tact256EnvActive() && !containers[0].searched && (mimic==0 || mimics[0].state==MIM_DISGUISED),"cancel by releasing modifier: no loot/reveal");
+        CanityKeyDown('V',0);CanityKeyDown('E',0);Update(.01f);
+        for(int f=0;f<29 && Tact256EnvActive();f++)Update(.02f);
+        printf("probe fake=%d active=%d lock=%d locked=%d searched=%d cd=%.3f state=%d msg=%s\n",mimic,Tact256EnvActive(),lockActive,containers[0].locked,containers[0].searched,wrenchCd,mimics[0].state,pickupMsg?pickupMsg:"");
+        RC3_CHECK(!Tact256EnvActive() && !lockActive && containers[0].locked && !containers[0].searched && wrenchCd==0
+            && (!mimic || mimics[0].state==MIM_ANGRY),"finished probe: no opening, no loot, no attack; reveals only the affected mimic");
+        CanityKeyUp('V');CanityKeyUp('E');Update(.01f);
+        if(!mimic){CanityKeyDown('E',0);Update(.01f);RC3_CHECK(lockActive,"unmodified E still opens lock puzzle");CanityKeyUp('E');lockActive=0;}
+    }
+}
+
+static void TestAllItemInput(void){
+    for(int id=0;id<14;id++){
+        SetupArena(1,0,DIFF_NORMAL); Env256ResetFloor();hideSpotCount=0;memset(shot,0,sizeof shot);
+        g_bindings[ACT_THROW]='N';g_bindings[ACT_CANCEL_CHARGE]='V';
+        CanityKeyUp('V');CanityKeyUp('N');Update(.02f);
+        int *base[]={&flares,&bottles,&smokeBombs,&gluePots,&echoBolts,&decoys};
+        if(id<6)*base[id]=2;else if(id==6){PhaseGive();phaseBeacons=1;}
+        else tactical.inventory[id-7]=2;
+        if(id==TOOL_FIRST_ITEM+TOOL_TETHER)CollectorDebugPlace(posX+2.1f,posY,800,9);
+        if(id==TOOL_FIRST_ITEM+TOOL_SOLVENT)Pred256PlaceWebPatch(posX+1.5f,posY,.6f,20,0);
+        if(id==TOOL_FIRST_ITEM+TOOL_TRACE)Pred256ScavSetAlertForTest(60);
+        throwSelected=id;throwCd=0;int before=InventoryCount(id);int oldThrown=totalThrown;
+        CanityKeyDown('N',0);for(int i=0;i<8;i++)Update(.02f);CanityKeyUp('N');Update(.02f);
+        int ok=id==6?phaseCharges==2 && before==InventoryCount(id) && totalThrown==oldThrown+1:
+            InventoryCount(id)==before-1;
+        if(!ok)printf("use item %d before=%d after=%d charge=%.3f state=%d shot=%d\n",id,before,InventoryCount(id),mouseCharge,currentState,totalThrown-oldThrown);
+        RC3_CHECK(ok,"real bind/charge/release dispatch uses selected tool once (beacon charges on teleport)");
+    }
+}
+static void TestComboVariations(void){
+    for(int rev=0;rev<2;rev++){
+        SetupArena(4,2,DIFF_NORMAL);Env256ResetFloor();
+        if(rev){SpawnSmoke(posX,posY);TacticalImpact(TOOL_SHOT_FIRST+TOOL_ACOUSTIC,posX,posY);}
+        else{TacticalImpact(TOOL_SHOT_FIRST+TOOL_ACOUSTIC,posX,posY);SpawnSmoke(posX,posY);}
+        RC3_CHECK(PlayerInSmoke() && TacticalFootstepMul(posX,posY,1)<.11f,"silent escape: both orders");
+        SetupArena(4,2,DIFF_NORMAL);Env256ResetFloor();flashlightOn=0;
+        memset(&lightBeasts[0],0,sizeof lightBeasts[0]);
+        lightBeasts[0].active=1;lightBeasts[0].x=posX+3.f;lightBeasts[0].y=posY;
+        if(!rev)ThrowItem(0,.2f);
+        PlaceDecoy(posX+.4f,posY);ArmDecoy();DecoyTick(.01f);
+        if(rev)ThrowItem(0,.2f);
+        float baseReach=0,wallReach=0;
+        int audible=SuspicionBestReach(lightBeasts[0].x,posY,0,14,&baseReach);
+        UpdateLightBeast(.01f);
+        RC3_CHECK(thrown[0].active && decoysArr[0].armed && audible>=0 && baseReach>0 && lightBeasts[0].state==1,
+            "false prey: real flare, decoy sound source and visual hunter acquisition in both orders");
+        for(int yy=1;yy<MAP_HEIGHT-1;yy++)worldMap[(int)yy][14]=1;
+        /* Fresh observer: a tier-II+ hunter is supposed to remember a previously seen lure. */
+        memset(&evolution.actors[EVO_LIGHT],0,sizeof evolution.actors[EVO_LIGHT]);
+        lightBeasts[0].x=posX+3.f;lightBeasts[0].state=0;lightBeasts[0].tx=lightBeasts[0].x;lightBeasts[0].ty=posY;
+        int through=SuspicionBestReach(lightBeasts[0].x,posY,0,14,&wallReach);
+        UpdateLightBeast(.01f);
+        printf("false prey rev=%d light=%d reach open %.2f blocked %.2f\n",rev,lightBeasts[0].state,baseReach,wallReach);
+        RC3_CHECK(lightBeasts[0].state!=1 && (through<0 || wallReach<baseReach),
+            "solid partition blocks lure light and attenuates the same sound source; no free through-wall acquisition");
+        SetupArena(5,3,DIFF_NORMAL);
+        Pred256PlaceWebPatch(posX+1,posY,.6f,20,0);Pred256PlaceWebPatch(posX+6,posY,.6f,20,0);
+        if(rev)TacticalImpact(TOOL_SHOT_FIRST+TOOL_SOLVENT,posX+1,posY);
+        Tact256StartEchoScan(posX,posY);
+        if(!rev)TacticalImpact(TOOL_SHOT_FIRST+TOOL_SOLVENT,posX+1,posY);
+        RC3_CHECK(Pred256WebPatchCount()==1 && Tact256EchoWaveActive(),"web breach: either order clears local patch only");
+        SetupArena(4,2,DIFF_NORMAL);WalletAddRun(500);CollectorDebugPlace(posX+1.2f,posY,800,12);
+        tactical.inventory[TOOL_TETHER]=1;
+        if(!rev)SpawnGlue(posX+1.2f,posY);
+        int got=TacticalTryUse(TOOL_FIRST_ITEM+TOOL_TETHER,.4f);
+        if(rev)SpawnGlue(posX+1.2f,posY);
+        int left=CollectorBounty(),again=TacticalTryUse(TOOL_FIRST_ITEM+TOOL_TETHER,.4f);
+        WrenchStartSwing(1);for(int f=0;f<20;f++)WrenchTick(.02f);
+        RC3_CHECK(got && !again && left==400 && !CollectorBounty() && tactical.inventory[TOOL_TETHER]==0,"loot recovery: glue before/after 50% pull then heavy hit, no second item");
+        SetupArena(5,2,DIFF_NORMAL);containerCount=1;
+        containers[0].active=1;containers[0].searched=0;containers[0].x=posX+1.1f;containers[0].y=posY;containers[0].mimicHost=1;
+        mimicCount=1;mimics[0].state=MIM_DISGUISED;mimics[0].containerIdx=0;mimics[0].x=containers[0].x;mimics[0].y=posY;
+        if(!rev)SpawnGlue(posX+1.1f,posY);
+        TacticalImpact(TOOL_SHOT_FIRST+TOOL_REVEAL,posX+1.1f,posY);
+        if(rev)SpawnGlue(posX+1.1f,posY);
+        float before=sanity;
+        WrenchStartSwing(.15f);for(int f=0;f<20;f++)WrenchTick(.02f);
+        RC3_CHECK(Tact256DustRevealsAt(posX+1.1f,posY) && mimics[0].state==MIM_ANGRY && sanity==before,"active hunt: glue/dust reversed, wrench safely unmasks");
+        SetupArena(5,3,DIFF_NORMAL);Pred256ScavSetAlertForTest(60);tactical.inventory[TOOL_TRACE]=1;
+        if(!rev){PlaceDecoy(posX+3,posY);ArmDecoy();}
+        int used=TacticalTryUse(TOOL_FIRST_ITEM+TOOL_TRACE,.3f);
+        if(rev){PlaceDecoy(posX+3,posY);ArmDecoy();}
+        RC3_CHECK(used && !TacticalTryUse(TOOL_FIRST_ITEM+TOOL_TRACE,.3f) && decoysArr[0].active && fabsf(Pred256ScavAlert()-35)<.01f,"counter purge: no second deduction in both orders");
+        SetupArena(7,3,DIFF_NORMAL);WalletAddRun(3000);breakerOpen=1;WardenSpawnIfPowered();
+        WardenSnapshot w;WardenCapture(&w);w.x=posX+2;w.y=posY;w.state=2;w.blockT=10;WardenRestore(&w);
+        evolution.actors[EVO_WARDEN].phase=2;evolution.actors[EVO_WARDEN].timer=1;Pred256SetWardenScanning(1);
+        if(!rev)TacticalImpact(TOOL_SHOT_FIRST+TOOL_ACOUSTIC,w.x,w.y);
+        noiseDisplay=0;MakeNoise(w.x,w.y,16.f);float reference=noiseDisplay;
+        noiseDisplay=0;TacticalImpact(TOOL_SHOT_FIRST+TOOL_JAMMER,w.x,w.y);
+        float burst=noiseDisplay;
+        printf("jammer order=%s noise meter %.5f (single-pass reference %.5f)\n",rev?"jam first":"dampener first",burst,reference);
+        RC3_CHECK(fabsf(burst-reference)<.001f,"jammer applies dampener once, not twice");
+        if(rev)TacticalImpact(TOOL_SHOT_FIRST+TOOL_ACOUSTIC,w.x,w.y);
+        RC3_CHECK(!Pred256WardenScanning() && evolution.actors[EVO_WARDEN].resist>17 &&
+            (rev?burst>.65f:burst<.65f),"final exit: covering before jammer reduces burst; after cannot retroactively hide it");
+    }
+    for(int k=0;k<2;k++){
+        SetupArena(1,0,DIFF_NORMAL);hideSpotCount=0;Env256BuildFloor(1,0);int idx=-1;
+        for(int i=0;i<Env256WorldObjectCount();i++)if(Env256WorldObjectAt(i)->kind==(k?ENV_OBJ_STEAM_VALVE:ENV_OBJ_METAL_PIPE))idx=i;
+        RC3_CHECK(idx>=0,"generated pipe/valve exists");if(idx<0)continue;
+        const EnvWorldObject *o=Env256WorldObjectAt(idx);posX=o->x-.65f;posY=o->y;dirX=1;dirY=0;
+        if(posX<1.2f){posX=o->x+.65f;dirX=-1;}
+        TacticalImpact(TOOL_SHOT_FIRST+TOOL_ACOUSTIC,o->x,o->y);
+        noiseDisplay=0;MakeNoise(o->x,o->y,k?12.f:18.f);float reference=noiseDisplay;
+        CanityKeyUp('E');Update(.01f);noiseDisplay=0;
+        CanityKeyDown('E',0);Update(.01f);
+        for(int i=0;i<140 && Tact256EnvActive();i++){noiseDisplay=0;Update(.02f);}
+        printf("fixture %s with dampener: noise %.5f (single-pass reference %.5f)\n",k?"valve":"pipe",noiseDisplay,reference);
+        RC3_CHECK(fabsf(noiseDisplay-reference)<.015f,"E on pipe/valve: own operation noise dampened once");
+        CanityKeyUp('E');Update(.01f);
+    }
+    SetupArena(4,2,DIFF_NORMAL);TacticalImpact(TOOL_SHOT_FIRST+TOOL_REVEAL,posX,posY);
+    Tact256TriggerTraceSuppress(15);TacticalTick(15.01f);
+    RC3_CHECK(!Tact256DustRevealsAt(posX,posY) && Tact256TraceSuppressRemaining()<=0,"same-frame dust and trace expiration");
+}
+
 int main(int argc, char **argv) {
     const char *reportPath = (argc > 1 && argv[1][0]) ? argv[1] : NULL;
     VerifyCatalogAndMatrix();
@@ -527,6 +789,13 @@ int main(int argc, char **argv) {
     VerifySpecialist7AndCombos();
     VerifyWrenchAndEnv();
     VerifyRolesAndWheel();
+    TestActionLanes();
+    TestCoverEntry();
+    TestWorldFixtureInput();
+    TestDustRendering();
+    TestAllItemInput();
+    TestComboVariations();
+    TestServiceTargets();
     WriteReport(reportPath);
     printf("CANITY 2.56 RC3 native verification: %d passed / %d failed\n",
            g_checks - g_fails, g_fails);

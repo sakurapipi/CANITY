@@ -678,14 +678,14 @@ int Env256InteractObject(int index, float px, float py, char *feedback, int cap)
         o->state = 1;
         o->timer = Sys256EndlessHasAnomaly(END_ANOM_RUST_FACILITY)?11.0f:8.0f;
         o->cooldown = 12.0f;
-        MakeNoise(o->x, o->y, 12.0f * TacticalNoiseMul(o->x, o->y));
+        MakeNoise(o->x, o->y, 12.0f);
         AudioPlayWorld(SFX_HUM, o->x, o->y, 0.55f, 12.0f, 2);
         if (feedback && cap > 0) snprintf(feedback, (size_t)cap, "%s", o->timer>8?Tr("STEAM VENTING 11s","蒸汽喷射 11秒（挡视/显丝）"):Tr("STEAM VENTING 8s", "蒸汽喷射 8秒（挡视/显丝）"));
         return 1;
     case ENV_OBJ_METAL_PIPE:
         /* ★ Pipe knock: 18-cell far echo */
         o->cooldown = 2.0f;
-        MakeNoise(o->x, o->y, 18.0f * TacticalNoiseMul(o->x, o->y));
+        MakeNoise(o->x, o->y, 18.0f);
         AudioPlayWorld(SFX_METAL_SCRAPE, o->x, o->y, 0.72f, 18.0f, 3);
         if (feedback && cap > 0) snprintf(feedback, (size_t)cap, "%s", Tr("PIPE ECHO (18 CELLS)", "敲管远距回声（18格）"));
         return 1;

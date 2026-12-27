@@ -405,13 +405,24 @@ static int UpdateCoverInput(void) {
          ② 未上锁的箱子 —— 翻一下就完事，无副作用
          ③ 上锁的箱子   —— 会把玩家拖进模态层，优先级最低
        这样「站在锁箱前也能给配电箱通电」，卡关消失。 */
-    static int storyDeviceHeld;
+    static int storyDeviceHeld, consumeServiceHold;
+    if(!ActionIsDown(ACT_INTERACT))consumeServiceHold=0;
     if (!ActionIsDown(ACT_INTERACT)) storyDeviceHeld=0;
     InteractionRefreshTargets();
     if(Tact256EnvActive()){
         holdingNow=0;holdTimer=0;
-        if(!ActionIsDown(ACT_INTERACT) || hoverKind || lockActive || isCharging)Tact256EnvInterruptByHit();
+        int probing=Tact256EnvCurrentKind()==ENV_WRENCH_PROBE_CRATE;
+        if(!ActionIsDown(ACT_INTERACT) || (hoverKind && !(probing && hoverKind==1)) ||
+           (probing && (!ActionIsDown(ACT_CANCEL_CHARGE) || hoverKind!=1)) || lockActive || isCharging)
+            Tact256EnvInterruptByHit();
         return 1;
+    }
+    if(consumeServiceHold){holdingNow=0;holdTimer=0;return 1;}
+    if(CanityRules256Active() && hoverKind==1 && !lockActive && hiddenIn<0 && !isCharging &&
+       ActionIsDown(ACT_CANCEL_CHARGE) && IsActionPressed(ACT_INTERACT) &&
+       Tact256ServiceTargetStart(ENV_WRENCH_PROBE_CRATE,hoverIndex)){
+        consumeServiceHold=1;holdingNow=0;holdTimer=0;WrenchConsumeCancelPress();
+        keyPressed[g_bindings[ACT_INTERACT]]=0;return 1;
     }
     if (hoverKind==INTERACT_STORY_DEVICE) {
         holdingNow=0;holdTimer=0;hideSpotNear=-1;
@@ -539,7 +550,12 @@ static int UpdateCoverInput(void) {
                              (int)ceilf(tempLeft));
                     pickupMsg = tempMsg;
                     pickupMsgTimer = 1.8f;
-                } else if (!repairMaxed && !DailyForbidHide() && WalletSpendRun(price)) {
+                } else if (CanityRules256Active() && !repairMaxed && !DailyForbidHide() && WalletRun()>=price) {
+                    if(!Tact256CoverRepairStart(hideSpotNear)){
+                        pickupMsg=Tr("REPAIR UNAVAILABLE","暂时不能修理");
+                        pickupMsgTimer=1.f;
+                    }
+                } else if (!CanityRules256Active() && !repairMaxed && !DailyForbidHide() && WalletSpendRun(price)) {
                     hideSpots[hideSpotNear].broken = 0;
                     if (CanityRules256Active()) Pred256CoverSetTempBroken(hideSpotNear, 0.0f);
                     hideRepairCount++;
@@ -640,6 +656,9 @@ static int UpdateCoverInput(void) {
                 uiDirty = 1;
                 return 1;
             }
+        }
+        if(envIdx<0 && !DailyForbidWrench() && Tact256ServiceTargetStart(ENV_WRENCH_CLEAR_WEB,Tact256FindScrapeWeb())){
+            consumeServiceHold=1;holdingNow=0;holdTimer=0;keyPressed[g_bindings[ACT_INTERACT]]=0;return 1;
         }
     }
 

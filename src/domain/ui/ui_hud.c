@@ -755,7 +755,13 @@ static void DrawHudCoverAndThreat(void) {
                                    "柜子坏了  -  破得太狠，修不了"));
                     HudText(UIS(20), winH - UIS(214), rb, 0x00806060u);
                 } else if (carryGold >= repairPrice) {
-                    snprintf(rb,sizeof rb,Tr("PRESS %s - REPAIR %d (YOU HAVE %d)","按 %s 修理 %d 金币（你有 %d）"),
+                    if(CanityRules256Active()) {
+                        const WrenchEnvSpec *repair=Tact256EnvSpec(ENV_WRENCH_REPAIR_COVER);
+                        if(Tact256EnvActive() && Tact256EnvCurrentKind()==ENV_WRENCH_REPAIR_COVER)
+                            snprintf(rb,sizeof rb,Tr("REPAIRING %d%%","修理中 %d%%"),(int)(100*Tact256EnvProgress()));
+                        else snprintf(rb,sizeof rb,Tr("HOLD %s / REPAIR %d / %.1fs / NOISE %.0f","按住 %s 修理 / %d 金币 / %.1f秒 / 噪声 %.0f"),
+                            VkName(g_bindings[ACT_INTERACT]),repairPrice,(double)(repair->duration*(Sys256EndlessHasAnomaly(END_ANOM_RUST_FACILITY)?1.25f:1.f)),(double)repair->noise);
+                    } else snprintf(rb,sizeof rb,Tr("PRESS %s - REPAIR %d (YOU HAVE %d)","按 %s 修理 %d 金币（你有 %d）"),
                              VkName(g_bindings[ACT_INTERACT]), repairPrice, carryGold);
                     HudText(UIS(20), winH - UIS(214), rb, 0x0060FF90u);
                 } else {
@@ -1473,12 +1479,31 @@ void DrawHUD(void) {
                 else if((o->kind==ENV_OBJ_ACCESS_DOOR || o->kind==ENV_OBJ_SERVICE_CAB) && o->state)
                     snprintf(line,sizeof line,"%s",Tr("OPEN","已打开"));
                 else if(o->kind==ENV_OBJ_MOVABLE_SHELF && stamina<15)snprintf(line,sizeof line,"%s",Tr("NEED 15 STAMINA","需要 15 体力"));
-                else if(spec)snprintf(line,sizeof line,Tr("Hold [%s] %s  %.1fs","按住 [%s] %s  %.1f秒"),VkName(g_bindings[ACT_INTERACT]),Tr(spec->en,spec->zh),(double)spec->duration*(Sys256EndlessHasAnomaly(END_ANOM_RUST_FACILITY)?1.25:1.));
+                else if(spec)snprintf(line,sizeof line,Tr("Hold [%s] %s  %.1fs / NOISE %.0f","按住 [%s] %s  %.1f秒 / 噪声 %.0f"),VkName(g_bindings[ACT_INTERACT]),Tr(spec->en,spec->zh),(double)spec->duration*(Sys256EndlessHasAnomaly(END_ANOM_RUST_FACILITY)?1.25:1.),(double)spec->noise);
                 else if(o->kind==ENV_OBJ_BROKEN_GLASS || o->kind==ENV_OBJ_IRON_CHAIN || o->kind==ENV_OBJ_PUDDLE)
                     snprintf(line,sizeof line,"%s  /  %s",name,Tr("NOISE","踩碰会发声"));
                 else snprintf(line,sizeof line,"[%s]  %s",VkName(g_bindings[ACT_INTERACT]),name);
             }
             if(*line)FieldFittedLabel(winW/4,winH/2+UIS(52),winW/2,UIS(25),line,UI_FIELD_INK,1);
+        }
+        if(!lockActive && !isCharging && !DailyForbidWrench() && hiddenIn<0 && !calibActive && !exitChoiceOpen &&
+           !protocolRun.story && !(isMapOpen&&mapFullScreen)){
+            int probe=hoverKind==1 && hoverIndex>=0 && hoverIndex<containerCount &&
+                containers[hoverIndex].active && !containers[hoverIndex].searched &&
+                Dist2(posX,posY,containers[hoverIndex].x,containers[hoverIndex].y)<=1.45f*1.45f;
+            const EnvSpatialGate *sg=Env256SpatialGateState();
+            int gateNear=sg->active && sg->unlocked && (Dist2(posX,posY,sg->ax,sg->ay)<=6.25f || Dist2(posX,posY,sg->bx,sg->by)<=6.25f);
+            int web=!hoverKind && !gateNear && hideSpotNear<0 && Env256FindNearestObject(posX,posY,1.8f)<0 && Tact256FindScrapeWeb()>=0;
+            if(probe || web){
+                const WrenchEnvSpec *sp=Tact256EnvSpec(probe?ENV_WRENCH_PROBE_CRATE:ENV_WRENCH_CLEAR_WEB);
+                char msg[160],key[48]; snprintf(key,sizeof key,"%s",VkName(g_bindings[ACT_CANCEL_CHARGE]));
+                if(Tact256EnvActive() && Tact256EnvCurrentKind()==sp->kind)
+                    snprintf(msg,sizeof msg,"%s  %d%%",Tr(sp->en,sp->zh),(int)(100*Tact256EnvProgress()));
+                else snprintf(msg,sizeof msg,Tr("HOLD %s%s%s / %s / %.1fs / NOISE %.0f","按住 %s%s%s / %s / %.1f秒 / 噪声 %.0f"),
+                     probe?key:"",probe?" + ":"",VkName(g_bindings[ACT_INTERACT]),Tr(sp->en,sp->zh),
+                     (double)sp->duration*(Sys256EndlessHasAnomaly(END_ANOM_RUST_FACILITY)?1.25:1.),(double)sp->noise);
+                FieldFittedLabel(winW/4,winH/2+UIS(78),winW/2,UIS(22),msg,UI_FIELD_INK,1);
+            }
         }
         /* 8.1 Phase beacon 0.8s charge bar */
         if (Tact256PhaseCasting()) {

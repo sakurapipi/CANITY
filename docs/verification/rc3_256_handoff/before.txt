@@ -1,0 +1,21 @@
+game sources = 173, fresh local object overlays = 0
+locker: state=1 hover=0 near=0 active=0 broken=0 balance=300 count=1
+software overlay pixels: web=113; mimic marker changed=170; real chest=126
+false prey rev=0 light=0 reach open 0.92 blocked 0.00
+jammer order=dampener first noise meter 0.06667 (single-pass reference 0.26667)
+false prey rev=1 light=0 reach open 0.92 blocked 0.00
+jammer order=jam first noise meter 1.00000 (single-pass reference 1.00000)
+fixture pipe with dampener: noise 0.07500 (single-pass reference 0.30000)
+fixture valve with dampener: noise 0.05000 (single-pass reference 0.20000)
+CANITY 2.56 RC3 native verification: 440 passed / 11 failed
+FAIL [tests\test_rc3_256_native.c:571]: pressing repair starts a cancellable hold, not instant payment
+FAIL [tests\test_rc3_256_native.c:573]: release before completion costs nothing
+FAIL [tests\test_rc3_256_native.c:575]: leaving a locker cancels before payment
+FAIL [tests\test_rc3_256_native.c:580]: real mimic contact cancels repair without spending or protecting player
+FAIL [tests\test_rc3_256_native.c:760]: jammer applies dampener once, not twice
+FAIL [tests\test_rc3_256_native.c:777]: E on pipe/valve: own operation noise dampened once
+FAIL [tests\test_rc3_256_native.c:777]: E on pipe/valve: own operation noise dampened once
+FAIL [tests\test_rc3_256_native.c:651]: E on real web starts scrape hold
+FAIL [tests\test_rc3_256_native.c:655]: completed scrape clears actual web without combat
+FAIL [tests\test_rc3_256_native.c:665]: rebound wrench+E probes not opens a locked chest
+FAIL [tests\test_rc3_256_native.c:665]: rebound wrench+E probes not opens a locked chest

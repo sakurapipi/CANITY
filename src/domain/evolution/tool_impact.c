@@ -349,7 +349,7 @@ void TacticalImpact(int kind, float x, float y) {
         if (interrupted<0) Failed("WARDEN RESISTS JAMMER", "守门人抵抗干扰");
         /* 8.2 Circuit Jammer produces a loud burst (risky vs Hunter unless covered by Dampener). */
         if (CanityRules256Active())
-            MakeNoise(x, y, 16.0f * TacticalNoiseMul(x, y));
+            MakeNoise(x, y, 16.0f);
         AudioPlayWorld(SFX_POWER,x,y,.45f,6,1);
         SpawnParticles(x,y,0);
         return;
