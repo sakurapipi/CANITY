@@ -4,7 +4,7 @@ int main(int argc,char **argv){
     if(!getenv("CANITY_DATA_DIR")||g_hwnd)return 3;
     resIndex=2;winW=1280;winH=720;renderScaleIndex=0;g_lang=zh;
     rng_world_seed(31);RunRngSeed(31);PlatPresentLoadPreference();InitPixels();SpritesInit();BuildShadeTables();InitWorkers();
-    LoopQueueStart(START_NORMAL,0);StartGame();if(currentState!=STATE_PLAYING)return 4;
+    LoopQueueStart(START_NORMAL,0);StartGame();if(currentState!=STATE_PLAYING||LoopRunReplacementPending())return 4;
     CanitySetRuleVersion(CANITY_RULES_256_RC1);Config256SetSeedOverride(1,31);currentLevel=8;GenerateLevel();
     for(int i=0;i<80;i++){Render3D();if(!gpu||UiFieldCombine())break;Sleep(8);}
     printf("route=%d chosen=%d hardware=%d f8=%d\n",PlatGpuWallRoute(),gpu,UiFieldCombine(),Env256IsFinalContainmentFloor(currentLevel));

@@ -8,13 +8,17 @@ static void hold(int ix) {
     }
     keys[g_bindings[ACT_INTERACT]]=0;Update(.016f);
 }
-int main(void){
+int main(int argc,char **argv){
+    if(argc!=2)return 2;
+    const int selected=atoi(argv[1]);if(selected<1||selected>8)return 2;
     if(!getenv("CANITY_DATA_DIR")||g_hwnd)return 2;
     rng_world_seed(31);RunRngSeed(31);resIndex=2;winW=1280;winH=720;
     PlatPresentLoadPreference();InitPixels();SpritesInit();BuildShadeTables();InitWorkers();
     int fails=0;
-    for(int f=1;f<=8;f++){
+    {
+        int f=selected;
         LoopQueueStart(START_NORMAL,0);StartGame();
+        if(currentState!=STATE_PLAYING||LoopRunReplacementPending())return 7;
         CanitySetRuleVersion(CANITY_RULES_256_RC1);Config256SetSeedOverride(1,31);currentLevel=f;GenerateLevel();
         g_lang=0;carryGold=500;stamina=100;battery=40;sanity=74;throwSelected=0;flares=3;
         int needed=f==1||f==7||f==5?3:(f==2?1:0),chosen=0;
@@ -29,7 +33,7 @@ int main(void){
         char why[128]={0};int ready=RoomThemeCanActivate(0,why,sizeof why);
         if(focus){char fn[32];snprintf(fn,sizeof fn,"floor%d.ppm",f);capture(fn);}if(focus&&ready)hold(-1);
         printf("F%d focus=%d chosen=%d ready=%d receipt=%s spent=%d state=%d why=%s\n",f,focus,chosen,ready,RoomThemeNotification(),roomTheme.spent,currentState,why);
-        if(!roomTheme.spent){++fails;continue;}
+        if(!roomTheme.spent){ShutdownWorkers();return 1;}
         if(f==5){
             const EnvSpatialGate *gate=Env256SpatialGateState();
             for(int k=0;k<330;k++)Update(.04f);

@@ -3,7 +3,7 @@
 Example: py tools/run_rc4_room_checks.py --gcc <w64devkit/bin/gcc.exe>
 Use --objects <work/codex-build> to reuse a matching, current-checkout build.
 """
-import argparse, concurrent.futures, json, os, shutil, subprocess
+import argparse, concurrent.futures, json, os, shutil, subprocess, tempfile
 from pathlib import Path
 from build_sources import game_sources
 from build_cache import file_digest, include_digest
@@ -37,18 +37,18 @@ def main():
     invoke([gcc.with_name('windres.exe'),'res/canity.rc','-O','coff','-o',resource])
     wraps='-Wl,--wrap=PlatFocused,--wrap=PlatShowCursor,--wrap=PlatSetCapture,--wrap=PlatSetCursorPos'
     for stem,name,visual in [('test_rc4_256_native','native',False),('test_rc4_room_seeds','seeds',False),
-                             ('test_rc4_floor_walk','allrooms',True),('test_rc4_f8_visual','visual',True)]:
+                             ('test_rc4_floor_walk','allrooms',True),('test_rc4_cover_walk','covers',True),('test_rc4_f8_visual','visual',True)]:
         exe=out/(stem+'.exe');args0=[gcc,*flags,'tests/'+stem+'.c',*objs,resource]
         if visual:args0.append(wraps)
         invoke([*args0,'-lgdi32','-luser32','-lwinmm','-o',exe])
-        combos=[(g,z) for g in (0,1) for z in (0,1)] if name=='visual' else [(0,0)]
+        combos=[(g,z) for g in (0,1) for z in (0,1)] if name=='visual' else [(floor,0) for floor in range(1,9)] if name=='allrooms' else [(0,0)]
         for g,z in combos:
-            wd=out/(f'{name}-{g}-{z}' if name=='visual' else name);wd.mkdir(exist_ok=True)
-            profile=wd/'profile';profile.mkdir(exist_ok=True)
+            wd=out/(f'{name}-{g}-{z}' if name in ('visual','allrooms') else name);wd.mkdir(exist_ok=True)
+            profile=Path(tempfile.mkdtemp(prefix='profile-',dir=wd))
             env=dict(os.environ, CANITY_DATA_DIR=str(profile),APPDATA=str(profile),LOCALAPPDATA=str(profile),
                      CANITY_PLAN20_PROFILE='1',CANITY_DATA_DIR_AUTO='0',CANITY_AUDIO='off',
-                     CANITY_DEPTH_MODE='combine' if g else 'cpu')
-            tail=[str(g),str(z)] if name=='visual' else [str(wd/'report.md'),str(wd/'manifest.md')] if name=='native' else []
+                     CANITY_DEPTH_MODE='combine' if name=='visual' and g else 'cpu')
+            tail=[str(g),str(z)] if name=='visual' else [str(g)] if name=='allrooms' else [str(wd/'report.md'),str(wd/'manifest.md')] if name=='native' else []
             with (wd/'receipt.txt').open('wb') as log:
                 proc=subprocess.run([exe,*tail],cwd=wd,env=env,stdout=log,stderr=subprocess.STDOUT,timeout=180)
             print(name,g,z,proc.returncode,wd,flush=True)

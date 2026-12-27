@@ -28,7 +28,7 @@ void __wrap_PlatSetCapture(int yes){(void)yes;}
 void __wrap_PlatSetCursorPos(int x,int y){(void)x;(void)y;}
 int __wrap_PlatFocused(void){return 1;}
 static void capture(const char *name){
-    Render3D(); DrawHUD();
+    RenderFrame();
     FILE *p=fopen(name,"wb");if(!p){exit(7);}
     fprintf(p,"P6\n%d %d\n255\n",renderW,renderH);for(int i=0;i<renderW*renderH;i++){unsigned c=pixels[i];fputc(c>>16&255,p);fputc(c>>8&255,p);fputc(c&255,p);}fclose(p);
 }
