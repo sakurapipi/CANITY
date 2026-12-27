@@ -498,7 +498,7 @@ static void UpdateCollectorMotion(float dt) {
         float dxp = collector.x - posX, dyp = collector.y - posY;
         float dp = hypotf(dxp, dyp);
         if (dp > 0.05f && dp < 4.5f && (dxp * dirX + dyp * dirY) / dp > 0.85f &&
-            HasLOS(posX, posY, collector.x, collector.y)) {
+            AiVisualLOS(posX, posY, collector.x, collector.y)) {
             EvoActor* a = &evolution.actors[EVO_COLLECTOR];
             a->aux += dt;
             a->signal = fminf(1.0f, a->aux / 1.2f);
