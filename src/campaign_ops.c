@@ -4,12 +4,11 @@
 #include "campaign.h"
 #include "config_256.h"
 #include "entity.h"
-#include "game.h"
 #include "state.h"
+#include "present_api.h"
 #include "map_rooms.h"
 #include "lang.h"
 #include "world_api.h"
-#include <stddef.h>
 
 typedef struct {unsigned char x,y,kind,type,prior,powered;const char *en,*zh;} Op;
 enum {MAIN,TACTIC,HIDDEN};

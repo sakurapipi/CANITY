@@ -1,7 +1,6 @@
 /* Entry points into the ordinary production actors/collision/tools. Only practice state
    is initialized; this module does not award gold, advance a real run or alter unlocks. */
 #include "training_drills_256.h"
-#include "game.h"
 #include "campaign.h"
 #include "config_256.h"
 #include "system_256.h"
@@ -14,6 +13,8 @@
 #include "spider.h"
 #include "warden.h"
 #include "state.h"
+#include "present_api.h"
+#include "loop_api.h"
 #include "entity.h"
 #include "protocol.h"
 #include "player_api.h"
