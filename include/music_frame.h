@@ -1,6 +1,7 @@
 #ifndef CANITY_MUSIC_FRAME_H
 #define CANITY_MUSIC_FRAME_H
 #include "music.h"
+#include "music_mood.h"
 #include "monster_rules.h"
 #include "loop_api.h"
 #include "player_api.h"

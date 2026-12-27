@@ -114,11 +114,14 @@ static void hands3(void){
     float bob=sinf(bobPhase)*.005f;
     float t=fmaxf(0,1-wrenchSwingFxT/(WRENCH_SWING_TIME*1.9f));
     float push=sinf(fminf(1,t*1.8f)*3.14159f);
-    V3 grip=v3(.184f+bob-.052f*push,-.159f+fabsf(bob)+.041f*push,.41f+.067f*push);
+    float lift=fmaxf(0,.63f-1.f/camera3.tone[1])*.40f;
+    float inset=fmaxf(0,.85f-1.f/camera3.tone[0])*.255f;
+    V3 elbow=v3(.24f-inset,-.31f+lift,.29f);
+    V3 grip=v3(.184f-inset+bob-.052f*push,-.159f+lift+fabsf(bob)+.041f*push,.41f+.067f*push);
     V3 axis=unit3(v3(.16f-.3f*push,.81f-.46f*push,.41f+push));
     V3 side=unit3(cross3(axis,v3(0,0,1)));
     V3 top=plus3(grip,times3(axis,.154f));
-    bar3(v3(.24f,-.31f,.29f),grip,.064f,.041f,0x343c40,VOL_HAND,9);
+    bar3(elbow,grip,.064f,.041f,0x343c40,VOL_HAND,24);
     /* Canvas on the tool hand. */
     V3 cuff=plus3(grip,v3(.016f,-.042f,-.030f));
     bar3(cuff,plus3(cuff,v3(-.003f,.017f,.012f)),.044f,.043f,0x5b584c,VOL_HAND,8);
@@ -147,7 +150,7 @@ static void hands3(void){
         V3 p=plus3(grip,times3(axis,.054f+.008f*j));
         bar3(p,plus3(p,times3(axis,.004f)),.018f,.018f,0x3c3126,VOL_HAND,8);
     }
-    wristMeter3(cuff);
+    wristMeter3(elbow,grip);
     int id=throwSelected;
     int role=protocolRun.role;
     int ability=role==3?ProtocolAbilityRemaining()>0||ProtocolShieldImpact()>0:ProtocolAbilityRemaining()>0&&ProtocolAbilityAge()<.85f;

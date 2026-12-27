@@ -182,7 +182,7 @@ typedef struct { LONG x, y; } POINT;
 /* v2.4.2：双端稳定性补丁 —— 旧档迁移 / 运行段隔离 / 相位与舱门 /
    网页动作绑定与存档导出。存档结构**未变**（仍是 v34）。 */
 #define CANITY_VERSION_STR "2.5.5"
-#define CANITY_DISPLAY_VERSION "2.55 Preview"
+#define CANITY_DISPLAY_VERSION "2.55 Final"
 
 /* ---- 游戏状态机（所有模块共用，定义放在公共头最前面） ---- */
 typedef enum {
@@ -333,13 +333,15 @@ extern int bestEndlessScore;
    28 万（约 640x360）→ 14ms，60fps 稳。
    注意：bench_canity.c 复刻了同一套分辨率计算，用的是这里的常量，
    不要在两处各写一份数字（上一轮就因为这里漏改，基准一直在测已废弃的配置）。 */
-/* v2.9：28 万（≈705x396）在高分屏上糊得厉害 —— 用户实测「分辨率严重下降」。
-   默认抬到 90 万（≈1265x712），自适应逻辑仍会在帧时间 >12ms 时自动往回收
-   （PIXEL_BUDGET_MIN 12 万），所以慢机器不会卡死。 */
+/* Native Auto targets QHD. Explicit lower runtime budgets still take
+   priority, including under constrained-memory and map configurations. */
+#ifdef CANITY_WEB
 #define PIXEL_BUDGET 900000
-/* v1.9：动态像素预算 —— 帧时间富裕就提分辨率，吃紧就降 */
+#else
+#define PIXEL_BUDGET (2560 * 1440)
+#endif
 #define PIXEL_BUDGET_MIN  120000
-#define PIXEL_BUDGET_MAX  900000
+#define PIXEL_BUDGET_MAX  PIXEL_BUDGET
 
 /* 到达这一层并进出口 = 通关 */
 #define WIN_LEVEL 8      /* v7 第 53 轮：A 方案 —— 24 层单局要 66 分钟，太长。

@@ -71,6 +71,11 @@ int main(void) {
         check(renderW*renderH<=pixelBudget && renderW*renderH>=pixelBudget*.98
             && abs(renderW*9-renderH*16)<16,"Windows Auto maintains client aspect and safe budget");
     }
+    check(autoW==2560 && autoH==1440,"Windows 4K desktop fits the default QHD Auto ceiling");
+    pixelBudget=600*450;clientW=1600;clientH=1200;
+    InitPixels();
+    check(renderW==600 && renderH==450,"Native Auto respects a lower client budget");
+    pixelBudget=PIXEL_BUDGET;
     clientW=640; clientH=480;
     renderScaleIndex=3;
     InitPixels();

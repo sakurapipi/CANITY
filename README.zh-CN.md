@@ -5,7 +5,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-light.svg">
-  <img alt="CANITY v2.5.4 — 纯 C99 第一人称 3D 恐怖肉鸽引擎" src="docs/assets/hero-dark.svg" width="100%">
+  <img alt="CANITY v2.5.5 — 纯 C99 第一人称 3D 恐怖肉鸽引擎" src="docs/assets/hero-dark.svg" width="100%">
 </picture>
 
 <br/>
@@ -14,11 +14,11 @@
 
 <p>
   <strong>零外部游戏引擎 · 纯 C99 从零手写 · 第一人称 3D 恐怖肉鸽逃生。</strong><br/>
-  基于 <strong>165 个纯 C99 源文件</strong>构建，原生支持 <strong>纯 CPU（4.0 ms）</strong> 与 <strong>D3D11 GPU Combine</strong> 双 3D 渲染、<strong>40 个进化 3D 猎手（2.54 重制 30 套高阶模型）</strong>、<strong>七类腐朽墙面</strong>、<strong>七房间动态环境音</strong>与浏览器单文件即开即玩。
+  基于 <strong>165 个纯 C99 源文件</strong>构建，原生支持 <strong>纯 CPU</strong> 与 <strong>D3D11 GPU Combine</strong> 双 3D 渲染、<strong>40 个进化 3D 猎手（2.55 重制 30 套高阶模型）</strong>、<strong>七类腐朽墙面</strong>、<strong>七房间动态环境音</strong>与浏览器单文件即开即玩。
 </p>
 
 <p>
-  <a href="https://github.com/sakurapipi/CANITY/releases/latest"><img src="https://img.shields.io/badge/release-v2.5.4%20%E6%AD%A3%E5%BC%8F%E7%89%88-8dc9ed?style=flat-square&logo=github&labelColor=0f172a" alt="Release v2.5.4"></a>
+  <a href="https://github.com/sakurapipi/CANITY/releases/latest"><img src="https://img.shields.io/badge/release-v2.5.5%20%E6%AD%A3%E5%BC%8F%E7%89%88-8dc9ed?style=flat-square&logo=github&labelColor=0f172a" alt="Release v2.5.5"></a>
   <a href="https://github.com/sakurapipi/CANITY/actions"><img src="https://img.shields.io/badge/CI-272%20%E9%A1%B9%E9%97%A8%E7%A6%81%E9%80%9A%E8%BF%87-10b981?style=flat-square&logo=githubactions&logoColor=white" alt="CI 272 Passing"></a>
   <img src="https://img.shields.io/badge/C99-165%20%E6%BA%90%E6%96%87%E4%BB%B6-3b82f6?style=flat-square&logo=c&logoColor=white" alt="Pure C99">
   <img src="https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Win64%20%2B%20WebAssembly-6366f1?style=flat-square" alt="Win64 and WebAssembly">
@@ -30,24 +30,24 @@
     <a href="README.md">English / 双语主页</a> ·
     <a href="README.en.md">English Only</a> ·
     <strong>简体中文</strong> ·
-    <a href="docs/RELEASE-v2.5.4.md">v2.5.4 发布说明</a> ·
+    <a href="docs/RELEASE-v2.5.5.md">v2.5.5 发布说明</a> ·
     <a href="docs/HORROR3_ENVIRONMENT.md">七大主题房间建筑说明</a>
   </sub>
 </p>
 
 <p>
-  <a href="https://github.com/sakurapipi/CANITY/releases/download/v2.5.4/CANITY_v2.5.4_win64.zip"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%20Win64%20(v2.5.4)-0ea5e9?style=for-the-badge&logo=windows11&logoColor=white" height="36" alt="下载 Win64 v2.5.4"></a>&nbsp;
-  <a href="https://github.com/sakurapipi/CANITY/releases/download/v2.5.4/CANITY_v2.5.4_web_single.html"><img src="https://img.shields.io/badge/%E5%8D%95%E6%96%87%E4%BB%B6%E7%BD%91%E9%A1%B5%E5%8D%B3%E7%8E%A9-6366f1?style=for-the-badge" height="36" alt="单文件 HTML v2.5.4"></a>
+  <a href="https://github.com/sakurapipi/CANITY/releases/download/v2.5.5/CANITY_v2.5.5_win64.zip"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%20Win64%20(v2.5.5)-0ea5e9?style=for-the-badge&logo=windows11&logoColor=white" height="36" alt="下载 Win64 v2.5.5"></a>&nbsp;
+  <a href="https://github.com/sakurapipi/CANITY/releases/download/v2.5.5/CANITY_v2.5.5_web_single.html"><img src="https://img.shields.io/badge/%E5%8D%95%E6%96%87%E4%BB%B6%E7%BD%91%E9%A1%B5%E5%8D%B3%E7%8E%A9-6366f1?style=for-the-badge" height="36" alt="单文件 HTML v2.5.5"></a>
 </p>
 
 </div>
 
 ---
 
-## 30 秒极速开玩（`v2.5.4 正式版`）
+## 30 秒极速开玩（`v2.5.5 正式版`）
 
-- **Windows x64 完整 3D 版**：下载解压 [`CANITY_v2.5.4_win64.zip`](https://github.com/sakurapipi/CANITY/releases/download/v2.5.4/CANITY_v2.5.4_win64.zip)，保留同目录 `music/` 文件夹，双击 `canity.exe` 沿用正式版 `v47` 存档；或运行 `GPU Combine 启动.cmd` / `纯CPU启动.cmd` 独立试玩。
-- **浏览器单文件版**：下载 [`CANITY_v2.5.4_web_single.html`](https://github.com/sakurapipi/CANITY/releases/download/v2.5.4/CANITY_v2.5.4_web_single.html) 双击离线开玩（首次点击画面启用音频），或解压 `web.zip` 运行 `python -m http.server 8080`。
+- **Windows x64 完整 3D 版**：下载解压 [`CANITY_v2.5.5_win64.zip`](https://github.com/sakurapipi/CANITY/releases/download/v2.5.5/CANITY_v2.5.5_win64.zip)，保留同目录 `music/` 文件夹，双击 `canity.exe` 沿用正式版 `v47` 存档；或运行 `GPU Combine 启动.cmd` / `纯CPU启动.cmd` 独立试玩。
+- **浏览器单文件版**：下载 [`CANITY_v2.5.5_web_single.html`](https://github.com/sakurapipi/CANITY/releases/download/v2.5.5/CANITY_v2.5.5_web_single.html) 双击离线开玩（首次点击画面启用音频），或解压 `web.zip` 运行 `python -m http.server 8080`。
 - **键位速览**：`WASD` 移动 · `鼠标/右摇杆` 观察（±80°，`Home` 回正）· `鼠标滚轮` 切换有库存投掷物（14 种图标）· `F` 手电筒 · `R` 充电 · `Shift` 冲刺 · `E` 交互 · `G` 扳手 · `1 / 空格` 深入 · `2` 撤离 · 藏身点 `空格` 节奏校准（`Q/W/E/R`）。
 
 ## 双渲染模式（Windows x64）
@@ -78,15 +78,15 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/engine-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/engine-light.svg">
-  <img alt="CANITY v2.5.4 纯 C99 架构、三段理智动态声景与多线程 CPU 性能对比" src="docs/assets/engine-dark.svg" width="100%">
+  <img alt="CANITY v2.5.5 纯 C99 架构、三段理智动态声景与多线程 CPU 性能对比" src="docs/assets/engine-dark.svg" width="100%">
 </picture>
 </div>
 
-## v2.5.4 核心更新
+## v2.5.5 核心更新
 
-- **三段理智动态声景**：理智 ≥60% 沿用探索原曲（主菜单到设施无缝连续、追逐切换不重播）；30%–59% 按所在房间切换 **7 种专属环境音**（石窟渗水、钢室重门、画廊木梁、病房推车、冰窖开裂、锅炉泄压、血肉收缩）；低于 30% 危机曲与耳鸣叠加 **3 组错拍惊吓**。
-- **30 套重制高阶怪物 & 七类腐朽墙面**：收拢人形怪中轴、更新对应图鉴；七类墙面呈现破砖、翘起钢板、残画、脱落搪瓷、裂冰、漏管与动态肉膜。
-- **手感与解谜升级**：右下角投掷栏加入 **14 种图标**，鼠标滚轮切换立即可用；重做 **6 种锁具与节奏校准面板细节**。
+右腕仪表只探测以玩家所在格为中心的 **9×9** 区域，优先指向带锁宝箱。解锁后自动指向下一只，范围内没有目标时收起指针。躲藏成功不再弹字幕，被目击时仍会警告。
+
+另有屏幕自适应、损坏灯具、画面平滑缩放和道具模型升级。[完整更新说明](docs/RELEASE-v2.5.5.md)
 
 ## 猎手生态与反制法则
 

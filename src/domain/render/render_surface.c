@@ -197,7 +197,8 @@ void InitPixels(void) {
         /* Auto follows physical client pixels through QHD. Above QHD
            keep the display aspect and cap readback/post-processing cost.
            Manual presets are exact and never overwritten. */
-        const int budget = 2560 * 1440;
+        const int budget = pixelBudget >= 160 * 120 && pixelBudget < PIXEL_BUDGET_MAX
+                           ? pixelBudget : PIXEL_BUDGET_MAX;
         if (w * h * factor * factor > budget) factor = sqrt((double)budget / (w * h));
         renderW = (int)(w * factor);
         renderH = (int)(h * factor);

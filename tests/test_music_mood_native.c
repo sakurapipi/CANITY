@@ -92,7 +92,8 @@ int main(int argc,char **argv){
     CHECK(MusicMoodTier(2,0,0)==0);CHECK(!MusicMoodRing(30,100));
     CHECK(MusicMoodRing(5,100)>MusicMoodRing(29,100));CHECK(MusicMoodRing(58,200)==MusicMoodRing(29,100));
     MoodLatch latch={-1,-1,0};
-    CHECK(MusicMoodLatch(&latch,65,100,.01f)==0);
+    CHECK(MusicMoodLatch(&latch,65,100,.01f)==MUSIC_MOOD_UNEASY);
+    CHECK(MusicMoodLatch(&latch,85,100,.25f)==MUSIC_MOOD_CLEAN);
     for(int i=0;i<30;i++){CHECK(MusicMoodLatch(&latch,i%2?79:80,100,.016f)==0);}
     CHECK(MusicMoodLatch(&latch,79,100,.25f)==1);
     CHECK(MusicMoodLatch(&latch,30,100,.25f)==1);CHECK(MusicMoodLatch(&latch,29,100,.25f)==2);

@@ -31,11 +31,11 @@
       BLOCK "040904B0"       /* 美国英语 / Unicode */
       BEGIN
         VALUE "CompanyName",      "Canity"
-        VALUE "FileDescription",  "CANITY 2.55 Preview"
+        VALUE "FileDescription",  "CANITY 2.55 Final"
         VALUE "FileVersion",      "2.5.5"
         VALUE "InternalName",     "canity"
         VALUE "OriginalFilename", "canity.exe"
-        VALUE "ProductName",      "CANITY 2.55 Preview"
+        VALUE "ProductName",      "CANITY 2.55 Final"
         VALUE "ProductVersion",   "2.5.5"
         VALUE "LegalCopyright",   "MIT License"
       END

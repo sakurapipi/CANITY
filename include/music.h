@@ -36,7 +36,6 @@ void MusicNotify(MusicEvent event);
    not depend on simulation globals, geometry or save/monster implementations. */
 /* room is the physical material index of the player cell, never the hatch type. */
 typedef struct { float sanity, maximum; int room; } MusicWorldInput;
-void MusicSetDamped(int inside);
 void MusicSetWorldInput(MusicWorldInput input);
 void MusicTick(float dt);
 void MusicSeekSeconds(float seconds);
