@@ -460,7 +460,7 @@ static const TrEntry kTrTable[] = {
     { "THE EXIT IS OPEN", "出口已开" },
     { "THE HUB", "大厅" },
     { "THE ONE THAT WAS WAITING. EIGHT TIMES THE BODY, NO MERCY.", "一直在等的那个。八倍的身躯，不留情面。" },
-    { "THE THING MOVES FASTER", "它变快了" },
+    { "THE THING MOVES FASTER", "怪物移动加快" },
     { "THROW", "投掷" },
     { "THROWABLES", "投掷物" },
     { "THUD = WRONG", "闷响 = 错误" },
@@ -985,4 +985,9 @@ static const TrEntry kTrTable[] = {
     { "The contract minimum still applies at 0 gold.", "不携带金币也受契约最低档约束。" },
     { "Spending cannot lower your starting tier.", "开局后花钱不会降低初始档位。" },
     { "The contract minimum applies at 0 gold.", "不携带金币也受契约最低档约束。" },
+    { "FLASHLIGHT STARTS LOW", "初始手电电量较低" },
+    { "FEWER CONTAINERS", "容器减少" },
+    { "SANITY DRAINS FASTER", "理智值消耗加快" },
+    { "MORE CONTAINERS", "容器增加" },
+    { "SANITY DRAINS SLOWER", "理智值消耗减缓" },
 };

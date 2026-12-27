@@ -460,7 +460,7 @@ TELEPORT	闪现	table
 THE EXIT IS OPEN	出口已开	tr
 THE HUB	大厅	table
 THE ONE THAT WAS WAITING. EIGHT TIMES THE BODY, NO MERCY.	一直在等的那个。八倍的身躯，不留情面。	table
-THE THING MOVES FASTER	它变快了	table
+THE THING MOVES FASTER	怪物移动加快	hud modifier
 THROW	投掷	tr
 THROWABLES	投掷物	tr
 THUD = WRONG	闷响 = 错误	table
@@ -985,3 +985,8 @@ Gold is taken at departure.	出发时扣除携带金币。	inline-ui_menu.c
 The contract minimum still applies at 0 gold.	不携带金币也受契约最低档约束。	inline-ui_menu.c
 Spending cannot lower your starting tier.	开局后花钱不会降低初始档位。	inline-ui_menu.c
 The contract minimum applies at 0 gold.	不携带金币也受契约最低档约束。	inline-ui_menu.c
+FLASHLIGHT STARTS LOW	初始手电电量较低	hud modifier
+FEWER CONTAINERS	容器减少	hud modifier
+SANITY DRAINS FASTER	理智值消耗加快	hud modifier
+MORE CONTAINERS	容器增加	hud modifier
+SANITY DRAINS SLOWER	理智值消耗减缓	hud modifier
