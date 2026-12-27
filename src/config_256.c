@@ -1,9 +1,5 @@
 #include "common.h"
 #include "config_256.h"
-#include "state.h"
-#include "loop_api.h"
-#include "protocol.h"
-#include "world_api.h"
 
 static int s_ruleVersion = CANITY_RULES_LEGACY;
 static int s_seedOverrideOn = 0;
@@ -247,8 +243,6 @@ void Config256ResetRun(unsigned uidLo, unsigned uidHi) {
     memset(&g_c256, 0, sizeof g_c256);
     g_c256.runUidLo = uidLo;
     g_c256.runUidHi = uidHi;
-    if (CanityRules256Active() && !campaignMode && !dailyMode && !trainingMode && !protocolRun.story)
-        g_c256.mapGenVersion = CANITY_MAPGEN_256_ALCOVE;
 }
 
 void Config256ResetFloor(void) {

@@ -427,6 +427,10 @@ void StartGame(void) {
         unsigned int hi = RunRngNext() ^ ((unsigned int)clock() * 2654435761u) ^ 0x51A7F00Du;
         if (!lo && !hi) lo = 1u;
         Config256ResetRun(lo, hi);
+        /* Map-generation policy belongs to the actual accepted entry, not
+           the offline rules/config module or a resumed run. */
+        if(startMode==START_NORMAL || startMode==START_ENDLESS)
+            g_c256.mapGenVersion=CANITY_MAPGEN_256_ALCOVE;
         Env256ResetRun();
         Sys256ResetRun(lo);
         if(trainingMode)Sys256TrainingReset();
