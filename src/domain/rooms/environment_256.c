@@ -26,6 +26,7 @@
 #include "daily.h"
 #include "spider.h"
 #include "warden.h"
+#include "mimic.h"
 #include "audio.h"
 #include "lang.h"
 
@@ -744,6 +745,34 @@ int Env256FindNearestObject(float px, float py, float maxDist) {
     return best;
 }
 
+/* Refuse a close on a real body, including a monster caught under the
+   moving panel. Keep historical resume safety on pre-layout-257 maps. */
+static int ShapeOccupied(const RoomBarrierShape *b,float px,float py){
+    if(RoomBarrierContains(b,px,py))return 1;
+    for(int i=0;i<MON_HUNTER_MAX;i++)
+        if(monHunters[i].active&&RoomBarrierContains(b,monHunters[i].x,monHunters[i].y))return 1;
+    for(int i=0;i<LIGHTBEAST_MAX;i++)
+        if(lightBeasts[i].active&&RoomBarrierContains(b,lightBeasts[i].x,lightBeasts[i].y))return 1;
+    if(SpiderActive()&&RoomBarrierContains(b,SpiderX(),SpiderY()))return 1;
+    if(CollectorActive()&&RoomBarrierContains(b,CollectorX(),CollectorY()))return 1;
+    if(ScavengerActive()&&RoomBarrierContains(b,ScavengerX(),ScavengerY()))return 1;
+    if(WardenActive()&&RoomBarrierContains(b,WardenX(),WardenY()))return 1;
+    for(int i=0;i<mimicCount;i++)
+        if(mimics[i].state==MIM_ANGRY&&RoomBarrierContains(b,mimics[i].x,mimics[i].y))return 1;
+    return 0;
+}
+
+static int ShutterOccupied(const EnvWorldObject *o,float px,float py){
+    if(!RoomBarrierNewLayout())return Dist2(posX,posY,o->x,o->y)<.64f;
+    RoomBarrierShape shape={.rectangular=1};
+    if(!Env256BarrierGeometry(o,&shape.g))return 1;
+    return ShapeOccupied(&shape,px,py);
+}
+static int ShelfOccupied(float x,float y,float px,float py){
+    RoomBarrierShape shape={.x=x,.y=y,.r2=.36f};
+    return RoomBarrierNewLayout()&&ShapeOccupied(&shape,px,py);
+}
+
 int Env256InteractObject(int index, float px, float py, char *feedback, int cap) {
     if (feedback && cap > 0) feedback[0] = 0;
     if (index < 0 || index >= s_e.objCount || !s_e.objs[index].active) return 0;
@@ -796,8 +825,8 @@ int Env256InteractObject(int index, float px, float py, char *feedback, int cap)
         if (o->state || stamina < 15.0f) return 0;
         float oldX = o->x, oldY = o->y;
         float nx = oldX + o->dirX * 1.2f, ny = oldY + o->dirY * 1.2f;
-        if (Blocked(nx, ny) || Dist2(nx,ny,px,py)<.64f || !SpotClear(nx,ny,.75f,0,-1) || !FixtureAllowsBypass(nx,ny)) { nx = oldX - o->dirX * 1.2f; ny = oldY - o->dirY * 1.2f; }
-        if (Blocked(nx, ny) || Dist2(nx,ny,px,py)<.64f || !SpotClear(nx,ny,.75f,0,-1) || !FixtureAllowsBypass(nx,ny)) return 0;
+        if (Blocked(nx, ny) || Dist2(nx,ny,px,py)<.64f || !SpotClear(nx,ny,.75f,0,-1) || !FixtureAllowsBypass(nx,ny) || ShelfOccupied(nx,ny,px,py)) { nx = oldX - o->dirX * 1.2f; ny = oldY - o->dirY * 1.2f; }
+        if (Blocked(nx, ny) || Dist2(nx,ny,px,py)<.64f || !SpotClear(nx,ny,.75f,0,-1) || !FixtureAllowsBypass(nx,ny) || ShelfOccupied(nx,ny,px,py)) return 0;
         PlayerSpendStamina(15.0f);
         Env256SyncMovedSupport(oldX, oldY, nx, ny);
         o->x = nx; o->y = ny; o->state = 1;
@@ -808,7 +837,7 @@ int Env256InteractObject(int index, float px, float py, char *feedback, int cap)
     }
     case ENV_OBJ_ROLL_SHUTTER:
         /* 8s temporary two-way barrier; checks player isn't crushed inside shutter cell. */
-        if (Dist2(posX, posY, o->x, o->y) < 0.64f || !FixtureAllowsBypass(o->x,o->y)) return 0;
+        if (ShutterOccupied(o,px,py) || !FixtureAllowsBypass(o->x,o->y)) return 0;
         o->state = 1; o->timer = 8.0f; o->cooldown = 16.0f;
         MakeNoise(o->x, o->y, 16.0f);
         AudioPlayWorld(SFX_GATE, o->x, o->y, 0.70f, 16.0f, 3);
@@ -860,8 +889,24 @@ int Env256CellBlockedByShutterOrShelf(float x, float y) {
     if (Env256F8SideLaneBlockedAt(x, y)) return 1;
     for (int i = 0; i < s_e.objCount; i++) {
         const EnvWorldObject *o = &s_e.objs[i];
-        RoomBarrierDisc b;
-        if(RoomBarrierFromObject(o,&b) && Dist2(x,y,b.x,b.y)<b.r2)return 1;
+        RoomBarrierShape b;
+        if(RoomBarrierFromObject(o,&b) && RoomBarrierContains(&b,x,y))return 1;
+    }
+    return 0;
+}
+
+int Env256MovementSegmentBlocked(float x0,float y0,float x1,float y1){
+    if(!CanityRules256Active()||!RoomBarrierNewLayout())return 0;
+    RoomBarrierShape b[ENV_WORLD_OBJ_MAX+1];
+    int count=RoomBarriersForNavigation(b);
+    return RoomBarriersCutLane(b,count,x0,y0,x1,y1);
+}
+int Env256HardSightBlocked(float x0,float y0,float x1,float y1){
+    if(!CanityRules256Active()||!RoomBarrierNewLayout())return 0;
+    for(int i=0;i<s_e.objCount;i++){
+        const EnvWorldObject *o=&s_e.objs[i];EnvBarrierGeometry g;
+        if(o->kind==ENV_OBJ_ROLL_SHUTTER&&o->state&&o->timer>0&&
+           Env256BarrierGeometry(o,&g)&&RoomRectangleCutsLane(&g,x0,y0,x1,y1,0))return 1;
     }
     return 0;
 }
@@ -873,6 +918,11 @@ int Env256SightBlockedBySteamOrCurtain(float x0, float y0, float x1, float y1) {
         int blocks = (o->kind == ENV_OBJ_STEAM_VALVE && o->state && o->timer > 0.0f) ||
                      (o->kind == ENV_OBJ_ISO_CURTAIN && o->state);
         if (!blocks) continue;
+        if(o->kind==ENV_OBJ_ISO_CURTAIN&&RoomBarrierNewLayout()){
+            EnvBarrierGeometry g;
+            if(Env256BarrierGeometry(o,&g)&&RoomCurtainCutsSight(&g,x0,y0,x1,y1))return 1;
+            continue;
+        }
         float r2 = (o->kind == ENV_OBJ_STEAM_VALVE) ? 2.25f : 0.64f;
         float dx = x1 - x0, dy = y1 - y0, len2 = dx * dx + dy * dy;
         if (len2 < 0.0001f) continue;
@@ -908,7 +958,11 @@ int Env256SteamRevealsWebAt(float x, float y) {
 void Env256OnActorMoveThrough(float x, float y, int isPlayer) {
     for (int i = 0; i < s_e.objCount; i++) {
         EnvWorldObject *o = &s_e.objs[i];
-        if (!o->active || Dist2(x, y, o->x, o->y) > 0.64f) continue;
+        if(!o->active)continue;
+        if(o->kind==ENV_OBJ_ISO_CURTAIN&&RoomBarrierNewLayout()){
+            EnvBarrierGeometry g;
+            if(!Env256BarrierGeometry(o,&g)||!RoomPointInRectangle(&g,x,y,PLAYER_RADIUS))continue;
+        }else if(Dist2(x,y,o->x,o->y)>.64f)continue;
         if (o->kind == ENV_OBJ_ISO_CURTAIN || o->kind == ENV_OBJ_IRON_CHAIN || o->kind == ENV_OBJ_BIO_MEMBRANE) {
             o->sway = 1.0f;
             if (o->kind == ENV_OBJ_IRON_CHAIN && o->cooldown <= 0.0f) {
@@ -1103,7 +1157,7 @@ void Env256Restore(const unsigned int *w){
         if(q[4]<=(unsigned)o->usesLeft)o->usesLeft=(int)q[4];
         o->dirX=q[5]==1?1:q[5]==2?-1:0;o->dirY=q[5]==3?1:q[5]==4?-1:0;
         if(o->kind==ENV_OBJ_ROLL_SHUTTER && o->state &&
-           (Dist2(posX,posY,o->x,o->y)<.64f || !FixtureAllowsBypass(o->x,o->y))){
+           (ShutterOccupied(o,posX,posY) || !FixtureAllowsBypass(o->x,o->y))){
             o->state=0;o->timer=0;
         }
     }

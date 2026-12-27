@@ -209,7 +209,7 @@ static int g_prev[MAP_HEIGHT][MAP_WIDTH];
 /* 网格 BFS，填进 monster.path（不含起点） */
 static void AimAlongRoute(Monster *m){
     if(m->pathIdx+1>=m->pathLen)return;
-    RoomBarrierDisc bs[ENV_WORLD_OBJ_MAX+1];int n=RoomBarriersForNavigation(bs);
+    RoomBarrierShape bs[ENV_WORLD_OBJ_MAX+1];int n=RoomBarriersForNavigation(bs);
     int lookAhead=m->pathIdx+6;
     if(lookAhead>=m->pathLen)lookAhead=m->pathLen-1;
     for(int i=lookAhead;i>m->pathIdx;i--){
@@ -226,7 +226,15 @@ static int MonPathFor(Monster* m, int sx, int sy, int tx, int ty) {
     if (sx < 1 || sy < 1 || sx >= MAP_WIDTH - 1 || sy >= MAP_HEIGHT - 1) return 0;
     if (tx < 1 || ty < 1 || tx >= MAP_WIDTH - 1 || ty >= MAP_HEIGHT - 1) return 0;
     if (worldMap[sy][sx] || worldMap[ty][tx] || PropBlocksAt(tx,ty)) return 0;
-    if (sx == tx && sy == ty) return 0;
+    int oldSX=sx,oldSY=sy;
+    float goalX=(int)m->tx==tx&&(int)m->ty==ty?m->tx:tx+.5f;
+    float goalY=(int)m->tx==tx&&(int)m->ty==ty?m->ty:ty+.5f;
+    if(!AiAnchorCell(m->x,m->y,&sx,&sy)||!AiAnchorCell(goalX,goalY,&tx,&ty))return 0;
+    int prefix=oldSX!=sx||oldSY!=sy;
+    if(sx==tx&&sy==ty){
+        if(prefix){m->path[0][0]=sx;m->path[0][1]=sy;m->pathLen=1;}
+        return m->pathLen;
+    }
 
     static int queue[MAP_WIDTH * MAP_HEIGHT];
     for (int y = 0; y < MAP_HEIGHT; y++)
@@ -234,11 +242,11 @@ static int MonPathFor(Monster* m, int sx, int sy, int tx, int ty) {
 
     int head = 0, tail = 0;
     /* Bake only the few active discs into the field, not a fixture scan per tile. */
-    RoomBarrierDisc bs[ENV_WORLD_OBJ_MAX+1];int count=RoomBarriersForNavigation(bs);
+    RoomBarrierShape bs[ENV_WORLD_OBJ_MAX+1];int count=RoomBarriersForNavigation(bs);
     for(int k=0;k<count;k++)for(int y=(int)bs[k].y-1;y<=(int)bs[k].y+1;y++)
         for(int x=(int)bs[k].x-1;x<=(int)bs[k].x+1;x++)
             if(x>0&&y>0&&x<MAP_WIDTH-1&&y<MAP_HEIGHT-1&&
-               Dist2(x+.5f,y+.5f,bs[k].x,bs[k].y)<bs[k].r2)g_prev[y][x]=-2;
+               RoomBarrierContains(&bs[k],x+.5f,y+.5f))g_prev[y][x]=-2;
     if(g_prev[ty][tx]==-2)return 0;
     queue[tail++] = sy * MAP_WIDTH + sx;
     g_prev[sy][sx] = sy * MAP_WIDTH + sx;
@@ -254,6 +262,7 @@ static int MonPathFor(Monster* m, int sx, int sy, int tx, int ty) {
             if (nx < 1 || ny < 1 || nx >= MAP_WIDTH - 1 || ny >= MAP_HEIGHT - 1) continue;
             if (worldMap[ny][nx] || PropBlocksAt(nx,ny)) continue;
             if (g_prev[ny][nx] != -1) continue;
+            if(RoomBarrierNewLayout()&&RoomBarriersCutLane(bs,count,cx+.5f,cy+.5f,nx+.5f,ny+.5f))continue;
             if(k>=4 && (worldMap[ny][cx] || worldMap[cy][nx] ||
                        g_prev[ny][cx]==-2 || g_prev[cy][nx]==-2 ||
                        PropBlocksAt(cx,ny) || PropBlocksAt(nx,cy)))continue;
@@ -267,14 +276,16 @@ static int MonPathFor(Monster* m, int sx, int sy, int tx, int ty) {
     int length=0;
     for (int cell=goal;cell!=origin;cell=g_prev[cell/MAP_WIDTH][cell%MAP_WIDTH]) ++length;
     int cell=goal;
-    for (int excess=length-MON_MAXPATH;excess>0;--excess)
+    int limit=MON_MAXPATH-prefix;
+    for (int excess=length-limit;excess>0;--excess)
         cell=g_prev[cell/MAP_WIDTH][cell%MAP_WIDTH];
-    m->pathLen=length<MON_MAXPATH?length:MON_MAXPATH;
-    for (int i=m->pathLen-1;i>=0;i--) {
+    m->pathLen=(length<limit?length:limit)+prefix;
+    for (int i=m->pathLen-1;i>=prefix;i--) {
         m->path[i][0]=cell%MAP_WIDTH;
         m->path[i][1]=cell/MAP_WIDTH;
         cell=g_prev[cell/MAP_WIDTH][cell%MAP_WIDTH];
     }
+    if(prefix){m->path[0][0]=sx;m->path[0][1]=sy;}
     return m->pathLen;
 }
 
@@ -369,7 +380,7 @@ void SpawnMonster(void) {
     for (int t = 0; t < 512; t++) {
         int x = 1 + DailyCandidateSimRandom() % (MAP_WIDTH - 2);
         int y = 1 + DailyCandidateSimRandom() % (MAP_HEIGHT - 2);
-        if (worldMap[y][x]) continue;
+        if (worldMap[y][x] || (RoomBarrierNewLayout()&&Blocked(x+.5f,y+.5f))) continue;
         if(SpawnOccupied(Hunter0(),x+.5f,y+.5f))continue;
         float spawnDistance=Dist2(x+.5f,y+.5f,posX,posY);
         if(spawnDistance<64.0f || (currentLevel==1 && t<384 && spawnDistance>196.0f))continue;
@@ -390,6 +401,7 @@ void SpawnMonster(void) {
 int HasLOS(float x0, float y0, float x1, float y1) {
     if (!(x0>=0 && x0<MAP_WIDTH && x1>=0 && x1<MAP_WIDTH &&
           y0>=0 && y0<MAP_HEIGHT && y1>=0 && y1<MAP_HEIGHT))return 0;
+    if(Env256HardSightBlocked(x0,y0,x1,y1))return 0;
     int x=(int)x0,y=(int)y0,endX=(int)x1,endY=(int)y1;
     double dx=(double)x1-x0,dy=(double)y1-y0;
     int sx=dx<0?-1:1,sy=dy<0?-1:1;
@@ -518,7 +530,7 @@ static void SpawnOneLightBeast(Monster* L) {
     for (int t = 0; t < 512; t++) {
         int x = 1 + DailyCandidateSimRandom() % (MAP_WIDTH - 2);
         int y = 1 + DailyCandidateSimRandom() % (MAP_HEIGHT - 2);
-        if (worldMap[y][x]) continue;
+        if (worldMap[y][x] || (RoomBarrierNewLayout()&&Blocked(x+.5f,y+.5f))) continue;
         /* Spawn and respawn both share this rule; skip the other beast's cell. */
         if(SpawnOccupied(L,x+.5f,y+.5f))continue;
         if (Dist2(x + 0.5f, y + 0.5f, posX, posY) < 144.0f) continue;
@@ -680,7 +692,7 @@ static void UpdateOneLightBeast(Monster* L, float dt) {
         ++L->pathIdx;
     if (L->pathIdx>=L->pathLen) L->pathLen=L->pathIdx=0;
 
-    RoomBarrierDisc bs[ENV_WORLD_OBJ_MAX+1];int count=RoomBarriersForNavigation(bs);
+    RoomBarrierShape bs[ENV_WORLD_OBJ_MAX+1];int count=RoomBarriersForNavigation(bs);
     int direct=has && !RoomBarriersCutLane(bs,count,L->x,L->y,tx,ty) && !Blocked(tx,ty) && HasLOS(L->x,L->y,tx,ty) &&
                    AiLaneClear(L->x,L->y,tx,ty);
         if(direct)L->pathLen=L->pathIdx=0;
@@ -696,8 +708,8 @@ static void UpdateOneLightBeast(Monster* L, float dt) {
             float fraction=fminf(1,speed*dt/d);
             float x=L->x+dx*fraction,y=L->y+dy*fraction;
             if (AiLaneClear(L->x,L->y,x,y) && !RoomBarriersCutLane(bs,count,L->x,L->y,x,y)) { L->x=x;L->y=y; }
-            else if (fabsf(dx)>.001f && !Blocked(x,L->y)) L->x=x;
-            else if (fabsf(dy)>.001f && !Blocked(L->x,y)) L->y=y;
+            else if (fabsf(dx)>.001f && AiMoveAllowed(L->x,L->y,x,L->y)) L->x=x;
+            else if (fabsf(dy)>.001f && AiMoveAllowed(L->x,L->y,L->x,y)) L->y=y;
             else { L->pathLen=L->pathIdx=0;L->repath=0;L->wanderTimer=0; }
             if (CanityRules256Active()) Env256OnActorMoveThrough(L->x, L->y, 0);
         }
@@ -1170,7 +1182,8 @@ static void HunterFollowPath(Monster *m,float dt){
         m->pathIdx++;
     }
     if(budget>.0001f && m->state==1 && m->pathIdx>=m->pathLen &&
-       (int)m->x==(int)m->tx && (int)m->y==(int)m->ty)
+       (((int)m->x==(int)m->tx && (int)m->y==(int)m->ty) ||
+        (RoomBarrierNewLayout()&&Dist2(m->x,m->y,m->tx,m->ty)<2.25f&&AiLaneClear(m->x,m->y,m->tx,m->ty))))
         MonLeg(m,m->tx,m->ty,&budget);
 }
 
@@ -1370,7 +1383,7 @@ static void KnockbackMonster(Monster* m) {
     for (int step = 3; step >= 1; step--) {
         float nx = m->x + dx * MONSTER_FLEE_DIST * (float)step / 3.0f;
         float ny = m->y + dy * MONSTER_FLEE_DIST * (float)step / 3.0f;
-        if (!Blocked(nx, ny) && HasLOS(m->x,m->y,nx,ny)) { m->x = nx; m->y = ny; break; }
+        if (AiMoveAllowed(m->x,m->y,nx,ny) && HasLOS(m->x,m->y,nx,ny)) { m->x = nx; m->y = ny; break; }
     }
     /* v2.7：接上 STAGGER（瓶子硬直 +0.2s/级）。原来这里写死 MONSTER_STUN，
        导致技能树里买了 STAGGER 完全没反应。 */
@@ -1496,8 +1509,8 @@ void UpdateLeech(float dt) {
             /* 追玩家，但会被墙挡住（简单轴分离） */
             float nx = L->x + dx / d * sp * dt;
             float ny = L->y + dy / d * sp * dt;
-            if (!Blocked(nx, L->y)) L->x = nx;
-            if (!Blocked(L->x, ny)) L->y = ny;
+            if (AiMoveAllowed(L->x,L->y,nx,L->y)) L->x = nx;
+            if (AiMoveAllowed(L->x,L->y,L->x,ny)) L->y = ny;
         } else if (!playerInSafe) {
             /* 范围内：抽电（安全屋里不抽） */
             float rate = LEECH_DRAIN_BASE + LEECH_DRAIN_STEP * (float)currentLevel;

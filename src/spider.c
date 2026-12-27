@@ -14,6 +14,7 @@
 #include "present_api.h"
 #include "skills.h"
 #include "entity.h"
+#include "ai_steering.h"
 #include "bestiary.h"
 #include "monster_rules.h"
 #include "spider.h"
@@ -117,7 +118,7 @@ static int SpawnCell(float* ox, float* oy) {
     for (int tries = 0; tries < 200; tries++) {
         int x = 2 + DailyCandidateSimRandom() % (MAP_WIDTH - 4);
         int y = 2 + DailyCandidateSimRandom() % (MAP_HEIGHT - 4);
-        if (worldMap[y][x]) continue;
+        if (worldMap[y][x] || (g_c256.mapGenVersion>=257&&Blocked(x+.5f,y+.5f))) continue;
         float d2 = Dist2((float)x + 0.5f, (float)y + 0.5f, posX, posY);
         /* 距离 > 6 格才算"潜伏点"，避免一进门就贴脸 */
         if (d2 < 36.0f) continue;
@@ -155,6 +156,7 @@ static void PickWander(void) {
         int ny = cy + (DailyCandidateSimRandom() % 9) - 4;
         if (nx < 1 || ny < 1 || nx >= MAP_WIDTH - 1 || ny >= MAP_HEIGHT - 1) continue;
         if (worldMap[ny][nx]) continue;
+        if(g_c256.mapGenVersion>=257&&!AiLaneClear(s_spider.x,s_spider.y,nx+.5f,ny+.5f))continue;
         s_spider.tx = (float)nx + 0.5f;
         s_spider.ty = (float)ny + 0.5f;
         return;
@@ -173,7 +175,8 @@ static void MoveToward(float dt, float tx, float ty, float speed) {
     float ny = s_spider.y + dy / d * step;
     /* 简单避墙：目标格是墙就不走 */
     int cx = (int)nx, cy = (int)ny;
-    if (cx >= 0 && cy >= 0 && cx < MAP_WIDTH && cy < MAP_HEIGHT && !worldMap[cy][cx]) {
+    if (cx >= 0 && cy >= 0 && cx < MAP_WIDTH && cy < MAP_HEIGHT && !worldMap[cy][cx] &&
+        (g_c256.mapGenVersion<257 || AiMoveAllowed(s_spider.x,s_spider.y,nx,ny))) {
         s_spider.x = nx;
         s_spider.y = ny;
     }
@@ -261,8 +264,11 @@ void SpiderTick(float dt) {
                               Pred256CanForceMove() &&
                               Dist2(posX, posY, ceil->targetX, ceil->targetY) <= 1.21f &&
                               HasLOS(ceil->targetX, ceil->targetY, posX, posY);
-                    s_spider.x = ceil->targetX;
-                    s_spider.y = ceil->targetY;
+                    /* A shutter may close during the windup. Resolve on the
+                       current side instead of teleporting the lunging actor. */
+                    if(g_c256.mapGenVersion<257||AiMoveAllowed(s_spider.x,s_spider.y,ceil->targetX,ceil->targetY)){
+                        s_spider.x=ceil->targetX;s_spider.y=ceil->targetY;
+                    }else hit=0;
                     ceil->phase = 2;
                     ceil->timer = 1.8f; /* Landed & exposed window for wrench / escape */
                     ceil->cooldown = 25.0f;
@@ -290,7 +296,7 @@ void SpiderTick(float dt) {
             }
             if (!playerHidden && s_spider.state == SPIDER_PATROL && ceil->cooldown <= 0.0f &&
                 Dist2(s_spider.x, s_spider.y, posX, posY) <= 4.0f &&
-                HasLOS(s_spider.x, s_spider.y, posX, posY) &&
+                AiVisualLOS(s_spider.x, s_spider.y, posX, posY) &&
                 Pred256CanForceMove() &&
                 Pred256AcquireSpecial(EVO_SPIDER, PRED_SPEC_LUNGE | PRED_SPEC_FORCE_MOVE, 1.4f)) {
                 ceil->active = 1;
@@ -330,7 +336,7 @@ void SpiderTick(float dt) {
         if (!playerHidden && (!CanityRules256Active() || Pred256CanForceMove())) {
             float d2 = Dist2(s_spider.x, s_spider.y, posX, posY);
             if (d2 <= SPIDER_RANGE * SPIDER_RANGE * MonsterThreatScale(SPAWN_SPIDER)*MonsterThreatScale(SPAWN_SPIDER) &&
-                HasLOS(s_spider.x, s_spider.y, posX, posY)) {
+                AiVisualLOS(s_spider.x, s_spider.y, posX, posY)) {
                 s_spider.state = SPIDER_AIM;
                 s_spider.aimT  = SPIDER_AIM_TIME;
                 EvoActor* a=&evolution.actors[EVO_SPIDER];a->count++;a->phase=0;a->aimX=posX;a->aimY=posY;
@@ -350,7 +356,7 @@ void SpiderTick(float dt) {
         {
             float d2 = Dist2(s_spider.x, s_spider.y, posX, posY);
             if (playerHidden || d2 > SPIDER_RANGE * SPIDER_RANGE * MonsterThreatScale(SPAWN_SPIDER)*MonsterThreatScale(SPAWN_SPIDER) ||
-                !HasLOS(s_spider.x, s_spider.y, posX, posY)) {
+                !AiVisualLOS(s_spider.x, s_spider.y, posX, posY)) {
                 EvoActor* a=&evolution.actors[EVO_SPIDER];
                 EvolutionRelease(EVO_SPIDER);a->phase=0;
                 s_spider.releaseLift=SpiderForelegLift();s_spider.releaseT=.16f;
@@ -367,7 +373,7 @@ void SpiderTick(float dt) {
         float d2 = Dist2(s_spider.x, s_spider.y, posX, posY);
         int hit = (!playerHidden) &&
                   (d2 <= SPIDER_RANGE * SPIDER_RANGE * MonsterThreatScale(SPAWN_SPIDER)*MonsterThreatScale(SPAWN_SPIDER)) &&
-                  HasLOS(s_spider.x, s_spider.y, posX, posY);
+                  AiVisualLOS(s_spider.x, s_spider.y, posX, posY);
         EvoActor* a=&evolution.actors[EVO_SPIDER];
         int dualAnchor = a->phase == 1;
         if (dualAnchor) {

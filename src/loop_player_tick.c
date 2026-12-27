@@ -306,8 +306,10 @@ void PlayerApplyMovement(float dt, const PlayerFrameInput* input) {
     }
 
     float fromX=posX,fromY=posY;
-    if (dx != 0.0f && !Blocked(posX + dx, posY)) posX += dx;
-    if (dy != 0.0f && !Blocked(posX, posY + dy)) posY += dy;
+    if (dx != 0.0f && !Blocked(posX + dx, posY) &&
+        !Env256MovementSegmentBlocked(posX,posY,posX+dx,posY)) posX += dx;
+    if (dy != 0.0f && !Blocked(posX, posY + dy) &&
+        !Env256MovementSegmentBlocked(posX,posY,posX,posY+dy)) posY += dy;
     float displacement=Dist2(fromX,fromY,posX,posY);
     playerMoveSpeedNow=dt>0 ? sqrtf(displacement)/dt : 0;
     if (CanityRules256Active() && displacement > 0.0001f)

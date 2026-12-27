@@ -26,6 +26,7 @@
 #include "monster_rules.h"
 #include "item_effects.h"
 #include "mimic.h"
+#include "ai_steering.h"
 #include "config_256.h"
 #include "predatory_256.h"
 #include "tactical_256.h"
@@ -284,7 +285,7 @@ int MimicWrenchArc(float px,float py,float facing,float range,float minDot,int t
             for(int step=4;step>=1;step--) {
                 float push=impulse*step/(4*len);
                 float nx=m->x+dx*push,ny=m->y+dy*push;
-                if(!Blocked(nx,ny) && HasLOS(m->x,m->y,nx,ny)) {m->x=nx;m->y=ny;break;}
+                if(AiMoveAllowed(m->x,m->y,nx,ny) && HasLOS(m->x,m->y,nx,ny)) {m->x=nx;m->y=ny;break;}
             }
         }
         hitAny = 1;
@@ -426,9 +427,9 @@ void MimicTick(float dt) {
                 const float nx = m->x + dx / len * sp * dt;
                 const float ny = m->y + dy / len * sp * dt;
                 /* Stay on the walkable side of walls; slide along a clear axis. */
-                if (!Blocked(nx, ny)) { m->x = nx; m->y = ny; }
-                else if (nx != m->x && !Blocked(nx, m->y)) m->x = nx;
-                else if (ny != m->y && !Blocked(m->x, ny)) m->y = ny;
+                if (AiMoveAllowed(m->x,m->y,nx,ny)) { m->x = nx; m->y = ny; }
+                else if (nx != m->x && AiMoveAllowed(m->x,m->y,nx,m->y)) m->x = nx;
+                else if (ny != m->y && AiMoveAllowed(m->x,m->y,m->x,ny)) m->y = ny;
             }
 
             /* 噪音：它真正的危险性 */

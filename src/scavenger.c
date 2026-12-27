@@ -32,6 +32,7 @@
 #include "economy.h"
 #include "common.h"
 #include "ai_steering.h"
+#include "domain/rooms/barrier_view.h"
 #include "ui.h"
 #include "monster_rules.h"
 #include "bestiary.h"
@@ -228,7 +229,7 @@ static void stepToward(float* x, float* y, float tx, float ty, float sp, float d
         float a = base + offs[i];
         float nx = *x + cosf(a) * stepLen;
         float ny = *y + sinf(a) * stepLen;
-        if (!Blocked(nx, ny)) { *x = nx; *y = ny; return; }
+        if (AiMoveAllowed(*x,*y,nx,ny)) { *x = nx; *y = ny; return; }
     }
     /* 13 个方向全堵 = 真的被围死了，这一帧不动（交给上层处理） */
 }
@@ -255,10 +256,13 @@ static void bfsBuild(void) {
 
     int sx = (int)posX, sy = (int)posY;
     if (sx < 0 || sx >= MAP_WIDTH || sy < 0 || sy >= MAP_HEIGHT) { bfsOK = 0; return; }
+    if(!AiAnchorCell(posX,posY,&sx,&sy)){ bfsOK=0; return; }
 
     static int qx[MAP_WIDTH * MAP_HEIGHT];
     static int qy[MAP_WIDTH * MAP_HEIGHT];
     int head = 0, tail = 0;
+    RoomBarrierShape barriers[ENV_WORLD_OBJ_MAX+1];
+    int barrierCount=RoomBarriersForNavigation(barriers);
 
     bfsD[sy][sx] = 0;
     qx[tail] = sx; qy[tail] = sy; tail++;
@@ -275,6 +279,7 @@ static void bfsBuild(void) {
             int nx = cx + dxs[i], ny = cy + dys[i];
             if (nx < 0 || ny < 0 || nx >= MAP_WIDTH || ny >= MAP_HEIGHT) continue;
             if (worldMap[ny][nx] != 0) continue;
+            if(!RoomNewNavEdgeOpen(barriers,barrierCount,cx,cy,nx,ny))continue;
             if (bfsD[ny][nx] >= 0) continue;
             bfsD[ny][nx] = (short)nd;
             qx[tail] = nx; qy[tail] = ny; tail++;
@@ -339,6 +344,8 @@ static void stepAlongBfs(float* x, float* y, float sp, float dt) {
     int cx = (int)(*x), cy = (int)(*y);
     if (cx < 0 || cy < 0 || cx >= MAP_WIDTH || cy >= MAP_HEIGHT) return;
 
+    int ax=cx,ay=cy;
+    if(AiAnchorCell(*x,*y,&ax,&ay)&&(ax!=cx||ay!=cy)){stepToward(x,y,ax+.5f,ay+.5f,sp,dt);return;}
     int here = bfsD[cy][cx];
     if (here < 0) {
         /* 掉到不可达格里了（理论上不该发生）—— 重新建场并原地不动一帧 */
@@ -531,7 +538,7 @@ static int ScavengerPreflight(float dt) {
                 float a = (float)(DailyCandidateSimRandom() % 6283) / 1000.0f;
                 float nx = scavenger.x + cosf(a) * 0.35f;
                 float ny = scavenger.y + sinf(a) * 0.35f;
-                if (!Blocked(nx, ny)) {
+                if (AiMoveAllowed(scavenger.x,scavenger.y,nx,ny)) {
                     scavenger.x = nx;
                     scavenger.y = ny;
                     freed = 1;
@@ -553,6 +560,9 @@ static int ScavengerPreflight(float dt) {
             int spot = scavenger.grabSpot;
 
             if (hiddenIn >= 0 && hiddenIn == spot) {
+                if(RoomBarrierNewLayout()&&!HasLOS(scavenger.x,scavenger.y,posX,posY)){
+                    scavenger.grabSpot=-1;scavenger.warnT=0;return 0;
+                }
                 if (PlayerInsidePoweredExitSafety()) {
                     scavenger.grabSpot = -1;
                     return 0;
@@ -570,7 +580,14 @@ static int ScavengerPreflight(float dt) {
                             Pred256CoverSetTempBroken(spot, 60.0f);
                     }
                 }
-                {  hiddenIn = -1; resetInputState = 1; }
+                {
+                    if(RoomBarrierNewLayout()){
+                        float x=posX,y=posY;
+                        if(Env256FindSafeExitSpot(spot,&x,&y)){posX=x;posY=y;}
+                        Env256HideBeginExit(1);
+                    }
+                    hiddenIn = -1; resetInputState = 1;
+                }
                 MonsterContactCue();
                 (void)0; /* Enemy encounter narration removed. */
                 (void)0; /* No encounter-toast timer. */
@@ -751,7 +768,7 @@ static int ScavengerOldHide(float dt) {
     }
     /* Direct sight resumes the original pursuit immediately; old-hide searches
      * must never make a visible player temporarily safe. */
-    if (HasLOS(scavenger.x, scavenger.y, posX, posY)) {
+    if (AiVisualLOS(scavenger.x, scavenger.y, posX, posY)) {
         a->phase = 0;
         return 0;
     }
@@ -812,7 +829,7 @@ static int ScavengerOldHide(float dt) {
         }
         float step = fminf(len, ScavengerSpeedNow() * Tact256GlueSpeedMulFor(4, scavenger.x, scavenger.y) * dt), x = scavenger.x + dx / len * step,
               y = scavenger.y + dy / len * step;
-        if (!Blocked(x, y)) {
+        if (AiMoveAllowed(scavenger.x,scavenger.y,x,y)) {
             scavenger.x = x;
             scavenger.y = y;
             return 1;
@@ -820,7 +837,7 @@ static int ScavengerOldHide(float dt) {
         a->phase = 0;
         return 0;
     }
-    if (a->count >= 2 || HasLOS(scavenger.x, scavenger.y, posX, posY))
+    if (a->count >= 2 || AiVisualLOS(scavenger.x, scavenger.y, posX, posY))
         return 0;
     for (int i = 0; i < EVO_HIDE_MEMORIES; i++) {
         EvoHideMemory *h = &evolution.hides[i];
@@ -899,7 +916,7 @@ void ScavengerWrenchImpact(float fromX, float fromY, float push, float stun, int
         for (int step = 6; step >= 1; step--) {
             float nx = scavenger.x + ux * push * (float)step / 6.0f;
             float ny = scavenger.y + uy * push * (float)step / 6.0f;
-            if (!Blocked(nx, ny) && HasLOS(scavenger.x, scavenger.y, nx, ny)) {
+            if (AiMoveAllowed(scavenger.x,scavenger.y,nx,ny) && HasLOS(scavenger.x, scavenger.y, nx, ny)) {
                 scavenger.x = nx;
                 scavenger.y = ny;
                 break;

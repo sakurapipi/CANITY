@@ -45,6 +45,7 @@
 #include "difficulty.h"
 #include "common.h"
 #include "ai_steering.h"
+#include "domain/rooms/barrier_view.h"
 #include "protocol.h"
 #include "ui.h"
 #include "monster_rules.h"
@@ -197,7 +198,7 @@ static void wdStepToward(float* x, float* y, float tx, float ty, float sp, float
         float a = base + offs[i];
         float nx = *x + cosf(a) * stepLen;
         float ny = *y + sinf(a) * stepLen;
-        if (!Blocked(nx, ny)) { *x = nx; *y = ny; return; }
+        if (AiMoveAllowed(*x,*y,nx,ny)) { *x = nx; *y = ny; return; }
     }
     /* 13 个方向全堵 = 真被围死，这一帧不动 */
 }
@@ -215,9 +216,12 @@ static void wdPBfsBuild(void) {
     int sx = (int)warden.tx, sy = (int)warden.ty;
     if (sx < 0 || sx >= MAP_WIDTH || sy < 0 || sy >= MAP_HEIGHT ||
         worldMap[sy][sx] || PropBlocksAt(sx,sy)) { wdPBOK = 0; return; }
+    if(!AiAnchorCell(warden.tx,warden.ty,&sx,&sy)){ wdPBOK=0; return; }
 
     static int qx[MAP_WIDTH * MAP_HEIGHT], qy[MAP_WIDTH * MAP_HEIGHT];
     int head = 0, tail = 0;
+    RoomBarrierShape barriers[ENV_WORLD_OBJ_MAX+1];
+    int barrierCount=RoomBarriersForNavigation(barriers);
     wdPB[sy][sx] = 0;
     qx[tail] = sx; qy[tail] = sy; tail++;
 
@@ -233,6 +237,7 @@ static void wdPBfsBuild(void) {
             int nx = cx + dxs[i], ny = cy + dys[i];
             if (nx < 0 || ny < 0 || nx >= MAP_WIDTH || ny >= MAP_HEIGHT) continue;
             if (worldMap[ny][nx] || PropBlocksAt(nx,ny)) continue;
+            if(!RoomNewNavEdgeOpen(barriers,barrierCount,cx,cy,nx,ny))continue;
             if (wdPB[ny][nx] >= 0) continue;
             wdPB[ny][nx] = (short)nd;
             qx[tail] = nx; qy[tail] = ny; tail++;
@@ -246,6 +251,8 @@ static void wdStepAlongPlayerBfs(float* x, float* y, float sp, float dt) {
     int cx = (int)(*x), cy = (int)(*y);
     if (cx < 0 || cy < 0 || cx >= MAP_WIDTH || cy >= MAP_HEIGHT) return;
 
+    int ax=cx,ay=cy;
+    if(AiAnchorCell(*x,*y,&ax,&ay)&&(ax!=cx||ay!=cy)){wdStepToward(x,y,ax+.5f,ay+.5f,sp,dt);return;}
     int here = wdPB[cy][cx];
     if (here < 0) return;
     if(here==0){
@@ -302,10 +309,13 @@ static void wdBfsBuild(void) {
 
     int sx = (int)exitX, sy = (int)exitY;
     if (sx < 0 || sx >= MAP_WIDTH || sy < 0 || sy >= MAP_HEIGHT) return;
+    if(!AiAnchorCell(exitX,exitY,&sx,&sy))return;
 
     static int qx[MAP_WIDTH * MAP_HEIGHT];
     static int qy[MAP_WIDTH * MAP_HEIGHT];
     int head = 0, tail = 0;
+    RoomBarrierShape barriers[ENV_WORLD_OBJ_MAX+1];
+    int barrierCount=RoomBarriersForNavigation(barriers);
 
     wdB[sy][sx] = 0;
     qx[tail] = sx; qy[tail] = sy; tail++;
@@ -322,6 +332,7 @@ static void wdBfsBuild(void) {
             int nx = cx + dxs[i], ny = cy + dys[i];
             if (nx < 0 || ny < 0 || nx >= MAP_WIDTH || ny >= MAP_HEIGHT) continue;
             if (worldMap[ny][nx] != 0) continue;
+            if(!RoomNewNavEdgeOpen(barriers,barrierCount,cx,cy,nx,ny))continue;
             if (wdB[ny][nx] >= 0) continue;
             wdB[ny][nx] = (short)nd;
             if (nd > wdMaxDepth) { wdMaxDepth = nd; wdFarX = nx; wdFarY = ny; }
@@ -335,6 +346,8 @@ static int wdStepGradient(float* x, float* y, float sp, float dt, int climb) {
     int cx = (int)(*x), cy = (int)(*y);
     if (cx < 0 || cy < 0 || cx >= MAP_WIDTH || cy >= MAP_HEIGHT) return 0;
 
+    int ax=cx,ay=cy;
+    if(AiAnchorCell(*x,*y,&ax,&ay)&&(ax!=cx||ay!=cy)){wdStepToward(x,y,ax+.5f,ay+.5f,sp,dt);return 1;}
     int here = wdB[cy][cx];
     if (here < 0) { wdBfsBuild(); return 0; }
 
@@ -411,13 +424,13 @@ static int wdStepGradient(float* x, float* y, float sp, float dt, int climb) {
         } else {
             dx = step; dy = step;
         }
-        if (!Blocked(*x + dx, *y)) { *x += dx; warden.stuckT = 0.0f; return 1; }
-        if (!Blocked(*x, *y + dy)) { *y += dy; warden.stuckT = 0.0f; return 1; }
+        if (AiMoveAllowed(*x,*y,*x+dx,*y)) { *x += dx; warden.stuckT = 0.0f; return 1; }
+        if (AiMoveAllowed(*x,*y,*x,*y+dy)) { *y += dy; warden.stuckT = 0.0f; return 1; }
         /* 两个轴各自再试一次 */
-        if (!Blocked(*x + step, *y)) { *x += step; warden.stuckT = 0.0f; return 1; }
-        if (!Blocked(*x, *y + step)) { *y += step; warden.stuckT = 0.0f; return 1; }
-        if (!Blocked(*x - step, *y)) { *x -= step; warden.stuckT = 0.0f; return 1; }
-        if (!Blocked(*x, *y - step)) { *y -= step; warden.stuckT = 0.0f; return 1; }
+        if (AiMoveAllowed(*x,*y,*x+step,*y)) { *x += step; warden.stuckT = 0.0f; return 1; }
+        if (AiMoveAllowed(*x,*y,*x,*y+step)) { *y += step; warden.stuckT = 0.0f; return 1; }
+        if (AiMoveAllowed(*x,*y,*x-step,*y)) { *x -= step; warden.stuckT = 0.0f; return 1; }
+        if (AiMoveAllowed(*x,*y,*x,*y-step)) { *y -= step; warden.stuckT = 0.0f; return 1; }
     }
 
     /* ③ 真的卡住了：重建距离场，并把自己推到当前格中心 */
@@ -426,7 +439,7 @@ static int wdStepGradient(float* x, float* y, float sp, float dt, int climb) {
         warden.stuckT = 0.0f;
         wdBfsBuild();
         float ccx = (float)cx + 0.5f, ccy = (float)cy + 0.5f;
-        if (!Blocked(ccx, ccy)) { *x = ccx; *y = ccy; }
+        if (AiMoveAllowed(*x,*y,ccx,ccy)) { *x = ccx; *y = ccy; }
     }
     return 0;
 }

@@ -30,6 +30,8 @@
 #include "economy.h"
 #include "common.h"
 #include "ai_steering.h"
+#include "ai_common.h"
+#include "domain/rooms/barrier_view.h"
 #include "monster_rules.h"
 #include "bestiary.h"
 #include "run_stats.h"
@@ -128,10 +130,13 @@ static void colBfsBuild(void) {
 
     int sx = (int)posX, sy = (int)posY;
     if (sx < 0 || sx >= MAP_WIDTH || sy < 0 || sy >= MAP_HEIGHT) return;
+    if(!AiAnchorCell(posX,posY,&sx,&sy))return;
 
     static int qx[MAP_WIDTH * MAP_HEIGHT];
     static int qy[MAP_WIDTH * MAP_HEIGHT];
     int head = 0, tail = 0;
+    RoomBarrierShape barriers[ENV_WORLD_OBJ_MAX+1];
+    int barrierCount=RoomBarriersForNavigation(barriers);
 
     colB[sy][sx] = 0;
     qx[tail] = sx; qy[tail] = sy; tail++;
@@ -148,6 +153,7 @@ static void colBfsBuild(void) {
             int nx = cx + dxs[i], ny = cy + dys[i];
             if (nx < 0 || ny < 0 || nx >= MAP_WIDTH || ny >= MAP_HEIGHT) continue;
             if (worldMap[ny][nx] != 0) continue;
+            if(!RoomNewNavEdgeOpen(barriers,barrierCount,cx,cy,nx,ny))continue;
             if (colB[ny][nx] >= 0) continue;
             colB[ny][nx] = (short)nd;
             qx[tail] = nx; qy[tail] = ny; tail++;
@@ -159,6 +165,8 @@ static void colStepToPlayer(float* x, float* y, float sp, float dt) {
     int cx = (int)(*x), cy = (int)(*y);
     if (cx < 0 || cy < 0 || cx >= MAP_WIDTH || cy >= MAP_HEIGHT) return;
 
+    int ax=cx,ay=cy;
+    if(AiAnchorCell(*x,*y,&ax,&ay)&&(ax!=cx||ay!=cy)){AIMoveToward(x,y,ax+.5f,ay+.5f,sp,dt);return;}
     int here = colB[cy][cx];
     if (here < 0) return;
 
@@ -178,7 +186,7 @@ static void colStepToPlayer(float* x, float* y, float sp, float dt) {
         if (d > 0.05f) {
             float nx = *x + (dx / d) * sp * dt;
             float ny = *y + (dy / d) * sp * dt;
-            if (!Blocked(nx, ny)) { *x = nx; *y = ny; }
+            if (AiMoveAllowed(*x,*y,nx,ny)) { *x = nx; *y = ny; }
         }
         return;
     }
@@ -192,12 +200,12 @@ static void colStepToPlayer(float* x, float* y, float sp, float dt) {
 
     float nx = *x + (dx / d) * sp * dt;
     float ny = *y + (dy / d) * sp * dt;
-    if (!Blocked(nx, ny)) { *x = nx; *y = ny; return; }
-    if (!Blocked(nx, *y)) { *x = nx; return; }
-    if (!Blocked(*x, ny)) { *y = ny; return; }
+    if (AiMoveAllowed(*x,*y,nx,ny)) { *x = nx; *y = ny; return; }
+    if (AiMoveAllowed(*x,*y,nx,*y)) { *x = nx; return; }
+    if (AiMoveAllowed(*x,*y,*x,ny)) { *y = ny; return; }
     float sx2 = *x + (dy / d) * sp * dt;
     float sy2 = *y - (dx / d) * sp * dt;
-    if (!Blocked(sx2, sy2)) { *x = sx2; *y = sy2; }
+    if (AiMoveAllowed(*x,*y,sx2,sy2)) { *x = sx2; *y = sy2; }
 }
 
 static int findSpotFar(float* ox, float* oy) {
@@ -443,9 +451,9 @@ static void UpdateCollectorMotion(float dt) {
                 if (dd > 0.001f) {
                     float nx = collector.x + (ddx / dd) * CollectorFleeSpeed() * dt;
                     float ny = collector.y + (ddy / dd) * CollectorFleeSpeed() * dt;
-                    if (!Blocked(nx, ny)) { collector.x = nx; collector.y = ny; moved = 1; }
-                    else if (!Blocked(nx, collector.y)) { collector.x = nx; moved = 1; }
-                    else if (!Blocked(collector.x, ny)) { collector.y = ny; moved = 1; }
+                    if (AiMoveAllowed(collector.x,collector.y,nx,ny)) { collector.x = nx; collector.y = ny; moved = 1; }
+                    else if (AiMoveAllowed(collector.x,collector.y,nx,collector.y)) { collector.x = nx; moved = 1; }
+                    else if (AiMoveAllowed(collector.x,collector.y,collector.x,ny)) { collector.y = ny; moved = 1; }
                 }
             }
         }
@@ -457,9 +465,9 @@ static void UpdateCollectorMotion(float dt) {
             if (d > 0.001f) {
                 float nx = collector.x + (dx / d) * CollectorFleeSpeed() * dt;
                 float ny = collector.y + (dy / d) * CollectorFleeSpeed() * dt;
-                if (!Blocked(nx, ny)) { collector.x = nx; collector.y = ny; }
-                else if (!Blocked(nx, collector.y)) collector.x = nx;
-                else if (!Blocked(collector.x, ny)) collector.y = ny;
+                if (AiMoveAllowed(collector.x,collector.y,nx,ny)) { collector.x = nx; collector.y = ny; }
+                else if (AiMoveAllowed(collector.x,collector.y,nx,collector.y)) collector.x = nx;
+                else if (AiMoveAllowed(collector.x,collector.y,collector.x,ny)) collector.y = ny;
                 else {
                     /* 前后左右四个方向蒙一个能走的 */
                     static const float ax4[4] = { 1, -1, 0, 0 };
@@ -467,7 +475,7 @@ static void UpdateCollectorMotion(float dt) {
                     for (int i = 0; i < 4; i++) {
                         float tx2 = collector.x + ax4[i] * CollectorFleeSpeed() * dt;
                         float ty2 = collector.y + ay4[i] * CollectorFleeSpeed() * dt;
-                        if (!Blocked(tx2, ty2)) { collector.x = tx2; collector.y = ty2; break; }
+                        if (AiMoveAllowed(collector.x,collector.y,tx2,ty2)) { collector.x = tx2; collector.y = ty2; break; }
                     }
                 }
             }
@@ -556,7 +564,7 @@ static void UpdateCollectorMotion(float dt) {
             if (d > 0.001f) {
                 float bx = collector.x - (dx / d) * 1.2f;
                 float by = collector.y - (dy / d) * 1.2f;
-                if (!Blocked(bx, by)) { collector.x = bx; collector.y = by; }
+                if (AiMoveAllowed(collector.x,collector.y,bx,by)) { collector.x = bx; collector.y = by; }
             }
         }
     }
