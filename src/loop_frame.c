@@ -42,6 +42,7 @@
 #include "item_effects.h"
 #include "player_tick.h"
 #include "interaction.h"
+#include "spatial_anchor.h"
 #include "player_api.h"
 #include "world_api.h"
 #include "present_api.h"
@@ -483,8 +484,7 @@ static int UpdateCoverInput(void) {
                ① 必须在视线前方（背后的桶不提示，避免走在空地上突然冒出 HIDE）
                ② 玩家到桶之间不能隔墙
                ③ 距离 1.2 格以内 */
-            if (dx*dirX+dy*dirY<.35f*sqrtf(d) ||
-                !HasLOS(posX,posY,hideSpots[i].x,hideSpots[i].y)) continue;
+            if (!InteractionCanFocus(ANCHOR_HIDESPOT,i,hideSpots[i].x,hideSpots[i].y,1.2f,.35f)) continue;
             bestHD = d;
             hideSpotNear = i;
         }
@@ -510,11 +510,19 @@ static int UpdateCoverInput(void) {
             if (IsActionPressed(ACT_INTERACT)) {
                 int prevSpot = hiddenIn;
                 hideKeyLatch = 1;
-                hiddenIn = -1;
                 if (CanityRules256Active()) {
+                    float x=posX,y=posY;
+                    if(!Env256FindSafeExitSpot(prevSpot,&x,&y) &&
+                       g_c256.mapGenVersion==CANITY_MAPGEN_256_ALCOVE) {
+                        pickupMsg=Tr("EXIT BLOCKED","藏点出口受阻");
+                        pickupMsgTimer=1.3f;
+                        keyPressed[g_bindings[ACT_INTERACT]]=0;
+                        uiDirty=1;goto hide_done;
+                    }
+                    posX=x;posY=y;
                     Env256HideBeginExit(0);
-                    Env256FindSafeExitSpot(prevSpot, &posX, &posY);
                 }
+                hiddenIn = -1;
                 pickupMsg = g_lang == LANG_ZH ? "出来了" : "YOU LEAVE THE COVER";
                 pickupMsgTimer = 1.0f;
                 keyPressed[g_bindings[ACT_INTERACT]] = 0;
@@ -1377,6 +1385,13 @@ static void CompleteHeldBreaker(void) {
 
 static void UpdateHeldInteraction(float dt) {
     static int previousKind, previousIndex;
+    if(holdingNow && g_c256.mapGenVersion==CANITY_MAPGEN_256_ALCOVE) {
+        const int kind=hoverKind,index=hoverIndex;
+        /* Movement and world fixtures have been updated after the initial
+           input selection. Recheck before giving even the last search tick. */
+        InteractionRefreshTargets();
+        if(kind!=hoverKind || index!=hoverIndex){holdingNow=0;holdTimer=0;}
+    }
     if (hoverKind!=previousKind || hoverIndex!=previousIndex) holdTimer=0;
     previousKind=hoverKind;previousIndex=hoverIndex;
     /* ---------------- 交互：长按 E 搜索容器 / 给配电箱上电 ---------------- */

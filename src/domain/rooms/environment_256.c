@@ -1,6 +1,8 @@
 #include "system_256.h"
 #include "common.h"
 #include "environment_256.h"
+#include "mimic.h"
+#include "echo_marks.h"
 #include "config_256.h"
 #include "barrier_view.h"
 #include "predatory_256.h"
@@ -404,7 +406,40 @@ int Env256WallInsetBackClear(int cx, int cy, int wallDx, int wallDy) {
 
 int Env256FindSafeExitSpot(int spotIndex, float *outX, float *outY) {
     if (spotIndex < 0 || spotIndex >= hideSpotCount) return 0;
-    float hx = hideSpots[spotIndex].x, hy = hideSpots[spotIndex].y;
+    const float hx = hideSpots[spotIndex].x, hy = hideSpots[spotIndex].y;
+    float fx=0,fy=0,ax=0,ay=0;
+    const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_HIDESPOT,spotIndex);
+    int alcove=0;
+    if(g_c256.mapGenVersion==CANITY_MAPGEN_256_ALCOVE) {
+        if(a && a->recess && Dist2(hx,hy,a->x,a->y)<.0001f){
+            /* Persist the intended opening through temporary barriers. */
+            ax=a->approachX;ay=a->approachY;
+            float n=hypotf(ax-hx,ay-hy);
+            if(n>.1f){fx=(ax-hx)/n;fy=(ay-hy)/n;alcove=1;}
+        }else alcove=SpatialAlcoveGeometryAt(hx,hy,&fx,&fy,&ax,&ay);
+    }
+    if(alcove) {
+        /* First normal exit is the actual corridor outside the alcove. If
+           that landing is occupied, try nearby accessible space through
+           this same opening. Never teleport into the neighbouring corridor. */
+        const float offsets[][2]={{0,0},{0,.42f},{0,-.42f},{.42f,0},
+                                   {.42f,.42f},{.42f,-.42f},{-.34f,0}};
+        for(int i=0;i<(int)(sizeof offsets/sizeof offsets[0]);i++){
+            float tx=ax+fx*offsets[i][0]-fy*offsets[i][1];
+            float ty=ay+fy*offsets[i][0]+fx*offsets[i][1];
+            int occupied=(SpiderActive() && Dist2(tx,ty,SpiderX(),SpiderY())<.81f) ||
+                (CollectorActive() && Dist2(tx,ty,CollectorX(),CollectorY())<.81f);
+            for(int m=0;m<mimicCount && !occupied;m++)if(mimics[m].state==MIM_ANGRY &&
+                Dist2(tx,ty,mimics[m].x,mimics[m].y)<.81f)occupied=1;
+            if(!occupied && !Env256CellBlockedByShutterOrShelf(tx,ty) && HasLOS(hx,hy,tx,ty) &&
+               Env256SpatialGateDestinationSafe(tx,ty)){
+                if(outX)*outX=tx;
+                if(outY)*outY=ty;
+                return 1;
+            }
+        }
+        return 0; /* preserve output coordinates; retry after an obstruction clears */
+    }
     static const float offs[9][2] = {
         { 0.0f, 0.0f }, { 0.65f, 0.0f }, { -0.65f, 0.0f }, { 0.0f, 0.65f }, { 0.0f, -0.65f },
         { 0.65f, 0.65f }, { -0.65f, 0.65f }, { 0.65f, -0.65f }, { -0.65f, -0.65f }
@@ -499,10 +534,21 @@ void Env256SyncMovedSupport(float oldX, float oldY, float newX, float newY) {
     for (int i = 0; i < containerCount && i < MAX_CONTAINERS; i++) {
         if (!containers[i].active) continue;
         if (Dist2(containers[i].x, containers[i].y, oldX, oldY) < 0.81f) {
-            float nx = containers[i].x + dx, ny = containers[i].y + dy;
+            const float cx=containers[i].x,cy=containers[i].y;
+            if(g_c256.mapGenVersion==CANITY_MAPGEN_256_ALCOVE &&
+               SpatialAlcoveGeometryAt(cx,cy,NULL,NULL,NULL,NULL))continue; /* fixed wall mount */
+            float nx = cx + dx, ny = cy + dy;
             if (!Blocked(nx, ny)) {
                 containers[i].x = nx;
                 containers[i].y = ny;
+                for(int m=0;m<mimicCount;m++)if(mimics[m].containerIdx==i &&
+                    (mimics[m].state==MIM_DISGUISED || mimics[m].state==MIM_SEEN)){
+                    mimics[m].x=nx;mimics[m].y=ny;
+                }
+                for(int e=0;e<ECHO_MARK_MAX;e++)if(echoMarkActive[e] && echoMarkKind[e]!=0 &&
+                    Dist2(echoMarkX[e],echoMarkY[e],cx,cy)<.1f){
+                    echoMarkX[e]=nx;echoMarkY[e]=ny;
+                }
             }
         }
     }

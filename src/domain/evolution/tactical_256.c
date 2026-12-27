@@ -1,4 +1,6 @@
 #include "system_256.h"
+#include "interaction.h"
+#include "spatial_anchor.h"
 #include "daily.h"
 #include "wallet.h"
 #include "present_api.h"
@@ -546,9 +548,7 @@ static int CoverRepairReady(int index) {
        ControlActive() || Pred256CoverTempBrokenLeft(index)>0) return 0;
     int price=Config256HideRepairPrice(hideRepairCount);
     if(price<0 || WalletRun()<price)return 0;
-    float dx=hideSpots[index].x-posX,dy=hideSpots[index].y-posY,d2=dx*dx+dy*dy;
-    return d2<1.44f && dx*dirX+dy*dirY>=.35f*sqrtf(d2) &&
-        HasLOS(posX,posY,hideSpots[index].x,hideSpots[index].y);
+    return InteractionCanFocus(ANCHOR_HIDESPOT,index,hideSpots[index].x,hideSpots[index].y,1.2f,.35f);
 }
 int Tact256CoverRepairStart(int index) {
     if(!CoverRepairReady(index) ||
@@ -565,6 +565,7 @@ static int ServiceSpot(WrenchEnvKind kind,int index,float *x,float *y){
         const Container *c=&containers[index];
         if(!c->active || c->searched)return 0;
         *x=c->x;*y=c->y;
+        return InteractionCanFocus(ANCHOR_CONTAINER,index,*x,*y,1.45f,.65f);
     }else if(kind==ENV_WRENCH_CLEAR_WEB && index>=0 && index<PRED_WEB_MAX){
         const PredWebPatch *w=Pred256WebPatchAt(index);
         if(!w || !(w->ttl>0))return 0;

@@ -126,7 +126,9 @@ static int ValidateV48Tail(const SaveBlob* b) {
     if (b->v48.ruleVersion != CANITY_RULES_LEGACY &&
         b->v48.ruleVersion != CANITY_RULES_256_RC1) return 0;
     if (b->v48.mapGenVersion != 0 &&
-        b->v48.mapGenVersion != CANITY_RULES_256_RC1) return 0;
+        b->v48.mapGenVersion != CANITY_RULES_256_RC1 &&
+        !(b->v48.mapGenVersion == CANITY_MAPGEN_256_ALCOVE &&
+          b->v48.ruleVersion == CANITY_RULES_256_RC1)) return 0;
     if (b->v48.noDirectSupplyStreak < 0 || b->v48.noDirectSupplyStreak > 1000) return 0;
     if (b->v48.repairUsesRun < 0 || b->v48.repairUsesRun > HIDESPOT_REPAIR_MAX) return 0;
     if (b->v48.stagedFloorBonus < 0) return 0;

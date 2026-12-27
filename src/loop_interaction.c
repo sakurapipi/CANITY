@@ -17,6 +17,7 @@
 #include "run_economy.h"
 #include "environment_256.h"
 #include "config_256.h"
+#include "spatial_anchor.h"
 
 float HeldInteractionSeconds(int kind) {
     if(kind==4 && hoverIndex==0 && CanityRules256Active() && roomTheme.active &&
@@ -37,6 +38,29 @@ static int RoomDeviceVisible(float x,float y) {
     return 1;
 }
 
+/* A new wall recess is an actual object behind a front opening. Keep
+   old runs' interaction ranges; do not mistake its walkable approach for
+   the object itself or grant access through an adjacent wall. */
+int InteractionCanFocus(int anchorKind,int slot,float x,float y,float maxRange,float minFacing) {
+    const float dx=x-posX,dy=y-posY,d2=dx*dx+dy*dy;
+    if (!(d2<maxRange*maxRange) || !HasLOS(posX,posY,x,y))return 0;
+    if (g_c256.mapGenVersion==CANITY_MAPGEN_256_ALCOVE) {
+        const SpatialAnchor *a=anchorKind?SpatialAnchorFind(anchorKind,slot):NULL;
+        /* Rebuilt anchors always share their entity position. Never apply an
+           old anchor to a replaced or newly moved object. */
+        if (a && Dist2(x,y,a->x,a->y)<.0001f) {
+            if (a->recess && ((anchorKind==ANCHOR_HIDESPOT && Blocked(x,y)) ||
+                (posX-x)*(a->approachX-x)+(posY-y)*(a->approachY-y)<-.02f))
+                return 0;
+            if (a->recess || a->supportKind!=SUPPORT_STANDALONE)
+                minFacing=fmaxf(minFacing,.35f);
+        } else if (!anchorKind) {
+            minFacing=fmaxf(minFacing,.35f);
+        }
+    }
+    return minFacing<=-1.f || !d2 || dx*dirX+dy*dirY>=minFacing*sqrtf(d2);
+}
+
 void InteractionRefreshTargets(void) {
     hoverKind = 0;
     hoverIndex = -1;
@@ -50,7 +74,9 @@ void InteractionRefreshTargets(void) {
         for(int p=0;p<roomPropCount;p++){
             if(!roomProps[p].active||!roomProps[p].searchLeft||CampaignOpAtProp(p)<0)continue;
             float d=Dist2(posX,posY,roomProps[p].x,roomProps[p].y);
-            if(d<best&&RoomDeviceVisible(roomProps[p].x,roomProps[p].y)){hoverKind=3;hoverIndex=p;best=d;}
+            if(d<best&&RoomDeviceVisible(roomProps[p].x,roomProps[p].y) &&
+               (g_c256.mapGenVersion!=CANITY_MAPGEN_256_ALCOVE ||
+                InteractionCanFocus(0,p,roomProps[p].x,roomProps[p].y,INTERACT_RANGE,-1.f))){hoverKind=3;hoverIndex=p;best=d;}
         }
         if(hoverKind)return;
     }
@@ -58,7 +84,11 @@ void InteractionRefreshTargets(void) {
     float deviceDistance=INTERACT_RANGE*INTERACT_RANGE;
     for(int i=0;i<hatchCount;i++)if(RoomThemeIsCurrent(i) && hatches[i].state==HATCH_SEALED && RoomDeviceVisible(hatches[i].x,hatches[i].y)) {
         float d=Dist2(posX,posY,hatches[i].x,hatches[i].y);
-        if(d<deviceDistance){deviceDistance=d;hoverKind=4;hoverIndex=i;}
+        if(d<deviceDistance &&
+           (g_c256.mapGenVersion!=CANITY_MAPGEN_256_ALCOVE ||
+            InteractionCanFocus(0,i,hatches[i].x,hatches[i].y,INTERACT_RANGE,-1.f))){
+            deviceDistance=d;hoverKind=4;hoverIndex=i;
+        }
     }
     for (int i=0;i<roomPropCount;i++) {
         if (roomTheme.theme==HATCH_POWER && roomProps[i].searched) continue;
@@ -66,12 +96,15 @@ void InteractionRefreshTargets(void) {
         hatchCount &&
         hatches[0].state==HATCH_SEALED && RoomDeviceVisible(roomProps[i].x,roomProps[i].y))) continue;
         float d=Dist2(posX,posY,roomProps[i].x,roomProps[i].y);
-        if(d<deviceDistance){deviceDistance=d;hoverKind=3;hoverIndex=i;}
+        if(d<deviceDistance &&
+           (g_c256.mapGenVersion!=CANITY_MAPGEN_256_ALCOVE ||
+            InteractionCanFocus(0,i,roomProps[i].x,roomProps[i].y,INTERACT_RANGE,-1.f))){
+            deviceDistance=d;hoverKind=3;hoverIndex=i;
+        }
     }
 
     if (hoverKind==0 && !breakerOpen && breaker.active && (!guideMode || tutorialStep>=TUT_BREAKER)) {
-        float d = Dist2(posX, posY, breaker.x, breaker.y);
-        if (d < INTERACT_RANGE * INTERACT_RANGE && HasLOS(posX,posY,breaker.x,breaker.y)) {
+        if (InteractionCanFocus(ANCHOR_BREAKER,0,breaker.x,breaker.y,INTERACT_RANGE,-1.f)) {
             hoverKind = 2;
             hoverIndex = -1;
         }
@@ -84,8 +117,7 @@ void InteractionRefreshTargets(void) {
         for (int i = 0; i < containerCount; i++) {
             if (!containers[i].active || containers[i].searched) continue;
             float d = Dist2(posX, posY, containers[i].x, containers[i].y);
-            if (d >= INTERACT_RANGE * INTERACT_RANGE ||
-                !HasLOS(posX,posY,containers[i].x,containers[i].y)) continue;
+            if (!InteractionCanFocus(ANCHOR_CONTAINER,i,containers[i].x,containers[i].y,INTERACT_RANGE,-1.f)) continue;
             if (containers[i].locked) {
                 if (bestLocked < 0 || d < bestLockedD) { bestLocked = i; bestLockedD = d; }
             } else if (d < bestD) {
@@ -114,6 +146,15 @@ void InteractionRefreshTargets(void) {
     /* 2026-11-06：舱门（主题控制器）—— **排在最后**，不抢箱子和家具的 E */
     if (hoverKind == 0) {
         int hi = HatchNearest(posX, posY, INTERACT_RANGE * INTERACT_RANGE);
+        if(g_c256.mapGenVersion==CANITY_MAPGEN_256_ALCOVE) {
+            hi=-1;float best=INTERACT_RANGE*INTERACT_RANGE;
+            for(int i=0;i<hatchCount;i++) {
+                if(!hatches[i].active || hatches[i].state!=HATCH_SEALED ||
+                   !InteractionCanFocus(0,i,hatches[i].x,hatches[i].y,INTERACT_RANGE,-1.f))continue;
+                float d=Dist2(posX,posY,hatches[i].x,hatches[i].y);
+                if(d<best){hi=i;best=d;}
+            }
+        }
         if (hi >= 0 && hatches[hi].state == HATCH_SEALED &&
             (!RoomThemeIsCurrent(hi) || RoomDeviceVisible(hatches[hi].x,hatches[hi].y))) {
             hoverKind = 4;
@@ -132,7 +173,9 @@ void InteractionRefreshTargets(void) {
                 (roomTheme.theme==HATCH_POWER && roomProps[i].searched) ||
                 !RoomDeviceVisible(roomProps[i].x,roomProps[i].y)))continue;
             float d = Dist2(posX, posY, roomProps[i].x, roomProps[i].y);
-            if (d >= INTERACT_RANGE * INTERACT_RANGE) continue;
+            if (d >= INTERACT_RANGE * INTERACT_RANGE ||
+                (g_c256.mapGenVersion==CANITY_MAPGEN_256_ALCOVE &&
+                 !InteractionCanFocus(0,i,roomProps[i].x,roomProps[i].y,INTERACT_RANGE,-1.f))) continue;
             if (d < bestD) { bestD = d; hoverKind = 3; hoverIndex = i; }
         }
     }
