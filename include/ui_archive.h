@@ -16,6 +16,7 @@ int UiArchiveTab(void);
 void UiArchiveOpen(void);
 void UiArchiveSetTab(int tab);
 int UiArchiveEntryCount(void);
+const char* UiArchiveEntryLabel(int index);
 int UiArchiveSelection(void);
 void UiArchiveSelect(int entry);
 MenuGeo UiArchiveGeometry(void);

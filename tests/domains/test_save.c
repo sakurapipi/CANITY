@@ -1087,26 +1087,39 @@ done:
     CHECK(SaveTestDeserialize(&blob,sizeof blob,&loaded)==1,"reset synthetic carry state");
 }
 
+#include "system_256.h"
 static void test_daily_clear_reward_persists(void) {
     ResetRunModeFlags();
     dailyMode=1; dailySeed=(int)DailySeedToday();
     DailyGenerateForDate((unsigned)dailySeed);
     currentState=STATE_GAMEOVER;gameWon=1;runInProgress=0;
-    currentLevel=WIN_LEVEL-1;bankGold=500;
+    currentLevel=Sys256RunLastFloor()-1;bankGold=500;
     CHECK(SaveAwardDailyClear()==0 && bankGold==500,"daily clear reward cannot be claimed before the final floor");
     currentLevel=WIN_LEVEL;
-    CHECK(SaveAwardDailyClear()==GOLD_PER_CORE && bankGold==500+GOLD_PER_CORE,
+    int amount=CanityRules256Active()?100:GOLD_PER_CORE;
+    CHECK(SaveAwardDailyClear()==amount && bankGold==500+amount,
           "first final daily clear deposits one fixed reward");
     bankGold=0;
     int resumable=LoadSettings();
-    CHECK(!resumable && bankGold==500+GOLD_PER_CORE,"final daily clear reloads the bank with no resumable run");
+    CHECK(!resumable && bankGold==500+amount,"final daily clear reloads the bank with no resumable run");
     dailyMode=1; dailySeed=(int)DailySeedToday();
     currentState=STATE_GAMEOVER;gameWon=1;runInProgress=0;currentLevel=WIN_LEVEL;
-    CHECK(SaveAwardDailyClear()==0 && bankGold==500+GOLD_PER_CORE,
+    CHECK(SaveAwardDailyClear()==0 && bankGold==500+amount,
           "reloading the same date cannot pay the bonus twice");
     dailySeed=20990101;DailyGenerateForDate((unsigned)dailySeed);
-    CHECK(SaveAwardDailyClear()==GOLD_PER_CORE && bankGold==500+2*GOLD_PER_CORE,
+    CHECK(SaveAwardDailyClear()==amount && bankGold==500+2*amount,
           "another date has an independent final clear reward");
+    if(CanityRules256Active()){
+        DailySetProgress(DailyGoalParam());
+        CHECK(bankGold==500+amount+500 && SaveAwardDailyClear()==0,
+              "goal after clear pays only the remaining 400 including completion");
+        dailySeed=20990102;DailyGenerateForDate((unsigned)dailySeed);
+        DailySetProgress(DailyGoalParam());
+        CHECK(bankGold==500+amount+750 && SaveAwardDailyClear()==250 && bankGold==500+amount+1000,
+              "clear after goal pays 100+150 once with total capped at 500");
+        DailySetProgress(DailyGoalParam());
+        CHECK(SaveAwardDailyClear()==0 && bankGold==500+amount+1000,"neither dated award repeats");
+    }
 }
 
 static void test_floor_rules_and_flare_roundtrip(void) {

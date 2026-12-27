@@ -1,3 +1,4 @@
+#include "config_256.h"
 #include "game.h"
 #include "world_api.h"
 #include "loop_api.h"
@@ -59,7 +60,7 @@ static void check_extract(int damaged){
     exitChoiceT=.60f;RunExitChoiceKey('2');
     CHECK(currentState==STATE_GAMEOVER && !runInProgress && !SaveHasPendingRun());
     CHECK(DailyCurrent()==(damaged?1:2) && DailyDone()==!damaged);
-    CHECK(WalletBank()==850+quote+(damaged?0:400));
+    CHECK(WalletBank()==850+quote+(damaged?0:CanityRules256Active()?250:400));
     int balance=WalletBank();
     RunExitChoiceKey('2');
     CHECK(WalletBank()==balance);

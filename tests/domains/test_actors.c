@@ -1071,6 +1071,15 @@ static float armor_contact_loss(enum ArmorContact contact, int armor, int stacke
         memset(monHunters, 0, sizeof(monHunters));
         monHunters[0] = (Monster){.active=1,.x=posX+.2f,.y=posY,.wanderTimer=10};
         UpdateMonster(.016f);
+        if (CanityRules256Active()) {
+            CHECK(Pred256GetAction(0)==PRED_ACT_WINDUP && !CatchCountThisFloor() && sanity==before,
+                  "hunter signals its attack before applying damage");
+            Pred256Tick(.34f);
+            UpdateMonster(.016f);
+            CHECK(!CatchCountThisFloor() && sanity==before, "hunter cannot damage during the tell");
+            Pred256Tick(.03f);
+            UpdateMonster(.016f);
+        }
         CHECK(CatchCountThisFloor() == 1, "fixture produced exactly one hunter catch");
         break;
     case ARMOR_SCAV_FIELD:
@@ -1221,6 +1230,13 @@ static void test_powered_exit_protects_captures_before_panel(void) {
                 memset(monHunters,0,sizeof(monHunters));
                 monHunters[0]=(Monster){.active=1,.x=posX+.2f,.y=posY,.wanderTimer=10};
                 UpdateMonster(.016f);
+                if (CanityRules256Active()) {
+                    CHECK(sanity==90 && !tookDamage,"contact respects windup even before the exit is powered");
+                    for(int frame=0;frame<25;frame++){
+                        EvolutionTick(.016f);
+                        UpdateMonster(.016f);
+                    }
+                }
             } else if(actor==1) {
                 memset(lightBeasts,0,sizeof(lightBeasts));
                 lightBeasts[0]=(Monster){.active=1,.x=posX+.2f,.y=posY,.wanderTimer=10};
@@ -1245,6 +1261,30 @@ static void test_powered_exit_protects_captures_before_panel(void) {
             else CHECK(sanity<90 && tookDamage && floorTookDamage,
                 "ordinary monster capture still deals damage beyond safety or before power");
         }
+    }
+    if(CanityRules256Active()){
+        hiddenIn=-1; playerInSafe=0; breakerOpen=0; exitX=posX+.5f;
+        sanity=90; tookDamage=floorTookDamage=0;
+        memset(monHunters,0,sizeof(monHunters));
+        monHunters[0]=(Monster){.active=1,.x=posX+.2f,.y=posY,.wanderTimer=10};
+        UpdateMonster(.016f);
+        CHECK(Pred256GetAction(0)==PRED_ACT_WINDUP,"unpowered exit starts hunter warning");
+        breakerOpen=1;
+        for(int frame=0;frame<25;frame++){
+            EvolutionTick(.016f);
+            UpdateMonster(.016f);
+        }
+        CHECK(sanity==90 && !tookDamage && Pred256GetAction(0)!=PRED_ACT_WINDUP,
+              "powering the exit during a tell cancels hunter damage");
+        breakerOpen=0;EvolutionResetFloor();
+        monHunters[0]=(Monster){.active=1,.x=posX+.2f,.y=posY,.wanderTimer=10};
+        UpdateMonster(.016f);
+        CHECK(Pred256GetAction(0)==PRED_ACT_WINDUP,"hunter warns before a dodge");
+        float origX=posX;
+        posX+=4.f;
+        for(int frame=0;frame<25;frame++){EvolutionTick(.016f);UpdateMonster(.016f);}
+        CHECK(sanity==90 && !tookDamage,"dodging a telegraphed hit prevents stale contact damage");
+        posX=origX;
     }
     hiddenIn=-1; breakerOpen=0;
 }

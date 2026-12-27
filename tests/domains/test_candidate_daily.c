@@ -84,7 +84,7 @@ static void TestDailyNoHitExtraction(void) {
         exitChoiceT=.25f;RunExitChoiceKey('2');exitChoiceT=.60f;RunExitChoiceKey('2');
         CHECK(currentState==STATE_GAMEOVER && !exitChoiceOpen && DailyCurrent()==(damaged?1:2) &&
               DailyDone()==!damaged,"confirmed extraction counts only a clean floor");
-        CHECK(lastRunKept==quote && WalletBank()==bankBefore+quote+(damaged?0:400),
+        CHECK(lastRunKept==quote && WalletBank()==bankBefore+quote+(damaged?0:CanityRules256Active()?250:400),
               "no-hit daily award lands once after the existing extraction payout");
         int settled=WalletBank();RunExitChoiceKey('2');
         CHECK(WalletBank()==settled,"another confirm cannot pay again");
@@ -98,7 +98,9 @@ static void TestDailyClaimBoundaries(void) {
     currentState=STATE_MAIN_MENU;runInProgress=0;SaveTestClearReadOnly();
     bankGold=bankHistMax=0;
     const unsigned dates[]={20261205,20261206,20261205,20261206,20261207};
-    const int balances[]={400,800,800,800,1500},streaks[]={1,2,2,2,3};
+    const int legacy[]={400,800,800,800,1500},current[]={250,500,500,500,750};
+    const int *balances=CanityRules256Active()?current:legacy;
+    const int streaks[]={1,2,2,2,3};
     for (unsigned i=0;i<sizeof dates/sizeof dates[0];i++) {
         dailySeed=(int)dates[i];DailyGenerateForDate(dates[i]);DailySetProgress(DailyGoalParam());
         int wire[7+DQ_COUNT];DailySaveTo(wire);

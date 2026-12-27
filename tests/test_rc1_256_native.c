@@ -11,6 +11,9 @@
  */
 #include "game.h"
 #include "config_256.h"
+#include "tactical_256.h"
+#include "phase.h"
+#include "item_effects.h"
 #include "spatial_anchor.h"
 #include "map_validator.h"
 #include "room_theme.h"
@@ -435,11 +438,15 @@ static void TestSaveMigrationV48(const char* tempDir) {
     g_c256.floorLightUsed = 1;
     unsigned lo = g_c256.runUidLo, hi = g_c256.runUidHi;
     int expectedBonus = g_c256.stagedFloorBonus;
+    phaseBeacons = phaseOwned = phaseCharges = 1;
+    Tact256RestorePhaseCooldown(3250);
     SaveGame();
     RC1_CHECK(g_saveState == 1 && SaveTestBlob()->version == SAVE_VERSION, "v48 save committed");
 
     ResetRunModeFlags(); currentState = STATE_MAIN_MENU;
     Config256ResetRun(0, 0);
+    phaseBeacons = phaseOwned = phaseCharges = 0;
+    Tact256RestorePhaseCooldown(0);
     CanitySetRuleVersion(CANITY_RULES_LEGACY);
     RC1_CHECK(LoadSettings() && SaveHasPendingRun(), "v48 save loads cleanly");
     ContinueRun();
@@ -448,6 +455,10 @@ static void TestSaveMigrationV48(const char* tempDir) {
               Approx(g_c256.mapDrainElapsed, 2.25f, 1e-3f) &&
               g_c256.floorLightUsed == 1 && g_c256.runUidLo == lo && g_c256.runUidHi == hi,
               "v48 Continue restores full 2.56 runtime state and rule version");
+
+    RC1_CHECK(phaseOwned && phaseBeacons == 1 && phaseCharges == 1 &&
+              Approx(Tact256PhaseCooldownLeft(),3.25f,1e-3f),
+              "v48 disk roundtrip preserves last warp and cooldown without refilling");
 
     /* 3. Unknown future version rejected without overwriting disk file */
     SaveBlob future = *SaveTestBlob();

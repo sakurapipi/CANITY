@@ -18,6 +18,7 @@
 #include "audio.h"         /* PlaySfx / SFX_POWER */
 #include "collapse.h"
 #include "room_theme.h"
+#include "environment_256.h"
 
 float hatchLightsT   = 0.0f;   /* 供电室：全灯清雾剩余秒数 */
 float hatchGoldMulT  = 0.0f;   /* 仓储室：金币 x1.5 剩余秒数 */
@@ -27,6 +28,7 @@ float hatchSpeedT    = 0.0f;   /* 地狱  ：移速 +25% 剩余秒数 */
 /* A-9 2026-11-06：舱门的标题（提示行用） */
 const char* HatchTitle(int idx) {
     if(idx<0 || idx>=hatchCount)return "";
+    if(idx==0 && Env256IsFinalContainmentFloor(currentLevel))return Tr("FINAL CONTAINMENT","最终收容区");
     return RoomThemeName(hatches[idx].kind,g_lang==LANG_ZH);
 }
 

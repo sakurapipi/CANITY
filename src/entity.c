@@ -602,7 +602,8 @@ static void UpdateOneLightBeast(Monster* L, float dt) {
         }
     }
     if (!has && ProtocolOpticalTarget(&tx,&ty) && Dist2(tx,ty,L->x,L->y)<144 &&
-        HasLOS(L->x,L->y,tx,ty) && !SegmentInSmoke(L->x,L->y,tx,ty)) has=1;
+        HasLOS(L->x,L->y,tx,ty) && !SegmentInSmoke(L->x,L->y,tx,ty) &&
+        !(CanityRules256Active() && Env256SightBlockedBySteamOrCurtain(L->x,L->y,tx,ty))) has=1;
     int evolutionAction=EvolutionLightUpdate(L,&has,lightSource,&tx,&ty,dt);
     if(evolutionAction==1)return;
     if(evolutionAction==2)goto LightContact;
@@ -1163,6 +1164,16 @@ static int HunterResolveContact(Monster* M, float dt) {
     /* 抓到玩家：掉理智 + 怪被弹开（以后可以换成真正的地图事件） */
     if (!playerInSafe && !PlayerInsidePoweredExitSafety() &&
         M->hitCooldown <= 0.0f && pd2 < MONSTER_CATCH_R * MONSTER_CATCH_R) {
+        if(CanityRules256Active()){
+            int id=HunterIndex(M);
+            if(Pred256GetAction(id)!=PRED_ACT_WINDUP){
+                Pred256SetAction(id,PRED_ACT_WINDUP,.36f);
+                if(!monsterMuted)AudioPlayWorld(SFX_HUNTER_STEP_2,M->x,M->y,.75f,6,2);
+                return 1;
+            }
+            if(Pred256ActionRemaining(id)>0)return 1;
+            Pred256SetAction(id,PRED_ACT_ATTACK,.6f);
+        }
         /* v1.8：被抓的惩罚随层数增长，且受局内"铁皮"减免 */
         float catchLoss = CatchSanityPeek();   /* v2.4.93 递增档位 */
         /* v3.0：**藏在柜子里 = 完全抓不到**。
@@ -1275,6 +1286,19 @@ static void UpdateOneHunter(Monster* M, float dt) {
     }
     if (EventEntranceProtected()) return;
     if (M->active) M->speed = HunterMoveSpeed((int)(M-monHunters),currentLevel,modSpeedMul*(EventBloodMoon()?1.06f:1),ThreatEffective());
+    /* Plant the hunter through the tell. A dodge, cover or stun cancels this grab. */
+    if(CanityRules256Active() && M->active && Pred256GetAction(HunterIndex(M))==PRED_ACT_WINDUP){
+        int id=HunterIndex(M);
+        if(hiddenIn>=0 || playerInSafe || PlayerInsidePoweredExitSafety() || M->stun>0 ||
+           M->hitCooldown>0 || Dist2(posX,posY,M->x,M->y)>=MONSTER_CATCH_R*MONSTER_CATCH_R ||
+           !HasLOS(M->x,M->y,posX,posY)){
+            M->hitCooldown=fmaxf(M->hitCooldown,.45f);
+            Pred256SetAction(id,PRED_ACT_SEARCH,.45f);
+        }else{
+            HunterResolveContact(M,dt);
+            return;
+        }
+    }
     HunterPerceive(M, dt);
     if(M->stun<=0 && EvolutionHunterOverride(M,dt))return;
     if (!HunterUpdateState(M, dt)) return;

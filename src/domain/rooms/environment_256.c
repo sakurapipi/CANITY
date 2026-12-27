@@ -1,8 +1,11 @@
+#include "system_256.h"
 #include "common.h"
 #include "environment_256.h"
 #include "config_256.h"
 #include "predatory_256.h"
 #include "tactical_256.h"
+#include "phase.h"
+#include "item_effects.h"
 #include "tactical_tools.h"
 #include "spatial_anchor.h"
 #include "room_theme.h"
@@ -196,6 +199,10 @@ int Env256SpatialGateTrigger(float px, float py, char *reason, int cap) {
         if (reason && cap > 0) snprintf(reason, (size_t)cap, "%s", Tr("GATE INACTIVE", "空间门未激活"));
         return 0;
     }
+    if(s_e.gate.castT>0){
+        if(reason && cap>0)snprintf(reason,(size_t)cap,"%s",Tr("TRANSFER IN PROGRESS","正在传送"));
+        return 0;
+    }
     if (s_e.gate.usesLeft <= 0) {
         if (reason && cap > 0) snprintf(reason, (size_t)cap, "%s", Tr("GATE DEPLETED", "空间门已耗尽"));
         return 0;
@@ -206,6 +213,8 @@ int Env256SpatialGateTrigger(float px, float py, char *reason, int cap) {
     }
     int nearA = Dist2(px, py, s_e.gate.ax, s_e.gate.ay) <= 6.25f;
     int nearB = Dist2(px, py, s_e.gate.bx, s_e.gate.by) <= 6.25f;
+    if(nearA && !HasLOS(px,py,s_e.gate.ax,s_e.gate.ay))nearA=0;
+    if(nearB && !HasLOS(px,py,s_e.gate.bx,s_e.gate.by))nearB=0;
     if (!nearA && !nearB) {
         if (reason && cap > 0) snprintf(reason, (size_t)cap, "%s", Tr("STEP CLOSER TO GATE", "请靠近空间门"));
         return 0;
@@ -297,7 +306,16 @@ int Env256F8TriggerController(EnvF8ControlKind kind, char *reason, int cap) {
         s_e.f8Timer = 25.0f;
         s_e.f8LureX = roomTheme.active ? roomTheme.landmarkX : exitX;
         s_e.f8LureY = roomTheme.active ? roomTheme.landmarkY : exitY;
-        s_e.f8LurePulseT = 0.0f;
+        /* Route the siren to a remote speaker, away from the operator. */
+        float farthestD2=0;
+        for(int i=0;i<s_e.objCount;i++){
+            const EnvWorldObject *speaker=&s_e.objs[i];
+            float d=Dist2(posX,posY,speaker->x,speaker->y);
+            if(speaker->active && d>farthestD2 && Dist2(exitX,exitY,speaker->x,speaker->y)>16){
+                farthestD2=d;s_e.f8LureX=speaker->x;s_e.f8LureY=speaker->y;
+            }
+        }
+        s_e.f8LurePulseT = 1.0f;
         MakeNoise(s_e.f8LureX, s_e.f8LureY, 30.0f);
         AudioPlayWorld(SFX_ECHO, s_e.f8LureX, s_e.f8LureY, 0.80f, 30.0f, 3);
         return 1;
@@ -312,10 +330,17 @@ int Env256F8TriggerController(EnvF8ControlKind kind, char *reason, int cap) {
                 if (worldMap[y][x] || !Pred256CellSafeForHazard(wx, wy)) continue;
                 if (Dist2(wx, wy, posX, posY) < 4.0f || Dist2(wx, wy, posX, posY) > 100.0f) continue;
                 int openN = (!worldMap[y][x+1]) + (!worldMap[y][x-1]) + (!worldMap[y+1][x]) + (!worldMap[y-1][x]);
-                if (openN >= 3) { lx = wx; ly = wy; found = 1; }
+                /* A clear ring connects every adjacent lane without crossing the seal. */
+                int ring=1;
+                for(int j=-1;j<=1;j++)for(int k=-1;k<=1;k++)
+                    if((j||k)&&Blocked(wx+j,wy+k))ring=0;
+                if (openN >= 3 && ring && SpotClear(wx,wy,1.2f,0,-1)) { lx = wx; ly = wy; found = 1; }
             }
         }
-        if (!found) { lx = roomTheme.landmarkX; ly = roomTheme.landmarkY; }
+        if (!found) {
+            if(reason && cap>0)snprintf(reason,(size_t)cap,"%s",Tr("NO SAFE BYPASS / SELECT ANOTHER RELAY","没有安全绕行路线，请改选其他控制器"));
+            return 0;
+        }
         s_e.f8Used = F8_CTRL_LOCKDOWN;
         s_e.f8Timer = 12.0f;
         s_e.f8LockX = lx; s_e.f8LockY = ly; s_e.f8LockActive = 1;
@@ -326,6 +351,10 @@ int Env256F8TriggerController(EnvF8ControlKind kind, char *reason, int cap) {
 }
 
 EnvF8ControlKind Env256F8UsedController(void) { return s_e.f8Used; }
+int Env256SealPosition(float *x,float *y){
+    if(!s_e.f8LockActive || s_e.f8Timer<=0)return 0;
+    *x=s_e.f8LockX;*y=s_e.f8LockY;return 1;
+}
 float Env256F8Remaining(void) { return s_e.f8Timer; }
 int Env256F8SideLaneBlockedAt(float x, float y) {
     return s_e.f8LockActive && s_e.f8Timer > 0.0f && Dist2(x, y, s_e.f8LockX, s_e.f8LockY) < 0.64f;
@@ -518,6 +547,10 @@ void Env256BuildFloor(int level, int roomThemeId) {
     /* F5 Spatial Gate */
     if (CanityRules256Active() && roomThemeId == HATCH_BRICK && !s_e.isFinalFloor)
         BuildSpatialGateForFloor(cx, cy);
+    if(Sys256EndlessHasAnomaly(END_ANOM_FRACTURE_SPACE)){
+        if(!s_e.gate.active)BuildSpatialGateForFloor(posX,posY);
+        if(s_e.gate.active)s_e.gate.unlocked=1;
+    }
 
     /* Place priority ★ and theme-appropriate interactive objects on safe open tiles. */
     static const EnvObjectKind baseSet[5] = {
@@ -533,18 +566,44 @@ void Env256BuildFloor(int level, int roomThemeId) {
         { ENV_OBJ_BROKEN_GLASS, ENV_OBJ_MECH_CLOCK   }, /* F6 Madness */
         { ENV_OBJ_BIO_MEMBRANE, ENV_OBJ_PUDDLE       }  /* F7 Flesh */
     };
-    int placed = 0;
-    for (int y = 2; y < MAP_HEIGHT - 2 && placed < 7; y += 2) {
-        for (int x = 2; x < MAP_WIDTH - 2 && placed < 7; x += 3) {
-            float wx = x + 0.5f, wy = y + 0.5f;
-            if (worldMap[y][x] || PropBlocksAt(x, y) || !Pred256CellSafeForHazard(wx, wy)) continue;
-            if (Dist2(wx, wy, posX, posY) < 4.0f) continue;
-            EnvObjectKind k = placed < 5
-                ? baseSet[placed]
-                : themeExtras[(roomThemeId >= 0 && roomThemeId < 7) ? roomThemeId : 0][placed - 5];
-            PushObj(k, wx, wy, 1.0f, 0.0f, (k == ENV_OBJ_FIRE_ALARM || k == ENV_OBJ_EMERG_GEN) ? 2 : 99);
-            placed++;
+    /* Spread fixtures through the playable area. Use a local deterministic
+       tie breaker so furniture never advances the loot or encounter RNG. */
+    unsigned seed=(unsigned)roomSeedUsed ^ (unsigned)level*2654435761u;
+    for(int i=0;i<7;i++){
+        EnvObjectKind kind=i<5?baseSet[i]:themeExtras[roomThemeId>=0&&roomThemeId<7?roomThemeId:0][i-5];
+        float best=-1.f,bx=0,by=0,dx=1,dy=0;
+        for(int y=1;y<MAP_HEIGHT-1;y++)for(int x=1;x<MAP_WIDTH-1;x++){
+            if(worldMap[y][x])continue;
+            float wx=x+.5f,wy=y+.5f;
+            if(Dist2(wx,wy,posX,posY)<4 || Dist2(wx,wy,cx,cy)<2.25f)continue;
+            if(s_e.gate.active && (Dist2(wx,wy,s_e.gate.ax,s_e.gate.ay)<4 ||
+                                    Dist2(wx,wy,s_e.gate.bx,s_e.gate.by)<4))continue;
+            float space=64;
+            for(int k=0;k<s_e.objCount;k++)
+                space=fminf(space,Dist2(wx,wy,s_e.objs[k].x,s_e.objs[k].y));
+            if(space<6.25f)continue;
+            unsigned h=seed^(unsigned)x*73856093u^(unsigned)y*19349663u^(unsigned)i*83492791u;
+            h=(h^(h>>16))*2246822519u;
+            float score=space*.4f+(float)(h>>24)*.04f;
+            if(i>=5)score+=32.f/(1+Dist2(wx,wy,cx,cy)*.055f);
+            if(score<=best || !Pred256CellSafeForHazard(wx,wy) || !SpotClear(wx,wy,1.15f,0,-1))continue;
+            int len=0,ax=1,ay=0;
+            if(kind==ENV_OBJ_MOVABLE_SHELF || kind==ENV_OBJ_MINE_CART){
+                static const int step[4][2]={{1,0},{0,1},{-1,0},{0,-1}};
+                for(int j=0;j<4;j++){
+                    int n=0;
+                    for(int t=1;t<=4;t++){
+                        float tx=wx+t*step[j][0],ty=wy+t*step[j][1];
+                        if(Blocked(tx,ty)||!SpotClear(tx,ty,.85f,0,-1))break;
+                        n=t;
+                    }
+                    if(n>len){len=n;ax=step[j][0];ay=step[j][1];}
+                }
+                if(!len)continue;
+            }
+            best=score;bx=wx;by=wy;dx=(float)ax;dy=(float)ay;
         }
+        if(best>=0)PushObj(kind,bx,by,dx,dy,(kind==ENV_OBJ_FIRE_ALARM||kind==ENV_OBJ_EMERG_GEN)?2:99);
     }
 }
 
@@ -559,6 +618,7 @@ int Env256FindNearestObject(float px, float py, float maxDist) {
     for (int i = 0; i < s_e.objCount; i++) {
         if (!s_e.objs[i].active) continue;
         float d2 = Dist2(px, py, s_e.objs[i].x, s_e.objs[i].y);
+        if (d2>.16f && (s_e.objs[i].x-px)*dirX+(s_e.objs[i].y-py)*dirY<.55f*sqrtf(d2))continue;
         if (d2 < bestD2 && HasLOS(px, py, s_e.objs[i].x, s_e.objs[i].y)) {
             bestD2 = d2; best = i;
         }
@@ -571,7 +631,7 @@ int Env256InteractObject(int index, float px, float py, char *feedback, int cap)
     if (index < 0 || index >= s_e.objCount || !s_e.objs[index].active) return 0;
     EnvWorldObject *o = &s_e.objs[index];
     if (o->cooldown > 0.0f) return 0;
-    (void)px; (void)py;
+    if(Dist2(px,py,o->x,o->y)>3.24f || !HasLOS(px,py,o->x,o->y))return 0;
 
     switch (o->kind) {
     case ENV_OBJ_LIGHT_SWITCH:
@@ -585,11 +645,11 @@ int Env256InteractObject(int index, float px, float py, char *feedback, int cap)
     case ENV_OBJ_STEAM_VALVE:
         /* ★ 8s steam: obscures sight, reveals spider webs, emits sound (dampener cuts valve noise). */
         o->state = 1;
-        o->timer = 8.0f;
+        o->timer = Sys256EndlessHasAnomaly(END_ANOM_RUST_FACILITY)?11.0f:8.0f;
         o->cooldown = 12.0f;
         MakeNoise(o->x, o->y, 12.0f * TacticalNoiseMul(o->x, o->y));
         AudioPlayWorld(SFX_HUM, o->x, o->y, 0.55f, 12.0f, 2);
-        if (feedback && cap > 0) snprintf(feedback, (size_t)cap, "%s", Tr("STEAM VENTING 8s", "蒸汽喷射 8秒（挡视/显丝）"));
+        if (feedback && cap > 0) snprintf(feedback, (size_t)cap, "%s", o->timer>8?Tr("STEAM VENTING 11s","蒸汽喷射 11秒（挡视/显丝）"):Tr("STEAM VENTING 8s", "蒸汽喷射 8秒（挡视/显丝）"));
         return 1;
     case ENV_OBJ_METAL_PIPE:
         /* ★ Pipe knock: 18-cell far echo */
@@ -604,7 +664,7 @@ int Env256InteractObject(int index, float px, float py, char *feedback, int cap)
         float nx = oldX, ny = oldY;
         for (int s = 1; s <= 4; s++) {
             float tx = oldX + o->dirX * (float)s, ty = oldY + o->dirY * (float)s;
-            if (!Blocked(tx, ty)) { nx = tx; ny = ty; } else break;
+            if (!Blocked(tx, ty) && Dist2(tx,ty,px,py)>.64f && SpotClear(tx,ty,.75f,0,-1)) { nx = tx; ny = ty; } else break;
         }
         if (Dist2(oldX, oldY, nx, ny) < 0.25f) return 0;
         o->x = nx; o->y = ny; o->state = 1; o->cooldown = 4.0f;
@@ -618,8 +678,8 @@ int Env256InteractObject(int index, float px, float py, char *feedback, int cap)
         if (o->state || stamina < 15.0f) return 0;
         float oldX = o->x, oldY = o->y;
         float nx = oldX + o->dirX * 1.2f, ny = oldY + o->dirY * 1.2f;
-        if (Blocked(nx, ny)) { nx = oldX - o->dirX * 1.2f; ny = oldY - o->dirY * 1.2f; }
-        if (Blocked(nx, ny)) return 0;
+        if (Blocked(nx, ny) || Dist2(nx,ny,px,py)<.64f || !SpotClear(nx,ny,.75f,0,-1)) { nx = oldX - o->dirX * 1.2f; ny = oldY - o->dirY * 1.2f; }
+        if (Blocked(nx, ny) || Dist2(nx,ny,px,py)<.64f || !SpotClear(nx,ny,.75f,0,-1)) return 0;
         PlayerSpendStamina(15.0f);
         o->x = nx; o->y = ny; o->state = 1;
         Env256SyncMovedSupport(oldX, oldY, nx, ny);
@@ -630,7 +690,7 @@ int Env256InteractObject(int index, float px, float py, char *feedback, int cap)
     }
     case ENV_OBJ_ROLL_SHUTTER:
         /* 8s temporary two-way barrier; checks player isn't crushed inside shutter cell. */
-        if (Dist2(posX, posY, o->x, o->y) < 0.45f) return 0;
+        if (Dist2(posX, posY, o->x, o->y) < 0.64f) return 0;
         o->state = 1; o->timer = 8.0f; o->cooldown = 16.0f;
         MakeNoise(o->x, o->y, 16.0f);
         AudioPlayWorld(SFX_GATE, o->x, o->y, 0.70f, 16.0f, 3);
@@ -799,7 +859,10 @@ void Env256Tick(float dt) {
             s_e.gate.castT = 0.0f;
             float dx = s_e.gate.castFromB ? s_e.gate.ax : s_e.gate.bx;
             float dy = s_e.gate.castFromB ? s_e.gate.ay : s_e.gate.by;
-            if (Env256SpatialGateDestinationSafe(dx, dy) && s_e.gate.usesLeft > 0) {
+            float sx=s_e.gate.castFromB?s_e.gate.bx:s_e.gate.ax;
+            float sy=s_e.gate.castFromB?s_e.gate.by:s_e.gate.ay;
+            if (hiddenIn<0 && Dist2(posX,posY,sx,sy)<=6.25f && HasLOS(posX,posY,sx,sy) &&
+                Env256SpatialGateDestinationSafe(dx, dy) && s_e.gate.usesLeft > 0) {
                 posX = dx; posY = dy;
                 s_e.gate.usesLeft--;
                 s_e.gate.cooldown = 12.0f;
@@ -850,5 +913,70 @@ void Env256Tick(float dt) {
                     o->state = 0;
             }
         }
+    }
+}
+
+/* Rehydrate by fixture identity, never deserialize an in-memory C struct. */
+static unsigned EnvMs(float t){
+    return (unsigned)(fminf(120.f,fmaxf(0.f,t))*1000.f+.5f);
+}
+static float EnvSeconds(unsigned ms){return ms<=120000?ms*.001f:0.f;}
+static unsigned EnvPoint(float x,float y){
+    return ((unsigned)(x*100.f+.5f)&65535u)|((unsigned)(y*100.f+.5f)<<16);
+}
+static int EnvReadPoint(unsigned key,float *x,float *y){
+    float a=(key&65535u)*.01f,b=(key>>16)*.01f;
+    if(a<1||b<1||a>=MAP_WIDTH-1||b>=MAP_HEIGHT-1||worldMap[(int)b][(int)a])return 0;
+    *x=a;*y=b;return 1;
+}
+void Env256Capture(unsigned int *w){
+    memset(w,0,ENV256_SAVE_WORDS*sizeof *w);
+    w[0]=currentLevel;w[1]=(unsigned)roomSeedUsed;
+    w[2]=g_c256.runUidLo;w[3]=g_c256.runUidHi;
+    w[4]=s_e.covenant;w[5]=EnvMs(s_e.f4StabilizeT);
+    w[6]=s_e.gate.unlocked;w[7]=s_e.gate.usesLeft;w[8]=EnvMs(s_e.gate.cooldown);
+    w[9]=s_e.f8Used;w[10]=EnvMs(s_e.f8Timer);
+    w[11]=EnvPoint(s_e.f8LureX,s_e.f8LureY);w[12]=EnvPoint(s_e.f8LockX,s_e.f8LockY);
+    w[13]=EnvMs(s_e.f8LurePulseT);
+    w[14]=phaseOwned && phaseBeacons>0 ? (unsigned)phaseCharges : 0;
+    w[15]=EnvMs(Tact256PhaseCooldownLeft());
+    if(isEndlessRun)Sys256ExportBoons(w+ENV256_BASE_WORDS);
+    for(int i=0;i<s_e.objCount;i++){
+        const EnvWorldObject *o=&s_e.objs[i];
+        if((unsigned)o->kind>=18)continue;
+        unsigned *q=w+16+6*o->kind;
+        q[0]=EnvPoint(o->x,o->y);q[1]=o->state;q[2]=EnvMs(o->timer);
+        q[3]=EnvMs(o->cooldown);q[4]=o->usesLeft;
+        q[5]=o->dirX>0?1:o->dirX<0?2:o->dirY>0?3:4;
+    }
+}
+void Env256Restore(const unsigned int *w){
+    if(w[0]!=(unsigned)currentLevel || w[1]!=(unsigned)roomSeedUsed ||
+       w[2]!=g_c256.runUidLo || w[3]!=g_c256.runUidHi)return;
+    Tact256RestorePhaseCooldown(w[15]);
+    if(isEndlessRun)Sys256ImportBoons(w+ENV256_BASE_WORDS,currentLevel);
+    if(phaseBeacons>0 && w[14]>=1 && w[14]<=2){phaseOwned=1;phaseCharges=(int)w[14];}
+    if(w[4]<=COV_PREY)s_e.covenant=(EnvMadnessCovenant)w[4];
+    s_e.f4StabilizeT=fminf(30.f,EnvSeconds(w[5]));
+    if(s_e.gate.active && w[6]==1 && w[7]<=2){
+        s_e.gate.unlocked=1;s_e.gate.usesLeft=(int)w[7];
+        s_e.gate.cooldown=fminf(12.f,EnvSeconds(w[8]));
+    }
+    if(s_e.isFinalFloor && w[9]>=F8_CTRL_POWER && w[9]<=F8_CTRL_LOCKDOWN){
+        s_e.f8Used=(EnvF8ControlKind)w[9];s_e.f8Timer=fminf(30,EnvSeconds(w[10]));
+        s_e.f8LurePulseT=EnvSeconds(w[13]);
+        if(w[9]==F8_CTRL_LURE && !EnvReadPoint(w[11],&s_e.f8LureX,&s_e.f8LureY))s_e.f8Timer=0;
+        if(w[9]==F8_CTRL_LOCKDOWN && EnvReadPoint(w[12],&s_e.f8LockX,&s_e.f8LockY))
+            s_e.f8LockActive=s_e.f8Timer>0 && Dist2(posX,posY,s_e.f8LockX,s_e.f8LockY)>.64f;
+    }
+    for(int i=0;i<s_e.objCount;i++){
+        EnvWorldObject *o=&s_e.objs[i];
+        if((unsigned)o->kind>=18)continue;
+        const unsigned *q=w+16+6*o->kind;
+        if(q[1]>1 || q[5]<1 || q[5]>4 || !EnvReadPoint(q[0],&o->x,&o->y))continue;
+        o->state=(int)q[1];o->timer=EnvSeconds(q[2]);o->cooldown=EnvSeconds(q[3]);
+        if(q[4]<=(unsigned)o->usesLeft)o->usesLeft=(int)q[4];
+        o->dirX=q[5]==1?1:q[5]==2?-1:0;o->dirY=q[5]==3?1:q[5]==4?-1:0;
+        if(o->kind==ENV_OBJ_ROLL_SHUTTER && Dist2(posX,posY,o->x,o->y)<.64f){o->state=0;o->timer=0;}
     }
 }

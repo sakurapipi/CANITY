@@ -120,6 +120,12 @@ static void SetupArena(int level, int tier, int diff) {
 }
 
 static void VerifyCatalogAndMatrix(void) {
+    /* Plan 8.3, in inventory order (flare precedes stone). Columns:
+       hunter, light, spider, collector, scavenger, warden, mimic. */
+    static const char *const expected[14]={
+        "3211011","2011111","0211121","1112112","1121112","2111210","2210212",
+        "2010110","0210010","0020000","0002000","0011002","1000200","3100020"
+    };
     SetupArena(4, 1, DIFF_NORMAL);
     static const int expPrice[ITEM_SLOT_COUNT] = {45,25,60,65,80,95,0, 50,75,55,70,45,55,100};
     static const int expCap[ITEM_SLOT_COUNT]   = {4,5,3,3,3,2,1, 2,2,2,2,3,2,2};
@@ -132,6 +138,7 @@ static void VerifyCatalogAndMatrix(void) {
         for (int m = 0; m < 7; m++) {
             TactCounterRating r = Tact256MatrixRating(i, m);
             RC3_CHECK(r >= TACT_RATE_NONE && r <= TACT_RATE_RISK, "valid matrix cell");
+            RC3_CHECK((int)r==expected[i][m]-'0',"counter rating matches the signed-off 14 x 7 design");
             if (r == TACT_RATE_PRIMARY) primaryCount++;
         }
         RC3_CHECK(primaryCount >= 1, "every tool has at least one primary counter");
@@ -379,25 +386,33 @@ static void VerifyWrenchAndEnv(void) {
     /* Window boundary test: outside 0.22s -> Light; inside 0.22s -> Perfect (0 stamina, 5s cd) */
     SetupArena(5, 3, DIFF_NORMAL);
     monHunters[0].active = 1; monHunters[0].x = 13.8f; monHunters[0].y = 12.5f;
-    evolution.actors[0].phase = 1; evolution.actors[0].timer = 0.30f; /* outside 0.22s */
+    evolution.actors[0].phase=1; evolution.actors[0].timer=.10f;
+    Pred256SetAction(EVO_HUNTER,PRED_ACT_SENSE,.10f);
+    float remaining=0;
+    RC3_CHECK(!Tact256ActorTelegraphTimeLeft(EVO_HUNTER,&remaining),"listening never grants a free counter");
+    Pred256SetAction(EVO_HUNTER,PRED_ACT_WINDUP,.30f);
+    RC3_CHECK(Tact256ActorTelegraphTimeLeft(EVO_HUNTER,&remaining) && fabsf(remaining-.30f)<.001f,
+              "windup measured in seconds, not normalized progress");
     WrenchStartSwing(0.2f);
     RC3_CHECK(Tact256LastWrenchAction() == WRENCH_ACT_LIGHT && fabsf(stamina - 94.0f) < 0.1f,
               "outside counter window falls back to Light");
     wrenchCd = 0.0f; wrenchSwingT = 0.0f;
-    evolution.actors[0].phase = 1; evolution.actors[0].timer = 0.18f; /* inside 0.22s */
+    Pred256Tick(.12f); /* 0.18s remaining in the same 0.30s windup */
     float stamBefore = stamina;
     WrenchStartSwing(0.2f);
+    float firstX=monHunters[0].x;
+    RC3_CHECK(monHunters[0].stun>0 && firstX>15.f,"parry interrupts on release before damage");
     for (int i = 0; i < 20; i++) WrenchTick(0.02f);
     RC3_CHECK(Tact256LastWrenchAction() == WRENCH_ACT_PERFECT &&
               fabsf(stamina - stamBefore) < 0.01f && fabsf(wrenchCd - 5.0f) < 0.05f &&
-              monHunters[0].x > 15.0f && monHunters[0].stun > 1.5f,
+              monHunters[0].x > 15.0f && monHunters[0].x==firstX && monHunters[0].stun > 1.5f,
               "inside counter window executes Perfect Counter with 0 stamina & 5s cd");
 
     /* Wall-blocked target cannot be counter-hit; knockback never passes through wall */
     SetupArena(5, 3, DIFF_NORMAL);
     worldMap[12][13] = 1;
     monHunters[0].active = 1; monHunters[0].x = 13.8f; monHunters[0].y = 12.5f;
-    evolution.actors[0].phase = 1; evolution.actors[0].timer = 0.15f;
+    Pred256SetAction(EVO_HUNTER,PRED_ACT_WINDUP,.15f);
     WrenchStartSwing(0.2f);
     RC3_CHECK(Tact256LastWrenchAction() != WRENCH_ACT_PERFECT, "wall blocks Perfect Counter");
 

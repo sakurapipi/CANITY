@@ -279,8 +279,8 @@ static void test_production_upgrade(const char *base) {
 #endif
 
 void TestSuite_candidate_save(void) {
-    char base[MAX_PATH],dir[MAX_PATH],path[MAX_PATH],stock[MAX_PATH],bak[MAX_PATH+16];
-    const char *root=getenv("CANITY_DATA_DIR");CHECK(root && *root && strlen(root)+32<sizeof dir,"requires isolated validation root");
+    char base[MAX_PATH],dir[MAX_PATH+20],path[MAX_PATH],stock[MAX_PATH+36],bak[MAX_PATH+16];
+    const char *root=getenv("CANITY_DATA_DIR");CHECK(root && *root && strlen(root)+32<sizeof base,"requires isolated validation root");
     snprintf(base,sizeof base,"%s",root);
     snprintf(dir,sizeof dir,"%s\\candidate-profile",base);PlatMakeDir(dir);
     _putenv_s("CANITY_DATA_DIR",dir);

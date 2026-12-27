@@ -32,10 +32,6 @@ void EvolutionRelease(int owner) {
     Pred256ReleaseOwner(owner);
 }
 int EvolutionPermit(int owner, float x, float y, float duration) {
-    if (CanityRules256Active()) {
-        if (!Pred256AcquireSpecial(owner, PRED_SPEC_TIER4, duration))
-            return 0;
-    }
     int freeSlot = -1;
     for (int i = 0; i < 4; i++) {
         Permit *p = &permits[i];
@@ -50,6 +46,8 @@ int EvolutionPermit(int owner, float x, float y, float duration) {
     }
     if (freeSlot < 0)
         return 0;
+    /* Refused local permits must not reserve the global attack channel. */
+    if(CanityRules256Active() && !Pred256AcquireSpecial(owner,PRED_SPEC_TIER4,duration))return 0;
     permits[freeSlot] = (Permit){owner + 1, x, y, fminf(5, fmaxf(.1f, duration))};
     return 1;
 }

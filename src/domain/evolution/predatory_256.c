@@ -1,3 +1,4 @@
+#include "system_256.h"
 #include "common.h"
 #include "predatory_256.h"
 #include "config_256.h"
@@ -152,6 +153,11 @@ PredActionPhase Pred256GetAction(int evoId) {
     return s_p.actions[evoId].phase;
 }
 
+float Pred256ActionRemaining(int evoId){
+    if((unsigned)evoId>=EVO_ACTORS)return 0;
+    const ActionSlot *slot=&s_p.actions[evoId];
+    return fmaxf(0,slot->duration-slot->elapsed);
+}
 float Pred256ActionProgress(int evoId) {
     if (evoId < 0 || evoId >= EVO_ACTORS) return 0.0f;
     const ActionSlot* slot = &s_p.actions[evoId];
@@ -611,9 +617,10 @@ static void ClampAlert(void) {
 float Pred256ScavAlert(void) { return s_p.scavAlert; }
 
 int Pred256ScavAlertStage(void) {
-    if (s_p.scavAlert >= 100.0f) return 3;
-    if (s_p.scavAlert >= 80.0f)  return 2;
-    if (s_p.scavAlert >= 60.0f)  return 1;
+    float scale=Sys256EndlessHasAnomaly(END_ANOM_HUNT_NIGHT)?.85f:1.f;
+    if (s_p.scavAlert >= 100.0f*scale) return 3;
+    if (s_p.scavAlert >= 80.0f*scale)  return 2;
+    if (s_p.scavAlert >= 60.0f*scale)  return 1;
     return 0;
 }
 

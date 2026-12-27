@@ -1,3 +1,5 @@
+#include "tutorial.h"
+#include "system_256.h"
 #include "protocol.h"
 #include "loop_api.h"
 /* A confirmed plan is frozen before wallet withdrawal; floor entry is the
@@ -30,7 +32,7 @@ static float PlannedPressure(void) {
     return fmaxf(GoldPressure(BankPreviewTier()), floor[plan]);
 }
 int PreviewThreatTier(void) { return ThreatTierFromPressure(PlannedPressure()); }
-int CurrentRunThreatTier(void) { return trainingMode ? 0 : activeTier; }
+int CurrentRunThreatTier(void) { return !trainingMode ? activeTier : (!guideMode && CanityRules256Active() ? Sys256TrainingTierOverride() : 0); }
 int MonsterTierAtLeast(int required) { return CurrentRunThreatTier() >= required; }
 void ThreatTierConfirmPlan(void) {
     confirmedPlan = PlannedPressure();
@@ -42,7 +44,8 @@ void CommitThreatTierForFloor(int floor) {
     activeTier =
         trainingMode
             ? 0
-            : ProtocolTier(ThreatTierFromPressure(fmaxf(GoldPressure(GoldTier()) + ThreatValue() * .45f, protocolRun.story ? 0 : confirmedPlan)));
+            : ProtocolTier(ThreatTierFromPressure(fmaxf(GoldPressure(GoldTier()+(isEndlessRun && CanityRules256Active()?Sys256EndlessGoldTierBonus():0)) + ThreatValue() * .45f, protocolRun.story ? 0 : confirmedPlan)));
+    if(Sys256DailyActive(DAILY_TPL_EXTREME_ESCAPE) && activeTier<2)activeTier=2;
 }
 void ThreatTierRestore(int floor, int tier, float plan) {
     activeFloor = floor > 0 ? floor : 0;

@@ -1242,10 +1242,15 @@ static void test_room_cost_and_single_commit(void) {
     CanitySetRuleVersion(CANITY_RULES_256_RC1);
     CHECK(RoomThemeGoldCost(HATCH_STORAGE,1000)==200,"2.56 debt admission scales at 20 percent");
     CHECK(RoomThemeGoldCost(HATCH_STORAGE,201)==41,"2.56 percentage fees round up");
-    CanitySetRuleVersion(prevRule);
+    CHECK(RoomThemeGoldCost(HATCH_HELL,1000)==250,"2.56 Greed takes exactly a quarter");
+    CHECK(RoomThemeGoldCost(HATCH_HELL,201)==51 && RoomThemeGoldCost(HATCH_HELL,0)==0,
+          "Greed rounds up only for positive balances");
+    CHECK(RoomThemeGoldCost(HATCH_HELL,2147483647)==536870912,"Greed cannot overflow large wallets");
+    CanitySetRuleVersion(CANITY_RULES_LEGACY);
     CHECK(RoomThemeGoldCost(HATCH_HELL,1000)==350,"irreversible covenant charges a greater share");
     CHECK(RoomThemeGoldCost(HATCH_STORAGE,0)==40,"empty wallets do not get a free investment");
     CHECK(RoomThemeGoldCost(HATCH_HELL,2147483647)==751619277,"large wallets cannot overflow percentage fees");
+    CanitySetRuleVersion(prevRule);
     StartFreshTestRun();roomPropCount=0;HatchReset();
     int index=HatchAdd(5.5f,5.5f,HATCH_WARD,3);
     RoomThemeBind();hiddenIn=-1;battery=80;sanity=10;

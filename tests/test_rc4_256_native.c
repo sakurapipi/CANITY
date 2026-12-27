@@ -19,6 +19,7 @@
 #include "predatory_256.h"
 #include "tactical_256.h"
 #include "environment_256.h"
+#include "tactical_256.h"
 #include "spatial_anchor.h"
 #include "room_theme.h"
 #include "room_archetype.h"
@@ -237,6 +238,40 @@ static void TestF5ToF8Facilities(void) {
     Env256Tick(13.0f);
     RC4_CHECK(!Env256SpatialGateTrigger(posX, posY, msg, (int)sizeof msg), "F5 gate rejects after depletion");
 
+    unsigned saved[ENV256_SAVE_WORDS];
+    Env256Capture(saved);
+    Env256BuildFloor(5,HATCH_BRICK);
+    Env256Restore(saved);
+    RC4_CHECK(Env256SpatialGateState()->usesLeft==0,"spent gate remains exhausted after reconstruction");
+    SetupOpenFloor(3,HATCH_POWER);
+    Env256BuildFloor(3,HATCH_POWER);
+    battery=5;
+    HatchSetState(0,HATCH_OPENING);
+    RC4_CHECK(RoomThemeActivate(0) && battery==70 && roomTheme.spent,"uncharged towers select manual crank through real hatch");
+    SetupOpenFloor(4,HATCH_WARD);
+    sanity=20;carryGold=80;
+    HatchSetState(0,HATCH_OPENING);
+    RC4_CHECK(RoomThemeActivate(0) && carryGold==0 && sanity==65 && !RoomThemeActivate(0),"central stabilizer charges exactly once");
+    SetupOpenFloor(6,HATCH_HELL);
+    Env256BuildFloor(6,HATCH_HELL);
+    for(int j=0;j<roomPropCount;j++)
+        if(roomProps[j].kind==ROOMPROP_CONTROL_FIRST+2*HATCH_HELL)RoomThemeInteractFixture(j);
+    carryGold=401;
+    HatchSetState(0,HATCH_OPENING);
+    RC4_CHECK(RoomThemeActivate(0) && carryGold==300 && Env256Covenant()==COV_GREED && !RoomThemeMadness(),
+              "greed confirmed at central device rounds cost up without legacy madness");
+    Env256Capture(saved);Env256ResetRun();Env256BuildFloor(6,HATCH_HELL);Env256Restore(saved);
+    RC4_CHECK(Env256Covenant()==COV_GREED,"covenant restored on matching run");
+    SetupOpenFloor(8,HATCH_BOILER);
+    Env256BuildFloor(8,HATCH_BOILER);
+    Env256Restore(saved);
+    RC4_CHECK(Env256Covenant()==COV_NONE,"snapshot of another floor is ignored");
+    for(int j=0;j<roomPropCount;j++)
+        if(roomProps[j].kind==ROOMPROP_CONTROL_FIRST+2*HATCH_BOILER)RoomThemeInteractFixture(j);
+    HatchSetState(0,HATCH_OPENING);
+    RC4_CHECK(RoomThemeActivate(0) && Env256F8UsedController()==F8_CTRL_LURE && !RoomThemeActivate(0),
+              "F8 side relay and central hatch commit once instead of F1 effect");
+
     /* 9.7 F6 Three-way Madness Covenant (irreversible, no stacking with old madness) */
     SetupOpenFloor(6, HATCH_HELL);
     Env256SetCovenant(COV_GREED);
@@ -408,7 +443,20 @@ static void Test18InteractiveObjects(void) {
         } else if (o->kind == ENV_OBJ_STEAM_VALVE) {
             sawSteam = 1;
             RC4_CHECK(!Env256SteamRevealsWebAt(o->x, o->y), "Steam valve inactive before trigger");
-            RC4_CHECK(Env256InteractObject(i, o->x, o->y, fb, (int)sizeof fb), "Steam valve triggers");
+            float oldX=posX,oldY=posY;
+            int oldHide=hiddenIn;hiddenIn=-1;
+            posX=o->x;posY=o->y;
+            RC4_CHECK(Tact256FixtureStart(i) && !Tact256FixtureStart(i),"Held fixture cannot restart itself");
+            RC4_CHECK(!Tact256EnvTick(.9f) && !o->state,"Valve has no effect before the wrench completes");
+            Tact256EnvInterruptByHit();
+            RC4_CHECK(!Tact256EnvTick(3.f) && !o->state,"Hit cancels without activation");
+            RC4_CHECK(Tact256FixtureStart(i),"Can retry after hit");
+            posX+=3.f;
+            RC4_CHECK(!Tact256EnvTick(3.f) && !Tact256EnvActive() && !o->state,"Leaving reach cancels before commit");
+            posX=o->x;
+            RC4_CHECK(Tact256FixtureStart(i) && Tact256EnvTick(2.1f) && o->state && !Tact256FixtureStart(i),
+                      "Valve commits once and cooldown prevents repeat");
+            posX=oldX;posY=oldY;hiddenIn=oldHide;
             RC4_CHECK(Env256SightBlockedBySteamOrCurtain(o->x - 2.0f, o->y, o->x + 2.0f, o->y),
                       "Active steam valve blocks monster sightline");
             RC4_CHECK(Env256SteamRevealsWebAt(o->x + 1.0f, o->y), "Active steam valve reveals nearby spider webs");
@@ -445,7 +493,15 @@ static void Test18InteractiveObjects(void) {
             posX = o->x; posY = o->y;
             RC4_CHECK(!Env256InteractObject(i, posX, posY, fb, (int)sizeof fb),
                       "Roll shutter refuses to close onto player (anti-crush)");
-            posX = o->x + 2.0f; posY = o->y;
+            float side = o->x > MAP_WIDTH / 2.0f ? -1.f : 1.f;
+            posX = o->x + side * 2.0f; posY = o->y;
+            RC4_CHECK(!Env256InteractObject(i, posX, posY, fb, (int)sizeof fb),
+                      "Roll shutter rejects remote operation outside 1.8 cells");
+            posX = o->x + side;
+            dirX = side; dirY = 0;
+            RC4_CHECK(Env256FindNearestObject(posX,posY,1.8f)!=i, "Cannot select a shutter behind the player");
+            dirX = -side;
+            RC4_CHECK(Env256FindNearestObject(posX,posY,1.8f)==i, "Facing adjacent shutter makes it selectable");
             RC4_CHECK(Env256InteractObject(i, posX, posY, fb, (int)sizeof fb), "Roll shutter drops for 8s");
             RC4_CHECK(Blocked(o->x, o->y), "Dropped roll shutter blocks movement");
             Env256Tick(8.2f);

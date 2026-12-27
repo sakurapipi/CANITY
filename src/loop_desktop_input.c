@@ -1,6 +1,9 @@
+#include "system_256.h"
 #include "plan20_prototypes.h"
 #include "protocol.h"
 #include "tactical_tools.h"
+#include "tactical_256.h"
+#include "config_256.h"
 #include "threat_tier.h"
 /* Orchestration ownership split; stage ordering remains in the entry point. */
 #include "common.h"
@@ -419,6 +422,10 @@ void CanityMouseWheel(int delta, int mx, int my) {
         int turns=(remainder+delta)/120;
         remainder=(remainder+delta)%120;
         if (turns && TacticalPanelOpen()) TacticalInputWheel(-turns);
+        else if(turns && CanityRules256Active() && Tact256WheelOpen()){
+            Tact256WheelSetCategory((Tact256WheelCategory()-turns%WHEEL_CAT_COUNT+WHEEL_CAT_COUNT)%WHEEL_CAT_COUNT);
+            uiDirty=1;
+        }
         else if (turns && !isCharging) {
             throwSelected=InventoryCycle(throwSelected,turns);
             uiDirty=1;
@@ -1518,7 +1525,15 @@ static int DispatchKey(int vk, int repeat, int menuAction) {
         return 0;
     }
     if(TacticalInputKey(vk,repeat) || UiArchiveTierKey(vk))return 0;
-    if(currentState==STATE_PLAYING && vk=='B' && !LoopGameplayKeyBound(vk) && !repeat && (!trainingMode || guideMode) && !lockActive && !calibActive) {
+    if(currentState==STATE_PLAYING && trainingMode && !guideMode && CanityRules256Active() &&
+       (vk==0x75 || vk==0x76) && !repeat && !LoopGameplayKeyBound(vk) && !lockActive && !calibActive && !exitChoiceOpen){
+        SysTrainingConfig *cfg=Sys256TrainingCfg();
+        if(vk==0x75)cfg->tierOverride=(cfg->tierOverride+1)%4;
+        else cfg->aiPaused=!cfg->aiPaused;
+        uiDirty=1;
+        return 0;
+    }
+    if(currentState==STATE_PLAYING && vk=='B'  && !LoopGameplayKeyBound(vk) && !repeat && (!trainingMode || guideMode) && !lockActive && !calibActive) {
         if(!trainingMode){SaveGame();if(g_saveState==2){
             pickupMsg=Tr("COULD NOT SAVE: GUIDE NOT OPENED. CHECK SAVE LOCATION.","无法保存：未进入引导层，请检查存档位置。");
             pickupMsgTimer=4;UiShowActionError(pickupMsg);PlaySfx(SFX_CRANK,.45f);uiDirty=1;return 0;

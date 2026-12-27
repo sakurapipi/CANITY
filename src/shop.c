@@ -295,7 +295,7 @@ static int ShopItemFits(int kind) {
     case 3: return gluePots   < cap;
     case 4: return echoBolts  < cap;
     case 5: return decoys     < cap;
-    case 8: {  return phaseBeacons < cap; }
+    case 8: { return phaseBeacons < (CanityRules256Active()?1:cap); }
     case 6: return isfinite(battery) && battery < (float)BatteryMax() - 0.01f;
     case 7: return isfinite(sanity) && sanity < SanityMax() - 0.01f;
     default: return 0;

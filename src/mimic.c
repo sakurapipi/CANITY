@@ -256,8 +256,12 @@ void MimicOnEchoHit(int containerIdx) {
    ⚠ 它不在 monHunters[] 里，MonsterCollect 永远扫不到 ——
      所以扳手那边必须单独调用这个函数（铁律二十二 登记点 ⑫）。 */
 int MimicWrenchSweep(float px, float py, float facing, float range) {
+    return MimicWrenchArc(px,py,facing,range,-2.f,-1,MIM_WRENCH_KNOCK,MIM_WRENCH_STUN);
+}
+int MimicWrenchArc(float px,float py,float facing,float range,float minDot,int target,float impulse,float stagger){
     int hitAny = 0;
     for (int i = 0; i < mimicCount; i++) {
+        if(target>=0 && i!=target)continue;
         Mimic* m = &mimics[i];
         if (m->state != MIM_DISGUISED && m->state != MIM_SEEN && m->state != MIM_ANGRY) continue;
 
@@ -268,17 +272,17 @@ int MimicWrenchSweep(float px, float py, float facing, float range) {
         /* 朝向检查：只打身前半圆 */
         if (range > 0.01f) {
             float dot = dx * cosf(facing) + dy * sinf(facing);
-            if (dot < -0.15f * range) continue;
+            if (dot < (minDot < -1.f ? -0.15f*range : minDot*sqrtf(d2))) continue;
         }
 
         if (m->state == MIM_DISGUISED) {
             MimicReveal(m, 0);             /* 不挨咬 */
         } else {
-            m->stun=fmaxf(m->stun,MIM_WRENCH_STUN+ProtocolWrenchStunBonus());
+            m->stun=fmaxf(m->stun,stagger+ProtocolWrenchStunBonus());
             if (CanityRules256Active()) Pred256SetAction(EVO_MIMIC + i, PRED_ACT_STAGGER, m->stun);
             float len=fmaxf(.01f,sqrtf(d2));
             for(int step=4;step>=1;step--) {
-                float push=MIM_WRENCH_KNOCK*step/(4*len);
+                float push=impulse*step/(4*len);
                 float nx=m->x+dx*push,ny=m->y+dy*push;
                 if(!Blocked(nx,ny) && HasLOS(m->x,m->y,nx,ny)) {m->x=nx;m->y=ny;break;}
             }

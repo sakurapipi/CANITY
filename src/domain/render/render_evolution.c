@@ -117,7 +117,7 @@ void EvolutionDrawWorld(void) {
         for (int i = 0; i < PRED_WEB_MAX; i++) {
             const PredWebPatch *w = Pred256WebPatchAt(i);
             if (!w || w->ttl <= 0.0f) continue;
-            int steamLit = Env256SteamRevealsWebAt(w->x, w->y);
+            int steamLit = Env256SteamRevealsWebAt(w->x, w->y) || Tact256DustRevealsAt(w->x,w->y);
             GroundMark(w->x, w->y, w->radius,
                        steamLit ? 0xE8F4FA : (w->fromNest ? 0xB89ED8 : 0x9CA9BD),
                        steamLit ? 0 : 1);
@@ -177,6 +177,8 @@ void EvolutionDrawWorld(void) {
                        Env256F8UsedController() != F8_CTRL_NONE);
         }
         /* 10.3 Active environment objects (steam zone / shutter barrier / interactive cues). */
+        float sealX,sealY;
+        if(Env256SealPosition(&sealX,&sealY))GroundMark(sealX,sealY,.8f,0xd6974b,0);
         int envN = Env256WorldObjectCount();
         for (int i = 0; i < envN; i++) {
             const EnvWorldObject *eo = Env256WorldObjectAt(i);
@@ -192,7 +194,8 @@ void EvolutionDrawWorld(void) {
                              eo->kind == ENV_OBJ_STEAM_VALVE  ? 0x9AC2CE :
                              eo->kind == ENV_OBJ_METAL_PIPE   ? 0xB89B74 :
                              eo->kind == ENV_OBJ_MOVABLE_SHELF ? 0x8AA68E : 0xA8C0B4;
-                GroundMark(eo->x, eo->y, 0.34f, c, 1);
+                if(Dist2(posX,posY,eo->x,eo->y)<5.76f)
+                    GroundMark(eo->x,eo->y,.26f,c,1);
             }
         }
     }
@@ -224,8 +227,9 @@ void TacticalDrawWorld(void) {
             DrawBakedProp(SPR_TOOL_BASE+TOOL_ACOUSTIC,z->x,z->y,0,.15f,1);
         }
     }
-    for (int i = 0; i < containerCount && i < 12; i++)
-        if (tactical.dust[i] > 0 && containers[i].active && !containers[i].searched) {
+    for (int i = 0; i < containerCount && i < MAX_CONTAINERS; i++)
+        if (containers[i].active && !containers[i].searched && ((i<12 && tactical.dust[i]>0) ||
+            (CanityRules256Active() && Tact256DustRevealsAt(containers[i].x,containers[i].y)))) {
             Container *c = &containers[i];
             GroundMark(c->x, c->y, .38f, 0xD7D4B8, 1);
             if (c->mimicHost) {

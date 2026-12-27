@@ -307,18 +307,29 @@ static void shelter3_visual(float x,float y,int theme,int spotIdx){
 }
 static void envObject3(const EnvWorldObject *o){
     float x=o->x,y=o->y;
+    int close=near3(x,y,5.5f);
     switch(o->kind){
     case ENV_OBJ_LIGHT_SWITCH:
     case ENV_OBJ_BREAKER_SUB:
         block3(x,y,.62f,.14f,.08f,.24f,0x484d52);
         slab3(v3(x,y+.05f,.68f),.04f,.02f,.04f,o->state?0x7ee69a:0xc85242,VOL_LAMP);
         break;
-    case ENV_OBJ_STEAM_VALVE:
-        bar3(v3(x,y,.08f),v3(x,y,.76f),.055f,.055f,0x786452,VOL_SOLID,8);
-        bar3(v3(x,y+.05f,.54f),v3(x,y+.09f,.54f),.11f,.11f,0xa63c2e,VOL_SOLID,8);
-        if(o->state&&o->timer>0.0f)
-            bulb3(v3(x,y,.65f+.12f*sinf(clock3*5.0f)),.28f,.28f,.26f,0xcbdce2,VOL_WET);
-        break;
+    case ENV_OBJ_STEAM_VALVE:{
+        bar3(v3(x,y,.02f),v3(x,y,.76f),.055f,.055f,0x786452,VOL_SOLID,8);
+        for(int i=0;i<2;i++) block3(x,y,.20f+.47f*i,.16f,.16f,.04f,0x534838);
+        bar3(v3(x,y,.54f),v3(x,y+.13f,.54f),.042f,.035f,0xb49a68,VOL_SOLID,8);
+        for(int i=0;i<8;i++){
+            float a=i*.78539816f+(o->state?.43f:0),b=a+.78539816f;
+            V3 pt=v3(x+.133f*cosf(a),y+.13f,.54f+.133f*sinf(a));
+            V3 next=v3(x+.133f*cosf(b),y+.13f,.54f+.133f*sinf(b));
+            if(close)bar3(pt,next,.016f,.016f,0xa64b39,VOL_SOLID,4);
+            if(!(i%2))bar3(v3(x,y+.13f,.54f),pt,.012f,.012f,0x923f32,VOL_SOLID,4);
+        }
+        if(o->state&&o->timer>0)for(int i=0;i<3;i++){
+            float u=fmodf(clock3*.8f+i/3.f,1.f),r=.035f+.083f*u;
+            bulb3(v3(x+.13f*u*sinf(i+clock3*3),y,.76f+.39f*u),r,r,r*1.24f,0xa0b1b4,VOL_WET);
+        }
+        break;}
     case ENV_OBJ_METAL_PIPE:
         bar3(v3(x-.24f,y,.72f),v3(x+.24f,y,.72f),.048f,.048f,0x8f8270,VOL_SOLID,8);
         bar3(v3(x,y,.10f),v3(x,y,.72f),.042f,.042f,0x766c5e,VOL_SOLID,8);
@@ -335,11 +346,20 @@ static void envObject3(const EnvWorldObject *o){
     case ENV_OBJ_ISO_CURTAIN:{
         float sw=o->sway*.10f*sinf(clock3*9.0f);
         block3(x,y,.98f,.62f,.05f,.05f,0x768084);
-        block3(x+sw,y,.54f,o->state?.58f:.22f,.035f,.82f,0x8aa29c);
+        for(int j=0;j<7;j++){
+            float pitch=o->state?.083f:.031f,ox=x-.29f+(j+.5f)*pitch;
+            float oy=y+(j%2?.018f:-.018f);
+            panel3(v3(ox-pitch*.53f+sw,oy,0),v3(ox+pitch*.53f+sw,2*y-oy,0),
+                   .13f+.01f*(j%3),.95f,j%2?0x66817b:0x80968a,VOL_SOLID);
+            if(close)block3(ox,y,.949f,.015f,.055f,.065f,0xb59d75);
+        }
         break;}
     case ENV_OBJ_MINE_CART:
         block3(x,y,.26f,.52f,.36f,.30f,0x5c534c);
-        block3(x,y,.08f,.44f,.30f,.10f,0x343638);
+        block3(x,y,.413f,.56f,.39f,.035f,0x8d7660);
+        block3(x,y,.434f,.50f,.33f,.018f,0x292420);
+        for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2)
+            bar3(v3(x+i*.17f,y+j*.11f,.086f),v3(x+i*.17f,y+j*.19f,.086f),.085f,.085f,0x343638,VOL_SOLID,8);
         break;
     case ENV_OBJ_FIRE_ALARM:
         block3(x,y,.74f,.14f,.08f,.18f,0x942e28);
@@ -353,9 +373,63 @@ static void envObject3(const EnvWorldObject *o){
         block3(x,y,.48f,.24f,.18f,.84f,0x5a4636);
         slab3(v3(x,y+.10f,.72f),.14f,.02f,.14f,o->state?0xf2c868:0xb4aa96,VOL_LAMP);
         break;
-    default:
-        block3(x,y,.18f,.26f,.22f,.22f,0x64686c);
+    case ENV_OBJ_SERVICE_CAB:
+    case ENV_OBJ_ACCESS_DOOR:{
+        float w=o->kind==ENV_OBJ_ACCESS_DOOR?.63f:.39f;
+        block3(x,y,.48f,w,.17f,.94f,0x383e3c);
+        for(int side=-1;side<=1;side+=2){
+            float face=y+side*.10f;
+            block3(x,face,.47f,w-.06f,.025f,.81f,0x62685e);
+            if(close)for(int j=0;j<4;j++)block3(x,face+side*.016f,.68f+j*.042f,w*.54f,.012f,.016f,0x252b2b);
+            block3(x+w*.29f,face+side*.025f,.44f,o->state?.13f:.034f,.045f,o->state?.034f:.13f,0xb69460);
+            block3(x-w*.27f,face+side*.021f,.55f,.054f,.02f,.035f,o->state?0x81a993:0xad5536);
+        }
+        break;}
+    case ENV_OBJ_VENT_FAN:
+        block3(x,y,.33f,.54f,.14f,.54f,0x4c524e);
+        for(int side=-1;side<=1;side+=2){
+            float face=y+side*.09f;
+            bar3(v3(x,y,.33f),v3(x,face,.33f),.238f,.238f,0x22292b,VOL_SOLID,12);
+            for(int j=0;j<5;j++){
+                float a=j*1.256637f+(o->state?clock3*3.f:0);
+                bar3(v3(x,face,.33f),v3(x+.18f*cosf(a),face,.33f+.18f*sinf(a)),.019f,.049f,0x778079,VOL_SOLID,4);
+            }
+            if(close)for(int j=-2;j<=2;j++)block3(x+j*.083f,face+side*.052f,.33f,.012f,.012f,.48f,0x4c4740);
+        }
         break;
+    case ENV_OBJ_IRON_CHAIN:{
+        float swing=.14f*o->sway*sinf(clock3*6);
+        block3(x,y,1.12f,.17f,.16f,.07f,0x534739);
+        for(int j=0;j<10;j++){
+            float z=1.045f-.083f*j,ox=x+swing*j*.1f;
+            if(!close){block3(ox,y,z,j%2?.024f:.064f,.04f,.095f,0x77685a);continue;}
+            for(int k=-1;k<=1;k+=2){
+                block3(ox+(j%2?0:k*.03f),y+(j%2?k*.03f:0),z,.016f,.016f,.089f,0x76685a);
+                block3(ox,y,z+k*.045f,j%2?.017f:.075f,j%2?.075f:.017f,.017f,0x99866e);
+            }
+        }
+        break;}
+    case ENV_OBJ_BROKEN_GLASS:
+        for(int j=0;j<(close?13:5);j++){
+            float a=2.4f*j,r=.08f+.023f*j,ox=x+cosf(a)*r,oy=y+sinf(a)*r;
+            cap3(v3(ox,oy,.009f),v3(ox+.064f,oy+.033f,.012f),
+                 v3(ox+.098f*sinf(a),oy+.086f*cosf(a),.021f),j%3?0x79928f:0xc3d2c7,VOL_WET);
+        }
+        break;
+    case ENV_OBJ_PUDDLE:
+        for(int j=0;j<4;j++)
+            bulb3(v3(x+.13f*cosf(j*2.f),y+.11f*sinf(j*2.f),.004f),.22f,.16f,.008f+j*.002f,0x364445,VOL_WET);
+        break;
+    case ENV_OBJ_BIO_MEMBRANE:{
+        float pulse=.012f*sinf(clock3*3.8f)+o->sway*.034f;
+        bulb3(v3(x,y,.036f),.29f,.23f,.085f+pulse,0x723a40,VOL_WET);
+        for(int j=0;j<7;j++){
+            float a=j*.8976f;
+            bar3(v3(x,y,.119f+pulse),v3(x+.34f*cosf(a),y+.29f*sinf(a),.012f),
+                 .024f,.005f,j%2?0x9f6054:0x522e34,VOL_WET,4);
+        }
+        break;}
+    default:break;
     }
 }
 static void spatialGatePad3(float x,float y,int usesLeft,float cooldown){
@@ -424,6 +498,18 @@ static void scenery3(void){
         if(sg&&sg->active){
             if(near3(sg->ax,sg->ay,15))spatialGatePad3(sg->ax,sg->ay,sg->usesLeft,sg->cooldown);
             if(near3(sg->bx,sg->by,15))spatialGatePad3(sg->bx,sg->by,sg->usesLeft,sg->cooldown);
+        }
+        float sealX,sealY;
+        if(Env256SealPosition(&sealX,&sealY)&&near3(sealX,sealY,14)){
+            for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2){
+                float a=sealX+i*.42f,b=sealY+j*.42f;
+                block3(a,b,.42f,.082f,.082f,.84f,0x42484a);
+                slab3(v3(a,b,.8f),.09f,.09f,.065f,0xd6974b,VOL_LAMP);
+                for(int k=0;i==j && k<2;k++){
+                    block3(sealX,b,.32f+k*.32f,.85f,.045f,.084f,0x977348);
+                    block3(a,sealY,.32f+k*.32f,.045f,.85f,.084f,0x977348);
+                }
+            }
         }
         int envN=Env256WorldObjectCount();
         for(int i=0;i<envN;i++){

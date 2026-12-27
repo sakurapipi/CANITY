@@ -18,6 +18,7 @@
  *      EN/ZH text + key rebind safety.
  */
 #include "game.h"
+#include "save.h"
 #include "config_256.h"
 #include "tactical_256.h"
 #include "environment_256.h"
@@ -54,10 +55,16 @@ static int g_secPass[9] = {0};
     } \
 } while (0)
 
+#include "run_rewards.h"
+#include "loop_private.h"
+#include "warden.h"
+#include "ui.h"
 static void TestMainMenuAndFreshAccount(void) {
     int failsBefore = g_fails;
     Sys256ResetAll();
-    CanitySetRuleVersion(CANITY_RULES_256_RC1);
+    CanitySetRuleVersion(CANITY_RULES_LEGACY);
+    LoadSettings();
+    RC5_CHECK(CanityRules256Active(), "Fresh bootstrap selects current rules before menu dispatch");
     memset(&protocolProfile, 0, sizeof protocolProfile); /* Fresh account: briefSeen == 0 */
     hasSave = 0;
     currentState = STATE_MAIN_MENU;
@@ -68,6 +75,12 @@ static void TestMainMenuAndFreshAccount(void) {
     RC5_CHECK(MainMenuCount() >= 6, "Fresh account lands directly on full Main Menu");
     RC5_CHECK(!MainMenuContinueFocused(), "Continue is hidden when no valid save exists");
 
+    menuSelection=6;
+    RC5_CHECK(MainMenuResolve()==MENU_NONE,"More opens the secondary menu");
+    menuSelection=1+!!EndlessUnlocked();
+    RC5_CHECK(MainMenuResolve()==MENU_CAMPAIGN,"Campaign reachable regardless of endless unlock");
+    MainMenuBack();
+    menuSelection=0;
     /* Ambient staggered beats honor reduced-motion */
     int sawBeat = 0;
     for (int t = 0; t < 260; t++) {
@@ -166,6 +179,30 @@ static void TestEndlessAbyssalDescent(void) {
     RC5_CHECK(Sys256EndlessPickBoon(1, 1) == 0, "Duplicate boon pick for same stage is rejected");
     RC5_CHECK(Sys256EndlessBoonRank((SysEndlessBoon)c1[0]) == 1, "Picked boon rank increments");
 
+    unsigned receipt[ENV256_SAVE_WORDS];
+    int offer[3],preview=-1;
+    currentState=STATE_PLAYING;
+    currentLevel=10;
+    isEndlessRun=1;
+    RC5_CHECK(!Sys256EndlessOffer(9,offer,NULL) && Sys256EndlessOffer(10,offer,&preview)==3 &&
+              preview>=0,"Only five-floor gates display new offers with preview");
+    RunExitChoiceOpen();exitChoiceT=.2f;RunExitChoiceKey('1');
+    RC5_CHECK(RunExitBoonChoice()==0,"Continue leads to an actual upgrade picker");
+    exitChoiceT=.2f;RunExitChoiceKey('2');
+    RC5_CHECK(RunExitBoonChoice()==1,"Second exit button cycles boons");
+    RunExitChoiceKey(VK_ESCAPE);
+    RC5_CHECK(RunExitBoonChoice()<0 && exitChoiceOpen,"Cancel returns to extraction, no award");
+    exitChoiceT=.2f;RunExitChoiceKey('1');exitChoiceT=.2f;RunExitChoiceKey('2');
+    int previous=Sys256EndlessBoonRank(offer[1]);
+    RunExitChoiceKey(VK_SPACE);
+    RC5_CHECK(!exitChoiceOpen && Sys256EndlessBoonRank(offer[1])==previous+1,"Selected boon actually applied");
+    Env256Capture(receipt);Sys256ResetRun(0x256E1D1Eu);Env256Restore(receipt);
+    RC5_CHECK(Sys256EndlessBoonRank(offer[1])==previous+1 && !Sys256EndlessOffer(10,offer,NULL),
+              "Saved choice survives restore and cannot be claimed twice");
+    receipt[ENV256_BASE_WORDS+4]=999;
+    RC5_CHECK(!Sys256ImportBoons(receipt+ENV256_BASE_WORDS,10),"Reject corrupt rank without applying");
+    RC5_CHECK(Sys256EndlessOffer(40,offer,NULL)==3,"Rewards continue after capped anomaly bands");
+    currentState=STATE_MAIN_MENU;currentLevel=1;
     isEndlessRun = 0;
     g_secPass[1] = (g_fails == failsBefore);
 }
@@ -229,6 +266,23 @@ static void TestDailyAnomaly(void) {
     RC5_CHECK(Sys256DailyTemplateForDate(20261228u) == Sys256DailyTemplateForDate(20261228u),
               "Daily template selection is deterministic for same date");
 
+    int oldDaily=dailyMode,oldSeed=dailySeed;
+    unsigned observed=0;
+    dailyMode=1;
+    for(int d=1;d<=120;d++){
+        dailySeed=20260000+((d-1)/27+1)*100+(d-1)%27+1;
+        DailyGenerateForDate((unsigned)dailySeed);
+        int t=Sys256DailyTemplateForDate((unsigned)dailySeed);
+        observed|=1u<<t;
+        RC5_CHECK(Sys256DailyActive(t),"Runtime uses latched day and active template");
+        RC5_CHECK(!DailyForbidWrench() || DailyGoalId()!=DQ_KNOCK,"Wrench embargo never requires knockback");
+        if(t==DAILY_TPL_NO_LIGHT)RC5_CHECK(DailyForbidLight(),"Lightless night actually restricts flashlight");
+        if(t==DAILY_TPL_EXTREME_ESCAPE)RC5_CHECK(Sys256RunLastFloor()==5,"Extreme escape ends early");
+        if(t==DAILY_TPL_SILENT_OPS)RC5_CHECK(DailyNoiseMul()>1,"Silent operation increases noise risk");
+    }
+    RC5_CHECK(observed==(1u<<DAILY_TPL_COUNT)-1,"All ten anomaly templates present");
+    dailyMode=oldDaily;dailySeed=oldSeed;DailyGenerate();
+    RC5_CHECK(!Sys256DailyActive(DAILY_TPL_NO_LIGHT) && Sys256RunLastFloor()==WIN_LEVEL,"Daily controls do not leak");
     /* Idempotent 250 / 100 / 150 (500g cap) reward ledger + delta top-up + rollover */
     int p1 = Sys256DailyClaimReward(20261228u, CANITY_RULES_256_RC1, SYS_DAILY_BIT_PRIMARY);
     int p1Dup = Sys256DailyClaimReward(20261228u, CANITY_RULES_256_RC1, SYS_DAILY_BIT_PRIMARY);
@@ -399,6 +453,72 @@ static void TestSkillTreeRefundAndKeyRebind(void) {
     g_secPass[6] = (g_fails == failsBefore);
 }
 
+/* Exercise real exit dispatch, disk I/O and resume, not only the rule helpers. */
+static void ReachPoweredExit(void){
+    flashTime=0;breakerOpen=1;posX=exitX;posY=exitY;WardenReset();
+    for(int i=0;i<MON_HUNTER_MAX;i++)monHunters[i].active=0;
+    for(int i=0;i<LIGHTBEAST_MAX;i++)lightBeasts[i].active=0;
+    LoopClearInputEdges();
+    Update(.008f);
+}
+static void TestRoundTrips(void){
+    int before=g_fails;
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;runInProgress=0;
+    bankGold=bankHistMax=4000;bankCarryPct=1;
+    LoopQueueStart(START_DAILY,0);StartGame();
+    if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
+    RC5_CHECK(dailyMode && carryAtRunStart==0 && bankGold==4000 && BankPreviewGain(1)==0,
+              "Daily entry never withdraws principal or exposes farmable regular settlement");
+    runInProgress=0;currentState=STATE_MAIN_MENU;
+    LoopQueueStart(START_ENDLESS,0);StartGame();
+    if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
+    RC5_CHECK(isEndlessRun && currentLevel==1,"Real endless start");
+    unsigned anomalies=0;
+    for(unsigned s=1;s<=96;s++){
+        Sys256ResetRun(s);Sys256EndlessBeginFloor(36);
+        for(int a=0;a<END_ANOM_COUNT;a++)if(Sys256EndlessHasAnomaly(a))anomalies|=1u<<a;
+        RC5_CHECK(Sys256EndlessGoldTierBonus()==(Sys256EndlessHasAnomaly(END_ANOM_GOLD_CURSE)?2:0),
+                  "Gold curse applies only when rolled");
+        RC5_CHECK((Sys256EndlessStaminaRegenMul()<1)==Sys256EndlessHasAnomaly(END_ANOM_HYPOTHERMIA),
+                  "Hypothermia affects stamina only when rolled");
+    }
+    RC5_CHECK(anomalies==(1u<<END_ANOM_COUNT)-1,"All 12 anomalies can activate");
+    Sys256ResetRun(g_c256.runUidLo);Sys256EndlessBeginFloor(1);
+    ReachPoweredExit();
+    RC5_CHECK(currentLevel==2 && !exitChoiceOpen,"Early endless floors advance without a gate");
+    for(int level=2;level<=5;level++){
+        for(int i=0;i<3 && currentState==STATE_SKILL_PICK;i++)CloseSkillPick();
+        RC5_CHECK(currentState==STATE_PLAYING && currentLevel==level,"Normal rewards resolve before the next floor");
+        ReachPoweredExit();
+    }
+    int ids[3]={0};
+    RC5_CHECK(exitChoiceOpen && Sys256EndlessOffer(5,ids,NULL)==3,"F5 presents three real offers");
+    exitChoiceT=.3f;RunExitChoiceKey('1');exitChoiceT=.3f;RunExitChoiceKey('1');
+    Update(.008f);
+    RC5_CHECK(currentLevel==6 && Sys256EndlessBoonRank(ids[0])==1 && g_saveState==1,
+              "Accepting the F5 upgrade advances and saves F6");
+    Sys256ResetRun(123);ResetRunModeFlags();currentState=STATE_MAIN_MENU;runInProgress=0;
+    RC5_CHECK(LoadSettings() && SaveHasPendingRun(),"Cold load finds F6 autosave");
+    ContinueRun();
+    RC5_CHECK(isEndlessRun && currentLevel==6 && Sys256EndlessBoonRank(ids[0])==1 &&
+              !Sys256EndlessOffer(5,ids,NULL),"Real save restores boon, mode and receipt");
+    if(before!=g_fails)g_secPass[1]=0;
+    before=g_fails;
+    runInProgress=0;currentState=STATE_MAIN_MENU;
+    LoopQueueStart(START_NORMAL,0);StartGame();
+    if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
+    currentLevel=2;GenerateLevel();ReachPoweredExit();
+    exitChoiceT=.3f;RunExitChoiceKey('1');Update(.008f);
+    RC5_CHECK(currentLevel==3 && Sys256ClassicElevatorActive(),"F2 exit dispatch starts the lift");
+    for(int i=0;i<3 && currentState==STATE_SKILL_PICK;i++)CloseSkillPick();
+    RC5_CHECK(currentState==STATE_PLAYING && Sys256ClassicElevatorActive(),"Relic selection finishes before the lift takes focus");
+    float clockBefore=runTime,charge=battery,will=sanity;
+    Update(.1f);
+    RC5_CHECK(runTime==clockBefore && charge==battery && sanity==will,"No drain during lift");
+    keyPressed[VK_SPACE]=1;Update(.016f);
+    RC5_CHECK(!Sys256ClassicElevatorActive() && !keyPressed[VK_SPACE],"Skip is consumed, no input leak");
+    if(before!=g_fails)g_secPass[2]=0;
+}
 static void WriteReport(const char *path) {
     if (!path || !path[0]) return;
     FILE *f = fopen(path, "wb");
@@ -426,6 +546,7 @@ int main(int argc, char **argv) {
     TestTrainingZeroPollution();
     TestB17StoryAndArchive();
     TestSkillTreeRefundAndKeyRebind();
+    TestRoundTrips();
     WriteReport(reportPath);
 
     printf("CANITY 2.56 RC5 verification: %d passed, %d failed\n", g_checks - g_fails, g_fails);

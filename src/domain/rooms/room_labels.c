@@ -14,6 +14,7 @@
 #include "skills.h"
 #include "config_256.h"
 #include "environment_256.h"
+#include "interaction.h"
 static const char* roomControlEn[7][2]={
         {"TUNE THE TRANSMITTER; COST PAID AT THE CENTRAL DEVICE", "ALIGN THE RETURN PIPE; THEN ACTIVATE THE CENTRAL DEVICE"},
         {"AUTHORIZE: 25% CARRIED GOLD (MIN 40) / VAULT POOL 80-120% RETURN / NOISE +25%", "CANCEL AUTHORIZATION; NO GOLD HAS BEEN PAID"},
@@ -58,7 +59,7 @@ const char* RoomThemeGuideEffect(int theme){
             "15 BATTERY / 45s: SOUND WELL ATTRACTS HUNTERS WITHIN 28 CELLS, EVEN AFTER YOU LEAVE.",
             "20% CARRIED GOLD (MIN 40): 3-5 VAULT CHESTS RETURN 85-135% OF STAKE IN TOTAL. 40% LOSS / 60% PROFIT.",
             "OPTION A: 25 BATTERY / REVEAL 40s (15s FREE MAP). OPTION B: CRANK 4s FOR UP TO +65 BATTERY.",
-            "3-WAY POD: 20 BAT->35 SAN / 20 SAN->50 BAT / EMERGENCY STABILIZE (+45 SAN & 30s -20% DRAIN).",
+            "3-WAY POD: 20 BAT->35 SAN / 20 SAN->50 BAT / EMERGENCY STABILIZE (80 G, +45 SAN & 30s -20% DRAIN).",
             "25 STAMINA: FIXED TWO-WAY SPATIAL GATE (16-40 CELLS, 1.2s CAST, 2 USES, 12s CD; REFUSES OCCUPIED PAD).",
             "3-WAY RUN COVENANT: GREED (25% GOLD/+30% NOISE -> +40% CRATE GOLD) / DARK / PREY.",
             "OFFER 1 TOOL (NO BEACON): SLING/FLARE 10s, SMOKE/GLUE/DAMPENER 15s, DECOY/ECHO/OTHER 20s STALL."
@@ -67,20 +68,20 @@ const char* RoomThemeGuideEffect(int theme){
             "15电量：声源井持续45秒诱导28格内猎手；离开后仍持续工作。",
             "携带金币20%（至少40）：3至5个独立密库箱总回款为本金85%至135%；五档正期望。",
             "方案A：25电量揭示40秒（前15秒小地图免电）；方案B：手摇4秒最多回65电（满电不耗）。",
-            "三选一转换舱：20电换35理智 / 20理智换50电 / 应急稳定（+45理智且30秒自然流失-20%）。",
+            "中央应急稳定收80金币，侧舱可选：20电换35理智 / 20理智换50电 / 应急稳定（+45理智且30秒自然流失-20%）。",
             "25体力激活固定双向空间门（16-40格，1.2秒启动，共2次，12秒冷却；落点被占拒传不扣次）。",
-            "本局三选一契约：贪婪（25%金/+30%噪->箱金+40%）/ 黑暗 / 猎物，不叠加旧疯癫。",
+            "本局三选一契约：贪婪（25%金/+30%噪->箱金+40%）/ 黑暗 / 猎物，中央默认猎物，重按侧台取消。",
             "献祭1件道具（禁相位信标）：投石光球10秒、烟雾黏胶吸声15秒、人偶回声及专项20秒停滞。"
         };
-        if (Env256IsFinalContainmentFloor(currentLevel))
-            return Tr("F8 FINAL CONTAINMENT: CHOOSE 1 CONTROLLER (30s POWER / 25s LURE / 12s SIDE-LANE LOCKDOWN).",
-                      "F8 最终收容区：三选一控制器（30秒应急供电 / 25秒远处强诱导 / 12秒侧道收容封锁）。");
         if (theme >= 0 && theme < 7) return g_lang == LANG_ZH ? zh256[theme] : en256[theme];
     }
     return theme>=0 && theme<7?(g_lang==LANG_ZH?roomEffectZh[theme]:roomEffectEn[theme]):"";
 }
 const char* RoomThemeGuideControl(int theme,int side){
     if(theme<0 || theme>=7 || side<0 || side>1)return "";
+    if(CanityRules256Active() && theme==HATCH_HELL)
+        return side?Tr("DARK / FLASHLIGHT COST +30%, SANITY DRAIN -25%","黑暗 / 手电耗电+30%，理智自然流失-25%"):
+                    Tr("GREED / PAY 25%, NOISE +30%, CRATE GOLD +40%","贪婪 / 支付25%随身金币，噪音+30%，普通箱金币+40%");
     if (theme == HATCH_STORAGE && side == 0 && CanityRules256Active())
         return Tr("AUTHORIZE: 20% CARRIED GOLD (MIN 40) / VAULT POOL 85-135% RETURN / NOISE +25%",
                   "确认风险：携带金币20%（至少40），独立奖池回款85%至135%，噪音+25%");
@@ -93,6 +94,8 @@ const char* RoomThemeFixtureLine(int index) {
     if(theme<0 || theme>=7)return "";
     static char status[384];
     const char* action=RoomThemeGuideControl(theme,side);
+    if(Env256IsFinalContainmentFloor(currentLevel))
+        action=side?Tr("SEAL A SIDE LANE / 12s","侧道封锁 12秒"):Tr("REMOTE SIREN / 25s","远端诱导 25秒");
     if(roomTheme.spent)return Tr("SPENT / NO SECOND ACTIVATION", "已结算，不可再次启动");
     if(roomProps[index].searched) {
         snprintf(status,sizeof(status),Tr("READY / %s / ACTIVATE THE CENTRAL DEVICE TO COMMIT", "已校准 / %s / 请在中央装置启动生效"),action);
@@ -105,6 +108,25 @@ const char* RoomThemeEffectLine(int index) {
     int kind=hatches[index].kind;
     if(kind<0 || kind>=7)return "";
     static char dynamic[320];
+    if(index==0 && CanityRules256Active() && RoomThemeIsCurrent(index) && !roomTheme.spent){
+        unsigned mask=roomTheme.prepared;
+        if(Env256IsFinalContainmentFloor(currentLevel))
+            return mask==1?Tr("REMOTE SIREN / 25s","远端诱导 25秒"):mask==2?
+                Tr("SEAL SIDE LANE / 12s","封锁侧道 12秒"):Tr("POWER / 30s   LEFT: SIREN   RIGHT: SEAL","供电30秒 / 左侧改选诱导，右侧改选封锁");
+        if(kind==HATCH_POWER && mask!=3)
+            return Tr("CRANK 4s / UP TO +65 POWER   OR CHARGE BOTH TOWERS","手摇4秒 / 最多回65电，或先给双塔充电揭示地图");
+        if(kind==HATCH_WARD && !roomTheme.choice)
+            return Tr("80 G / +45 SANITY, DRAIN -20% FOR 30s   OR SELECT A SIDE POD","80金币 / 回45理智，30秒自然流失-20%，也可改选侧舱");
+        if(kind==HATCH_HELL){
+            if(mask==1){
+                snprintf(dynamic,sizeof dynamic,Tr("GREED / PAY %d G, NOISE +30%%, CRATE GOLD +40%%","贪婪 / 支付%d金币，噪音+30%%，普通箱金币+40%%"),RoomThemeGoldCost(kind,carryGold));
+                return dynamic;
+            }
+            return mask==2?RoomThemeGuideControl(kind,1):
+                Tr("PREY / SEARCH +20%, EXIT AND LOCK GOLD +35%","猎物 / 搜寻+20%，撤离和普通锁奖励+35%");
+        }
+        if(kind==HATCH_BRICK && Env256SpatialGateState()->active)return RoomThemeGuideEffect(kind);
+    }
     if(kind==HATCH_POWER && roomTheme.spent && RoomThemeFreeMapRemaining()>0) {
         snprintf(dynamic,sizeof(dynamic),Tr("GRID LINK / MINIMAP FREE %.1fs / FLASHLIGHT STILL DRAINS", "电网链路 / 小地图免耗电剩余%.1f秒 / 手电正常耗电"),(double)RoomThemeFreeMapRemaining());
         return dynamic;
@@ -185,7 +207,17 @@ void RoomThemeGuideStep(int step,const char **label,float *progress,int *alterna
     if (step==2) {
         *label=Tr("Start central device","启动中央装置");
         *progress=roomTheme.spent?1:hatches[0].state==HATCH_OPENING?.70f+.29f*HatchOpen01(0):0;
-        if(!*progress && holdingNow && hoverKind==4) *progress=fminf(.68f,holdTimer/(SEARCH_TIME*RunSearchTimeMul()*BenchSearchTimeMul())*.68f);
+        if(!*progress && holdingNow && hoverKind==4) *progress=fminf(.68f,holdTimer/HeldInteractionSeconds(4)*.68f);
+        return;
+    }
+    if(CanityRules256Active() && RoomThemeIsCurrent(0) &&
+       (Env256IsFinalContainmentFloor(currentLevel)||theme==HATCH_WARD||theme==HATCH_HELL)){
+        if(Env256IsFinalContainmentFloor(currentLevel))
+            *label=step?Tr("Seal lane / 12s","侧道封锁 12秒"):Tr("Siren / 25s","远端诱导 25秒");
+        else if(theme==HATCH_HELL)*label=step?Tr("Dark","黑暗"):Tr("Greed","贪婪");
+        else *label=(g_lang==LANG_ZH?zh:en)[theme][step];
+        *progress=(roomTheme.prepared>>step)&1u;
+        *alternate=!*progress;
         return;
     }
     *label=(g_lang==LANG_ZH?zh:en)[theme][step];
@@ -200,6 +232,14 @@ void RoomThemeGuideStep(int step,const char **label,float *progress,int *alterna
 
 const char *RoomThemeNextStep(void) {
     if (roomTheme.spent) return Tr("Activated","已启动");
+    if(CanityRules256Active() && RoomThemeIsCurrent(0)){
+        if(Env256IsFinalContainmentFloor(currentLevel))return roomTheme.prepared==1?
+            Tr("Confirm siren","确认诱导"):roomTheme.prepared==2?Tr("Confirm seal","确认封锁"):Tr("Power / sides change mode","默认供电，侧台可改选");
+        if(roomTheme.theme==HATCH_HELL)return roomTheme.prepared==1?
+            Tr("Sign Greed","签订贪婪"):roomTheme.prepared==2?Tr("Sign Dark","签订黑暗"):Tr("Prey / sides change pact","默认猎物，侧台可改选");
+        if(roomTheme.theme==HATCH_WARD&&!roomTheme.choice)return Tr("Stabilize / 80 G","应急稳定 / 80金币");
+        if(roomTheme.theme==HATCH_POWER&&roomTheme.prepared!=3)return Tr("Crank / 4s or charge towers","手摇4秒或给双塔充电");
+    }
     if (roomTheme.theme==HATCH_WARD && !roomTheme.choice)
         return Tr("Choose either side pod","任选一侧转换舱");
     if (hatches[0].state==HATCH_OPENING) return Tr("Starting the center","中央装置启动中");

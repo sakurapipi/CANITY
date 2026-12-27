@@ -155,7 +155,7 @@ int TacticalInputKey(int key, int repeat) {
         }
         return 1;
     }
-    if (CanityRules256Active() && key == 'H' && !repeat && !opened &&
+    if (CanityRules256Active() && key == 'H' && !repeat && !opened && hiddenIn<0 && !isCharging && !Tact256PhaseCasting() &&
         !ControlActive() && !exitChoiceOpen && !lockActive && !calibActive && !(isMapOpen && mapFullScreen)) {
         Tact256WheelSetOpen(1);
         uiDirty = 1;

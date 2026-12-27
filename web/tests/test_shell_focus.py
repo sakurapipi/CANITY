@@ -84,7 +84,7 @@ def main():
                 page.reload()
                 frame = ready(page)
                 frame.evaluate("window.focus()")
-                press(page, "Enter")
+                press(page, "ArrowDown")
                 press(page, "Enter")
                 playing = snapshot(frame)
                 if not playing["focused"] or playing["state"] != 1:

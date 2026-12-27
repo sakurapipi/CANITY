@@ -1,3 +1,5 @@
+#include "daily.h"
+#include "world_api.h"
 #include "common.h"
 #include "system_256.h"
 #include "config_256.h"
@@ -24,7 +26,7 @@ typedef struct {
     int activeAnomCount;
     int activeAnoms[3];
     int boonRanks[END_BOON_COUNT];
-    int lastBoonStagePicked;
+    int lastBoonStagePicked,breathDepth,salvageDepth;
 
     /* 11.3 Classic */
     int rememberedRole;
@@ -83,6 +85,7 @@ void Sys256ResetRun(unsigned int runSeed) {
     memset(s_sys.boonRanks, 0, sizeof s_sys.boonRanks);
     s_sys.lastBoonStagePicked = -1;
     s_sys.elevatorT = 0.0f;
+    s_sys.breathDepth=s_sys.salvageDepth=0;
     for (int i = 0; i < 7; i++) s_sys.lastChaseSession[i] = -1;
 }
 
@@ -282,7 +285,8 @@ int Sys256EndlessBoonMaxRank(SysEndlessBoon b) {
 }
 
 int Sys256EndlessRollBoons(unsigned int runSeed, int stage, int outChoices[3]) {
-    if (outChoices) outChoices[0] = outChoices[1] = outChoices[2] = -1;
+    if (!outChoices) return 0;
+    outChoices[0] = outChoices[1] = outChoices[2] = -1;
     unsigned int h = HashU32(runSeed ^ (unsigned int)(stage * 0x85EBCA6Bu) ^ 0xB0015u);
     int got = 0;
     for (int attempt = 0; attempt < 48 && got < 3; attempt++) {
@@ -404,6 +408,11 @@ SysDailyTemplate Sys256DailyTemplateForDate(unsigned int dateSeed) {
     return (SysDailyTemplate)(HashU32(dateSeed ^ 0x256DA11Eu) % (unsigned int)DAILY_TPL_COUNT);
 }
 
+int Sys256DailyActive(SysDailyTemplate tpl){
+    return dailyMode && !trainingMode && !campaignMode && !isEndlessRun && CanityRules256Active() &&
+           dailySeed>0 && Sys256DailyTemplateForDate((unsigned)dailySeed)==tpl;
+}
+int Sys256RunLastFloor(void){return Sys256DailyActive(DAILY_TPL_EXTREME_ESCAPE)?5:WIN_LEVEL;}
 const char *Sys256DailyTemplateName(SysDailyTemplate tpl) {
     static const char *en[DAILY_TPL_COUNT] = {
         "Lightless Night", "Silent Operation", "Mechanical Failure", "Spider Week",
@@ -670,4 +679,48 @@ int Sys256ApplyMigrationRefund(unsigned int receiptId, int refundGold) {
     s_sys.refundReceipts[s_sys.refundReceiptCount++] = receiptId;
     WalletAddBank(refundGold);
     return refundGold;
+}
+
+/* Use the unbounded five-floor ordinal for boon receipts. Anomaly bands cap at 6. */
+int Sys256EndlessOffer(int depth,int *ids,int *preview){
+    if(!CanityRules256Active() || !isEndlessRun || depth<=0 || depth%5 ||
+       depth/5<=s_sys.lastBoonStagePicked)return 0;
+    unsigned seed=s_sys.runSeed?s_sys.runSeed:0x2565u;
+    int next[3];
+    if(preview)*preview=Sys256EndlessRollAnomalies(seed,Sys256EndlessStageFor(depth+1),next)?next[0]:-1;
+    return Sys256EndlessRollBoons(seed,depth/5,ids);
+}
+float Sys256BoonScale(SysEndlessBoon boon,float delta){
+    return CanityRules256Active() && isEndlessRun ? 1.f+Sys256EndlessBoonRank(boon)*delta : 1.f;
+}
+int Sys256EmergencyBreath(int depth,float value){
+    if(value<=0 || value>=20 || depth<=s_sys.breathDepth || Sys256BoonScale(END_BOON_EMERG_BREATH,1)==1)return 0;
+    s_sys.breathDepth=depth;
+    return 8;
+}
+int Sys256Salvage(int depth){
+    if(depth<=s_sys.salvageDepth || Sys256BoonScale(END_BOON_TACT_SALVAGE,1)==1)return 0;
+    s_sys.salvageDepth=depth;
+    return 1;
+}
+void Sys256ExportBoons(unsigned *w){
+    w[0]=0x42554e31u;
+    w[1]=(unsigned)(s_sys.lastBoonStagePicked+1);
+    w[2]=(unsigned)s_sys.breathDepth;
+    w[3]=(unsigned)s_sys.salvageDepth;
+    for(int i=0;i<END_BOON_COUNT;i++)w[4+i]=(unsigned)s_sys.boonRanks[i];
+}
+int Sys256ImportBoons(const unsigned *w,int depth){
+    if(!isEndlessRun || depth<1 || w[0]!=0x42554e31u || w[1]>(unsigned)(depth/5+1) ||
+       w[2]>(unsigned)depth || w[3]>(unsigned)depth)return 0;
+    unsigned total=0;
+    for(int i=0;i<END_BOON_COUNT;i++){
+        if(w[4+i]>(unsigned)Sys256EndlessBoonMaxRank((SysEndlessBoon)i))return 0;
+        total+=w[4+i];
+    }
+    if(total && total>=w[1])return 0;
+    s_sys.lastBoonStagePicked=(int)w[1]-1;
+    s_sys.breathDepth=(int)w[2]; s_sys.salvageDepth=(int)w[3];
+    for(int i=0;i<END_BOON_COUNT;i++)s_sys.boonRanks[i]=(int)w[4+i];
+    return 1;
 }

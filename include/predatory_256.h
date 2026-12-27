@@ -62,6 +62,7 @@ void Pred256Tick(float dt);
 /* ---- 7.9 unified action state (read by skeletal relief/pose renderer) ---- */
 void Pred256SetAction(int evoId, PredActionPhase phase, float duration);
 PredActionPhase Pred256GetAction(int evoId);
+float Pred256ActionRemaining(int evoId);
 float Pred256ActionProgress(int evoId); /* 0..1 */
 float Pred256ActionSignal(int evoId);   /* visual cue intensity 0..1 */
 

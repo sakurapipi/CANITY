@@ -1,3 +1,4 @@
+#include "system_256.h"
 #include "event_runtime.h"
 #include "render_story.h"
 #include "tactical_tools.h"
@@ -2333,8 +2334,10 @@ static void DrawGroundShadow(int cx, int cyFloor, int halfW, float ty) {
 void Render3D(void) {
     SpritesSetEvolutionTier(CurrentRunThreatTier());
     s_frameDim256 = Pred256LightDimFactor();
-    s_frameAmbient256 = Pred256EclipseAmbientMul(posX, posY) *
+    s_frameAmbient256 = Sys256BoonScale(END_BOON_DARK_ADAPT,.1f) * Pred256EclipseAmbientMul(posX, posY) *
                         (CanityRules256Active() ? Env256LightSwitchAmbientMul(posX, posY) : 1.0f);
+    if(Sys256EndlessHasAnomaly(END_ANOM_PERMA_DARK))s_frameAmbient256*=.65f;
+    if(Sys256DailyActive(DAILY_TPL_DEEP_DARK) && (((int)posX/6+(int)posY/6)&1))s_frameAmbient256*=.72f;
     PerceptionUpdate(vignetteOn?RoomThemeSanityRatio(sanity/fmaxf(1,SanityMax())):1.0f,g_timeSec);
     /* Do not fade out the accessibility override: the previous low-sanity
        frame must not leave the vision blur running after Settings is closed. */

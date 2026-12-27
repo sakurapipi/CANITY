@@ -41,13 +41,13 @@ PROCESS_ALL = 0x1F0FFF
 STATE_MAIN_MENU = 0
 STATE_PLAYING = 1
 STATE_PAUSED = 2
-STATE_SETTINGS = 4
+STATE_SETTINGS = 3
 STATE_SAFEHOUSE = 11
 
 STATE_NAME = {
-    0: "MAIN_MENU", 1: "PLAYING", 2: "PAUSED", 3: "WEAPON_PICK",
-    4: "SETTINGS", 5: "HELP", 6: "ACHIEVEMENTS", 7: "BESTIARY",
-    8: "WIN", 9: "DEAD", 10: "HUB", 11: "SAFEHOUSE", 12: "RESULT",
+    0: "MAIN_MENU", 1: "PLAYING", 2: "PAUSED", 3: "SETTINGS",
+    4: "GAMEOVER", 5: "HUB", 6: "HELP", 7: "ACHIEVEMENTS",
+    8: "SKILL_PICK", 9: "BESTIARY", 10: "WEAPON_PICK", 11: "SAFEHOUSE", 12: "BANK",
 }
 
 
@@ -223,6 +223,8 @@ def main():
     print("  进程 %d  窗口 %d  base 0x%X  符号 %d 个\n"
           % (g.pid, g.hwnd, g.base, len(g.syms)))
 
+    def state_details():
+        return "state=%s autoPaused=%s focus=%s" % (STATE_NAME.get(g.ri("currentState")),g.ri("autoPaused"),u32.GetForegroundWindow()==g.hwnd)
     st = g.ri("currentState")
     print("  起始状态: %s\n" % STATE_NAME.get(st, st))
 
@@ -258,17 +260,20 @@ def main():
              STATE_NAME.get(g.ri("currentState"), "?")))
 
     print("\n[藏身补给权限]")
+    # The first visible entry for an empty profile is Story. Use Classic for
+    # the live inventory/pause checks so a cinematic cannot consume the keys.
     for _ in range(8):
-        if g.ri("menuSelection")==0:break
+        if g.ri("menuSelection")==1:break
         g.key(VK["W"])
+    check("新档选择经典模式",g.ri("menuSelection")==1)
     g.key(VK["ENTER"]);time.sleep(.8)
-    check("进入新局",g.ri("currentState")==STATE_PLAYING)
+    check("进入新局",g.ri("currentState")==STATE_PLAYING,state_details())
     g.key(VK["T"])
-    check("未藏身不能远程开商店",g.ri("currentState")==STATE_PLAYING)
+    check("未藏身不能远程开商店",g.ri("currentState")==STATE_PLAYING,state_details())
     g.key(VK["ESC"])
-    check("ESC打开暂停菜单",g.ri("currentState")==STATE_PAUSED)
+    check("ESC打开暂停菜单",g.ri("currentState")==STATE_PAUSED,state_details())
     g.key(VK["ESC"])
-    check("ESC返回当前对局",g.ri("currentState")==STATE_PLAYING)
+    check("ESC返回当前对局",g.ri("currentState")==STATE_PLAYING,state_details())
     # Positive hidden-shop and card hit tests use deterministic runtime fixtures,
     # rather than writing a guessed live address or relying on retired safeRoom.
 

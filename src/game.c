@@ -1,3 +1,4 @@
+#include "system_256.h"
 #include "protocol.h"
 #include "tactical_tools.h"
 #include "threat_tier.h"
@@ -624,7 +625,12 @@ float energy = 120.0f;
 
 /* ==================== 进度 · 存档 ==================== */
 
+static int DailyMissionWallet(void){
+    /* Preserve pre-upgrade runs that actually withdrew a bank principal. */
+    return dailyMode && CanityRules256Active() && carryAtRunStart==0;
+}
 int BankPreviewGain(int survived) {
+    if(DailyMissionWallet())return 0;
     int base = WalletPreviewSettle(survived,EconomyRewardedProfit(survived,NULL));
     if (survived && CanityRules256Active() && !trainingMode && !protocolRun.story) {
         int bonus = Config256StagedPreview(currentLevel, !floorTookDamage, !floorSpotted, !g_c256.floorLightUsed);
@@ -672,6 +678,9 @@ void BankSettleWithBonus(int survived,int endingBonus) {
         EconomyStateExport(&runAccount);
         P20ShadowInput price={carryAtRunStart,WalletRun(),bankHistMax,WalletPreviewSettle(survived,profit),
                               lastPerfMul,ExtractDepthMul(currentLevel),ContractExitMul(),SkillExtractMul(),survived};
+        if(DailyMissionWallet()){
+            price.actualBaseGain=0;endingBonus=0;staged256=0;
+        }
         P20ShadowResult shadow=EconomyPriceShadows(price);
         /* Price the run before end-of-run awards can change the historical peak. */
         settlementStaging=1;
@@ -722,7 +731,7 @@ float ExtractDepthMul(int level);
                             CatchCountThisRun());
         }
     }
-    settlementDailyClear=survived && dailyMode && currentLevel>=WIN_LEVEL && !isEndlessRun;
+    settlementDailyClear=survived && dailyMode && currentLevel>=Sys256RunLastFloor() && !isEndlessRun;
     settlementPending=1;
     BankRetrySettlement();
 }
@@ -1201,6 +1210,7 @@ void ActivateMenuItem(void) {
         case MENU_ENDLESS: LoopQueueStart(START_ENDLESS,0); StartGame(); break;
         case MENU_TRAINING: LoopQueueStart(START_GUIDE,0); StartGame(); break;
         case MENU_PRACTICE_ARENA: LoopQueueStart(START_TRAINING,0); StartGame(); break;
+        case MENU_CAMPAIGN: StartCampaign(0); break;
         case MENU_DAILY: StartDailyRun(); break;
         case MENU_UPGRADES:
             currentState=STATE_HUB;hubPage=1;hubSelection=1;

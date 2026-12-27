@@ -1,3 +1,7 @@
+#include "system_256.h"
+#include "present_api.h"
+#include "environment_256.h"
+#include "state.h"
 #include "common.h"
 #include "tactical_256.h"
 #include "config_256.h"
@@ -18,6 +22,7 @@
 #include "audio.h"
 #include "lang.h"
 #include "difficulty.h"
+#include "phase.h"
 
 /* ================================================================== */
 /* 8.1-8.3 Static tables: prices, caps, short roles, 14x7 matrix      */
@@ -94,7 +99,7 @@ typedef struct {
     int   phaseCasting;
     float phaseCastTimer;
     float phaseCooldown;
-    int   phaseTeleportsLeft;
+
 
     /* Solvent 6s web-ban zones & Reveal Dust 1.8-cell 15s fields */
     TactZone256 webBans[TACT_BAN_MAX];
@@ -109,7 +114,7 @@ typedef struct {
     int   wrenchWasCooling;
 
     /* 10 environmental interactions progress */
-    int   envActive;
+    int   envActive, fixtureSlot;
     WrenchEnvKind envKind;
     float envX, envY, envElapsed, envDuration;
 
@@ -123,17 +128,17 @@ typedef struct {
 static Tact256State s_t;
 
 void Tact256ResetFloor(void) {
-    int teleLeft = s_t.phaseTeleportsLeft;
+    float remainingCd=s_t.phaseCooldown;
     memset(&s_t, 0, sizeof s_t);
     s_t.flareSanityLeft = 24.0f; /* 8.1: max 24 sanity heal budget per floor from flares */
-    s_t.phaseTeleportsLeft = teleLeft > 0 ? teleLeft : 2;
+    s_t.phaseCooldown=remainingCd;
     s_t.wheelSlowRemaining = 2.0f;
 }
 
 void Tact256ResetRun(void) {
     memset(&s_t, 0, sizeof s_t);
     s_t.flareSanityLeft = 24.0f;
-    s_t.phaseTeleportsLeft = 2;
+
     s_t.wheelSlowRemaining = 2.0f;
 }
 
@@ -306,14 +311,16 @@ float Tact256PhaseCastProgress(void) {
 float Tact256PhaseCooldownLeft(void) { return s_t.phaseCooldown; }
 void Tact256PhaseCancelCast(void) { s_t.phaseCasting = 0; s_t.phaseCastTimer = 0.0f; }
 int Tact256PhaseRecordTeleport(void) {
-    if (s_t.phaseTeleportsLeft <= 0) return 0;
-    s_t.phaseTeleportsLeft--;
+    if(phaseCharges<=0 || s_t.phaseCooldown>0)return 0;
     s_t.phaseCooldown = 15.0f;
     s_t.phaseCasting = 0;
     s_t.phaseCastTimer = 0.0f;
     return 1;
 }
-int Tact256PhaseTeleportsRemaining(void) { return s_t.phaseTeleportsLeft; }
+int Tact256PhaseTeleportsRemaining(void) { return phaseOwned?phaseCharges:0; }
+void Tact256RestorePhaseCooldown(unsigned ms){
+    s_t.phaseCooldown=ms<=15000?ms*.001f:0.f;
+}
 
 /* ================================================================== */
 /* 8.2 Specialist 7 rules                                             */
@@ -426,7 +433,12 @@ int Tact256ActorTelegraphTimeLeft(int evoId, float *outTimeLeft) {
     if (evoId < 0 || evoId >= EVO_ACTORS) return 0;
     const EvoActor *a = &evolution.actors[evoId];
     /* Explicit attack windup phase in Evolution or Pred256 action state. */
-    if (a->phase == 1 && a->timer > 0.0f) {
+    /* Hunter phase 1 is listening, not a strike. Light charges use aux. */
+    if(evoId>=EVO_LIGHT && evoId<EVO_LIGHT+2 && (a->phase==4||a->phase==5) && a->aux>0){
+        if(outTimeLeft)*outTimeLeft=a->aux;
+        return 1;
+    }
+    if (evoId>=EVO_LIGHT && a->phase == 1 && a->timer > 0.0f) {
         if (outTimeLeft) *outTimeLeft = a->timer;
         return 1;
     }
@@ -442,8 +454,9 @@ int Tact256ActorTelegraphTimeLeft(int evoId, float *outTimeLeft) {
         }
     }
     if (Pred256GetAction(evoId) == PRED_ACT_WINDUP) {
-        float prog = Pred256ActionProgress(evoId);
-        if (outTimeLeft) *outTimeLeft = fmaxf(0.01f, 1.0f - prog);
+        float remaining=Pred256ActionRemaining(evoId);
+        if(remaining<=0)return 0;
+        if(outTimeLeft)*outTimeLeft=remaining;
         return 1;
     }
     return 0;
@@ -475,13 +488,14 @@ const WrenchEnvSpec *Tact256EnvSpec(WrenchEnvKind kind) {
 
 int Tact256EnvStart(WrenchEnvKind kind, float x, float y) {
     const WrenchEnvSpec *sp = Tact256EnvSpec(kind);
-    if (!sp || ControlActive()) return 0;
+    if (!sp || ControlActive() || s_t.envActive) return 0;
+    s_t.fixtureSlot=0;
     s_t.envActive = 1;
     s_t.envKind = kind;
     s_t.envX = x;
     s_t.envY = y;
     s_t.envElapsed = 0.0f;
-    s_t.envDuration = sp->duration;
+    s_t.envDuration = sp->duration * (Sys256EndlessHasAnomaly(END_ANOM_RUST_FACILITY)?1.25f:1.f);
     if (sp->duration <= 0.0f) {
         /* Instant interaction (e.g. pipe knock) */
         MakeNoise(x, y, sp->noise);
@@ -492,6 +506,34 @@ int Tact256EnvStart(WrenchEnvKind kind, float x, float y) {
     return 1;
 }
 
+const WrenchEnvSpec *Tact256FixtureSpec(int index){
+    const EnvWorldObject *o=Env256WorldObjectAt(index);
+    if(!o || !o->active)return NULL;
+    switch(o->kind){
+    case ENV_OBJ_BREAKER_SUB:return Tact256EnvSpec(ENV_WRENCH_TEMP_POWER);
+    case ENV_OBJ_MOVABLE_SHELF:return Tact256EnvSpec(ENV_WRENCH_PRY_SHELF);
+    case ENV_OBJ_STEAM_VALVE:return Tact256EnvSpec(ENV_WRENCH_TURN_VALVE);
+    case ENV_OBJ_SERVICE_CAB:return Tact256EnvSpec(ENV_WRENCH_PRY_PANEL);
+    case ENV_OBJ_ACCESS_DOOR:return Tact256EnvSpec(ENV_WRENCH_BREAK_PLANK);
+    case ENV_OBJ_LIGHT_SWITCH:return !o->state ? Tact256EnvSpec(ENV_WRENCH_FIX_LAMP) : NULL;
+    default:return NULL;
+    }
+}
+static int FixtureReady(int index){
+    const EnvWorldObject *o=Env256WorldObjectAt(index);
+    if(!o || !o->active || o->cooldown>0 || o->usesLeft<=0 ||
+       Env256FindNearestObject(posX,posY,1.8f)!=index)return 0;
+    if(o->kind==ENV_OBJ_MOVABLE_SHELF && (stamina<15 || o->state))return 0;
+    return !((o->kind==ENV_OBJ_ACCESS_DOOR || o->kind==ENV_OBJ_SERVICE_CAB) && o->state);
+}
+int Tact256FixtureStart(int index){
+    const WrenchEnvSpec *sp=Tact256FixtureSpec(index);
+    if(!sp || !FixtureReady(index))return 0;
+    const EnvWorldObject *o=Env256WorldObjectAt(index);
+    if(Tact256EnvStart(sp->kind,o->x,o->y)!=1)return 0;
+    s_t.fixtureSlot=index+1;
+    return 1;
+}
 int Tact256EnvActive(void) { return s_t.envActive; }
 WrenchEnvKind Tact256EnvCurrentKind(void) { return s_t.envKind; }
 float Tact256EnvProgress(void) {
@@ -506,9 +548,24 @@ void Tact256EnvInterruptByHit(void) {
 
 int Tact256EnvTick(float dt) {
     if (!s_t.envActive || !(dt > 0.0f)) return 0;
+    int index=s_t.fixtureSlot-1;
+    if(index>=0 && (!FixtureReady(index) || ControlActive() || hiddenIn>=0)){
+        Tact256EnvInterruptByHit();
+        return 0;
+    }
     s_t.envElapsed += dt;
     if (s_t.envElapsed >= s_t.envDuration) {
         const WrenchEnvSpec *sp = Tact256EnvSpec(s_t.envKind);
+        if(index>=0){
+            static char message[128];
+            Tact256EnvInterruptByHit();
+            if(!Env256InteractObject(index,posX,posY,message,sizeof message))return 0;
+            if(sp && sp->kind!=ENV_WRENCH_TURN_VALVE && sp->kind!=ENV_WRENCH_PRY_SHELF)
+                MakeNoise(s_t.envX,s_t.envY,sp->noise*TacticalNoiseMul(s_t.envX,s_t.envY));
+            pickupMsg=message[0]?message:Tr("SERVICE COMPLETE","检修完成");
+            pickupMsgTimer=1.5f;
+            return 1;
+        }
         if (sp) {
             MakeNoise(s_t.envX, s_t.envY, sp->noise);
             if (s_t.envKind == ENV_WRENCH_CLEAR_WEB)

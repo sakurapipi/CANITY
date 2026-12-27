@@ -146,6 +146,12 @@ typedef struct {
 } EnvAssetGroup;
 
 /* ---- Lifecycle ---- */
+/* Fixed schema: 16 header words and 6 words per original fixture kind.
+   Do not grow with ENV_OBJ_COUNT. */
+#define ENV256_BASE_WORDS 124
+#define ENV256_SAVE_WORDS (ENV256_BASE_WORDS + 16)
+void Env256Capture(unsigned int *words);
+void Env256Restore(const unsigned int *words);
 void Env256ResetRun(void);
 void Env256ResetFloor(void);
 void Env256BuildFloor(int level, int roomThemeId);
@@ -178,6 +184,7 @@ int  Env256F7HeartBpm(void);                 /* 36 / 54 / 72 / 100 BPM */
 int  Env256F8TriggerController(EnvF8ControlKind kind, char *reason, int cap);
 EnvF8ControlKind Env256F8UsedController(void);
 float Env256F8Remaining(void);
+int Env256SealPosition(float *x,float *y);
 int  Env256F8SideLaneBlockedAt(float x, float y);
 
 /* ---- 10.1 Hide spots (8 archetypes, 55/30/15 wall-inset safety, animations) ---- */

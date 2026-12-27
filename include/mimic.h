@@ -95,6 +95,7 @@ void MimicTick(float dt);                       /* Update 里 */
 /* ---- 交互钩子 ---- */
 int  MimicOnSearchStep(int containerIdx, float progress); /* 返回 1 = 被咬、翻找被打断 */
 void MimicOnEchoHit(int containerIdx);          /* 回声箭：只标记，不惊动 */
+int MimicWrenchArc(float px,float py,float facing,float range,float minDot,int target,float push,float stun);
 int  MimicWrenchSweep(float px, float py, float facing, float range); /* 返回 1 = 敲到了 */
 void MimicOnGlue(float x, float y);             /* 胶水落点 */
 

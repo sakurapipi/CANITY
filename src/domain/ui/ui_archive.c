@@ -28,6 +28,7 @@
 #include "tactical_256.h"
 #include "system_256.h"
 #include "tactical_tools.h"
+#include "ui_item_stamp.inc"
 static int archiveTab=ARCHIVE_MONSTERS,roomSelection=0,eventSelection=0;
 static int extraTabSelection[ARCHIVE_TAB_COUNT]={0};
 static int detailScroll=0,detailScrollMax=0;
@@ -85,7 +86,7 @@ MenuGeo UiArchiveGeometry(void){
     int pad=UIS(16),th=TextHeightWin();
     if(pad>winH/18)pad=winH/18;
     if(pad<4)pad=4;
-    g.title=Tr("CODEX","图鉴");
+    g.title=Tr("CONTAINMENT ARCHIVE","收容档案");
     g.panel=(RECT){pad,pad,winW-pad,winH-pad};g.titleY=g.panel.top+pad;
     g.firstY=g.titleY+th*2+UIS(28);g.count=UiArchiveEntryCount()+1;
     int available=g.panel.bottom-g.firstY-th-UIS(16);
@@ -123,6 +124,7 @@ static int ArchiveSplit(MenuGeo g) {
 }
 int UiArchiveRowAt(int x,int y) {
     MenuGeo g=UiArchiveGeometry();
+    if(x>=ArchiveSplit(g))return -1;
     for(int i=g.scrollOffset;i<g.count && i<g.scrollOffset+g.maxVisibleRows;i++) {
         RECT row=RowRect(g,i);
         if(x>=row.left && x<row.right && y>=row.top && y<row.bottom)return i;
@@ -151,7 +153,7 @@ static RECT DetailButtonRect(MenuGeo g,int down){
     return (RECT){right-(2-down)*w-UIS(8),g.panel.bottom-h-UIS(8),right-(1-down)*w-UIS(12),g.panel.bottom-UIS(8)};
 }
 int UiArchiveDetailButtonAt(int x,int y){
-    if(archiveTab==ARCHIVE_MONSTERS || UiArchiveSelection()>=UiArchiveEntryCount() || (archiveTab==ARCHIVE_EVENTS && !detailScrollMax))return 0;
+    if(archiveTab==ARCHIVE_MONSTERS || UiArchiveSelection()>=UiArchiveEntryCount() || (archiveTab!=ARCHIVE_ROOMS && !detailScrollMax))return 0;
     MenuGeo g=UiArchiveGeometry();
     for(int down=0;down<2;down++){
         RECT r=DetailButtonRect(g,down);
@@ -242,7 +244,7 @@ static void DrawMonsterArchive(MenuGeo g) {
     int split = g.panel.left + (g.panel.right-g.panel.left)*32/100;
     int x = split+pad, right = g.panel.right-pad;
     UiPanel9(g.panel.left,g.panel.top,g.panel.right,g.panel.bottom,0);
-    DrawTextWin(g.panel.left+pad,g.titleY,Tr("CODEX","图鉴"),UI_ACCENT);
+    DrawTextWin(g.panel.left+pad,g.titleY,Tr("CONTAINMENT ARCHIVE","收容档案"),UI_ACCENT);
     char text[160];
     snprintf(text,sizeof(text),Tr("ACTIVE %d / %d","现行 %d / %d"),BestiaryCountSeen(bestiarySeen),BestiaryActiveCount());
     DrawTextWin(right-TextWidthWin(text),g.titleY,text,UI_ACCENT);
@@ -455,7 +457,7 @@ static void DrawRoomArchive(MenuGeo g){
     int th=TextHeightWin(),pad=UIS(16),split=g.panel.left+(g.panel.right-g.panel.left)*32/100;
     int x=split+pad,right=g.panel.right-pad,bottom=g.panel.bottom-th-UIS(24);
     UiPanel9(g.panel.left,g.panel.top,g.panel.right,g.panel.bottom,1);
-    DrawTextWin(g.panel.left+pad,g.titleY,Tr("CODEX","图鉴"),UI_ACCENT);
+    DrawTextWin(g.panel.left+pad,g.titleY,Tr("CONTAINMENT ARCHIVE","收容档案"),UI_ACCENT);
     const char* count=Tr("7 ROOM ARCHETYPES","七种主题房间");
     DrawTextWin(right-TextWidthWin(count),g.titleY,count,UI_INFO);
     BlendRectWin(split,g.firstY-UIS(8),split+1,g.panel.bottom-pad,UI_EDGE_HOT,.9f);
@@ -521,14 +523,18 @@ static void DrawEventArchive(MenuGeo g) {
     int x=split+UIS(16),bottom=g.panel.bottom-pad,y=g.firstY;
     int th=TextHeightWin();
     UiPanel9(g.panel.left,g.panel.top,g.panel.right,g.panel.bottom,1);
-    DrawTextWin(g.panel.left+pad,g.titleY,Tr("CODEX","图鉴"),UI_ACCENT);
+    DrawTextWin(g.panel.left+pad,g.titleY,Tr("CONTAINMENT ARCHIVE","收容档案"),UI_ACCENT);
     BlendRectWin(split,y-UIS(8),split+1,bottom,UI_EDGE_HOT,.9f);
 
     for(int i=g.scrollOffset;i<g.count && i<g.scrollOffset+g.maxVisibleRows;i++){
         RECT row=RowRect(g,i);
         const EventDef *event=EventDefinition(i);
         int selected=i==eventSelection;
-        if(selected)BlendRectWin(row.left,row.top,row.right,row.bottom,UI_BG_SEL,.96f);
+        if(row.right>split-pad)row.right=split-pad;
+        if(selected){
+            BlendRectWin(row.left,row.top,row.right,row.bottom,UI_BG_SEL,.96f);
+            BlendRectWin(row.left,row.top,row.left+UIS(3),row.bottom,UI_ACCENT,1);
+        }
         int width=row.right-row.left-UIS(12);
         char label[96];
         if(event){
@@ -565,14 +571,6 @@ static void DrawCatalogArchive(MenuGeo g) {
     DrawTextWin(g.panel.left+pad,g.titleY,Tr("CONTAINMENT ARCHIVE","收容档案"),UI_ACCENT);
     BlendRectWin(split,y-UIS(8),split+1,bottom,UI_EDGE_HOT,.9f);
 
-    static const char *const toolNamesEn[14]={
-        "Light Orb","Sling Stone","Smoke Bomb","Glue Pot","Echo Dart","Decoy Doll","Phase Beacon",
-        "Acoustic Dampener","Refraction Prism","Web Solvent","Magnetic Tether","Reveal Dust","Trace Eraser","Pulse Jammer"
-    };
-    static const char *const toolNamesZh[14]={
-        "光球","投石","烟雾弹","黏胶瓶","回声标","诱饵人偶","相位信标",
-        "吸声装置","折射棱镜","溶丝剂","磁力牵引索","显形粉尘","痕迹抹除剂","脉冲干扰器"
-    };
     static const char *const supplyEn[6]={"Fuse Core","Battery Cell","Medical Kit","Run Gold","Bank Vault","Wrench Upgrade"};
     static const char *const supplyZh[6]={"保险丝","电池电芯","急救药箱","局内金币","威胁银行","扳手升级"};
     static const char *const supplyBodyEn[6]={
@@ -603,10 +601,14 @@ static void DrawCatalogArchive(MenuGeo g) {
     for(int i=g.scrollOffset;i<g.count && i<g.scrollOffset+g.maxVisibleRows;i++){
         RECT row=RowRect(g,i);
         int selected=(i==sel);
-        if(selected)BlendRectWin(row.left,row.top,row.right,row.bottom,UI_BG_SEL,.96f);
+        if(row.right>split-pad)row.right=split-pad;
+        if(selected){
+            BlendRectWin(row.left,row.top,row.right,row.bottom,UI_BG_SEL,.96f);
+            BlendRectWin(row.left,row.top,row.left+UIS(3),row.bottom,UI_ACCENT,1);
+        }
         char label[128];
         if(i>=count) snprintf(label,sizeof label,"< %s",Tr("BACK","返回"));
-        else if(archiveTab==ARCHIVE_TOOLS) snprintf(label,sizeof label,"%02d  %s",i+1,Tr(toolNamesEn[i],toolNamesZh[i]));
+        else if(archiveTab==ARCHIVE_TOOLS) snprintf(label,sizeof label,"%02d  %s",i+1,InventoryName(i));
         else if(archiveTab==ARCHIVE_ROLES) snprintf(label,sizeof label,"%02d  %s",i+1,ProtocolRoleName(i));
         else if(archiveTab==ARCHIVE_SUPPLIES) snprintf(label,sizeof label,"%02d  %s",i+1,Tr(supplyEn[i],supplyZh[i]));
         else if(archiveTab==ARCHIVE_STORY) snprintf(label,sizeof label,"%02d  %s",i+1,Tr(storyTitleEn[i],storyTitleZh[i]));
@@ -615,13 +617,53 @@ static void DrawCatalogArchive(MenuGeo g) {
         DrawTextWin(row.left+UIS(6),row.top+(row.bottom-row.top-th)/2,label,selected?UI_ACCENT:UI_INK_DIM);
     }
     if(sel<0 || sel>=count) return;
-    char body[512]; body[0]=0;
+    char body[1536]; body[0]=0;
     const char *title="";
     if(archiveTab==ARCHIVE_TOOLS){
-        title=Tr(toolNamesEn[sel],toolNamesZh[sel]);
-        snprintf(body,sizeof body,Tr("PRICE: %d GOLD   CAP: %d\nROLE: %s\n\nCounter ratings align with Chapter 8.3 live combat matrix.",
-                                     "价格：%d 金币   携带上限：%d\n定位：%s\n\n克制关系与第 8.3 节实战矩阵完全同源。"),
-                 Tact256ToolPrice(sel),Tact256ToolCap(sel),Tact256ToolRoleShort(sel));
+        static const char *en[]={
+            "Cast into a side corridor. Leave the lit area before a light hunter arrives.",
+            "Aim for a pipe beyond a junction. Move off the line of the echo.",
+            "Break sight at a bend. Your footsteps still carry through the smoke.",
+            "Cover a narrow approach, then retreat before the pursuer reaches you.",
+            "Scan a blind corner before stepping out. Look for webs and false crates.",
+            "Set the doll away from your escape route. Leave before it is exposed.",
+            "Place a return point first. Start the jump before the hunter closes in."};
+        static const char *zh[]={
+            "投向岔路深处。光会引来追光鬼，别站在亮处等它。",
+            "瞄准拐角另一侧的金属管。回声响起后，从侧路离开。",
+            "在转角断开视线。烟能挡住目光，挡不住脚步声。",
+            "把黏胶铺在狭窄入口，趁追击者减速时拉开距离。",
+            "过盲角前先扫描，留意蛛网和伪装成宝箱的东西。",
+            "让人偶在撤退路线以外发声。趁它还没被识破，尽快转移。",
+            "先布置返回点，预留启动时间。等怪物贴身再用，可能已经太晚。"};
+        const ToolDef *def=sel>=7?ToolDefinition(sel-7):NULL;
+        title=InventoryName(sel);
+        char quote[96];
+        if(sel==6)snprintf(quote,sizeof quote,"%s",Tr("5-15% OF RUN GOLD","按楼层收取随身金币的 5%-15%"));
+        else snprintf(quote,sizeof quote,Tr("BASE %d G","基础价 %d 金币"),def?def->price:Tact256ToolPrice(sel));
+        snprintf(body,sizeof body,"%s   /   %s\n\n%s\n",Tact256ToolRoleShort(sel),quote,
+                 def?Tr(def->detailEn,def->detailZh):Tr(en[sel],zh[sel]));
+        static const int rating[]={TACT_RATE_PRIMARY,TACT_RATE_ASSIST,TACT_RATE_RISK};
+        static const char *re[]={"BEST AGAINST","SUPPORT","CAUTION"};
+        static const char *rz[]={"主要反制","辅助牵制","容易惊动"};
+        for(int r=0;r<3;r++){
+            int listed=0,unknown=0;
+            for(int m=0;m<7;m++){
+                if((int)Tact256MatrixRating(sel,m)!=rating[r])continue;
+                if(!BestiaryIsSeen(m)){unknown++;continue;}
+                size_t l=strlen(body);
+                snprintf(body+l,sizeof body-l,"%s%s%s",listed?"":"\n",listed?"":Tr(re[r],rz[r]),
+                         listed?"  /  ":"    ");
+                l=strlen(body);
+                snprintf(body+l,sizeof body-l,"%s",Tr(bestiary[m].nameEn,bestiary[m].nameZh));
+                listed++;
+            }
+            if(unknown){
+                size_t l=strlen(body);
+                snprintf(body+l,sizeof body-l,"%s%s  +%d %s",listed?"":"\n",listed?"":Tr(re[r],rz[r]),
+                         unknown,Tr("UNIDENTIFIED","未识别"));
+            }
+        }
     }else if(archiveTab==ARCHIVE_ROLES){
         title=ProtocolRoleName(sel);
         snprintf(body,sizeof body,Tr("BASE STATS: SAN %d / BAT %d / STA %d\nABILITY: %s\n\n%s",
@@ -644,8 +686,20 @@ static void DrawCatalogArchive(MenuGeo g) {
                  g_achievements[sel].unlocked?Tr("UNLOCKED","已解锁"):Tr("LOCKED","未解锁"),
                  g_achievements[sel].progress,g_achievements[sel].target,kAchDefs[sel].reward);
     }
-    int ty=UiDossierText(title,x,y,right-x,bottom,UI_INK_TITLE);
-    UiDossierText(body,x,ty+UIS(8),right-x,bottom,UI_INK);
+    int icon=archiveTab==ARCHIVE_TOOLS?UIS(44):0;
+    int inset=icon?icon+UIS(12):0;
+    if(icon)EquipStamp(sel,x,y,icon,1);
+    int ty=UiDossierText(title,x+inset,y,right-x-inset,bottom,UI_INK_TITLE);
+    if(ty<y+icon)ty=y+icon;
+    ty+=UIS(9);
+    BlendRectWin(x,ty,right,ty+1,UI_EDGE_HOT,.75f);
+    ty+=UIS(12);
+    int step=TextMediumLiteralHeight()+UIS(4),end=ty+UiDossierMeasure(body,right-x);
+    if(end>bottom)bottom=DetailButtonRect(g,0).top-UIS(4);
+    detailScrollMax=end>bottom?(end-bottom+step-1)/step:0;
+    if(detailScroll>detailScrollMax)detailScroll=detailScrollMax;
+    UiDossierScrolled(body,x,ty,right-x,bottom,UI_INK,detailScroll,NULL);
+    if(detailScrollMax)DrawDetailButtons(g);
 }
 void UiDrawArchivePage(MenuGeo g){
     g=UiArchiveGeometry(); /* Hit testing and drawing use the same geometry. */
@@ -659,9 +713,26 @@ void UiDrawArchivePage(MenuGeo g){
         else {BlendRectWin(r.left,r.top,r.right,r.bottom,tab==archiveTab?UI_BG_SEL:UI_BG_PANEL,1);
             FrameRectWin(r.left,r.top,r.right,r.bottom,UI_EDGE_HOT,.95f,1);}
         char label[96];snprintf(label,sizeof(label),"%s",Sys256ArchiveTabName(tab));
+        if(tab==archiveTab)BlendRectWin(r.left,r.bottom-UIS(2),r.right,r.bottom,UI_ACCENT,1);
         UiTrimSmallText(label,r.right-r.left-UIS(6));
         int sh = (TextHeightWin() * 3) / 4;
         if (sh < 8) sh = 8;
         DrawTextSmallWin(r.left+UIS(3),r.top+(r.bottom-r.top-sh)/2,label,tab==archiveTab?UI_ACCENT:UI_INK_DIM);
     }
+}
+
+const char* UiArchiveEntryLabel(int i) {
+    static char label[192];
+    if (i < 0 || i >= UiArchiveEntryCount()) return Tr("Back","返回");
+    if (archiveTab == ARCHIVE_ROOMS) return RoomThemeName(i,g_lang==LANG_ZH);
+    if (archiveTab == ARCHIVE_EVENTS) {
+        const EventDef *event=EventDefinition(i);
+        return event ? Tr(event->nameEn,event->nameZh) : "";
+    }
+    if (archiveTab != ARCHIVE_MONSTERS)
+        snprintf(label,sizeof label,"%s #%02d",Sys256ArchiveTabName(archiveTab),i+1);
+    else if (!BestiaryIsSeen(i)) return Tr("???   [LOCKED]","???   [未解锁]");
+    else snprintf(label,sizeof label,"%s  [%s]",Tr(bestiary[i].nameEn,bestiary[i].nameZh),
+                  Tr(bestiary[i].tagEn,bestiary[i].tagZh));
+    return label;
 }

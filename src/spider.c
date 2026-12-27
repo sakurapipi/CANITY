@@ -1,3 +1,4 @@
+#include "system_256.h"
 #include "daily_candidate.h"
 #include "world_api.h"
 #include "monster_evolution.h"
@@ -132,6 +133,7 @@ int SpiderTrySpawn(int level) {
     if(!MonsterEligible(SPAWN_SPIDER,level))return 0;
     {
         int chance = MonsterFloorChance(SPAWN_SPIDER,level);
+        if((Sys256DailyActive(DAILY_TPL_SPIDER_WEEK) || Sys256EndlessHasAnomaly(END_ANOM_SPIDER_NEST)))chance+=30;
         if (chance > SPIDER_APPEAR_CAP) chance = SPIDER_APPEAR_CAP;
         if (DailyCandidateSimRandom() % 100 >= chance) return 0;
     }
@@ -307,7 +309,7 @@ void SpiderTick(float dt) {
         /* II-tier Weaver: periodic ground webs (max 2, 20s, 12s cd, -35% slow 2.5s). */
         if (MonsterTierAtLeast(1) && s_spider.state == SPIDER_PATROL &&
             evolution.actors[EVO_SPIDER].cooldown <= 0.0f &&
-            Pred256PlaceWebPatch(s_spider.x, s_spider.y, 0.75f, 20.0f, 0)) {
+            Pred256PlaceWebPatch(s_spider.x, s_spider.y, 0.75f, (Sys256DailyActive(DAILY_TPL_SPIDER_WEEK) || Sys256EndlessHasAnomaly(END_ANOM_SPIDER_NEST))?30.f:20.0f, 0)) {
             evolution.actors[EVO_SPIDER].cooldown = 12.0f;
         }
     }

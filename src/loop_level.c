@@ -769,6 +769,9 @@ static void CollectFloorCandidates(LevelBuildWorkspace* work) {
      * 只在可能时才动（找不到就放弃），不会把地图挖乱。
      * ================================================================ */
     {
+        if(Sys256DailyActive(DAILY_TPL_REVERSE_RUN)){
+            float x=posX,y=posY;posX=exitX;posY=exitY;exitX=x;exitY=y;
+        }
         int ex = (int)exitX, ey = (int)exitY;
         if (ex >= 1 && ey >= 1 && ex < MAP_WIDTH - 1 && ey < MAP_HEIGHT - 1 && !worldMap[ey][ex]) {
             static const int dx4[4] = { 1, -1, 0, 0 };
@@ -976,6 +979,7 @@ static int ConfigureFloorResources(void) {
      * 保证至少有 3 个非保险丝箱子能出金币/道具。
      * 上限仍然是 MAX_CONTAINERS。
      * ================================================================ */
+    if(Sys256EndlessHasAnomaly(END_ANOM_LIVING_WALLS))contCap+=2;
     if (contCap < fusesNeeded + 3) contCap = fusesNeeded + 3;
     if (contCap > MAX_CONTAINERS) contCap = MAX_CONTAINERS;
     if (contCap < fusesNeeded) contCap = fusesNeeded;
@@ -1393,6 +1397,7 @@ static void SpawnFloorPopulation(void) {
     /* 2026-11-06：用户要求追光怪 +1 只 */
     SpawnLightBeast();
     SpawnLightBeast2();
+    if(Sys256DailyActive(DAILY_TPL_LONE_CORRIDOR))lightBeasts[1].active=0;
     /* ==================================================================
      * 2026-11-06（审计补）：**换层必须重置"场内系统"**
      * ------------------------------------------------------------------
@@ -1526,6 +1531,7 @@ static void GenerateLevelOnce(LevelBuildWorkspace* work, int rebuild) {
     ResetFloorSystems();
     ProtocolFloorReset();
     echoScanT = 0;
+    if(isEndlessRun && CanityRules256Active())Sys256EndlessBeginFloor(currentLevel);
     CommitThreatTierForFloor(currentLevel);if(!SaveEvolutionCanPersist())ThreatTierRestore(currentLevel,0,0);EvolutionResetFloor();TacticalResetFloor();SpritesSetEvolutionTier(CurrentRunThreatTier());
     memset(&roomTheme,0,sizeof(roomTheme));
     GenerateThemeTextures(ProtocolFloorMaterial());
@@ -1559,7 +1565,14 @@ static void GenerateLevelOnce(LevelBuildWorkspace* work, int rebuild) {
     SpawnFloorPopulation();
     if (isEndlessRun && CanityRules256Active()) {
         /* 11.2: Replace old >F10 pressure curve cleanly (no double-counting). */
-        Sys256EndlessBeginFloor(currentLevel);
+        if(!rebuild){
+            if(Sys256EndlessHasAnomaly(END_ANOM_SPIDER_NEST) && tactical.inventory[TOOL_SOLVENT]==0)
+                tactical.inventory[TOOL_SOLVENT]=1;
+            if(Sys256EndlessHasAnomaly(END_ANOM_SILENT_PACT) && tactical.inventory[TOOL_ACOUSTIC]==0){
+                if(bottles>1)bottles--;
+                tactical.inventory[TOOL_ACOUSTIC]=1;
+            }
+        }
         modNoiseMul *= Sys256EndlessNoiseMul();
         modShardMul *= Sys256EndlessCrateGoldMul() * Sys256EndlessBaseGoldMul();
     } else if(isEndlessRun && currentLevel>10){float pressure=fminf(.65f,(currentLevel-10)*.025f);modSanityMul*=1+pressure;modBatteryMul*=1+pressure*.6f;modNoiseMul*=1+pressure*.4f;}

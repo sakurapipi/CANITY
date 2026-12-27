@@ -1,3 +1,5 @@
+#include "config_256.h"
+#include "system_256.h"
 /*
  * Canity — 每日任务（2026-11-05 保合约重写）
  *
@@ -240,6 +242,9 @@ void DailyGenerateForDate(unsigned int seed) {
 
     const DailyScenario* scenario=&scenarios[ScenarioIndex(seed)];
     s_daily.goalId=scenario->goal;s_daily.goalParam=scenario->target;s_daily.modId=scenario->mod;s_daily.restrictId=scenario->restriction;
+    if(CanityRules256Active() && s_daily.goalId==DQ_KNOCK && Sys256DailyForbidsWrenchForDate(seed)){
+        s_daily.goalId=DQ_THROW;s_daily.goalParam=4;
+    }
     s_daily.progress = 0;
     s_daily.done = 0;
     s_ready = 1;
@@ -371,9 +376,9 @@ void DailyMarkDone(void) {
     if(s_daily.streak<INT_MAX)s_daily.streak++;
     s_daily.lastCompleted = s_daily.seed;
 
-    int reward = 400;
-    if (s_daily.streak == 3) reward += 300;
-    if (s_daily.streak == 7) reward += 900;
+    int reward = CanityRules256Active()
+        ? 250 + (SaveHasDailyClear(s_daily.seed)?150:0)
+        : 400 + (s_daily.streak==3?300:s_daily.streak==7?900:0);
 
     /* A failed award must not count as spending or change the historic peak. */
     {
@@ -463,6 +468,7 @@ static int DailyRunRestriction(void) { return DailyRunScenario()->restriction; }
 
 float DailyMonsterSpeedMul(void) {
     if (!dailyMode) return 1.0f;
+    if(Sys256DailyActive(DAILY_TPL_LONE_CORRIDOR))return 1.18f;
     return (DailyRunMod() == DM_FAST) ? 1.15f : 1.00f;
 }
 float DailyBatteryDrainMul(void) {
@@ -477,9 +483,11 @@ float DailyGoldMul(void) {
     return DailyCrateOnlyGoldMul();
 }
 int DailyGoldTierBonus(void) {
+    if(Sys256DailyActive(DAILY_TPL_GOLD_HUNT))return 2;
     return (dailyMode && DailyRunMod() == DM_GREED) ? 2 : 0;
 }
 float DailyNoiseMul(void) {
+    if(Sys256DailyActive(DAILY_TPL_SILENT_OPS))return 1.25f;
     return (dailyMode && DailyRunMod() == DM_SILENT) ? 0.60f : 1.00f;
 }
 float DailySecondSpawnOffset(void) {
@@ -489,6 +497,7 @@ float DailyBatteryCapMul(void) {
     return (dailyMode && DailyRunMod() == DM_THIN) ? 0.75f : 1.00f;
 }
 float DailyCrateCountMul(void) {
+    if(Sys256DailyActive(DAILY_TPL_SUPPLY_CRISIS))return .72f;
     return (dailyMode && DailyRunMod() == DM_RICH) ? 0.70f : 1.00f;
 }
 
@@ -497,9 +506,9 @@ float DailyCrateCountMul(void) {
 /* ================================================================== */
 
 int DailyForbidSprint(void)     { return dailyMode && DailyRunRestriction() == DR_NOSPRINT; }
-int DailyForbidLight(void)      { return dailyMode && DailyRunRestriction() == DR_NOLIGHT; }
+int DailyForbidLight(void)      { return Sys256DailyActive(DAILY_TPL_NO_LIGHT) || (dailyMode && DailyRunRestriction() == DR_NOLIGHT); }
 int DailyForbidHide(void)       { return dailyMode && DailyRunRestriction() == DR_NOHIDE; }
-int DailyForbidWrench(void)     { return dailyMode && DailyRunRestriction() == DR_NOWRENCH; }
+int DailyForbidWrench(void)     { return (Sys256DailyActive(DAILY_TPL_MECH_FAULT) && DailyGoalId()!=DQ_KNOCK) || (dailyMode && DailyRunRestriction() == DR_NOWRENCH); }
 int DailyForbidMonsterMap(void) { return dailyMode && DailyRunRestriction() == DR_NOMAP; }
 
 /* ================================================================== */

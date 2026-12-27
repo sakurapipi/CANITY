@@ -1,3 +1,4 @@
+#include "system_256.h"
 #include "progression.h"
 /* Wrench charge -> swing -> contact; private per-swing and key state. */
 #include "common.h"
@@ -128,22 +129,19 @@ static int WrenchPickPerfectTarget(void) {
 
 static void PushMonsterSafely(Monster *target, float ux, float uy, float push) {
     if (!target || push <= 0.0f) return;
-    for (int step = 8; step >= 1; step--) {
-        float nx = target->x + ux * push * (float)step / 8.0f;
-        float ny = target->y + uy * push * (float)step / 8.0f;
-        if (nx > 0.5f && ny > 0.5f && nx < MAP_WIDTH - 0.5f && ny < MAP_HEIGHT - 0.5f &&
-            !Blocked(nx, ny) && HasLOS(target->x, target->y, nx, ny)) {
-            target->x = nx;
-            target->y = ny;
-            break;
-        }
+    int steps=(int)ceilf(push/.12f);
+    float ox=target->x,oy=target->y;
+    for(int step=1;step<=steps;step++){
+        float travel=push*step/steps,nx=ox+ux*travel,ny=oy+uy*travel;
+        if(Blocked(nx,ny)||!HasLOS(target->x,target->y,nx,ny))break;
+        target->x=nx;target->y=ny;
     }
 }
 
 static void WrenchApplyHit256(void) {
     WrenchActionSpec spec;
     Tact256WrenchSpec(wrenchSwingKind, RunUpgWrenchLevel(), &spec);
-    float push = spec.knockback * wrenchSwingScale;
+    float push = spec.knockback * wrenchSwingScale * (sanity<30 ? Sys256BoonScale(END_BOON_DESP_COUNTER,.15f) : 1.f);
     float stun = spec.stun * wrenchSwingScale;
     int isHeavy = (wrenchSwingKind == WRENCH_ACT_HEAVY);
     int isPerfect = (wrenchSwingKind == WRENCH_ACT_PERFECT);
@@ -174,6 +172,8 @@ static void WrenchApplyHit256(void) {
             if (isHeavy || isPerfect) {
                 evolution.actors[evoId].phase = 0;
                 evolution.actors[evoId].timer = 0.0f;
+                evolution.actors[evoId].aux=0;
+                EvolutionRelease(evoId);
                 Pred256CancelLightDim();
                 Pred256ReleaseSpecial(evoId);
             }
@@ -251,22 +251,20 @@ static void WrenchApplyHit256(void) {
 
     /* 6. Mimic: Light safely exposes disguise; Heavy knocks back; Perfect interrupts lunge. */
     if (!isPerfect || wrenchPerfectTarget == EVO_MIMIC || wrenchPerfectTarget == EVO_MIMIC + 1) {
-        if (MimicWrenchSweep(posX, posY, atan2f(dirY, dirX), spec.range)) {
-            if (isPerfect) {
-                for (int i = 0; i < MIM_MAX; i++) {
-                    if (mimics[i].state == MIM_ANGRY) {
-                        evolution.actors[EVO_MIMIC + i].phase = 0;
-                        evolution.actors[EVO_MIMIC + i].timer = 0.0f;
-                        Pred256ReleaseSpecial(EVO_MIMIC + i);
-                        mimics[i].stun = fmaxf(mimics[i].stun, stun);
-                    }
-                }
+        int target=isPerfect?wrenchPerfectTarget-EVO_MIMIC:-1;
+        if(MimicWrenchArc(posX,posY,atan2f(dirY,dirX),spec.range,spec.halfArcCos,target,push,stun)){
+            if(isPerfect){
+                evolution.actors[wrenchPerfectTarget].phase=0;
+                evolution.actors[wrenchPerfectTarget].timer=0;
+                EvolutionRelease(wrenchPerfectTarget);
+                Pred256ReleaseSpecial(wrenchPerfectTarget);
             }
-            hitAny = 1;
+            hitAny=1;
         }
     }
 
     if (hitAny) {
+        if(isPerfect)Tact256SetLastWrenchAction(WRENCH_ACT_PERFECT,.55f);
         wrenchHitFlashT = isPerfect ? 0.35f : 0.22f;
         if (SkillOwned(SK_COUNTER_REPOSITION) && retaliateT < 1.0f) retaliateT = 1.0f;
         PlaySfx(isPerfect ? SFX_METAL_SCRAPE : SFX_POWER, isPerfect ? 0.90f : 0.65f);
@@ -372,9 +370,9 @@ void WrenchStartSwing(float charge) {
             wrenchSwingScale = 1.0f;
             Tact256WrenchSpec(WRENCH_ACT_PERFECT, lv, &spec);
             wrenchCd = spec.cooldown; /* 5.0s shared cooldown, 0 stamina */
-            Tact256SetLastWrenchAction(WRENCH_ACT_PERFECT, 0.55f);
+
         } else {
-            wrenchSwingKind = (charge >= 0.98f) ? WRENCH_ACT_HEAVY : WRENCH_ACT_LIGHT;
+            wrenchSwingKind = (charge >= 1.f) ? WRENCH_ACT_HEAVY : WRENCH_ACT_LIGHT;
             Tact256WrenchSpec(wrenchSwingKind, lv, &spec);
             if (stamina >= spec.staminaCost) {
                 PlayerSpendStamina(spec.staminaCost);
@@ -394,6 +392,8 @@ void WrenchStartSwing(float charge) {
         PlaySfx(SFX_THROW, wrenchSwingKind == WRENCH_ACT_HEAVY ? 0.72f : 0.52f);
         AddShake(0.12f, wrenchSwingKind == WRENCH_ACT_HEAVY ? 0.10f : 0.06f);
         wrenchSwingFxT = WRENCH_SWING_TIME * 1.6f;
+        /* Resolve a legal parry on release. The normal impact frame is guarded. */
+        if(wrenchSwingKind==WRENCH_ACT_PERFECT)WrenchApplyHit(wrenchSwingPower);
         return;
     }
 
@@ -422,7 +422,7 @@ void WrenchSwingStartForTest(float charge) {
             Tact256WrenchSpec(WRENCH_ACT_PERFECT, lv, &spec);
             Tact256SetLastWrenchAction(WRENCH_ACT_PERFECT, 0.55f);
         } else {
-            wrenchSwingKind = (charge >= 0.98f) ? WRENCH_ACT_HEAVY : WRENCH_ACT_LIGHT;
+            wrenchSwingKind = (charge >= 1.f) ? WRENCH_ACT_HEAVY : WRENCH_ACT_LIGHT;
             Tact256WrenchSpec(wrenchSwingKind, lv, &spec);
             wrenchSwingScale = (stamina >= spec.staminaCost) ? 1.0f : 0.55f;
             Tact256SetLastWrenchAction(wrenchSwingKind, 0.35f);
@@ -468,7 +468,7 @@ void WrenchConsumeCancelPress(void) {
 void WrenchKnockUpdate(float dt) {
     int down = ActionIsDown(ACT_CANCEL_CHARGE);
 
-    if (lockActive || isCharging) {
+    if (lockActive || isCharging || Tact256EnvActive()) {
         WrenchConsumeCancelPress();
         wrenchPrev=down;
         wrenchInit=1;
@@ -486,11 +486,11 @@ void WrenchKnockUpdate(float dt) {
     if (!down) wrenchArmed = 1;
 
     if (down && !wrenchPrev) {
-        wrenchCharge = wrenchArmed ? (dt / 0.45f) : 0.0f;
+        wrenchCharge = wrenchArmed ? (dt / (0.45f*Sys256BoonScale(END_BOON_MECH_WRIST,-.15f))) : 0.0f;
         if (wrenchCharge > 1.0f) wrenchCharge = 1.0f;
     } else if (down) {
         if (wrenchArmed) {
-            wrenchCharge += dt / 0.45f;
+            wrenchCharge += dt / (0.45f*Sys256BoonScale(END_BOON_MECH_WRIST,-.15f));
             if (wrenchCharge > 1.0f) wrenchCharge = 1.0f;
         }
     } else if (!down && wrenchPrev) {

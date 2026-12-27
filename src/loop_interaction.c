@@ -13,8 +13,13 @@
 #include "room_theme.h"
 #include "skills.h"
 #include "run_economy.h"
+#include "environment_256.h"
+#include "config_256.h"
 
 float HeldInteractionSeconds(int kind) {
+    if(kind==4 && hoverIndex==0 && CanityRules256Active() && roomTheme.active &&
+       roomTheme.theme==HATCH_POWER && !Env256IsFinalContainmentFloor(currentLevel) &&
+       RoomThemeIsCurrent(0) && roomTheme.prepared!=3)return 4.f;
     return kind==1 || kind==3 ? SEARCH_TIME*RunSearchTimeMul()*BenchSearchTimeMul() : SEARCH_TIME;
 }
 

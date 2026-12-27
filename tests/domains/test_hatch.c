@@ -245,10 +245,15 @@ static void test_all_hatch_effects(void){
     CHECK(posX==12.5f && posY==3.5f && monHunters[0].x==3.5f && monHunters[0].y==3.5f,"return switch swaps actual player and hunter positions");
     CHECK(stamina==60 && monHunters[0].stun>=2.5f,"return switch pays 40 stamina and staggers the swapped hunter");
 
+    /* Legacy 35% madness and 2.56 branch covenants have separate contracts.
+       test_rc4_256_native exercises the new room control and its receipt. */
+    int savedRules=CanityRuleVersion();
+    CanitySetRuleVersion(CANITY_RULES_LEGACY);
     hatch_effect_scene(HATCH_HELL);fire_test_hatch();
     CHECK(carryGold==325 && RoomThemeMadness(),"madness covenant pays 35 percent of current gold and persists in the run");
     CHECK(RoomThemeSanityRatio(1)<=.12f && RoomThemeLootMul()>=1.25f && RoomThemeNoiseMul()>=1.35f,"madness covenant exposes pollution/reward/noise tradeoff");
 
+    CanitySetRuleVersion(savedRules);
     hatch_effect_scene(HATCH_FLESH);fire_test_hatch();RoomThemeSaveEvent(&kind,&time);
     {
         float expectStall = CanityRules256Active() ? 10.f : 20.f; /* 9.8: flare/sling stall 10s in 2.56, 20s legacy */

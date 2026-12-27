@@ -72,7 +72,7 @@ static void test_daily(void) {
     DailyResetProfile(); /* Independent synthetic calendar starts before the real date above. */
     int empty[15]={0};DailyLoadFrom(empty);bankGold=0;
     for(int i=0;i<7;++i) {dailySeed=(int)dates[i];DailyGenerateForDate(dates[i]);DailySetProgress(DailyGoalParam());}
-    CHECK(DailyStreak()==7 && bankGold==7*400+300+900,"three/seven day streak bonuses across month boundary");
+    CHECK(DailyStreak()==7 && bankGold==(CanityRules256Active()?7*250:7*400+300+900),"streak crosses month without breaking daily reward caps");
     DailyGenerateForDate(20260206);CHECK(DailyStreak()==0,"missing a day breaks streak");
     dailySeed=20261101;
     DailyGenerateForDate((unsigned)dailySeed);
@@ -1263,7 +1263,7 @@ static void test_settlement_bank_achievement(void) {
         tookDamage=floorTookDamage=0;
         if(daily){floorsNoSanityLoss=1;DailyObserve(DQ_NOHIT,1);}
         int quote=BankPreviewGain(1);
-        int before=20000-quote+(daily?-200:200),extra=daily?400:0;
+        int before=20000-quote+(daily?-200:200),extra=daily?(CanityRules256Active()?250:400):0;
         bankGold=before;
         CHECK(before<20000 && !g_achievements[index].unlocked,"bank begins below the threshold");
         RunExitChoiceOpen();exitChoiceT=.25f;RunExitChoiceKey('2');

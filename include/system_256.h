@@ -160,6 +160,12 @@ int  Sys256EndlessAnomalyCountForStage(int stage);
 int  Sys256EndlessRollAnomalies(unsigned int runSeed, int stage, int outAnoms[3]);
 const char *Sys256EndlessAnomalyName(SysEndlessAnomaly a);
 void Sys256EndlessBeginFloor(int depth);
+int Sys256EndlessOffer(int depth, int *ids, int *preview);
+void Sys256ExportBoons(unsigned *words);
+int Sys256ImportBoons(const unsigned *words,int depth);
+float Sys256BoonScale(SysEndlessBoon boon,float delta);
+int Sys256EmergencyBreath(int depth,float value);
+int Sys256Salvage(int depth);
 int  Sys256EndlessHasAnomaly(SysEndlessAnomaly a);
 float Sys256EndlessNoiseMul(void);
 float Sys256EndlessBatteryAnomalyMul(void);
@@ -189,6 +195,8 @@ int  Sys256CampaignHiddenAvailable(int stage, int hasRequiredWorldObject);
 int  Sys256CampaignIsTaskGoldIsolated(int stage);
 
 /* ---- 11.5 Daily Anomaly 10 templates & idempotent 500g cap ---- */
+int Sys256DailyActive(SysDailyTemplate tpl);
+int Sys256RunLastFloor(void);
 SysDailyTemplate Sys256DailyTemplateForDate(unsigned int dateSeed);
 const char *Sys256DailyTemplateName(SysDailyTemplate tpl);
 const char *Sys256DailyTemplateRule(SysDailyTemplate tpl);

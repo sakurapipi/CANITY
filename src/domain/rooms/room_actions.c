@@ -28,6 +28,10 @@ int RoomThemeIsCurrent(int idx) {
 }
 int RoomThemeGoldCost(int kind,int gold) {
     if (kind == HATCH_STORAGE && CanityRules256Active()) return Config256VaultStake(gold);
+    if(kind==HATCH_HELL && CanityRules256Active()){
+        if(gold<=0)return 0;
+        return gold/4+(gold%4!=0);
+    }
     int percent=kind==HATCH_STORAGE?25:kind==HATCH_HELL?35:0;
     if(!percent)return 0;
     if(gold<0)gold=0;
@@ -86,7 +90,11 @@ int RoomThemeInteractFixture(int index) {
     if((roomTheme.spent || hatches[0].state!=HATCH_SEALED)) {
         RoomThemeNotify(Tr("CIRCUIT ALREADY COMMITTED", "回路已启动，不能再修改"));return 1;
     }
-    if(theme==HATCH_WARD) {
+    if(CanityRules256Active() && (Env256IsFinalContainmentFloor(currentLevel) ||
+        theme==HATCH_WARD || theme==HATCH_HELL)){
+        int select=!control->searched;
+        SetControl(theme,0,0);SetControl(theme,1,0);control->searched=select;
+    }else if(theme==HATCH_WARD) {
         SetControl(theme,0,0);SetControl(theme,1,0);control->searched=1;
     } else if(theme==HATCH_STORAGE || theme==HATCH_HELL) {
         SetControl(theme,0,side==0);SetControl(theme,1,0);
@@ -111,6 +119,21 @@ int RoomThemeCanActivate(int idx,char* reason,int cap) {
     int current=RoomThemeIsCurrent(idx),kind=hatch->kind;
     if(current) {
         RoomThemeRebuildControls();
+        if(CanityRules256Active() && idx==0){
+            if(Env256IsFinalContainmentFloor(currentLevel))
+                return Env256F8UsedController()==F8_CTRL_NONE;
+            if(kind==HATCH_POWER && roomTheme.prepared!=3)
+                return battery<BatteryMax()-.5f || Missing(reason,cap,Tr("BATTERY FULL / CHARGE BOTH TOWERS FOR MAP","已满电，可启动双塔揭示地图"));
+            if(kind==HATCH_WARD && !roomTheme.choice)
+                return WalletCanPayRun(80) || Missing(reason,cap,Tr("NEED 80 GOLD OR SELECT A SIDE POD","需80金币，或改选侧舱"));
+            if(kind==HATCH_HELL){
+                if(RoomThemeMadness() || Env256Covenant()!=COV_NONE)
+                    return Missing(reason,cap,Tr("ALREADY SIGNED","契约已生效"));
+                if(roomTheme.prepared==1 && carryGold<=0)
+                    return Missing(reason,cap,Tr("GREED REQUIRES GOLD","贪婪契约需要携带金币"));
+                return 1;
+            }
+        }
         const RoomArchetype* def=RoomArchetypeGet(kind);
         if(!def)return 0;
         if(!(kind==HATCH_STORAGE && RoomLayoutVersion(roomSeedUsed)==ROOM_LAYOUT_LEGACY) && (roomTheme.prepared&def->preparationMask)!=def->preparationMask) {
@@ -170,6 +193,41 @@ int RoomThemeCanActivate(int idx,char* reason,int cap) {
 int RoomThemeActivate(int idx) {
     if(!RoomThemeCanActivate(idx,NULL,0) || hatches[idx].state!=HATCH_OPENING)return 0;
     Hatch* hatch=&hatches[idx];int current=RoomThemeIsCurrent(idx);
+    /* Side relays only select. Commit once on completion of the centre animation. */
+    if(CanityRules256Active() && current && idx==0){
+        const unsigned mask=roomTheme.prepared;
+        const char *receipt=NULL;
+        if(Env256IsFinalContainmentFloor(currentLevel)){
+            char why[160];
+            EnvF8ControlKind mode=mask==1?F8_CTRL_LURE:mask==2?F8_CTRL_LOCKDOWN:F8_CTRL_POWER;
+            if(!Env256F8TriggerController(mode,why,sizeof why)){
+                RoomThemeNotify(why);return 0;
+            }
+            receipt=mode==F8_CTRL_POWER?Tr("POWER RESTORED / 30s","应急供电 30秒"):
+                mode==F8_CTRL_LURE?Tr("REMOTE SIREN / 25s","远端警报 25秒"):Tr("SIDE LANE SEALED / 12s","侧道封锁 12秒");
+        }else if(hatch->kind==HATCH_POWER && mask!=3){
+            float before=battery;
+            if(!Env256F3ChooseCrankOption())return 0;
+            char msg[96];
+            snprintf(msg,sizeof msg,Tr("CRANK / +%.1f BATTERY","手摇供电 / 电量 +%.1f"),(double)(battery-before));
+            RoomThemeNotify(msg);return 1;
+        }else if(hatch->kind==HATCH_WARD && !roomTheme.choice){
+            if(!Env256F4EmergencyStabilize())return 0;
+            RoomThemeStartEvent(HATCH_WARD,30);
+            RoomThemeNotify(Tr("STABLE / DRAIN -20% FOR 30s","应急稳定 / 30秒内自然流失降低20%"));return 1;
+        }else if(hatch->kind==HATCH_HELL){
+            EnvMadnessCovenant cov=mask==1?COV_GREED:mask==2?COV_DARK:COV_PREY;
+            if(cov==COV_GREED && !WalletSpendRun(RoomThemeGoldCost(HATCH_HELL,carryGold)))return 0;
+            Env256SetCovenant(cov);
+            MakeNoise(hatch->x,hatch->y,24);
+            receipt=cov==COV_GREED?Tr("SIGNED / GREED","已签订 / 贪婪"):
+                cov==COV_DARK?Tr("SIGNED / DARK","已签订 / 黑暗"):Tr("SIGNED / PREY","已签订 / 猎物");
+        }
+        if(receipt){
+            HatchSetState(idx,HATCH_FIRED);roomTheme.spent=1;roomTheme.timer=.8f;
+            RoomThemeNotify(receipt);return 1;
+        }
+    }
     switch(hatch->kind) {
     case HATCH_BOILER:
         battery -= CanityRules256Active() ? 15.0f : 20.0f;

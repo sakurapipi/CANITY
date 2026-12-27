@@ -1,3 +1,4 @@
+#include "system_256.h"
 #include "event_runtime.h"
 #include "protocol.h"
 #include "monster_evolution.h"
@@ -103,6 +104,7 @@ int PlayerTickVitals(float dt,int inSafe){
         Config256HideRegenStep(&g_c256.hideSegmentTime, &g_c256.hideOutsideTime,
                                hiddenIn>=0, flashlightOn, dt, &sanGain, &batGain);
         if(hiddenIn>=0){
+            if(Sys256EndlessHasAnomaly(END_ANOM_HYPOTHERMIA)){batGain*=1.2f;sanGain*=1.2f;}
             battery = fminf((float)BatteryMax(), battery + batGain);
             sanity  = fminf(SanityMax(), sanity + sanGain);
         }
@@ -210,7 +212,7 @@ PlayerFrameInput PlayerPrepareMovement(float dt) {
         staminaIdle -= dt;
     } else if (stamina < StaminaMax()) {
         /* v3.0：藏在藏身点里体力回得更快（×3）—— 这是藏身点的主要收益 */
-        stamina += STAMINA_REGEN * dt * ((hiddenIn >= 0) ? HIDE_STAMINA_REGEN_MUL : 1.0f);
+        stamina += STAMINA_REGEN * dt * (CanityRules256Active() && isEndlessRun ? Sys256EndlessStaminaRegenMul() : 1.f) * ((hiddenIn >= 0) ? HIDE_STAMINA_REGEN_MUL : 1.0f);
         if (stamina > StaminaMax()) stamina = StaminaMax();
     }
 

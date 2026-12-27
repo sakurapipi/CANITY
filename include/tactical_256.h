@@ -126,6 +126,7 @@ float Tact256PhaseCooldownLeft(void);
 void  Tact256PhaseCancelCast(void);
 int   Tact256PhaseRecordTeleport(void);
 int   Tact256PhaseTeleportsRemaining(void);
+void Tact256RestorePhaseCooldown(unsigned ms);
 
 /* ---- 8.2 Specialist 7 rules ---- */
 void  Tact256AddWebBanZone(float x, float y, float radius, float seconds); /* 6.0s */
@@ -148,6 +149,8 @@ float Tact256LastWrenchFeedback(void);
 int  Tact256WrenchReadyCueCheck(float currentCooldown);
 
 const WrenchEnvSpec *Tact256EnvSpec(WrenchEnvKind kind);
+const WrenchEnvSpec *Tact256FixtureSpec(int index);
+int  Tact256FixtureStart(int index);
 int  Tact256EnvStart(WrenchEnvKind kind, float x, float y);
 int  Tact256EnvActive(void);
 WrenchEnvKind Tact256EnvCurrentKind(void);

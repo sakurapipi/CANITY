@@ -105,7 +105,7 @@ static const MainMenuAction rootActions[]={
     MENU_UPGRADES,MENU_BANK,MENU_MORE,MENU_QUIT,MENU_NONE
 };
 static const MainMenuAction moreActions[]={
-    MENU_DAILY,MENU_ENDLESS,MENU_PRACTICE_ARENA,MENU_BESTIARY,
+    MENU_DAILY,MENU_ENDLESS,MENU_CAMPAIGN,MENU_PRACTICE_ARENA,MENU_BESTIARY,
     MENU_ACHIEVEMENTS,MENU_HELP,MENU_SETTINGS,MENU_BACK,MENU_NONE
 };
 static const MainMenuAction roleActions[]={
@@ -184,26 +184,7 @@ static const char* MenuLabel(int i) {
             static const char* szh[] = {"继续游戏", "设置", "主菜单"};
             return (g_lang == LANG_ZH) ? szh[i] : s[i];
         }
-        case STATE_BESTIARY: {
-            static char bb[192];
-            if (i >= UiArchiveEntryCount()) return "Back";
-            if (UiArchiveTab()==ARCHIVE_ROOMS) return RoomThemeName(i,g_lang==LANG_ZH);
-            if (UiArchiveTab()==ARCHIVE_EVENTS) {
-                const EventDef *event=EventDefinition(i);
-                return event?Tr(event->nameEn,event->nameZh):"";
-            }
-            if (UiArchiveTab()!=ARCHIVE_MONSTERS) {
-                snprintf(bb, sizeof bb, "%s #%02d", Sys256ArchiveTabName(UiArchiveTab()), i + 1);
-                return bb;
-            }
-            if (!BestiaryIsSeen(i)) {
-                sprintf(bb, "???   [LOCKED]");
-            } else {
-                sprintf(bb, "%s  [%s]", (g_lang == LANG_ZH) ? bestiary[i].nameZh : bestiary[i].nameEn,
-                                    (g_lang == LANG_ZH) ? bestiary[i].tagZh : bestiary[i].tagEn);
-            }
-            return bb;
-        }
+        case STATE_BESTIARY: return UiArchiveEntryLabel(i);
         case STATE_HELP: return HelpBookEntryLabel(i);
         case STATE_SAFEHOUSE: {
             return ShopRowText(i);
@@ -1696,6 +1677,7 @@ static const char* MainMenuVisibleLabel(int index) {
         [MENU_MORE]={"Modes & Extras","更多模式与资料"},
         [MENU_QUIT]={"Quit","退出游戏"},
         [MENU_PRACTICE_ARENA]={"Practice Arena","自由训练场"},
+        [MENU_CAMPAIGN]={"Campaign / Special Ops","战役 / 特别行动"},
         [MENU_DAILY]={"Daily Challenge","每日挑战"},
         [MENU_ENDLESS]={"Endless","无尽模式"},
         [MENU_BESTIARY]={"Containment Archive","收容档案"},

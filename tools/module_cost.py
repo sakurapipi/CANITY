@@ -56,7 +56,7 @@ DOMAINS = {
                'domain/rooms/room_actions.c', 'domain/rooms/room_labels.c', 'domain/rooms/room_vault.c'],
                ['room_theme.h', 'room_archetype.h', 'room_template.h'], 'rooms.md'),
     'map_rooms': (['map_rooms.c', 'domain/rooms/floor_routes.c'], ['map_rooms.h', 'floor_routes.h'], 'map_rooms.md'),
-    'ui':       (['ui.c', 'domain/ui/ui_text.c', 'domain/ui/ui_pages.c',
+    'ui':       (['ui.c', 'domain/ui/ui_components.c', 'domain/ui/ui_text.c', 'domain/ui/ui_pages.c',
                  'domain/ui/ui_menu.c', 'domain/ui/ui_hud.c',
                  'domain/ui/ui_skilltree.c', 'domain/ui/ui_overlay.c', 'domain/ui/ui_archive.c', 'domain/ui/ui_calibration.c', 'domain/ui/ui_tactical.c', 'domain/ui/ui_frame_stats.c'],
                  ['ui.h', 'ui_text.h', 'ui_pages.h', 'ui_menu.h',
