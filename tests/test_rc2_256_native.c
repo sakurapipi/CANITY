@@ -7,6 +7,8 @@
  * to argv[1] (e.g. work/rc2_7x4_verification.md).
  */
 #include "game.h"
+#include "environment_256.h"
+#include "room_theme.h"
 #include "config_256.h"
 #include "predatory_256.h"
 #include "monster_evolution.h"
@@ -305,8 +307,11 @@ static void VerifyLightBeast7x4(void) {
     int kept2 = has;
     has = 0;
     EvolutionLightUpdate(&lightBeasts[0], &has, 0, &tx, &ty, 0.5f);
-    /* After 1.8s afterimage expires (0.5+1.1+0.5=2.1s > 1.8s), stops forcing target. */
-    int ok2 = kept1 && kept2 && !has;
+    /* Memory expiry transitions to a 2.5s sweep around the observed point.
+       The sweep must expire as well; it does not reacquire an unlit player. */
+    int local=has && Dist2(tx,ty,12.5f,12.5f)<=4.f && Dist2(tx,ty,12.5f,12.5f)>.1f;
+    has=0;EvolutionLightUpdate(&lightBeasts[0],&has,0,&tx,&ty,2.3f);
+    int ok2 = kept1 && kept2 && local && !has;
     RecordCell(1, 1, ok2, "残光记忆1.8s+2.5s搜索保持");
 
     /* III: Light Eater 4-cell 2s beam -> 1s warn -> -35% dim 2.5s (no battery drain; cut light cancels) */
@@ -652,6 +657,188 @@ static void VerifyMimic7x4(void) {
                "拟态猎手离视5s后真实走位4-8格>=3s(绝不瞬移)");
 }
 
+
+/* Production entry points, not duplicate calculations of the expected rules.
+   All locations are deterministic fixtures (not generated campaign seeds). */
+static void VerifyEncounterRoutes(void) {
+    const float step = 1.0f / 120.0f;
+    int oldMute = monsterMuted;
+    monsterMuted = 1;
+    for (int t = 0; t < 4; t++) {
+        /* Interact with a generated real valve/curtain. Stand on one side as a
+           lit player, observe the opposite beast's actual target state. */
+        for (int k = 0; k < 2; k++) {
+            SetupFlatArena(4, t);
+            roomTheme.active = 0;
+            Env256BuildFloor(4, 0);
+            int id = -1;
+            for (int n = 0; n < Env256WorldObjectCount(); n++) {
+                const EnvWorldObject* o = Env256WorldObjectAt(n);
+                if (o && o->kind == (k ? ENV_OBJ_ISO_CURTAIN : ENV_OBJ_STEAM_VALVE)) id = n;
+            }
+            RC2_CHECK(id >= 0, "generated interaction fixture is present");
+            if (id < 0) continue;
+            const EnvWorldObject* obj = Env256WorldObjectAt(id);
+            float x = obj->x, y = obj->y;
+            /* Start on the fixture, with three cells of clear floor between
+               actors. No point-blank touch can mask actual visual pursuit. */
+            float dx = x < MAP_WIDTH / 2 ? 1.0f : -1.0f;
+            posX = x; posY = y;
+            for (int active=0; active<=1; active++) {
+                if (active) {
+                    char feedback[128];
+                    RC2_CHECK(Env256InteractObject(id,x,y,feedback,sizeof feedback),
+                              "real valve/curtain can be operated in range");
+                }
+                EvolutionResetFloor();
+                memset(lightBeasts,0,sizeof lightBeasts);
+                lightBeasts[0]=(Monster){.active=1,.x=x+dx*3,.y=y,.wanderTimer=90};
+                RC2_CHECK(Env256SightBlockedBySteamOrCurtain(x+dx*3,y,x,y) == active,
+                          "only the engaged fixture occludes this ray");
+                UpdateLightBeast(step);
+                printf("light route tier=%d fixture=%d active=%d pos=%g,%g state=%d target=%g,%g phase=%d\n",t,k,active,x,y,lightBeasts[0].state,lightBeasts[0].tx,lightBeasts[0].ty,evolution.actors[EVO_LIGHT].phase);
+                RC2_CHECK(active ? (lightBeasts[0].state!=1 && !evolution.actors[EVO_LIGHT].phase) :
+                          (lightBeasts[0].state==1 || (t==3 && evolution.actors[EVO_LIGHT].phase==5)),
+                          "light beast sees the lit player only through the open fixture");
+            }
+        }
+        if (t==1) {
+            SetupFlatArena(4,t);Env256ResetFloor();playerInSafe=0;
+            lightBeasts[0]=(Monster){.active=1,.x=8.5f,.y=12.5f,.wanderTimer=90};
+            const float seenX=posX,seenY=posY;
+            UpdateLightBeast(step);
+            RC2_CHECK(lightBeasts[0].state==1 && evolution.actors[EVO_LIGHT].count==1,
+                      "tier II positively acquires the lit player");
+            flashlightOn=0; posX=24.5f;posY=23.5f;
+            for(int f=0;f<252;f++){EvolutionTick(step);UpdateLightBeast(step);}
+            RC2_CHECK(Pred256GetAction(EVO_LIGHT)==PRED_ACT_SEARCH &&
+                      Dist2(lightBeasts[0].tx,lightBeasts[0].ty,seenX,seenY)<=4.0f &&
+                      Dist2(lightBeasts[0].tx,lightBeasts[0].ty,posX,posY)>64.f,
+                      "after 2.1s in darkness the beast sweeps ONLY the stale light area");
+            for(int f=0;f<312;f++){EvolutionTick(step);UpdateLightBeast(step);}
+            RC2_CHECK(Pred256GetAction(EVO_LIGHT)==PRED_ACT_PATROL,
+                      "search expires after the 1.8+2.5-second budget");
+        }
+        Env256ResetFloor();
+        /* Two simultaneous legal contacts: projected, not synthetic, positions
+           and real UpdateMonster{,2}. Leave cover and step diagonally away
+           during the next tell; previously armed hits must not survive it. */
+        SetupFlatArena(6,t);
+        CatchCountRestore(0,0);
+        for (int h=0;h<2;h++)
+            monHunters[h]=(Monster){.active=1,.x=posX+0.2f,.y=posY+h*0.1f,.suspTarget=-1,.wanderTimer=90};
+        UpdateMonster(step);UpdateMonster2(step);
+        RC2_CHECK(sanity==100 && Pred256GetAction(0)==PRED_ACT_WINDUP &&
+                  Pred256GetAction(1)==PRED_ACT_WINDUP, "both contacts give an independent warning");
+        hiddenIn=0;
+        for(int frame=0;frame<65;frame++){EvolutionTick(step);UpdateMonster(step);UpdateMonster2(step);}
+        RC2_CHECK(sanity==100 && !CatchCountThisFloor() && Pred256GetAction(0)!=PRED_ACT_WINDUP &&
+                  Pred256GetAction(1)!=PRED_ACT_WINDUP, "hiding cancels both simultaneous pending contacts");
+        hiddenIn=-1;
+        for(int h=0;h<2;h++){monHunters[h].x=posX+.15f;monHunters[h].y=posY;monHunters[h].hitCooldown=0;}
+        UpdateMonster(step);UpdateMonster2(step);
+        RC2_CHECK(Pred256GetAction(0)==PRED_ACT_WINDUP && Pred256GetAction(1)==PRED_ACT_WINDUP,
+                  "both actors recover and can begin a fresh warning");
+        posX+=1.25f;posY+=1.25f;
+        for(int frame=0;frame<55;frame++){EvolutionTick(step);UpdateMonster(step);UpdateMonster2(step);}
+        RC2_CHECK(!CatchCountThisFloor() && sanity==100,"diagonal dodge after fresh warning avoids both contacts");
+
+        /* The hearing impulse enters the production relay handler; no new
+           peer target may appear under dampening, including mid-warning. */
+        if(t==3) for(int when=0;when<3;when++) {
+            SetupFlatArena(6,t);
+            monHunters[0]=(Monster){.active=1,.x=10.5f,.y=12.5f,.state=1};
+            monHunters[1]=(Monster){.active=1,.x=18.5f,.y=12.5f,.state=0};
+            if(when==1)TacticalImpact(TOOL_SHOT_FIRST+TOOL_ACOUSTIC,10.5f,12.5f);
+            SuspicionAdd(11.5f,12.5f,65.0f,2.0f,10.0f,SUSP_SEARCH);
+            EvolutionHunterHeard(0,0);
+            if(when==2)TacticalImpact(TOOL_SHOT_FIRST+TOOL_ACOUSTIC,10.5f,12.5f);
+            for(int f=0;f<200;f++){EvolutionTick(step);EvolutionHunterOverride(&monHunters[0],step);}
+            RC2_CHECK(when ? monHunters[1].state==0 : monHunters[1].state==2,
+                      "new and in-flight hunter relays respect the actual acoustic tool");
+        }
+
+        /* A mobile target crosses out of the line of sight DURING the tell.
+           Let the normal state machine finish recovery; no control or damage
+           is permitted merely because the earlier ray had been clear. */
+        SetupFlatArena(4,t); playerInSafe=0;
+        SpiderDebugPlace(15.5f,12.5f);
+        SpiderTick(step);
+        int hasTell=SpiderState()==SPIDER_AIM;
+        worldMap[12][14]=1;
+        for(int f=0;f<40;f++){EvolutionTick(step);SpiderTick(step);}
+        RC2_CHECK(hasTell && SpiderState()!=SPIDER_FIRE && !ControlActive() && sanity==100,
+                  "spider twist around corner after tell cannot bind or damage");
+        for(int f=0;f<500 && SpiderState()==SPIDER_COOLDOWN;f++){EvolutionTick(step);SpiderTick(step);}
+        RC2_CHECK(SpiderState()!=SPIDER_FIRE && !ControlActive(),"spider remains escapable after the missed shot");
+
+        SetupFlatArena(4,t); CollectorResetRun(); playerInSafe=0; safeRoom.active=0;
+        for(int encounter=1;encounter<=3;encounter++){
+            int run[3]={encounter,0,0};
+            CollectorLoadRun(run);
+            for(int capped=0;capped<=1;capped++){
+                int gold=capped?20000:1000;
+                int expected=gold*(10+5*encounter)/100;if(expected>2000)expected=2000;
+                WalletStealRun(WalletRun());WalletAddRun(gold);
+                CollectorDebugPlace(posX+.23f,posY,0,0.0f);
+                flashlightOn=0;
+                UpdateCollector(step);
+                RC2_CHECK(WalletRun()==gold-expected,"actual collector touch charges its encounter rate and cap");
+                UpdateCollector(step);
+                RC2_CHECK(WalletRun()==gold-expected,"fleeing collector does not debit twice on adjacent ticks");
+            }
+        }
+        /* Paired route, exposed branch and local recovery after actual solvent. */
+        SetupFlatArena(4,t);
+        RC2_CHECK(Pred256PlaceWebPatch(13.5f,12.5f,.8f,20,0),
+                  "real web placed on non-critical floor");
+        RC2_CHECK(fabsf(Pred256WebSlowMul(13.5f,13.9f)-1)<.01f,"offset path can bypass a ground web");
+        RC2_CHECK(Pred256WebSlowMul(13.5f,12.5f)<1,"overlapping path is slowed");
+        TacticalImpact(TOOL_SHOT_FIRST+TOOL_SOLVENT,13.5f,12.5f);
+        RC2_CHECK(Pred256WebPatchCount()==0 && !Pred256PlaceWebPatch(13.5f,12.5f,.8f,20,0),
+                  "real solvent impact clears the local web and prevents immediate replacement");
+    }
+    /* Observe the playable exit modal itself, not only WardenBlocking(). */
+    for(int pass=0; pass<=1; pass++) {
+        SetupFlatArena(5,2); playerInSafe=0; exitChoiceOpen=0;
+        WalletStealRun(WalletRun());WalletAddRun(3000);
+        breakerOpen=1;posX=exitX;posY=exitY;WardenSpawnIfPowered();
+        WardenSnapshot wr;WardenCapture(&wr);
+        wr.active=1;wr.state=2;wr.blockT=pass?4.5f:9.f;
+        RC2_CHECK(WardenRestore(&wr),"warden state restored for paired gate test");
+        Update(step);
+        RC2_CHECK(exitChoiceOpen==pass,"only open blockade interval admits player to real exit choice");
+    }
+    exitChoiceOpen=0;
+    /* Actual generated floors: find geometrically valid close diagonal
+       positions separated by a solid corner; an unoccluded twin confirms
+       the fixture can deliver contact. Keep replay seeds and coordinates. */
+    for(int t=0;t<4;t++){
+        unsigned seed=25622231u+(unsigned)t*101u;
+        SetupFlatArena(4,t);Config256SetSeedOverride(1,seed);GenerateLevel();
+        ThreatTierRestore(4,t,1);monsterMuted=1;playerInSafe=0;breakerOpen=0;hiddenIn=-1;
+        int done=0;
+        for(int y=2;!done && y<MAP_HEIGHT-2;y++)for(int x=2;!done && x<MAP_WIDTH-2;x++){
+            float mx=x+.34f,my=y-.26f,px=x-.26f,py=y+.34f;
+            if(!worldMap[y][x] || Blocked(mx,my) || Blocked(px,py) || HasLOS(mx,my,px,py) ||
+               Dist2(mx,my,px,py)>=MIM_CATCH_R*MIM_CATCH_R)continue;
+            posX=px;posY=py;sanity=100;MimicReset();mimicCount=1;
+            mimics[0]=(Mimic){.state=MIM_ANGRY,.x=mx,.y=my,.containerIdx=-1};
+            MimicTick(step);
+            RC2_CHECK(sanity==100,"no corner hit on real generated floor");
+            printf("real corner tier=%d requested_seed=%u floor_seed=%u wall=(%d,%d) sanity=%.1f\n",
+                   t,seed,(unsigned)g_c256.floorSeed256,x,y,(double)sanity);
+            MimicReset();mimicCount=1;posX=mx;posY=my;
+            mimics[0]=(Mimic){.state=MIM_ANGRY,.x=mx,.y=my,.containerIdx=-1};
+            MimicTick(step);
+            RC2_CHECK(sanity<100,"unobstructed generated-floor control actually hits");
+            done=1;
+        }
+        RC2_CHECK(done,"generated floor provides one close obscured corner");
+        Config256SetSeedOverride(0,0);
+    }
+    monsterMuted=oldMute;
+}
 static void VerifyVisualAndCodex7x4(void) {
     CanitySetRuleVersion(CANITY_RULES_256_RC1);
     SpritesInit();
@@ -707,6 +894,7 @@ int main(int argc, char** argv) {
     VerifyScavenger7x4();
     VerifyWarden7x4();
     VerifyMimic7x4();
+    VerifyEncounterRoutes();
     VerifyVisualAndCodex7x4();
     WriteReport(reportPath);
     printf("CANITY 2.56 RC2 native verification: %d passed / %d failed\n",

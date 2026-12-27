@@ -9,6 +9,20 @@
 #include "audio.h"
 #include "config_256.h"
 #include "predatory_256.h"
+/* Bit in the already-persisted light-actor flags. The original memory timer
+   stays meaningful for older snapshots, and no save wire layout changes. */
+enum { LIGHT_LOCAL_SWEEP = 1u << 6 };
+static void LightSweepWaypoint(const EvoActor *a, int index, float *x, float *y) {
+    static const float offset[4][2]={{1.35f,0},{0,1.35f},{-1.35f,0},{0,-1.35f}};
+    int start = index + (a->timer > 1.25f ? 0 : 2);
+    for (int j=0;j<4;j++) {
+        int n=(start+j)&3;
+        float wx=a->x+offset[n][0], wy=a->y+offset[n][1];
+        if(wx>1 && wy>1 && wx<MAP_WIDTH-1 && wy<MAP_HEIGHT-1 &&
+           !Blocked(wx,wy) && HasLOS(a->x,a->y,wx,wy)){*x=wx;*y=wy;return;}
+    }
+    *x=a->x;*y=a->y;
+}
 int EvolutionLightUpdate(Monster *actor, int *has, int source, float *tx, float *ty, float dt) {
     int index = (int)(actor - lightBeasts);
     if (index < 0 || index >= LIGHTBEAST_MAX)
@@ -21,6 +35,7 @@ int EvolutionLightUpdate(Monster *actor, int *has, int source, float *tx, float 
         return 0;
     }
     if (a->signal > 0 && (a->flags & 8u)) {
+        a->flags &= ~LIGHT_LOCAL_SWEEP;
         *has = 0;
         actor->state = 0;
         actor->pathLen = 0;
@@ -52,6 +67,7 @@ int EvolutionLightUpdate(Monster *actor, int *has, int source, float *tx, float 
         a->phase = 0;
         a->aux = 0;
         a->timer = 0;
+        a->flags &= ~LIGHT_LOCAL_SWEEP;
         *has = 0;
         actor->pathLen = 0;
         EvolutionRelease(EVO_LIGHT + index);
@@ -70,6 +86,7 @@ int EvolutionLightUpdate(Monster *actor, int *has, int source, float *tx, float 
         a->flags &= ~1u;
     }
     if (real) {
+        a->flags &= ~LIGHT_LOCAL_SWEEP;
         a->x = *tx;
         a->y = *ty;
         /* 7.3 II-tier Afterglow: 1.8s last-light memory in 2.56 (0.9s legacy). */
@@ -90,7 +107,14 @@ int EvolutionLightUpdate(Monster *actor, int *has, int source, float *tx, float 
         }
     } else {
         if (CanityRules256Active() && !flashlightOn) Pred256CancelLightDim();
-        a->timer = fmaxf(0, a->timer - dt);
+        float previous=a->timer;
+        a->timer = fmaxf(0, previous - dt);
+        if (CanityRules256Active() && MonsterTierAtLeast(1) && previous>0 &&
+            a->timer<=0 && !(a->flags & LIGHT_LOCAL_SWEEP)) {
+            a->flags |= LIGHT_LOCAL_SWEEP;
+            a->timer = fmaxf(0, 2.5f - (dt - previous));
+        }
+        if (a->timer<=0) a->flags &= ~LIGHT_LOCAL_SWEEP;
         if (a->phase < 2)
             a->aux = 0;
         a->flags &= ~1u;
@@ -98,7 +122,8 @@ int EvolutionLightUpdate(Monster *actor, int *has, int source, float *tx, float 
             *has = 1;
             *tx = a->x;
             *ty = a->y;
-            if (CanityRules256Active()) Pred256SetAction(EVO_LIGHT + index, PRED_ACT_SEARCH, a->timer);
+            if (CanityRules256Active() && (a->flags & LIGHT_LOCAL_SWEEP))
+                LightSweepWaypoint(a,index,tx,ty);
         }
     }
     /* 2.56 phase 6: orb-swallow 3.0s pause. */

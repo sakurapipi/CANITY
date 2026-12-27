@@ -604,13 +604,20 @@ static void UpdateOneLightBeast(Monster* L, float dt) {
     if (!has && ProtocolOpticalTarget(&tx,&ty) && Dist2(tx,ty,L->x,L->y)<144 &&
         HasLOS(L->x,L->y,tx,ty) && !SegmentInSmoke(L->x,L->y,tx,ty) &&
         !(CanityRules256Active() && Env256SightBlockedBySteamOrCurtain(L->x,L->y,tx,ty))) has=1;
+    int observedLight=has;
     int evolutionAction=EvolutionLightUpdate(L,&has,lightSource,&tx,&ty,dt);
     if(evolutionAction==1)return;
     if(evolutionAction==2)goto LightContact;
     if (has) {
         int lightEvo = EVO_LIGHT + (int)(L - lightBeasts);
         if (CanityRules256Active()) {
-            if (!Pred256CanChase(lightEvo) && lightSource == 1) {
+            if (!observedLight) {
+                /* Stored light memory is not a live player target and must
+                   never consume a direct-chase slot. */
+                Pred256SetChasing(lightEvo, 0);
+                if (Pred256GetAction(lightEvo)!=PRED_ACT_SEARCH)
+                    Pred256SetAction(lightEvo,PRED_ACT_SEARCH,1.8f+2.5f);
+            } else if (!Pred256CanChase(lightEvo) && lightSource == 1) {
                 has = 0;
             } else {
                 Pred256SetChasing(lightEvo, 1);
