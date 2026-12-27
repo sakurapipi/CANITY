@@ -1,3 +1,4 @@
+#include "training_drills_256.h"
 #include "map_rooms.h"
 #include "sound_propagation.h"
 #include "plan20_prototypes.h"
@@ -755,7 +756,7 @@ static int WardenCanTouchPlayer(void) {
 /* Private warden phases; keep the original short-circuit order. */
 static int WardenPreflight(float dt) {
 
-    {  if (trainingMode) return 0; }
+    {  if (trainingMode && !PracticeDrillActive256()) return 0; }
     if (!warden.active) return 0;
 
 

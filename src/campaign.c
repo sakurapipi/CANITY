@@ -3,6 +3,7 @@
  *
  * 每关只改一条规则。加/改关卡 = 改这一张表。
  */
+#include "campaign_ops.h"
 #include "common.h"
 #include "campaign.h"
 #include "entity.h"
@@ -174,6 +175,7 @@ void CampaignBuildFloor(void){
     static const int fixtures[5][2]={{3,5},{4,4},{7,5},{8,5},{9,9}};
     int stage=campaignStage>=0 && campaignStage<CAMPAIGN_STAGE_COUNT?campaignStage:0;
     RoomPropAdd(10.5f,14.5f,fixtures[stage][0]);RoomPropAdd(26.5f,22.5f,fixtures[stage][1]);
+    CampaignOpsPlace();
     HatchAdd(13.5f,14.5f,HatchKindForTheme(CampaignThemeNow()),CampaignThemeNow());RoomThemeBind();RoomSetCount(1);
     posX=3.5f;posY=18.5f;exitX=32.5f;exitY=18.5f;dirX=1;dirY=0;planeX=0;planeY=.66f;
 }

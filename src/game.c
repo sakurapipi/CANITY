@@ -1,3 +1,4 @@
+#include "campaign_ops.h"
 #include "system_256.h"
 #include "protocol.h"
 #include "tactical_tools.h"
@@ -1048,7 +1049,7 @@ void StartCampaign(int stage) {
 /* v2.0 SHORTCUT：跳过当前层，直接生成下一层。
    不给金币、不给遗物 —— 换的是时间，不是资源。 */
 void SkipOneLevel(void) {
-    if (shortcutUsed || protocolRun.story) return;
+    if (shortcutUsed || protocolRun.story || CampaignOpsPresent()) return;
     if (bossLevel) return;                     /* Boss 层不能跳 */
     shortcutUsed = 1;
     currentLevel++;

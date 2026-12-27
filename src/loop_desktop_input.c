@@ -1,3 +1,4 @@
+#include "training_drills_256.h"
 #include "system_256.h"
 #include "plan20_prototypes.h"
 #include "protocol.h"
@@ -1524,7 +1525,7 @@ static int DispatchKey(int vk, int repeat, int menuAction) {
         if (!repeat) { roomTheme.guideExpanded=!roomTheme.guideExpanded;uiDirty=1; }
         return 0;
     }
-    if(TacticalInputKey(vk,repeat) || UiArchiveTierKey(vk))return 0;
+    if(TacticalInputKey(vk,repeat) || UiArchiveTierKey(vk) || PracticeDrillInput256(vk,repeat))return 0;
     if(currentState==STATE_PLAYING && trainingMode && !guideMode && CanityRules256Active() &&
        (vk==0x75 || vk==0x76) && !repeat && !LoopGameplayKeyBound(vk) && !lockActive && !calibActive && !exitChoiceOpen){
         SysTrainingConfig *cfg=Sys256TrainingCfg();

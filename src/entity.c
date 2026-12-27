@@ -1,3 +1,4 @@
+#include "training_drills_256.h"
 #include "daily_candidate.h"
 #include "event_runtime.h"
 #include "protocol.h"
@@ -1299,7 +1300,7 @@ static void HunterUpdateFacing(Monster* M, float dt) {
 }
 
 static void UpdateOneHunter(Monster* M, float dt) {
-    if (trainingMode) {
+    if (trainingMode && !PracticeDrillActive256()) {
         M->speed = 0;
         M->stun = fmaxf(0, M->stun - dt);
         return;

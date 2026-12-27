@@ -1,3 +1,4 @@
+#include "campaign_ops.h"
 #include "event_runtime.h"
 #include "plan20_ledger.h"
 #include "plan20_prototypes.h"
@@ -1076,6 +1077,7 @@ static void CompleteHeldHatch(void) {
 }
 
 static void CompleteHeldFurniture(void) {
+    if(campaignMode && CampaignOpUse(hoverIndex))return;
     if(hoverIndex>=0 && hoverIndex<roomPropCount && RoomPropIsLandmark(roomProps[hoverIndex].kind))return;
     if(RoomThemeInteractFixture(hoverIndex)){hoverKind=0;uiDirty=1;return;}
 
@@ -1886,13 +1888,19 @@ static void CompleteCampaignExit(void) {
                 UpdateExplored();
                 return;
             }
-            WalletAddRun(CampaignReward(campaignStage));
+            int operationStars=CampaignOpsStarCount();
+            int payout=CampaignReward(campaignStage);
+            static char operationReceipt[128];
+            if(operationStars)snprintf(operationReceipt,sizeof operationReceipt,
+                Tr("OPERATION CLEARED  %d/3 STARS  +%d GOLD","特别行动完成  %d/3 星  +%d 金币"),operationStars,payout);
+            WalletAddRun(payout);
             if (campaignStage < CAMPAIGN_STAGE_COUNT - 1) {
                 campaignStage++;
                 currentLevel=CampaignStartFloor(campaignStage);
                 srand((unsigned)(9000+campaignStage*733));
                 GenerateLevel(); floorStartTime=runTime;
                 flashTime=0.15f; UpdateExplored(); SaveGame();
+                if(operationStars){pickupMsg=operationReceipt;pickupMsgTimer=5.f;}
                 return;
             }
             gameWon = 1;
@@ -1907,6 +1915,7 @@ static void CompleteCampaignExit(void) {
                 lastScore.score += 5000;      /* 战役通关固定加成 */
             }
             BankSettle(1); hasSave=0;
+            if(operationStars){pickupMsg=operationReceipt;pickupMsgTimer=5.f;}
             campaignMode = 0;
             currentState = STATE_GAMEOVER;
             menuSelection = 0;
@@ -2006,6 +2015,9 @@ static void UpdateExitProgression(float dt) {
         return;
     }
     if(atExit && WardenBlocking())return;
+    if(atExit && campaignMode && !CampaignOpsExitReady()){
+        pickupMsg=CampaignOpNext();pickupMsgTimer=1.2f;return;
+    }
     if(atExit && !trainingMode && isEndlessRun && CanityRules256Active() && currentLevel%5)exitGoDeeper=1;
     if(!atExit && exitGoDeeper)exitGoDeeper=0;
     if(!trainingMode && atExit && !WardenBlocking())RunEconomyFloorGold();

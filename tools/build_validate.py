@@ -484,6 +484,15 @@ if objects_ok and run([GCC,'tests/test_rc5_256_native.c',*objects,*flags,*libs,'
             evidence_type='native 2.56 RC5 direct main menu, 6 modes, B-17, 8-index archive, training isolation & skills',
             required_output=(b'0 failed',))
 
+rc5_route=cache/'test_rc5_modes_route_native.exe'
+if objects_ok and run([GCC,'tests/test_rc5_modes_route_native.c',*objects,*flags,*libs,'-o',rc5_route],
+                      label='compile native 2.56 RC5 extended modes route'):
+    with tempfile.TemporaryDirectory(prefix='native-rc5-route-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        run([rc5_route],env,label='native RC5 extended campaign, training, classic, endless and menu routes',
+            cwd=directory,timeout=150,evidence_type='gameplay input and persisted profile with scripted positions, not human play',
+            required_output=(b'failures=0',))
+
 trials=cache/'test_plan20_prototypes.exe'
 trial_ok=objects_ok and run([GCC,'tests/plan20_prototypes_native.c',*objects,*flags,*libs,'-o',trials],
                             label='compile Plan20 runtime harness')

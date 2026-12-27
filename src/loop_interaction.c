@@ -1,4 +1,6 @@
 /* Target selection only; input edges are consumed by the caller. */
+#include "campaign_ops.h"
+#include "campaign.h"
 #include "common.h"
 #include "entity.h"
 #include "tutorial.h"
@@ -41,6 +43,16 @@ void InteractionRefreshTargets(void) {
     if (protocolRun.story) {
         int device=ProtocolNearestDevice();
         if (device>=0) {hoverKind=INTERACT_STORY_DEVICE;hoverIndex=device;return;}
+    }
+    /* Campaign fixtures get priority only within their own reachable surface. */
+    if(campaignMode){
+        float best=INTERACT_RANGE*INTERACT_RANGE;
+        for(int p=0;p<roomPropCount;p++){
+            if(!roomProps[p].active||!roomProps[p].searchLeft||CampaignOpAtProp(p)<0)continue;
+            float d=Dist2(posX,posY,roomProps[p].x,roomProps[p].y);
+            if(d<best&&RoomDeviceVisible(roomProps[p].x,roomProps[p].y)){hoverKind=3;hoverIndex=p;best=d;}
+        }
+        if(hoverKind)return;
     }
     /* The saved hatch controller is co-located with the central mechanism. */
     float deviceDistance=INTERACT_RANGE*INTERACT_RANGE;

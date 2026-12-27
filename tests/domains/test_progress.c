@@ -5,6 +5,7 @@
  */
 #include "../test_common.h"
 #include "config_256.h"
+#include "campaign_ops.h"
 #include "system_256.h"
 #include "player_api.h"
 #include "loop_private.h"
@@ -448,6 +449,11 @@ static void test_runs_and_layout(void) {
     for(int floor=1;floor<=8;++floor) {
         CHECK(currentLevel==floor && campaignStage==stages[floor-1],"campaign cumulative floor boundaries");
         CHECK(fusesNeeded==CampaignFusesNow(),"campaign preserves specified fuse counts including eight");
+        /* This suite checks transitions and payouts; the dedicated RC5 route drives all
+           operation props through held gameplay input and tests the negative exit gate. */
+        breakerOpen=1;
+        for(int p=0;p<roomPropCount;++p) if(CampaignOpAtProp(p)>=0) CampaignOpUse(p);
+        CHECK(CampaignOpsExitReady(),"campaign objective cleared before the payout check");
         int c=carryGold;finish_floor();CHECK(carryGold>=c || currentState==STATE_GAMEOVER,"campaign stage transition never loses carried money");
     }
     int rewards=0;for(int stage=0;stage<CAMPAIGN_STAGE_COUNT;stage++)rewards+=CampaignReward(stage);

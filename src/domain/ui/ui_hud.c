@@ -1,3 +1,5 @@
+#include "training_drills_256.h"
+#include "campaign_ops.h"
 #include "system_256.h"
 #include "event_runtime.h"
 #include "protocol.h"
@@ -215,6 +217,8 @@ static int DrawHudRunHeader(int effDetail) {
             HudHeaderField(&g,buf,UI_FIELD_INK);
             HudHeaderField(&g,campaignName(campaignStage),UI_FIELD_INK);
         } else HudHeaderField(&g,buf,UI_FIELD_INK);
+        const char *op=CampaignOpNext();
+        if(op)HudHeaderField(&g,op,UI_FIELD_INK);
     }
     if(dailyMode) {
         snprintf(buf,sizeof buf,Tr("DAILY %d","每日 %d"),dailySeed%10000);
@@ -1109,7 +1113,9 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
     if (hoverKind != 0 && hoverKind!=INTERACT_STORY_DEVICE && !roomDevice) {
         char pbuf[192];   /* 2026-11-06：舱门门槛文案最长（含数字）要 96 字节，64 会溢出 */
         /* v2.7：提示要用当前绑定，改过键之后写死 E 就是骗人 */
-        if (hoverKind == 1)
+        if(hoverKind==3 && campaignMode && CampaignOpLabel(hoverIndex))
+            snprintf(pbuf,sizeof pbuf,Tr("HOLD %s  %s","长按 %s  %s"),VkName(g_bindings[ACT_INTERACT]),CampaignOpLabel(hoverIndex));
+        else if (hoverKind == 1)
             snprintf(pbuf,sizeof pbuf,Tr("HOLD %s  SEARCH","长按 %s 翻找"),VkName(g_bindings[ACT_INTERACT]));
         else if (hoverKind == 4) {
             /* AD-46：舱门提示**独占一行**，不和时间/搜索提示抢坐标 */
@@ -1451,10 +1457,11 @@ void DrawHUD(void) {
     DrawHudPerception();
     DrawHudActionHints(&bars);
     if(trainingMode && !guideMode && CanityRules256Active() && !isMapOpen){
-        char hints[108];
-        snprintf(hints,sizeof hints,Tr("F6  Tier %d     F7  %s","F6  档位 %d     F7  %s"),
-                 Sys256TrainingTierOverride()+1,Sys256TrainingCfg()->aiPaused?Tr("Resume AI","恢复行动"):Tr("Pause AI","暂停行动"));
+        char hints[224];
+        snprintf(hints,sizeof hints,Tr("F6 Tier %d   F7 %s   F9 Drill   F10 Role %d","F6 档位 %d   F7 %s   F9 情境   F10 角色 %d"),
+                 Sys256TrainingTierOverride()+1,Sys256TrainingCfg()->aiPaused?Tr("Resume AI","恢复行动"):Tr("Pause AI","暂停行动"),protocolRun.role+1);
         HudText((winW-HudWidth(hints))/2,UIS(12),hints,UI_INK_DIM);
+        if(PracticeDrillActive256()){const char *d=Sys256TrainingDrillName(Sys256TrainingCfg()->activeDrill);HudText((winW-HudWidth(d))/2,UIS(32),d,UI_INK_DIM);}
     }
     if (currentState == STATE_PLAYING && CanityRules256Active()) {
         if(!hoverKind && hiddenIn<0 && hideSpotNear<0 && !calibActive && !exitChoiceOpen &&
