@@ -338,6 +338,7 @@ void MimicTick(float dt) {
             if (d2 < MIM_CATCH_R * MIM_CATCH_R && hiddenIn < 0 && !PlayerInsidePoweredExitSafety() &&
                 HasLOS(m->x, m->y, posX, posY)) {
                 ApplyMimicSanityLoss(ProtocolContactLoss(MIM_CATCH_SANITY,MIM_CATCH_SANITY));
+                MonsterContactCue();
                 /* 强制脱手全部投掷物 */
                 { 
                   bottles = 0; flares = 0; smokeBombs = 0; gluePots = 0;

@@ -320,10 +320,11 @@ static void BakeDecoy(int armed,int sprite) {
         Face(91,74,75,117,canvas,edge);
         cvEllipse(128,69,38,43,0x594938,1);
         cvEllipse(127,65,33,37,0xAD9981,1);
-        cvLine(104,62,149,62,7,0x332d28,1);
-        cvEllipse(129,83,17,13,0x251e1d,1);
-        for(int i=0;i<5;i++) cvLine(119+i*5,77,119+i*5,89,2,brass,1);
-        Lamp(128,138,10,0xFFC364,1);
+        cvLine(104,102,151,102,10,0x842e26,1);
+        cvEllipse(128,147,26,24,brass,1);
+        cvEllipse(128,147,22,20,0x241e1a,1);
+        for(int i=-1;i<=1;i++)cvLine(111,147+i*8,145,147+i*8,3,brass,1);
+        Lamp(128,119,6,0xFFC364,1);
     } else {
         cvLine(124,161,79,221,30,edge,1);
         cvLine(141,160,180,218,28,edge,1);
@@ -332,12 +333,19 @@ static void BakeDecoy(int armed,int sprite) {
         cvLine(175,130,116,205,19,0x9d8865,1);
         cvEllipse(132,98,46,43,0x504137,1);
         cvEllipse(133,97,39,35,0xA89678,1);
-        cvLine(106,107,147,116,3,edge,1);
+        cvLine(101,134,165,134,9,0x842e26,1);
         Rect(96,169,155,181,brass);
     }
-    for(int i=0;i<6;i++) {
-        int x=(armed?99:81)+i*8;
-        cvLine(x,156,x+6,161,2,0xD3B981,.75f);
+    int x=armed?127:133,y=armed?63:94;
+    cvEllipse(x-12,y,9,9,0x241a17,1);
+    for(int s=-1;s<=1;s+=2){
+        cvEllipse(x-12+s*3,y,1.5f,1.5f,canvas,1);
+        cvLine(x+6,y+7*s,x+20,y-7*s,3,edge,1);
+        cvLine(x+17*s,y+15,x,y+21,3,edge,1);
+    }
+    for(int i=-2;i<=2;i++){
+        int h=y+20-(i<0?-i:i)*2;
+        cvLine(x+6*i-2,h-4,x+6*i+1,h+4,2,edge,1);
     }
     cvFinish(SpriteBakeTarget(sprite));
 }

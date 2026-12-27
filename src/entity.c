@@ -635,7 +635,7 @@ LightContact: ;
         {  floorTookDamage = 1; }
         tookDamage = 1;
         healFlash = 0.16f;
-        if (!monsterMuted) PlaySfx(SFX_SCREAM, 1.0f);
+        MonsterContactCue();
         int id=EVO_LIGHT+(int)(L-lightBeasts);
         EvoActor *ability=&evolution.actors[id];
         if(ability->phase==2 || ability->phase==3){
@@ -1122,7 +1122,7 @@ static int HunterResolveContact(Monster* M, float dt) {
 
     AddHitFlash(0.85f);          /* v2.1：被抓的红闪 */
     AddShake(0.30f, 0.22f);
-    PlaySfx(SFX_HEART, 0.95f);
+    MonsterContactCue();
         if (sanity < 0.0f) sanity = 0.0f;
 
         {  floorTookDamage = 1; }

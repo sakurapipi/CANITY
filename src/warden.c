@@ -646,7 +646,7 @@ static void SendPlayerToStart(void) {
     resetInputState = 1;
     AddHitFlash(0.6f);
     AddShake(0.22f, 0.18f);
-    PlaySfx(SFX_SCREAM, 0.55f);
+    MonsterContactCue();
     (void)0; /* Enemy encounter narration removed. */
     (void)0; /* No encounter-toast timer. */
 }

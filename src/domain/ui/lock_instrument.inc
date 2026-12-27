@@ -38,7 +38,7 @@ static void LockPhysicalScale(LockBox b,int saw) {
 static void LockDialFace(LockBox b,int on) {
     int cx=(b.x0+b.x1)/2,cy=(b.y0+b.y1)/2,r=(b.x1-b.x0)/2-LUIS(3);
     if(r<5)return;
-    unsigned patina=on?0x46544e:0x58564e;
+    unsigned patina=on?0x096475:0x58564e;
     /* Original machined knob, not a generic rectangle. Body clipping and hit box stay independent. */
     for(int y=-r;y<=r;){
         int step=LUIS(2),half=(int)sqrtf((float)(r*r-y*y));

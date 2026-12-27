@@ -195,7 +195,7 @@ static const TrEntry kTrTable[] = {
     { "GOLD HUNTER", "金币猎手" },
     { "GOLD TYCOON", "金币大亨" },
     { "GOLD UPGRADE", "金币强化" },
-    { "GREEN RING = RIGHT DIGIT", "绿圈 = 数字正确" },
+    { "CYAN FRAME = RIGHT DIGIT", "亮青框 = 数字正确" },
     { "Gamma", "伽马" },
     { "HANDS EMPTY", "空手而归" },
     { "HEAVY HAND", "重手" },

@@ -125,7 +125,7 @@ void TacticalDrawWorld(void) {
         if(Dist2(posX,posY,z->x,z->y)<144 && HasLOS(posX,posY,z->x,z->y))
         {
 #ifndef CANITY_WEB
-            if(VolumeActive())VolumeBeacon(z->x,z->y);
+            if(VolumeActive())VolumeDampener(z->x,z->y);
             else
 #endif
             DrawBakedProp(SPR_TOOL_BASE+TOOL_ACOUSTIC,z->x,z->y,0,.15f,1);

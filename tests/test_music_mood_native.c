@@ -85,18 +85,18 @@ static int preview(const char* path,const char* tracks){
 int main(int argc,char **argv){
     if(argc==3)return preview(argv[2],argv[1])?0:2;
     if(argc!=2)return 2;
-    CHECK(MusicMoodTier(0,100,100)==0);CHECK(MusicMoodTier(2,60,100)==0);
-    CHECK(MusicMoodTier(0,59,100)==1);CHECK(MusicMoodTier(2,30,100)==1);
+    CHECK(MusicMoodTier(0,100,100)==0);CHECK(MusicMoodTier(2,80,100)==0);
+    CHECK(MusicMoodTier(0,79,100)==1);CHECK(MusicMoodTier(2,30,100)==1);
     CHECK(MusicMoodTier(1,29,100)==2);CHECK(MusicMoodTier(0,5,100)==2);
     CHECK(MusicMoodTier(0,60,200)==1);CHECK(MusicMoodTier(1,29.9f,50)==1);
     CHECK(MusicMoodTier(2,0,0)==0);CHECK(!MusicMoodRing(30,100));
     CHECK(MusicMoodRing(5,100)>MusicMoodRing(29,100));CHECK(MusicMoodRing(58,200)==MusicMoodRing(29,100));
     MoodLatch latch={-1,-1,0};
     CHECK(MusicMoodLatch(&latch,65,100,.01f)==0);
-    for(int i=0;i<30;i++){CHECK(MusicMoodLatch(&latch,i%2?59:60,100,.016f)==0);}
-    CHECK(MusicMoodLatch(&latch,59,100,.25f)==1);
+    for(int i=0;i<30;i++){CHECK(MusicMoodLatch(&latch,i%2?79:80,100,.016f)==0);}
+    CHECK(MusicMoodLatch(&latch,79,100,.25f)==1);
     CHECK(MusicMoodLatch(&latch,30,100,.25f)==1);CHECK(MusicMoodLatch(&latch,29,100,.25f)==2);
-    CHECK(MusicMoodLatch(&latch,30,100,.25f)==1);CHECK(MusicMoodLatch(&latch,60,100,.25f)==0);
+    CHECK(MusicMoodLatch(&latch,30,100,.25f)==1);CHECK(MusicMoodLatch(&latch,80,100,.25f)==0);
     CHECK(MusicMoodBed(0)==NULL && signatures());
     CHECK(MusicMoodBacking(2)==0 && MusicMoodBacking(1)==0 && MusicMoodBacking(0)==1);
     double peak=0;
@@ -114,8 +114,8 @@ int main(int argc,char **argv){
     CHECK(MusicPcmRequestedSlot()==MUSIC_EXPLORE && blocks(25,&peak)>.006);
     MusicSetScene(MUSIC_EXPLORE);
     set_sanity(1.0f);(void)blocks(40,&peak);CHECK(tier==0 && !dry);
-    set_sanity(.60f);CHECK(blocks(30,&peak)>.005 && tier==0);
-    set_sanity(.59f);CHECK(blocks(30,&peak)>.005 && tier==1);
+    set_sanity(.80f);CHECK(blocks(30,&peak)>.005 && tier==0);
+    set_sanity(.79f);CHECK(blocks(30,&peak)>.005 && tier==1);
     set_sanity(.30f);(void)blocks(30,&peak);CHECK(tier==1);
     set_sanity(.29f);CHECK(blocks(30,&peak)>.005 && tier==2 && MusicCurrentScene()==MUSIC_EXPLORE);
     set_sanity(.05f);CHECK(blocks(30,&peak)>.005 && tier==2);

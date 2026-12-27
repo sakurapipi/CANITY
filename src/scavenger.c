@@ -545,7 +545,7 @@ static int ScavengerPreflight(float dt) {
                     hideSpots[spot].broken = 1;   /* 真的撬坏，要花钱修 */
                 }
                 {  hiddenIn = -1; resetInputState = 1; }
-                PlaySfx(SFX_SCREAM, 0.7f);
+                MonsterContactCue();
                 (void)0; /* Enemy encounter narration removed. */
                 (void)0; /* No encounter-toast timer. */
                 scavenger.grabSpot = -1;
@@ -618,7 +618,7 @@ static int ScavengerEncounter(float d) {
 
                 AddHitFlash(0.80f);
                 AddShake(0.30f, 0.22f);
-                PlaySfx(SFX_SCREAM, 0.85f);
+                MonsterContactCue();
                 (void)0; /* Enemy encounter narration removed. */
                 (void)0; /* No encounter-toast timer. */
                 { 

@@ -53,15 +53,27 @@ static int near3(float x,float y,float radius){
     float dx=x-posX,dy=y-posY;
     return dx*dx+dy*dy<radius*radius && dx*dirX+dy*dirY> -1.6f;
 }
-static void quad3(V3 a,V3 b,V3 c,V3 d,unsigned rgb,int mat){
-    if(sceneFailed)return;
-    if(vertCount+6>vertCapacity){
+static int reserve3(int n){
+    if(sceneFailed)return 0;
+    if(vertCount+n>vertCapacity){
         int cap=vertCapacity?vertCapacity*2:65536;
-        if(cap>2097152){sceneFailed=1;return;}
+        if(cap>2097152){sceneFailed=1;return 0;}
         VolVertex *buf=realloc(verts,sizeof(*buf)*cap);
-        if(!buf){sceneFailed=1;return;}
+        if(!buf){sceneFailed=1;return 0;}
         verts=buf;vertCapacity=cap;
     }
+    return 1;
+}
+/* A cap is a single triangle. Preserve the original UVs and winding,
+   skipping the second zero-area triangle before CPU and GPU submission. */
+static void cap3(V3 a,V3 b,V3 c,unsigned rgb,int mat){
+    if(!reserve3(3))return;
+    VolVertex *p=verts+vertCount;
+    p[0]=(VolVertex){a,0,1,rgb,mat};p[1]=(VolVertex){b,1,1,rgb,mat};
+    p[2]=(VolVertex){c,1,0,rgb,mat};vertCount+=3;
+}
+static void quad3(V3 a,V3 b,V3 c,V3 d,unsigned rgb,int mat){
+    if(!reserve3(6))return;
     VolVertex *p=verts+vertCount;
     p[0]=(VolVertex){a,0,1,rgb,mat};p[1]=(VolVertex){b,1,1,rgb,mat};
     p[2]=(VolVertex){c,1,0,rgb,mat};p[3]=p[0];p[4]=p[2];p[5]=(VolVertex){d,0,0,rgb,mat};
@@ -81,18 +93,33 @@ static void slab3(V3 p,float dx,float dy,float dz,unsigned col,int mat){
 static void block3(float x,float y,float z,float w,float d,float h,unsigned col){
     slab3(v3(x,y,z),w,d,h,col,VOL_SOLID);
 }
+/* Scene building is serial. Reuse the exact angular samples each frame. */
+static inline void ringSample3(int sides,int i,float *x,float *y){
+    static float table[33][33][2];
+    static unsigned char filled[33];
+    if(sides>0 && sides<=32 && (unsigned)i<=(unsigned)sides){
+        if(!filled[sides]){
+            for(int k=0;k<=sides;k++){
+                float t=k*tau3/sides;
+                table[sides][k][0]=cosf(t);table[sides][k][1]=sinf(t);
+            }
+            filled[sides]=1;
+        }
+        *x=table[sides][i][0];*y=table[sides][i][1];
+    }else{float a=i*tau3/sides;*x=cosf(a);*y=sinf(a);}
+}
 static void bar3(V3 a,V3 b,float r,float end,unsigned col,int mat,int sides){
     V3 axis=unit3(minus3(b,a));
     V3 u=unit3(cross3(axis,fabsf(axis.z)>.91f?v3(0,1,0):v3(0,0,1)));
     V3 v=cross3(axis,u),last=u;
     for(int k=1;k<=sides;k++){
-        float angle=k*tau3/sides;
-        V3 next=k==sides?u:plus3(times3(u,cosf(angle)),times3(v,sinf(angle)));
+        float cx,cy;ringSample3(sides,k,&cx,&cy);
+        V3 next=k==sides?u:plus3(times3(u,cx),times3(v,cy));
         V3 A=plus3(a,times3(last,r)),B=plus3(a,times3(next,r));
         V3 C=plus3(b,times3(next,end)),D=plus3(b,times3(last,end));
         quad3(A,B,C,D,col,mat);
-        if(r>0)quad3(a,A,B,a,col,mat);
-        if(end>0)quad3(b,D,C,b,col,mat);
+        if(r>0)cap3(a,A,B,col,mat);
+        if(end>0)cap3(b,D,C,col,mat);
         last=next;
     }
 }
@@ -102,11 +129,11 @@ static void limb3(V3 a,V3 b,float r,float end,unsigned col){
 static void bulb3(V3 p,float rx,float ry,float rz,unsigned col,int mat){
     V3 a=v3(0,0,0),b=a,c=a;
     for(int i=0;i<=8;i++){
-        float x=rx*cosf(i*tau3/8),y=ry*sinf(i*tau3/8);
+        float x,y;ringSample3(8,i,&x,&y);x*=rx;y*=ry;
         V3 d=plus3(p,v3(x*.68f,y*.68f,-rz*.72f)),e=plus3(p,v3(x,y,0)),f=plus3(p,v3(x*.73f,y*.73f,rz*.61f));
         if(i){
             V3 lo=plus3(p,v3(0,0,-rz)),hi=plus3(p,v3(0,0,rz));
-            quad3(lo,a,d,lo,col,mat);quad3(a,b,e,d,col,mat);quad3(b,c,f,e,col,mat);quad3(hi,c,f,hi,col,mat);
+            cap3(lo,a,d,col,mat);quad3(a,b,e,d,col,mat);quad3(b,c,f,e,col,mat);cap3(hi,c,f,col,mat);
         }
         a=d;b=e;c=f;
     }

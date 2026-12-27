@@ -60,7 +60,10 @@ static void actor3(int model,int slot,float x,float y,float yaw,float phase,floa
     V3 base=v3(x,y,.009f+.006f*breath+.018f*fabsf(walk));
     if(model>=7)base.z+=.018f;
     shadow3(x,y,scale*(model<7?.213f:.26f));
-    int figure=model+10*CurrentRunThreatTier();
+    int tier=CurrentRunThreatTier(),figure=model+10*tier;
+    unsigned alertColor=ThreatTierColor(tier);
+    unsigned packColor=CollectorHasMoney()?0xd8a639:0x9f9284;
+    int warningLight=(model==6&&WardenChasing())||(model==5&&(ScavengerWarnT()>0||ScavengerRifling()));
     static V3 transformed[4096];
     for(int i=0;i<10;i++){
         const VolPiece *mesh=&figures[figure][i];
@@ -94,19 +97,17 @@ static void actor3(int model,int slot,float x,float y,float yaw,float phase,floa
             V3 q=plus3(pivot,v3(cb*a.x+sb*a.z,a.y,cb*a.z-sb*a.x));
             transformed[n]=plus3(base,times3(v3(q.x*side-q.y*front,q.x*front+q.y*side,q.z),scale));
         }
+        /* load3 bounds each part at 8192 faces, below the initial buffer
+           and each growth increment. Reserve once per part, not per face. */
+        if(!reserve3(3*(int)p->nf))return;
         for(unsigned n=0;n<p->nf;n++){
             VolFace f=mesh->faces[n];
             unsigned tag=f.color>>24,rgb=f.color&0xffffff;
-            if(tag==2)rgb=ThreatTierColor(CurrentRunThreatTier());
-            if(tag==3)rgb=CollectorHasMoney()?0xd8a639:0x9f9284;
-            if(tag==1&&((model==6&&WardenChasing())||(model==5&&(ScavengerWarnT()>0||ScavengerRifling()))))rgb=0xff2720;
+            if(tag==2)rgb=alertColor;
+            if(tag==3)rgb=packColor;
+            if(tag==1&&warningLight)rgb=0xff2720;
             if(stun)rgb=((rgb&0xfefefe)>>1)+0x676e76;
-            if(vertCount+3>vertCapacity){
-                quad3(transformed[f.a],transformed[f.b],transformed[f.c],transformed[f.c],rgb,
-                    tag==1||tag==2?VOL_LAMP:VOL_FLESH);
-                if(sceneFailed)return;
-                vertCount-=3;
-            }else{
+            {
                 int mat=tag==1||tag==2?VOL_LAMP:VOL_FLESH;
                 verts[vertCount++]=(VolVertex){transformed[f.a],0,0,rgb,mat};
                 verts[vertCount++]=(VolVertex){transformed[f.b],0,0,rgb,mat};
