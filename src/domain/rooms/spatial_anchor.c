@@ -8,9 +8,117 @@
 #include "cell_meta.h"
 #include "config_256.h"
 #include "environment_256.h"
+#include "map_topology.h"
+#include "event_runtime.h"
+#include "protocol.h"
+#include "state.h"
+#include "loop_api.h"
 
 static SpatialAnchor s_anchors[SPATIAL_ANCHOR_MAX];
 static int s_anchorCount = 0;
+
+/* A cutout can only be a blind side pocket. Never remove the back or
+ * either flank of a cell, or an authored room boundary. */
+static const int alcoveDx[4]={1,0,-1,0}, alcoveDy[4]={0,1,0,-1};
+#define ALCOVE_BACK_OFFSET .06f
+
+static int AlcoveMouth(int cx,int cy,int k) {
+    if(cx<2 || cy<2 || cx>=MAP_WIDTH-2 || cy>=MAP_HEIGHT-2) return 0;
+    for(int q=0;q<4;q++){
+        int x=cx+alcoveDx[q],y=cy+alcoveDy[q];
+        if(q==k){
+            if(worldMap[y][x] || PropBlocksAt(x,y))return 0;
+        }else if(!worldMap[y][x])return 0;
+    }
+    /* A diagonal corner cannot become a leak into a parallel corridor. */
+    int bx=cx-alcoveDx[k],by=cy-alcoveDy[k];
+    return worldMap[by+alcoveDy[(k+1)&3]][bx+alcoveDx[(k+1)&3]] &&
+           worldMap[by+alcoveDy[(k+3)&3]][bx+alcoveDx[(k+3)&3]];
+}
+
+int SpatialAlcoveGeometryAt(float x,float y,float* faceX,float* faceY,
+                            float* approachX,float* approachY){
+    if(!isfinite(x)||!isfinite(y)||x<1||y<1||x>=MAP_WIDTH-1||y>=MAP_HEIGHT-1)return 0;
+    int cx=(int)x,cy=(int)y;
+    if(worldMap[cy][cx])return 0;
+    for(int k=0;k<4;k++){
+        float fx=(float)alcoveDx[k],fy=(float)alcoveDy[k];
+        if(fabsf(x-(cx+.5f-ALCOVE_BACK_OFFSET*fx))>.012f ||
+           fabsf(y-(cy+.5f-ALCOVE_BACK_OFFSET*fy))>.012f || !AlcoveMouth(cx,cy,k))continue;
+        if(faceX)*faceX=fx;
+        if(faceY)*faceY=fy;
+        if(approachX)*approachX=cx+.5f+fx;
+        if(approachY)*approachY=cy+.5f+fy;
+        return 1;
+    }
+    return 0;
+}
+
+static int AlcoveCandidate(int cx,int cy,int k,float ox,float oy){
+    if(!worldMap[cy][cx] || !AlcoveMouth(cx,cy,k))return 0;
+    int ax=cx+alcoveDx[k],ay=cy+alcoveDy[k];
+    const CellMeta* a=CellMetaAt(ax,ay);
+    const CellMeta* c=CellMetaAt(cx,cy);
+    if(a->roomId || c->roomId || (c->flags&CELLFLAG_ROOMWALL))return 0;
+    float px=ax+.5f,py=ay+.5f;
+    /* Preserve corridor, hatch, exit and spawn clearance. Stay near the
+       object's original region so no wholesale resource redistribution. */
+    if(Dist2(px,py,ox,oy)>36.f || Dist2(px,py,posX,posY)<4.f ||
+       Dist2(px,py,exitX,exitY)<4.f || RoomThemeContains(px,py) ||
+       !SpotClear(px,py,.95f,0,-1))return 0;
+    return SpotClear(cx+.5f,cy+.5f,1.15f,0,-1);
+}
+
+static int PlaceAlcove(float* x,float* y) {
+    float ox=*x,oy=*y,best=1e9f;
+    int bx=-1,by=-1,bk=0;
+    for(int cy=2;cy<MAP_HEIGHT-2;cy++)for(int cx=2;cx<MAP_WIDTH-2;cx++)
+        for(int k=0;k<4;k++){
+            if(!AlcoveCandidate(cx,cy,k,ox,oy))continue;
+            float d=Dist2(ox,oy,cx+.5f,cy+.5f);
+            if(d<best){best=d;bx=cx;by=cy;bk=k;}
+        }
+    if(bx<0)return 0;
+    int old=worldMap[by][bx];
+    worldMap[by][bx]=0;
+    if(!MapTopologyAccepts(MapTopologyMeasure(&worldMap[0][0],MAP_WIDTH,MAP_HEIGHT))){
+        worldMap[by][bx]=old;return 0;
+    }
+    /* Only terrain outside authored rooms is cut. Cell metadata is kept
+       neutral exactly as it will be on save/continue. */
+    *x=bx+.5f-ALCOVE_BACK_OFFSET*alcoveDx[bk];
+    *y=by+.5f-ALCOVE_BACK_OFFSET*alcoveDy[bk];
+    return 1;
+}
+
+void SpatialLayoutPlaceAlcoves(void){
+    if(!CanityRules256Active() || g_c256.mapGenVersion!=CANITY_MAPGEN_256_ALCOVE ||
+       dailyMode || campaignMode || trainingMode || protocolRun.story)return;
+    int need=(hideSpotCount*55+50)/100;
+    for(int i=0;i<hideSpotCount && need>0;i++){
+        HideSpot* h=&hideSpots[i];
+        if(!h->active || h->kind==1 ||
+           Env256HideArchetypeFor(ProtocolFloorMaterial(),i)==HIDE_ARCH_MED_BED)continue;
+        h->active=0; /* SpotClear must ignore the object being relocated. */
+        if(PlaceAlcove(&h->x,&h->y))need--;
+        h->active=1;
+    }
+    int eligible=0;
+    for(int i=0;i<containerCount;i++){
+        const Container* c=&containers[i];
+        if(c->active && !c->mimicShell && !c->mimicHost &&
+           c->content!=EVENT_CACHE_CONTENT && !RoomThemeVaultChest(i))eligible++;
+    }
+    int crates=(eligible*15+50)/100;
+    for(int i=0;i<containerCount&&crates>0;i++){
+        Container* c=&containers[i];
+        if(!c->active || c->mimicShell || c->mimicHost ||
+           c->content==EVENT_CACHE_CONTENT || RoomThemeVaultChest(i))continue;
+        c->active=0;
+        if(PlaceAlcove(&c->x,&c->y))crates--;
+        c->active=1;
+    }
+}
 
 static unsigned int HashAnchorUid(int floorSeed, int level, int kind, int slot) {
     unsigned int h = 2166136261u;
@@ -106,6 +214,19 @@ static void PushAnchor(int floorSeed, int level, int kind, int slot,
     a->y = y;
     a->heightM = heightM;
     a->yawDeg = yawDeg;
+    a->approachX=x;
+    a->approachY=y;
+    if(g_c256.mapGenVersion==CANITY_MAPGEN_256_ALCOVE &&
+       (kind==ANCHOR_CONTAINER || kind==ANCHOR_HIDESPOT)){
+        float fx,fy;
+        if(SpatialAlcoveGeometryAt(x,y,&fx,&fy,&a->approachX,&a->approachY)){
+            a->recess=1;
+            a->supportKind=SUPPORT_WALL_INSET;
+            a->mountLayer=MOUNT_WALL_INSET;
+            a->heightM=kind==ANCHOR_HIDESPOT?0.f:1.f;
+            a->yawDeg=fx>0?0.f:fy>0?90.f:fx<0?180.f:270.f;
+        }
+    }
 }
 
 void SpatialAnchorReset(void) {

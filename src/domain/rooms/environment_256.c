@@ -565,6 +565,39 @@ static int FixtureAllowsBypass(float x,float y) {
     return 1;
 }
 
+/* In new layouts the rail points across travel rather than taking a
+ * fixed compass orientation. In an open hall choose its shorter span;
+ * a hard shutter still has to leave a verified alternate route. */
+static int FixturePanelAxis(int x,int y,float* ax,float* ay) {
+    int east=!worldMap[y][x+1], west=!worldMap[y][x-1];
+    int south=!worldMap[y+1][x], north=!worldMap[y-1][x];
+    if(north&&south&&!east&&!west){*ax=1;*ay=0;return 2;}
+    if(east&&west&&!north&&!south){*ax=0;*ay=1;return 2;}
+    int spanX=0,spanY=0;
+    for(int d=-1;d<=1;d+=2){
+        for(int a=1;a<=4;a++){int q=x+d*a;if(q<1||q>=MAP_WIDTH-1||worldMap[y][q])break;spanX++;}
+        for(int a=1;a<=4;a++){int q=y+d*a;if(q<1||q>=MAP_HEIGHT-1||worldMap[q][x])break;spanY++;}
+    }
+    *ax=spanX<=spanY?1.f:0.f;*ay=1.f-*ax;
+    return east&&west&&north&&south?1:0;
+}
+
+static int FixtureWallMount(EnvObjectKind kind,int x,int y,float* px,float* py,float* dx,float* dy){
+    if(kind!=ENV_OBJ_LIGHT_SWITCH && kind!=ENV_OBJ_STEAM_VALVE &&
+       kind!=ENV_OBJ_METAL_PIPE && kind!=ENV_OBJ_BREAKER_SUB &&
+       kind!=ENV_OBJ_FIRE_ALARM && kind!=ENV_OBJ_SERVICE_CAB &&
+       kind!=ENV_OBJ_VENT_FAN)return 0;
+    const int ox[4]={1,0,-1,0},oy[4]={0,1,0,-1};
+    for(int k=0;k<4;k++)if(worldMap[y+oy[k]][x+ox[k]]){
+        /* Keep the operating point accessible, with the bracket behind it
+           attached to the actual wall. Facing points towards the passage. */
+        *px=x+.5f+.26f*ox[k];*py=y+.5f+.26f*oy[k];
+        *dx=-(float)ox[k];*dy=-(float)oy[k];
+        return 1;
+    }
+    return 0;
+}
+
 void Env256BuildFloor(int level, int roomThemeId) {
     Env256ResetFloor();
     s_e.isFinalFloor = Env256IsFinalContainmentFloor(level);
@@ -603,6 +636,13 @@ void Env256BuildFloor(int level, int roomThemeId) {
         for(int y=1;y<MAP_HEIGHT-1;y++)for(int x=1;x<MAP_WIDTH-1;x++){
             if(worldMap[y][x])continue;
             float wx=x+.5f,wy=y+.5f;
+            float mountDx=1.f,mountDy=0.f;
+            int wallMounted=0,panelQuality=0;
+            if(g_c256.mapGenVersion==CANITY_MAPGEN_256_ALCOVE){
+                wallMounted=FixtureWallMount(kind,x,y,&wx,&wy,&mountDx,&mountDy);
+                if(kind==ENV_OBJ_ISO_CURTAIN || kind==ENV_OBJ_ROLL_SHUTTER)
+                    panelQuality=FixturePanelAxis(x,y,&mountDx,&mountDy);
+            }
             if(Dist2(wx,wy,posX,posY)<4 || Dist2(wx,wy,cx,cy)<2.25f)continue;
             if(s_e.gate.active && (Dist2(wx,wy,s_e.gate.ax,s_e.gate.ay)<4 ||
                                     Dist2(wx,wy,s_e.gate.bx,s_e.gate.by)<4))continue;
@@ -614,10 +654,11 @@ void Env256BuildFloor(int level, int roomThemeId) {
             h=(h^(h>>16))*2246822519u;
             float score=space*.4f+(float)(h>>24)*.04f;
             if(i>=5)score+=32.f/(1+Dist2(wx,wy,cx,cy)*.055f);
+            score+=wallMounted*64.f+panelQuality*48.f;
             if(score<=best || !Pred256CellSafeForHazard(wx,wy) || !SpotClear(wx,wy,1.15f,0,-1))continue;
             if((kind==ENV_OBJ_MOVABLE_SHELF || kind==ENV_OBJ_ROLL_SHUTTER) &&
                !FixtureAllowsBypass(wx,wy))continue;
-            int len=0,ax=1,ay=0;
+            int len=0,ax=(int)mountDx,ay=(int)mountDy;
             if(kind==ENV_OBJ_MOVABLE_SHELF || kind==ENV_OBJ_MINE_CART){
                 static const int step[4][2]={{1,0},{0,1},{-1,0},{0,-1}};
                 for(int j=0;j<4;j++){

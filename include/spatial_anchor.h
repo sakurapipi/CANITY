@@ -48,10 +48,15 @@ typedef struct {
     float y;
     float heightM;
     float yawDeg;
+    int recess;              /* real one-ended wall alcove, not a drawn label */
+    float approachX, approachY; /* front-side accessible floor point */
 } SpatialAnchor;
 
 void SpatialAnchorReset(void);
 void SpatialAnchorRebuildForFloor(int floorSeed, int level);
+void SpatialLayoutPlaceAlcoves(void); /* generation only, never on Continue */
+int SpatialAlcoveGeometryAt(float x, float y, float* faceX, float* faceY,
+                            float* approachX, float* approachY);
 int  SpatialAnchorCount(void);
 const SpatialAnchor* SpatialAnchorAt(int index);
 const SpatialAnchor* SpatialAnchorFind(int kind, int slotIndex);

@@ -11,6 +11,9 @@
 #include "common.h"
 
 enum { CANITY_RULES_LEGACY = 0, CANITY_RULES_256_RC1 = 256 };
+/* Internal version of map/object placement. Keep gameplay rules and the
+ * save envelope unchanged; a restored older run retains its own layout. */
+enum { CANITY_MAPGEN_256_ALCOVE = 257 };
 
 int  CanityRuleVersion(void);
 void CanitySetRuleVersion(int version);

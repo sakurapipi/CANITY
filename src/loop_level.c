@@ -1595,6 +1595,7 @@ static void GenerateLevelOnce(LevelBuildWorkspace* work, int rebuild) {
     RoomThemePlaceVault(roomContainerLimit);
     EventPlaceFloor();
     EventActivateFloor();
+    SpatialLayoutPlaceAlcoves();
     RevealCartography();
     CollectorSpawnIfEligible();
 }
@@ -1645,7 +1646,7 @@ void GenerateLevel(void) {
             if (baseSeed == 0u) baseSeed = 0x25600001u + (unsigned int)currentLevel;
         }
         int savedStreak = g_c256.noDirectSupplyStreak;
-        g_c256.mapGenVersion = CANITY_RULES_256_RC1;
+        if(g_c256.mapGenVersion==0)g_c256.mapGenVersion = CANITY_RULES_256_RC1;
         for (int attempt = 0; attempt < 6; attempt++) {
             unsigned int trySeed = baseSeed + (unsigned int)attempt * 0x9E3779B9u;
             if (trySeed == 0u) trySeed = 1u;
