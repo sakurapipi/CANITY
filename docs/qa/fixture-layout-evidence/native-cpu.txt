@@ -1,0 +1,16 @@
+hardware=0 route=0 mapgen=257
+anchor seed31 F1 id1 x28.50 y8.44 yaw90 mount4 1.00m near(28.50,9.80) support1 target1
+save fixture unavailable: anchor-1
+anchor seed31 F1 id3 x9.50 y33.50 yaw270 mount5 1.50m near(10.95,33.50) support2 target2
+save fixture unavailable: anchor-2
+anchor seed31 F1 id0 x26.50 y14.44 yaw90 mount4 0.00m near(26.50,15.80) support1 target4
+save fixture unavailable: anchor-4
+anchor seed31 F1 id3 x17.50 y7.50 yaw270 mount0 0.35m near(17.50,6.30) support2 target8
+save fixture unavailable: anchor-8
+save fixture unavailable: panel-16-open
+save fixture unavailable: panel-16-closed
+panel seed31 F1 id4 target16 x2.50 y19.50 axis0/1 state1
+save fixture unavailable: panel-32-open
+save fixture unavailable: panel-32-closed
+panel seed31 F2 id5 target32 x13.50 y12.50 axis1/0 state1
+visible cases mask=63 expected=63
