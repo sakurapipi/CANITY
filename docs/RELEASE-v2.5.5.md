@@ -6,6 +6,7 @@
 
 - 表带沿袖口环绕，缩小的表盘跟随挥动。红针提示转向，青灯表示正对目标，琥珀灯提示目标在身后。
 - 探测范围按所在格向前后左右各延伸 4 格，包含四个角。表盘显示直线方位，墙后目标需要自行找路。
+- 修复换层后宝箱误继承上一层宝箱怪或空壳标记的问题，避免干扰每日挑战的宝箱生成和腕表指向。
 - 箱灯随距离衰减，正常情况下超过 3.6 格熄灭，雾中和停电时范围更小。
 
 ## 探索、声音与交互
@@ -24,7 +25,7 @@ Windows x64 包未签名。请完整解压并保留 music 文件夹，双击 can
 
 ## English
 
-The new wrist meter scans a **9×9** area centred on your tile. Locked chests take priority. After unlocking, the needle moves to the next nearby chest and disappears when none remain. Hiding silently clears the routine message, while witnesses still trigger a warning.
+The new wrist meter scans a **9×9** area centred on your tile. Locked chests take priority. After unlocking, the needle moves to the next nearby chest and disappears when none remain. Hiding no longer displays the routine confirmation, while witnesses still trigger a warning. Fresh floors now clear stale mimic and shell flags to keep daily chest generation consistent.
 
 The Windows edition adds a fitted wrist strap, distance-limited case lamps, damaged fixtures, sparks, loose beams and revised decoy and acoustic models. Turn off Sanity FX to stop the new flicker and sway. Auto resolution follows your display up to a QHD pixel budget. Existing settings take priority. The browser uses the classic renderer.
 

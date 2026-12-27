@@ -661,13 +661,8 @@ static int ConfigureFloorResources(void) {
     memset(glues,0,sizeof glues);
 
     if (lockActive) CloseLockOverlay();   /* v3.0：换层时别把锁盘带进新关 */
-    for (int i = 0; i < MAX_CONTAINERS; i++) {
-        containers[i].active = 0;
-        containers[i].locked = 0;      /* v3.0：换层清锁 */
-        containers[i].lockType = 0;
-        containers[i].lockCode = 0;
-        containers[i].searched = 0;
-    }
+    /* A new floor owns fresh slots, including mimic hosts and loot shells. */
+    for (int i = 0; i < MAX_CONTAINERS; i++) containers[i] = (Container){0};
     lockedThisFloor = 0;   /* v3.0：每层重新计数 */
     containerCount = 0;
     fusesHeld = 0;

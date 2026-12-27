@@ -127,7 +127,7 @@ static int ScoreReceiptRun(int cues){
     }
     currentState=STATE_MAIN_MENU;(void)ScoreSample(dest,"transition",2,0,0);
     if(ScoreSample(dest,"back_to_menu",2,0,1)<.001)scorePass=0;
-    if(useFiles && MusicPcmRequestedSlot()!=MUSIC_MENU)scorePass=0;
+    if(MusicCurrentScene()!=MUSIC_MENU || (useFiles && MusicPcmRequestedSlot()!=MUSIC_EXPLORE))scorePass=0;
     /* The same process can tear down and start again at a nonzero volume. */
     MusicShutdown();MusicInit();MusicLoadGameTracks();MusicSetMasterVolume(.8f);
     if(ScoreSample(dest,"director_reopened",2,0,1)<.001)scorePass=0;
