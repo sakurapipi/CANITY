@@ -62,6 +62,8 @@ float ProtocolHunterMul(const void *actor, int optical);
 int ProtocolOpticalTarget(float *x, float *y);
 int ProtocolHearingTarget(int index,float dt,int chasing,int seesPlayer,float x,float y,float *tx,float *ty);
 int ProtocolAbilityMarker(float *x, float *y);
+/* Pose of the existing active marker; presentation only. */
+void ProtocolAbilityFacing(float *x, float *y);
 int ProtocolNodeCost(int id);
 int ProtocolNodeOwned(int id);
 int ProtocolNodeAvailable(int id);

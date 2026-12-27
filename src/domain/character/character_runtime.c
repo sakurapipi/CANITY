@@ -401,6 +401,7 @@ int ProtocolAbilityMarker(float *x,float *y) {
     *x=markerX;*y=markerY;
     return protocolRun.role;
 }
+void ProtocolAbilityFacing(float *x,float *y) { *x=motionX; *y=motionY; }
 int ProtocolHearingTarget(int index,float dt,int chasing,int seesPlayer,float x,float y,float *tx,float *ty) {
     if (protocolRun.role!=2 || active<=0 || (unsigned)index>=MON_HUNTER_MAX) return 0;
     if (!chasing || seesPlayer) {lostSight[index]=0;return 0;}

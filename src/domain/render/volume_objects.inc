@@ -439,6 +439,78 @@ static void spatialGatePad3(float x,float y,int usesLeft,float cooldown){
     slab3(v3(x,y,1.10f),.48f,.05f,.04f,col,VOL_LAMP);
     if(usesLeft>0&&cooldown<=0.0f)glow3(v3(x,y,.58f),.09f,col);
 }
+/* Restore the existing BakeBarrier / BakeDouble world silhouettes in the
+   shared volumetric scene. No collision, light-source or gameplay state:
+   these are render-only counterparts of SPR_ABILITY_FIELD / DOUBLE. */
+typedef struct { V3 p,forward,side; } RoleMarker3;
+static V3 rolePoint3(RoleMarker3 t,float s,float f,float z){
+    return plus3(t.p,plus3(times3(t.side,s),plus3(times3(t.forward,f),v3(0,0,z))));
+}
+static RoleMarker3 roleMarker3(float x,float y){
+    float dx,dy;ProtocolAbilityFacing(&dx,&dy);
+    V3 f=unit3(v3(dx,dy,0));
+    if(dot3(f,f)<.5f)f=v3(1,0,0);
+    return (RoleMarker3){v3(x,y,0),f,v3(-f.y,f.x,0)};
+}
+static void abilityField3(float x,float y){
+    RoleMarker3 t=roleMarker3(x,y);
+    /* Twin steel posts and an open luminous grille, matching the old baked
+       barrier: the ring remains a floor cue rather than the entire model. */
+    for(int s=-1;s<=1;s+=2){
+        V3 foot=rolePoint3(t,s*.39f,0,.055f);
+        bar3(rolePoint3(t,s*.39f,0,.025f),foot,.078f,.067f,0x354652,VOL_SOLID,8);
+        bar3(foot,rolePoint3(t,s*.39f,0,.55f),.055f,.048f,0x62717d,VOL_SOLID,8);
+        bar3(rolePoint3(t,s*.39f,0,.55f),rolePoint3(t,s*.39f,0,.576f),.053f,.044f,0x82d0dc,VOL_LAMP,8);
+        for(int k=-1;k<=1;k+=2)
+            bar3(rolePoint3(t,s*.39f,k*.048f,.12f),rolePoint3(t,s*.39f,k*.048f,.49f),
+                 .008f,.008f,0x78bfc9,VOL_LAMP,5);
+    }
+    for(int i=0;i<6;i++){
+        float v=-.32f+.128f*i;
+        bar3(rolePoint3(t,v,0,.105f),rolePoint3(t,v,0,.53f),.0055f,.0055f,0x427b90,VOL_LAMP,4);
+    }
+    for(int i=0;i<5;i++){
+        float z=.12f+i*.095f;
+        bar3(rolePoint3(t,-.36f,0,z),rolePoint3(t,.36f,0,z),.006f,.006f,
+             i==0?0x81d3e5:0x407891,VOL_LAMP,4);
+    }
+}
+static void abilityDouble3(float x,float y){
+    RoleMarker3 t=roleMarker3(x,y);
+    /* Volumetric copy of the blue-violet human-shaped memory imprint:
+       recognisable head/shoulders/torso/hands/legs from every approach.
+       Use modest self-lit colors and scan bands, not a second real lamp. */
+    unsigned torso=0x617e96,legs=0x424e79,edges=0x7fa1bb;
+    float scan=.09f*sinf(clock3*4.f);
+    float pulse=.5f+.5f*sinf(clock3*4.f);
+    unsigned band=mixPaint3(0x718aa9,0xa2b9db,(int)(28.f*pulse));
+    V3 hip=rolePoint3(t,0,0,.43f),chest=rolePoint3(t,0,0,.68f);
+    bar3(hip,chest,.098f,.13f,torso,VOL_LAMP,8);
+    bar3(rolePoint3(t,-.137f,0,.66f),rolePoint3(t,.137f,0,.66f),.058f,.058f,edges,VOL_LAMP,8);
+    bar3(chest,rolePoint3(t,0,0,.73f),.051f,.049f,torso,VOL_LAMP,6);
+    bulb3(rolePoint3(t,0,0,.82f),.076f,.075f,.105f,0x819eb1,VOL_LAMP);
+    bar3(rolePoint3(t,-.054f,.055f,.842f),rolePoint3(t,.054f,.055f,.842f),.008f,.008f,0xb1c5ce,VOL_LAMP,5);
+    for(int s=-1;s<=1;s+=2){
+        V3 shoulder=rolePoint3(t,s*.13f,0,.64f);
+        V3 elbow=rolePoint3(t,s*.18f,.012f,.49f),wrist=rolePoint3(t,s*.208f,.035f,.34f);
+        bar3(shoulder,elbow,.043f,.035f,torso,VOL_LAMP,7);
+        bar3(elbow,wrist,.035f,.022f,0x556a8b,VOL_LAMP,7);
+        bulb3(wrist,.025f,.025f,.037f,edges,VOL_LAMP);
+        V3 thigh=rolePoint3(t,s*.057f,0,.455f);
+        V3 knee=rolePoint3(t,s*.075f,.007f,.238f),ankle=rolePoint3(t,s*.093f,0,.057f);
+        bar3(thigh,knee,.059f,.047f,legs,VOL_LAMP,8);
+        bar3(knee,ankle,.042f,.031f,legs,VOL_LAMP,7);
+        bar3(rolePoint3(t,s*.093f,-.025f,.047f),rolePoint3(t,s*.093f,.076f,.047f),
+             .035f,.031f,0x637493,VOL_LAMP,7);
+    }
+    /* Horizontal scan bands around the body echo the baked sprite's
+       interference marks. They remain attached to the model as it moves. */
+    for(int i=0;i<5;i++){
+        float z=.465f+.041f*i+scan*.13f;
+        float radius=.104f+.021f*i*.25f;
+        bar3(rolePoint3(t,0,0,z),rolePoint3(t,0,0,z+.005f),radius,radius,band,VOL_LAMP,8);
+    }
+}
 static void scenery3(void){
     SpriteDrawEntry list[MAX_SPRITES];
     StoryDecoration story[STORY_DRAW_COUNT];
@@ -485,7 +557,11 @@ static void scenery3(void){
         float x,y;
         int state=k==3?ProtocolAbilityMarker(&x,&y):ProtocolProp(k,&x,&y);
         if(!state||!near3(x,y,15))continue;
-        if(k==PROTOCOL_TRACE)VolumeGround(x,y,.54f,0x65cdee,0);
+        if(k==PROTOCOL_TRACE){
+            VolumeGround(x,y,.54f,0x65cdee,0);
+            if(state==1)abilityField3(x,y);
+            else if(state==2)abilityDouble3(x,y);
+        }
         else device3(x,y,.89f,protocolRun.story+k,state==2?0x75deb2:0xf3a24f);
     }
     float x,y,value;
