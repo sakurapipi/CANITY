@@ -14,6 +14,7 @@
 #include "hush.h"
 #include "room_theme.h"
 #include "common.h"
+#include "ai_steering.h"
 #include "wallet.h"
 #include "economy.h"
 #include "bestiary.h"
@@ -200,6 +201,16 @@ static float HitCooldownFor(int level) {
 static int g_prev[MAP_HEIGHT][MAP_WIDTH];
 
 /* 网格 BFS，填进 monster.path（不含起点） */
+static void AimAlongRoute(Monster *m){
+    int lookAhead=m->pathIdx+6;
+    if(lookAhead>=m->pathLen)lookAhead=m->pathLen-1;
+    for(int i=lookAhead;i>m->pathIdx;i--){
+        if(AiLaneClear(m->x,m->y,m->path[i][0]+.5f,m->path[i][1]+.5f)){
+            m->pathIdx=i;return;
+        }
+    }
+}
+
 static int MonPathFor(Monster* m, int sx, int sy, int tx, int ty) {
     m->pathLen = 0;
     m->pathIdx = 0;
@@ -216,17 +227,19 @@ static int MonPathFor(Monster* m, int sx, int sy, int tx, int ty) {
     queue[tail++] = sy * MAP_WIDTH + sx;
     g_prev[sy][sx] = sy * MAP_WIDTH + sx;
 
-    const int dx[4] = {1, -1, 0, 0};
-    const int dy[4] = {0, 0, 1, -1};
+    const int dx[8] = {1,-1,0,0,1,-1,1,-1};
+    const int dy[8] = {0,0,1,-1,1,1,-1,-1};
     while (head < tail) {
         int cur = queue[head++];
         int cx = cur % MAP_WIDTH, cy = cur / MAP_WIDTH;
         if (cx == tx && cy == ty) break;
-        for (int k = 0; k < 4; k++) {
+        for (int k = 0; k < 8; k++) {
             int nx = cx + dx[k], ny = cy + dy[k];
             if (nx < 1 || ny < 1 || nx >= MAP_WIDTH - 1 || ny >= MAP_HEIGHT - 1) continue;
             if (worldMap[ny][nx] || PropBlocksAt(nx,ny)) continue;
             if (g_prev[ny][nx] != -1) continue;
+            if(k>=4 && (worldMap[ny][cx] || worldMap[cy][nx] ||
+                       PropBlocksAt(cx,ny) || PropBlocksAt(nx,cy)))continue;
             g_prev[ny][nx] = cur;
             queue[tail++] = ny * MAP_WIDTH + nx;
         }
@@ -601,7 +614,10 @@ static void UpdateOneLightBeast(Monster* L, float dt) {
         ++L->pathIdx;
     if (L->pathIdx>=L->pathLen) L->pathLen=L->pathIdx=0;
 
-    int direct=has && !Blocked(tx,ty) && HasLOS(L->x,L->y,tx,ty);
+    int direct=has && !Blocked(tx,ty) && HasLOS(L->x,L->y,tx,ty) &&
+                   AiLaneClear(L->x,L->y,tx,ty);
+        if(direct)L->pathLen=L->pathIdx=0;
+        else AimAlongRoute(L);
     if (L->pathLen>0 || direct) {
         float px=L->pathLen?L->path[L->pathIdx][0]+.5f:tx;
         float py=L->pathLen?L->path[L->pathIdx][1]+.5f:ty;
@@ -610,7 +626,7 @@ static void UpdateOneLightBeast(Monster* L, float dt) {
             float speed=L->speed*fminf(ProtocolHunterMul(L,1),MonsterInGlue(L->x,L->y)?GLUE_MONSTER_MUL:1);
             float fraction=fminf(1,speed*dt/d);
             float x=L->x+dx*fraction,y=L->y+dy*fraction;
-            if (!Blocked(x,y)) { L->x=x;L->y=y; }
+            if (AiLaneClear(L->x,L->y,x,y)) { L->x=x;L->y=y; }
             else if (fabsf(dx)>.001f && !Blocked(x,L->y)) L->x=x;
             else if (fabsf(dy)>.001f && !Blocked(L->x,y)) L->y=y;
             else { L->pathLen=L->pathIdx=0;L->repath=0;L->wanderTimer=0; }
@@ -1037,7 +1053,7 @@ static int MonLeg(Monster *m,float x,float y,float *budget){
     float travel=fminf(d,*budget),done=0,ox=m->x,oy=m->y;
     while(done+.00001f<travel){
         float next=fminf(travel,done+.10f),nx=ox+dx*(next/d),ny=oy+dy*(next/d);
-        if(Blocked(nx,ny)){*budget-=done;return -1;}
+        if(Blocked(nx,ny)||!AiLaneClear(m->x,m->y,nx,ny)){*budget-=done;return -1;}
         m->x=nx;m->y=ny;done=next;
     }
     *budget-=done;return travel>=d-.005f;
@@ -1046,6 +1062,7 @@ static void HunterFollowPath(Monster *m,float dt){
     float budget=m->speed*dt*GoldSpeedMul()*
         fminf(ProtocolHunterMul(m,0),MonsterInGlue(m->x,m->y)?GLUE_MONSTER_MUL:1);
     for(int hops=0;hops<=MON_MAXPATH && budget>.0001f && m->pathIdx<m->pathLen;hops++){
+        AimAlongRoute(m);
         int x=m->path[m->pathIdx][0],y=m->path[m->pathIdx][1];
         if(Blocked(x+.5f,y+.5f)){ HunterClearPath(m);break; }
         int moved=MonLeg(m,x+.5f,y+.5f,&budget);

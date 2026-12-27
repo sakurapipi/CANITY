@@ -232,15 +232,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     PrepareBundledMusic();
     PlatPresentLoadPreference();
 
-    /* v1.8：声明 DPI 感知。
-       不声明的话，125%/150% 缩放的笔记本上 Windows 会把窗口"虚拟放大"，
-       800x600 的窗口占掉更多像素，画面糊、还可能放不进屏幕。 */
-    SetProcessDPIAware();
-
+    /* The application manifest sets per-monitor awareness before startup.
+       Do not downgrade it with the process-wide legacy DPI call. */
     (void)hPrevInstance;
     (void)lpCmdLine;
 
-    SetProcessDPIAware();
     srand((unsigned int)time(NULL));
     timeBeginPeriod(1);
 

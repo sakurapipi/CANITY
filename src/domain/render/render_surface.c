@@ -93,8 +93,8 @@ static void BuildCraftTex(void) {
                 unsigned char m = vignetteMask[(size_t)y * renderW + x];
                 v *= 1.0f - ((float)m / 255.0f) * 0.50f;
             }
-            /* 织物织纹：2×2 棋盘，幅度 ±8%（暗部也要看得出来） */
-            v *= ((x ^ y) & 1) ? 0.92f : 1.0f;
+            /* Preserve mean exposure without a stationary checkerboard. */
+            v *= .96f;
             /* 纤维噪点：固定相位，逐帧不变 */
             v *= 1.0f + ((float)(CraftHash(x, y) & 7) - 3.5f) * 0.0040f;
             /* 包边：四周 12px 压暗，缝线由 CraftFrameRow() 单独画 */
@@ -194,7 +194,10 @@ void InitPixels(void) {
         double factor = 1.0;
         if (w > MAX_SCREEN) factor = MAX_SCREEN / w;
         if (h * factor > MAX_SCREEN) factor = MAX_SCREEN / h;
-        const int budget = pixelBudget >= 160 * 120 ? pixelBudget : PIXEL_BUDGET;
+        /* Auto follows physical client pixels through QHD. Above QHD
+           keep the display aspect and cap readback/post-processing cost.
+           Manual presets are exact and never overwritten. */
+        const int budget = 2560 * 1440;
         if (w * h * factor * factor > budget) factor = sqrt((double)budget / (w * h));
         renderW = (int)(w * factor);
         renderH = (int)(h * factor);

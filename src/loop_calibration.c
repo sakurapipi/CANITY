@@ -50,7 +50,12 @@ static float flash[4],hitSanity[4],hitBattery[4];
 static int judgement[4];
 static float HitWindow(void) {return fmaxf(.16f,.26f-(currentLevel-1)*.002f);}
 float CalibZoneScale(void) {return HitWindow()/.26f;}
-float CalibSpeedScale(void) {return 1.2f+fminf(.65f,fmaxf(0,elapsed)*(.012f+fminf(10.f,fmaxf(0,(float)(currentLevel-1)))*.0008f));}
+/* Chart timestamps, playback and judgement stay in song time.
+   Scroll lead follows 1.05s -> 0.75s, with a gradual ramp after onboarding. */
+float CalibSpeedScale(void) {
+    float f=fminf(1.f,fmaxf(0.f,(elapsed-4.f)/32.f));
+    return 2.2f/(1.05f-.30f*f*f*(3.f-2.f*f));
+}
 int CalibReadyState(void) {return waitingForStart?1:leadIn>0?2:0;}
 float CalibLeadIn(void) {return leadIn;}
 float CalibProgress(void) {return fminf(1,fmaxf(0,elapsed/40.0f));}
@@ -85,9 +90,13 @@ static void Finish(int result) {
         TutorialRecordAction(TUTOR_RHYTHM);int gold=RunEconomyRhythmGold(hits,bestCombo);
         if(gold>0 && DailyGoalId()==DQ_COLLECT && DailyCanProgress())
             DailyObserve(DQ_COLLECT,totalGoldEarned);
-        snprintf(message,sizeof(message),LangTr("COMPLETE: +%.1f SAN / +%.1f CELL / +%d GOLD","完成：理智+%.1f / 电量+%.1f / 金币+%d"),(double)restored,(double)charged,gold);PlaySfx(SFX_POWER,.55f);
-    }else snprintf(message,sizeof(message),LangTr("%s / %.1f SANITY ALREADY RESTORED","%s / 已即时恢复%.1f理智"),result==3?LangTr("FAILED: TOO MANY MISSES","失误超限：小游戏结束"):LangTr("CANCELLED","已取消"),(double)restored);
-    pickupMsg=message;stationSession=0;memset(keyPressed,0,sizeof(keyPressed));pickupMsgTimer=3;uiDirty=1;
+        PlaySfx(SFX_POWER,.55f);
+        pickupMsg=NULL;pickupMsgTimer=0;
+    }else{
+        snprintf(message,sizeof(message),"%s",result==3?LangTr("FAILED: TOO MANY MISSES","失误超限：小游戏结束"):LangTr("CANCELLED","已取消"));
+        pickupMsg=message;pickupMsgTimer=3;
+    }
+    stationSession=0;memset(keyPressed,0,sizeof(keyPressed));uiDirty=1;
 }
 void CalibStart(void) {
     if(calibActive || hiddenIn<0 || calibCooldown>0)return;

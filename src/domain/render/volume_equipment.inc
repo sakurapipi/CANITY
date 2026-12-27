@@ -108,6 +108,7 @@ static void effects3(void){
     for(int i=0;i<MAX_SHOTS*SHARD_COUNT;i++)if(shards_debris[i].active)
         slab3(v3(shards_debris[i].x,shards_debris[i].y,.015f+shards_debris[i].z*.1f),.03f,.019f,.013f,0xabcbcd,VOL_SOLID);
 }
+#include "volume_wrist.inc"
 static void hands3(void){
     if(hiddenIn>=0)return;
     float bob=sinf(bobPhase)*.005f;
@@ -146,6 +147,7 @@ static void hands3(void){
         V3 p=plus3(grip,times3(axis,.054f+.008f*j));
         bar3(p,plus3(p,times3(axis,.004f)),.018f,.018f,0x3c3126,VOL_HAND,8);
     }
+    wristMeter3(cuff);
     int id=throwSelected;
     int role=protocolRun.role;
     int ability=role==3?ProtocolAbilityRemaining()>0||ProtocolShieldImpact()>0:ProtocolAbilityRemaining()>0&&ProtocolAbilityAge()<.85f;

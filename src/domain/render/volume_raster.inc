@@ -199,10 +199,35 @@ static void prepare3(int part){
     }
 }
 
-/* A strip exclusively owns its depth, color and scaled destination rows.
-   Work stealing keeps the center of the flashlight from stalling a core. */
+/* Resolve after the strip barrier: neighbouring rows can belong to other
+   workers. Pixel-centred sampling, no history or filtering of HUD text. */
+static int columnWeight3[MAX_SCREEN],columnNext3[MAX_SCREEN];
+static inline unsigned blendRgb3(unsigned a,unsigned b,unsigned f){
+    unsigned rb=((a&0xff00ff)*(256-f)+(b&0xff00ff)*f)>>8;
+    unsigned g=((a&0xff00)*(256-f)+(b&0xff00)*f)>>8;
+    return (rb&0xff00ff)|(g&0xff00);
+}
+static void scaleRows3(int part){
+    int first,last;
+    SplitRange(0,renderH,part,activeParts3,&first,&last);
+    for(int y=first;y<last;y++){
+        unsigned *dst=pixels+(size_t)y*renderW;
+        if(sw3==renderW && sh3==renderH){
+            memcpy(dst,image3+(size_t)y*sw3,sw3*sizeof(*dst));continue;
+        }
+        int v=(int)(((2*y+1)*128LL*sh3)/renderH)-128;
+        if(v<0)v=0;
+        int row=v>>8;
+        const unsigned *a=image3+(size_t)row*sw3,*b=row+1<sh3?a+sw3:a;
+        for(int x=0;x<renderW;x++){
+            int i=sourceColumn3[x],j=columnNext3[x],f=columnWeight3[x];
+            dst[x]=blendRgb3(blendRgb3(a[i],a[j],f),blendRgb3(b[i],b[j],f),v&255);
+        }
+    }
+}
 static void volumeWork(int phase,int part){
     if(phase==VOLUME_PREPARE){prepare3(part);return;}
+    if(phase==VOLUME_SCALE){scaleRows3(part);return;}
     for(;;){
         int row=InterlockedIncrement(&nextStrip3)-1;
         int start=row*STRIP_H;
@@ -214,14 +239,6 @@ static void volumeWork(int phase,int part){
             SoftStrip *strip=batch->strips+row;
             for(int k=0;k<strip->count;k++)
                 drawTri3(batch->triangles+strip->indices[k],start,end);
-        }
-        if(!torchPass){
-            int last=(end*renderH+sh3-1)/sh3;
-            for(int y=(start*renderH+sh3-1)/sh3;y<last;y++){
-                unsigned *src=image3+(y*sh3/renderH)*sw3,*dst=pixels+y*renderW;
-                if(sw3==renderW)memcpy(dst,src,sw3*sizeof(*dst));
-                else for(int x=0;x<renderW;x++)dst[x]=src[sourceColumn3[x]];
-            }
         }
     }
 }
@@ -235,7 +252,12 @@ static int software3(void){
     sw3=(int)fmaxf(1,renderW*scale);sh3=(int)fmaxf(1,renderH*scale);
     memset(depth3,0,sw3*sh3*sizeof *depth3);memset(image3,0,sw3*sh3*sizeof *image3);
     activeParts3=g_workersBroken?1:g_parts;
-    for(int x=0;x<renderW;x++)sourceColumn3[x]=x*sw3/renderW;
+    for(int x=0;x<renderW;x++){
+        int u=(int)(((2*x+1)*128LL*sw3)/renderW)-128;
+        if(u<0)u=0;
+        sourceColumn3[x]=u>>8;columnWeight3[x]=u&255;
+        columnNext3[x]=(u>>8)+1<sw3?(u>>8)+1:u>>8;
+    }
     if(gammaUsed3!=camera3.tone[3]){
         gammaUsed3=camera3.tone[3];
         for(int i=0;i<256;i++)gamma3[i]=(unsigned char)(255*powf(i/255.f,gammaUsed3)+.5f);
@@ -249,6 +271,7 @@ static int software3(void){
         InterlockedExchange(&nextStrip3,0);
         RunPhase(VOLUME_DRAW);
     }
+    RunPhase(VOLUME_SCALE);
     return 1;
 }
 static int scene3(int lightOn){

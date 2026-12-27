@@ -29,6 +29,7 @@
 #include "state.h"
 #include "economy.h"
 #include "common.h"
+#include "ai_steering.h"
 #include "monster_rules.h"
 #include "bestiary.h"
 #include "run_stats.h"
@@ -176,6 +177,7 @@ static void colStepToPlayer(float* x, float* y, float sp, float dt) {
 
     float tx = (float)(cx + dxs[bestI]) + 0.5f;
     float ty = (float)(cy + dys[bestI]) + 0.5f;
+    AiFieldAim(colB,*x,*y,&tx,&ty,0);
     float dx = tx - *x, dy = ty - *y;
     float d = sqrtf(dx * dx + dy * dy);
     if (d < 0.001f) return;

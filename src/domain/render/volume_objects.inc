@@ -1,5 +1,11 @@
 static void case3(float x,float y,float z,int open,int locked,unsigned accent){
     const int theme=SceneMaterialAt((int)x,(int)y);
+    /* Fall off to an unlit metal insert. No emissive pixels beyond reach. */
+    float nearLimit=levelEvent==EV_FOG?1.9f:levelEvent==EV_BLACKOUT?1.7f:3.6f;
+    float glow=fminf(1,fmaxf(0,(nearLimit-sqrtf(Dist2(x,y,posX,posY)))/(nearLimit-1.f)));
+    glow=glow*glow*(3-2*glow);
+    if(open||glow<.025f||!HasLOS(posX,posY,x,y))glow=0;
+    unsigned lampInk=glow>0?mixPaint3(0x090805,locked?0xf1a73f:accent,(int)(100*glow)):0x353232;
     unsigned body=mixPaint3(shell3[theme],0x303434,16),trim=mixPaint3(0x2d3231,body,34);
     /* An open case has a real well. No solid block occupying the cavity. */
     block3(x,y,z+.034f,.50f,.374f,.06f,trim);
@@ -37,7 +43,7 @@ static void case3(float x,float y,float z,int open,int locked,unsigned accent){
         for(int k=-1;k<=1;k+=2)block3(x+j*.23f,y+k*.176f,z+.18f,.041f,.042f,.355f,0x96968a);
         block3(x,y+j*.192f,z+.195f,.26f,.018f,.053f,0x241e1a);
         slab3(v3(x,y+j*.205f,z+.21f),locked?.095f:.154f,.014f,locked?.105f:.017f,
-             locked?0xf1a73f:open?0x353232:accent,open?VOL_SOLID:VOL_LAMP);
+             lampInk,glow>0?VOL_LAMP:VOL_SOLID);
         if(locked)block3(x,y+j*.22f,z+.206f,.019f,.021f,.037f,0x39271e);
     }
     block3(x,y,z+.067f,.44f,.306f,.021f,0x13191b);

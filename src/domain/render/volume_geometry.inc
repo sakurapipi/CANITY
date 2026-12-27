@@ -218,9 +218,10 @@ static void architecture3(void){
         if(d2<80&&!storyMaterialActive&&family!=5){
             familySpan3(family,x,y,roof,seed,wallCount,wet);
         }else if(d2<80){
+            if(seed%5==2)archBand3(v3(x,y+.16f,roof-.048f),v3(x+1,y+.16f,roof-.048f),.06f,v3(0,1,0),0x5a4e44);
             if(seed%7==1){
                 block3(x+.5f,y+.5f,roof-.033f,.63f,.174f,.061f,0x352f2c);
-                slab3(v3(x+.5f,y+.5f,roof-.069f),.54f,.094f,.018f,mixPaint3(0x303739,lamps3[family],50),VOL_LAMP);
+                ceilingLight3(x+.5f,y+.5f,roof-.078f,.27f,.047f,mixPaint3(0x303739,lamps3[family],50));
                 for(int j=0;j<4;j++)block3(x+.28f+.145f*j,y+.5f,roof-.083f,.012f,.14f,.014f,0x272729);
             }
             if(wallCount&&seed%3==0){

@@ -5,10 +5,7 @@
   作用：
     · 声明 asInvoker —— 游戏**不需要管理员权限**。没有这一条时，
       部分环境会因为"未知应用可能提权"给出额外提示；声明之后行为明确。
-    · dpiAware=true（系统级 DPI 感知）—— 和 main.c 里 SetProcessDPIAware()
-      保持一致。**故意不用 PerMonitorV2**：那样 GetSystemMetrics 会返回物理像素，
-      而 winW/winH 直接影响全屏逻辑与鼠标换算，换感知级别等于换一套坐标体系，
-      没有实测过就不动。
+    · PerMonitorV2，按窗口所在显示器更新 DPI 与客户区尺寸。
     · supportedOS —— 告诉系统"这是 Win10/11 应用"，避免被套上兼容性垫片
       （兼容性垫片会带来文件/注册表重定向，正是"存档写不进去"的经典成因之一）。
     · longPathAware —— 安装到深目录时路径超过 260 字符也不会失败。
@@ -37,7 +34,8 @@
 
   <application xmlns="urn:schemas-microsoft-com:asm.v3">
     <windowsSettings>
-      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true</dpiAware>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2, PerMonitor</dpiAwareness>
       <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
       <!-- Keep native CRT and Win32 file paths on the same Unicode code page. -->
       <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>

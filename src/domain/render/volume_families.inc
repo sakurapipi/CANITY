@@ -16,15 +16,81 @@ static void mould3(FamilyWall3 f,float u,float z,float U,float Z,float width,flo
     quad3(fw3(f,u+ox,z+oz,0),fw3(f,U+ox,Z+oz,0),b,a,mixPaint3(ink,0xdcd5bd,16),VOL_SOLID);
     quad3(d,c,fw3(f,U-ox,Z-oz,0),fw3(f,u-ox,z-oz,0),mixPaint3(ink,0x141317,35),VOL_SOLID);
 }
+/* Fixed to the fixture, not to draw order. Never touch simulation RNG.
+   A damaged fitting can spit a short shower but cannot flash the screen. */
+static unsigned fittingSeed3(V3 p){
+    unsigned n=(unsigned)(p.x*19)*73856093u^(unsigned)(p.y*19)*19349663u^
+               (unsigned)(p.z*23)*83492791u^((unsigned)themeId+17u)*2654435761u;
+    n^=n>>16;n*=0x7feb352du;return n^(n>>15);
+}
+static unsigned fixture3(V3 p,unsigned ink,int *mat){
+    unsigned id=fittingSeed3(p);
+    int kind=(int)(id%8u);
+    float d2=Dist2(posX,posY,p.x,p.y);
+    float tick=clock3+(float)((id>>8)&1023)*.137f;
+    if(kind<4)return ink;
+    if(kind<6){
+        if(!vignetteOn)return mixPaint3(ink,0x262320,25);
+        float cycle=3.6f+.23f*((id>>18)&15);
+        float phase=fmodf(tick,cycle);
+        float dip=fmaxf(0,1-fabsf(phase-.44f)*2.4f);
+        return mixPaint3(ink,0x211f1b,(int)(81*dip*dip));
+    }
+    *mat=VOL_SOLID;
+    if(vignetteOn && kind==7 && d2<22.f){
+        float t=fmodf(tick,4.8f+.47f*((id>>14)&7));
+        if(t<.41f){
+            for(int j=0;j<5;j++){
+                float a=t-.022f*j;
+                if(a<0||a>.29f)continue;
+                float theta=j*2.4f+(id&31);
+                V3 dir=v3(.48f*cosf(theta),.48f*sinf(theta),-.24f-.06f*j);
+                V3 q=plus3(p,times3(dir,a));q.z-=2.3f*a*a;
+                V3 tail=minus3(q,times3(dir,.022f));tail.z+=.099f*a;
+                bar3(q,tail,.004f,.001f,a<.095f?0xffdc99:0xb55924,VOL_LAMP,3);
+            }
+        }
+    }
+    return 0x373332;
+}
 static void wallLens3(FamilyWall3 f,float u,float z,float w,float h,float d,unsigned c,int mat){
+    if(mat==VOL_LAMP)c=fixture3(fw3(f,u,z,d+.012f),c,&mat);
     quad3(fw3(f,u-w,z-h,d),fw3(f,u+w,z-h,d),fw3(f,u+w,z+h,d),fw3(f,u-w,z+h,d),c,mat);
 }
-static void archBand3(V3 a,V3 b,float radius,V3 side,unsigned col){
+static void beamPiece3(V3 a,V3 b,float radius,V3 side,unsigned col){
     V3 w=times3(side,radius),drop=v3(0,0,-radius*.66f);
     V3 p=plus3(a,w),P=plus3(b,w),q=minus3(a,w),Q=minus3(b,w);
     quad3(plus3(p,drop),plus3(P,drop),plus3(Q,drop),plus3(q,drop),col,VOL_SOLID);
     quad3(p,P,plus3(P,drop),plus3(p,drop),mixPaint3(col,0xc6c4b8,12),VOL_SOLID);
     quad3(plus3(q,drop),plus3(Q,drop),Q,q,mixPaint3(col,0x1c1821,24),VOL_SOLID);
+}
+static void archBand3(V3 a,V3 b,float radius,V3 side,unsigned col){
+    V3 span=minus3(b,a);
+    unsigned id=fittingSeed3(plus3(a,times3(span,.5f)));
+    unsigned state=id%10u;
+    if(state<5){beamPiece3(a,b,radius,side,col);return;}
+    if(state==5){
+        /* Empty beam sockets and their rusted fastening plates. */
+        beamPiece3(a,plus3(a,times3(span,.08f)),radius,side,0x3f3931);
+        beamPiece3(minus3(b,times3(span,.08f)),b,radius,side,0x3f3931);
+        return;
+    }
+    V3 l=plus3(a,times3(span,.43f)),r=plus3(a,times3(span,.65f));
+    if(state<=7){
+        l.z-=.058f;r.z-=.012f;
+        for(int k=-1;k<=1;k+=2){
+            V3 p=plus3(l,times3(side,k*radius*.46f));
+            bar3(p,plus3(plus3(p,times3(span,k>0?.09f:.15f)),v3(0,0,-.035f)),
+                 .014f,.002f,0x927554,VOL_SOLID,4);
+        }
+    }else{
+        /* Anchors stay attached while the loose splice sags and settles. */
+        float shift=vignetteOn?.026f*sinf(clock3*1.65f+(id&127)):0;
+        l.z-=.136f+shift;r.z-=.082f+shift*.35f;
+        beamPiece3(l,r,radius*.56f,side,0x453934);
+        limb3(plus3(a,times3(span,.43f)),l,.006f,.006f,0x716658);
+    }
+    beamPiece3(a,l,radius,side,col);beamPiece3(r,b,radius,side,col);
 }
 static void familyWall3(int t,V3 a,V3 b,float roof,int xx,int yy,int side){
     FamilyWall3 f={a,b.x-a.x,b.y-a.y};
@@ -68,7 +134,8 @@ static void familyWall3(int t,V3 a,V3 b,float roof,int xx,int yy,int side){
     }
 }
 static void ceilingLight3(float x,float y,float z,float w,float h,unsigned ink){
-    quad3(v3(x-w,y-h,z),v3(x-w,y+h,z),v3(x+w,y+h,z),v3(x+w,y-h,z),ink,VOL_LAMP);
+    int mat=VOL_LAMP;ink=fixture3(v3(x,y,z-.008f),ink,&mat);
+    quad3(v3(x-w,y-h,z),v3(x-w,y+h,z),v3(x+w,y+h,z),v3(x+w,y-h,z),ink,mat);
 }
 static void iceTooth3(float x,float y,float z,float h,float w){
     V3 a=v3(x-w,y-w*.38f,z),b=v3(x+w,y-w*.50f,z),c=v3(x-w*.26f,y+w,z),tip=v3(x+w*.23f,y+w*.12f,z-h);
@@ -77,6 +144,8 @@ static void iceTooth3(float x,float y,float z,float h,float w){
 }
 static void familySpan3(int t,int x,int y,float r,unsigned seed,int walls,int wet){
     float X=x+.5f,Y=y+.5f;V3 sx=v3(1,0,0),sy=v3(0,1,0);
+    if((t==1||t==3||t==4)&&seed%5u==2)
+        archBand3(v3(x,y+.13f,r-.06f),v3(x+1,y+.13f,r-.06f),.044f,sy,0x545354);
     if(t==0){ /* paired vault ribs spring into the transverse course */
         if(!(x&1)){V3 l=v3(X,y,r-.105f),m=v3(X,Y,r-.025f),h=v3(X,y+1,r-.105f);
             archBand3(l,m,.067f,sx,0x8a806c);archBand3(m,h,.067f,sx,0x837a69);}

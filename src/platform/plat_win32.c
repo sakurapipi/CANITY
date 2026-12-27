@@ -164,7 +164,7 @@ const unsigned int* PlatTargetPtr(void) {
  * 原 ui.c 的 letterbox + 两次推送逻辑整体搬进来：
  *   铺满  -> 直接画到窗口 DC（省掉"填黑 + 离屏 + BitBlt"三步）
  *   有黑边 -> 黑底 + 缩放画面先拼在离屏，再一次性 BitBlt（不闪）
- * 缩放用 COLORONCOLOR（近邻）：点阵字保持硬边，且比 HALFTONE 快 30 倍。
+ * 原尺寸直出，非原尺寸平滑缩放，避免重复像素行。
  * ------------------------------------------------------------------- */
 static HDC     s_bufDC  = NULL;
 static HBITMAP s_bufBmp = NULL;
@@ -181,7 +181,10 @@ static BOOL PlatGdiImage(HDC dc, int x, int y, int w, int h,
                         const unsigned int *src, int sw, int sh) {
     if (dc == s_bufDC && s_useDIB && s_memDC && w == sw && h == sh)
         return BitBlt(dc, x, y, w, h, s_memDC, 0, 0, SRCCOPY);
-    SetStretchBltMode(dc, COLORONCOLOR);
+    if(w!=sw || h!=sh){
+        SetStretchBltMode(dc,HALFTONE);
+        SetBrushOrgEx(dc,0,0,NULL);
+    }else SetStretchBltMode(dc,COLORONCOLOR);
     if (s_useDIB && s_memDC)
         return StretchBlt(dc, x, y, w, h, s_memDC, 0, 0, sw, sh, SRCCOPY);
 
