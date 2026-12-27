@@ -1,0 +1,2 @@
+Hunter shelf route: nearest=0.630 lateral=0.614 overlap=0
+CANITY 2.56 RC4 verification: 393 passed, 0 failed
