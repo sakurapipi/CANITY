@@ -1,0 +1,35 @@
+{
+  "previous_window_existed": true,
+  "restored": true,
+  "input_returncode": 0,
+  "checks": [
+    {
+      "scene": "menu",
+      "expected": 0,
+      "observed": 0,
+      "owns_focus": true,
+      "fresh_dump": true,
+      "layout_rc": 0
+    },
+    {
+      "scene": "classic",
+      "expected": 1,
+      "observed": 1,
+      "owns_focus": true,
+      "fresh_dump": true,
+      "layout_rc": 0
+    },
+    {
+      "scene": "pause",
+      "expected": 2,
+      "observed": 2,
+      "owns_focus": true,
+      "fresh_dump": true,
+      "layout_rc": 0
+    }
+  ],
+  "elapsed": 12.07,
+  "tested_source": "7885b585112f9af2ab050dace17bcfd1eb99cc0a",
+  "same_as_final": false,
+  "scope": "User-authorized earlier physical focus/input rehearsal; no new foreground request for final source. This is not a final-source foreground pass."
+}

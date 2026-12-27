@@ -1,0 +1,861 @@
+{
+  "commit": "f1eb6f37d3188f22bc23df882960a5f1f57d5178",
+  "source_inputs_sha256": "a30218257cc7d5373f16e2790e774792a2599ccb7b651598905dbe8f33eea3cd",
+  "stage_count": 135,
+  "stages": [
+    {
+      "stage": "compile src/cjk_glyphs.c",
+      "returncode": 0,
+      "seconds": 0.74,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "compile src/config_256.c",
+      "returncode": 0,
+      "seconds": 0.633,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "compile src/domain/rooms/environment_256.c",
+      "returncode": 0,
+      "seconds": 1.049,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "compile src/domain/rooms/room_actions.c",
+      "returncode": 0,
+      "seconds": 0.706,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "compile src/domain/rooms/room_labels.c",
+      "returncode": 0,
+      "seconds": 0.641,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "compile src/domain/ui/ui_hud.c",
+      "returncode": 0,
+      "seconds": 1.155,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "compile src/loop_frame.c",
+      "returncode": 0,
+      "seconds": 1.221,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "compile src/loop_start.c",
+      "returncode": 0,
+      "seconds": 0.719,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "compile src/room_theme.c",
+      "returncode": 0,
+      "seconds": 0.716,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "link game",
+      "returncode": 0,
+      "seconds": 0.289,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "compile native Unicode save",
+      "returncode": 0,
+      "seconds": 0.927,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native Unicode save and backup ASCII",
+      "returncode": 0,
+      "seconds": 0.442,
+      "log_sha256": "6913848d780ab59ae4199b95fccff252d8a93cae087ce732155709313a8b5145"
+    },
+    {
+      "stage": "native Unicode cold Continue ASCII",
+      "returncode": 0,
+      "seconds": 0.095,
+      "log_sha256": "a8bb470b406b44527bb67e92a037cdfc2e8f07152e513ef7fbb68b3776bfc360"
+    },
+    {
+      "stage": "native Unicode save and backup CJK",
+      "returncode": 0,
+      "seconds": 0.059,
+      "log_sha256": "6913848d780ab59ae4199b95fccff252d8a93cae087ce732155709313a8b5145"
+    },
+    {
+      "stage": "native Unicode cold Continue CJK",
+      "returncode": 0,
+      "seconds": 0.092,
+      "log_sha256": "a8bb470b406b44527bb67e92a037cdfc2e8f07152e513ef7fbb68b3776bfc360"
+    },
+    {
+      "stage": "native Unicode save and backup emoji",
+      "returncode": 0,
+      "seconds": 0.055,
+      "log_sha256": "6913848d780ab59ae4199b95fccff252d8a93cae087ce732155709313a8b5145"
+    },
+    {
+      "stage": "native Unicode cold Continue emoji",
+      "returncode": 0,
+      "seconds": 0.093,
+      "log_sha256": "a8bb470b406b44527bb67e92a037cdfc2e8f07152e513ef7fbb68b3776bfc360"
+    },
+    {
+      "stage": "compile wrist targeting",
+      "returncode": 0,
+      "seconds": 0.684,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "9x9 wrist targeting and unlock transitions",
+      "returncode": 0,
+      "seconds": 0.009,
+      "log_sha256": "cdeb3215c4bf83273e98fdea673facc88041341b94df988270aae1ada2fdb084"
+    },
+    {
+      "stage": "compile offline contracts",
+      "returncode": 0,
+      "seconds": 2.248,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "offline contracts",
+      "returncode": 0,
+      "seconds": 0.06,
+      "log_sha256": "042af2d7b6792a6d45796356062ef7c02d429a70338fb928196a274052eb400b"
+    },
+    {
+      "stage": "compile gameplay rules",
+      "returncode": 0,
+      "seconds": 3.67,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "gameplay rules",
+      "returncode": 0,
+      "seconds": 0.014,
+      "log_sha256": "4ba5e98da3da28a5dc32da1a5a94eef34727decba71b5b35b74db7ea131afd0e"
+    },
+    {
+      "stage": "compile desktop frame pacing",
+      "returncode": 0,
+      "seconds": 0.657,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native desktop frame pacing",
+      "returncode": 0,
+      "seconds": 0.009,
+      "log_sha256": "bccc1f2204580cf628f8aeeca043380cf44604779b23f3cdf0c1c380ee0da16e"
+    },
+    {
+      "stage": "compile native render surface",
+      "returncode": 0,
+      "seconds": 1.349,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native render surface",
+      "returncode": 0,
+      "seconds": 0.269,
+      "log_sha256": "daf1bef35fc517d8dab6267e8c19a5728dfe9940b335aaba444b138c8915e82f"
+    },
+    {
+      "stage": "compile save carry ownership",
+      "returncode": 0,
+      "seconds": 1.857,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "save carry ownership",
+      "returncode": 0,
+      "seconds": 0.009,
+      "log_sha256": "baf7bc4e8956d3c3fced40af3eddb5b97492574552fcfdddf16a4f0fefc8f869"
+    },
+    {
+      "stage": "compile cloud backend contracts",
+      "returncode": 0,
+      "seconds": 4.834,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "cloud backend contracts",
+      "returncode": 0,
+      "seconds": 0.058,
+      "log_sha256": "87bb21b424a3279ff5e1f4e3c4d9502eb6247222be945cbea07446b80700f2eb"
+    },
+    {
+      "stage": "compile runtime domains",
+      "returncode": 0,
+      "seconds": 16.055,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "runtime base",
+      "returncode": 0,
+      "seconds": 0.596,
+      "log_sha256": "1b14d8bfd1fbd7875d2e4482395e00302098bc6b43f11c0be2df4c4980951495"
+    },
+    {
+      "stage": "runtime evolution",
+      "returncode": 0,
+      "seconds": 0.038,
+      "log_sha256": "a86868eb1f6e57aa1ff9aaaa5ebb4ca2ef07213cd1916464faf7ba7b5f2fe2b2"
+    },
+    {
+      "stage": "runtime events",
+      "returncode": 0,
+      "seconds": 3.033,
+      "log_sha256": "5d3cee0496d947e87b26d070a4b4393873c5fbf73f0b9223e47c4815ff3e8864"
+    },
+    {
+      "stage": "runtime phase",
+      "returncode": 0,
+      "seconds": 0.046,
+      "log_sha256": "c63f2960a440dc23ff26f0c2fef8a721ae141e60e497dfac5be65aa92943da0b"
+    },
+    {
+      "stage": "runtime hatch",
+      "returncode": 0,
+      "seconds": 0.046,
+      "log_sha256": "9cf81b2c4c8838cd115d50ecd2479e699f95df94d3cc83ca7bc69fc3b4da4411"
+    },
+    {
+      "stage": "runtime collapse",
+      "returncode": 0,
+      "seconds": 0.036,
+      "log_sha256": "8446d451a406b634f2f3e6a0ab7aa675a9c59f7ab64a634940291b1a7a3a9841"
+    },
+    {
+      "stage": "runtime throwing",
+      "returncode": 0,
+      "seconds": 0.042,
+      "log_sha256": "26103a0e85c0d156a6ffb40aea93d563d9d65aa3ad8990b2bb5e3c3707ddf167"
+    },
+    {
+      "stage": "runtime core",
+      "returncode": 0,
+      "seconds": 0.053,
+      "log_sha256": "d367372192895a28c722e5535eb4ae0c7c4f8d0fb9a81f627df3ea1beef6921c"
+    },
+    {
+      "stage": "runtime ui",
+      "returncode": 0,
+      "seconds": 0.883,
+      "log_sha256": "660a5d5fafbc7212093b4c69a0545422584caa88819bd7d58aa410e16b0c2afb"
+    },
+    {
+      "stage": "runtime localization",
+      "returncode": 0,
+      "seconds": 0.035,
+      "log_sha256": "7c267359cdb4bbeb4606527ec16c596d3f011291c128a71d8eedfc7cb2f93868"
+    },
+    {
+      "stage": "runtime update",
+      "returncode": 0,
+      "seconds": 0.23,
+      "log_sha256": "f87f681c292ce208643f43ba8349548ee24962ad3d3a3aa44c7cb4d3807be868"
+    },
+    {
+      "stage": "runtime progress",
+      "returncode": 0,
+      "seconds": 1.674,
+      "log_sha256": "1e809afde0244f2a8592e0de89ee4ccf2be72b409421c29b495939278784fded"
+    },
+    {
+      "stage": "runtime actors",
+      "returncode": 0,
+      "seconds": 0.708,
+      "log_sha256": "f68efd826d5b6640f28d7c44db0ed9c4f9de4d8b8f70ec826f2be133f441c4eb"
+    },
+    {
+      "stage": "runtime world",
+      "returncode": 0,
+      "seconds": 1.101,
+      "log_sha256": "0104e16ebf9169c7838a1f427e2a5ec7bac4c49dbb8675668a269f32833de04d"
+    },
+    {
+      "stage": "runtime warden",
+      "returncode": 0,
+      "seconds": 0.043,
+      "log_sha256": "dcc15aaa8211021a9549f1728946002baa6d2bee491283ab4fc50d0f702ce5c7"
+    },
+    {
+      "stage": "runtime map_rooms",
+      "returncode": 0,
+      "seconds": 0.046,
+      "log_sha256": "e8dfdaa64928b8b6f27a3f8542870aebef831db81d2560111bbe78f28813ea9d"
+    },
+    {
+      "stage": "runtime rooms",
+      "returncode": 0,
+      "seconds": 0.044,
+      "log_sha256": "edeb46a9de353acf96d78c40594271a7dfb76efca46824e87e91c9d889c54c88"
+    },
+    {
+      "stage": "runtime save",
+      "returncode": 0,
+      "seconds": 13.067,
+      "log_sha256": "87240ac66a701519eba50d775af64c42c2d40cc2b44c7eaebc5ff4b8232108fa"
+    },
+    {
+      "stage": "runtime delivery",
+      "returncode": 0,
+      "seconds": 0.617,
+      "log_sha256": "441d35c0a54bdd7a6a3c5aeeb51baa13bb58a7282f8dd5b80bef142af80b4aa7"
+    },
+    {
+      "stage": "runtime existing_save",
+      "returncode": 0,
+      "seconds": 0.072,
+      "log_sha256": "83c1e9354a6fee8974d731816e85d5afec51808a2aaee5176603033834bf7e70"
+    },
+    {
+      "stage": "runtime legacy_fixtures",
+      "returncode": 0,
+      "seconds": 0.35,
+      "log_sha256": "c89c99c7037cb8e590ff359bcd1a00b3782d65725122092f0a7052d1da8e4ee7"
+    },
+    {
+      "stage": "runtime aggregate launcher",
+      "returncode": 0,
+      "seconds": 19.219,
+      "evidence_type": "native child-process orchestration; repeats named assertions, not new cases",
+      "log_sha256": "a246a48b0a995d14018bfb9dd76fa70a5c74fff85135bfa4183d172682f3dd23"
+    },
+    {
+      "stage": "compile native official v2.5.0 creature bakes",
+      "returncode": 0,
+      "seconds": 0.44,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native official v2.5.0 creature bakes",
+      "returncode": 0,
+      "seconds": 6.622,
+      "evidence_type": "production sprite bake; official per-slot identities across four tiers; locked discovery tested separately",
+      "log_sha256": "34a494e8d1ddab8ea341f3440e591602aeb0fb0c7efdd546a839c45dabc5e0a5"
+    },
+    {
+      "stage": "compile native two-and-a-half-D creature motion",
+      "returncode": 0,
+      "seconds": 1.117,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native two-and-a-half-D creature motion 2",
+      "returncode": 0,
+      "seconds": 6.952,
+      "evidence_type": "native 2K motion/occlusion/grounding; fixture timings are not performance acceptance",
+      "log_sha256": "7be7acc4ef750b37eb6dd67b54c8ded20016a4f420b5feb23620584e17b5dbb8"
+    },
+    {
+      "stage": "native two-and-a-half-D creature motion 1",
+      "returncode": 0,
+      "seconds": 0.72,
+      "evidence_type": "native 2K motion/occlusion/grounding; fixture timings are not performance acceptance",
+      "log_sha256": "4f28de18e34c9b8b4ea4cded035e7dddf8b01f6db3bde90aa274c2c4194082a4"
+    },
+    {
+      "stage": "compile native hearing and attack routes",
+      "returncode": 0,
+      "seconds": 0.913,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native hearing and attack routes",
+      "returncode": 0,
+      "seconds": 0.444,
+      "evidence_type": "production 120 Hz acoustic clue, search, cover, contact and stun routes",
+      "log_sha256": "a74cf1363762a1ec30f3b94726e4a0a8985016478209aae63a6b5f9c1844efe9"
+    },
+    {
+      "stage": "acoustic pursuit save and Continue",
+      "returncode": 0,
+      "seconds": 0.064,
+      "evidence_type": "production generated floor and isolated native save, same-process Continue",
+      "log_sha256": "c69d6881f719b62fd9c4c19f8e562ffbb6b5f1853372f11587c1c656e3b44137"
+    },
+    {
+      "stage": "compile native continuous creature orbit",
+      "returncode": 0,
+      "seconds": 0.841,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native continuous creature orbit",
+      "returncode": 0,
+      "seconds": 7.615,
+      "evidence_type": "native 2K camera turn, face/side/back reconstruction, pose/occlusion",
+      "log_sha256": "f66c779cf5b75a1a72a2acd9addc06ab81aa3880e88c0886125f8cb5ab17185f"
+    },
+    {
+      "stage": "compile native music cache",
+      "returncode": 0,
+      "seconds": 1.197,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native music cache files",
+      "returncode": 0,
+      "seconds": 1.655,
+      "log_sha256": "12d36710307296d331405a9fff60fa50b346cfb0c7d15e7b03069c0e9120c473"
+    },
+    {
+      "stage": "native music cache builtin",
+      "returncode": 0,
+      "seconds": 0.79,
+      "log_sha256": "0d06f7e7c0de43129c62df75e67e300cce6662cbf0fb2d21bb225e373bc818a7"
+    },
+    {
+      "stage": "compile native exit input regression",
+      "returncode": 0,
+      "seconds": 1.173,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native exit input regression",
+      "returncode": 0,
+      "seconds": 0.638,
+      "evidence_type": "native input and settlement path; mock XInput and Win32 key state",
+      "log_sha256": "5120774186899066afb85c36ff456f87906d164ff0faeb51f6934df833647b01"
+    },
+    {
+      "stage": "compile native four-tier presentation",
+      "returncode": 0,
+      "seconds": 1.195,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native four-tier presentation",
+      "returncode": 0,
+      "seconds": 6.69,
+      "evidence_type": "real native routes/menu paint under isolated profiles; no gameplay tier changes",
+      "log_sha256": "ff9e2488f20543a4101732dca7483c326c402bb806b1b7aca5fb3d0f34fb2b6b"
+    },
+    {
+      "stage": "compile native sanity music",
+      "returncode": 0,
+      "seconds": 0.909,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native sanity music",
+      "returncode": 0,
+      "seconds": 1.178,
+      "evidence_type": "original PCM; no output device, exact thresholds, gain, timing and original melodies",
+      "log_sha256": "b038da5454eb7108a751b3f3793fa10239691f8e0e8cbe5bff3875c13d606c04"
+    },
+    {
+      "stage": "compile B-17 controller regression",
+      "returncode": 0,
+      "seconds": 0.855,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "B-17 controller regression",
+      "returncode": 0,
+      "seconds": 1.401,
+      "evidence_type": "native controller dispatch; mock XInput, isolated profile",
+      "log_sha256": "5a96974f040145f5737249c02e2628231905b70723cd418674f011beb280607f"
+    },
+    {
+      "stage": "compile native UI accessibility regression",
+      "returncode": 0,
+      "seconds": 0.915,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native UI accessibility regression",
+      "returncode": 0,
+      "seconds": 6.502,
+      "evidence_type": "production HUD, settings and help rendering with isolated native runtime",
+      "log_sha256": "7b6a96f70d1900a3669ab22d8fcb15e0def0fa1113100bfcdac6de36d8084231"
+    },
+    {
+      "stage": "compile native presentation settings",
+      "returncode": 0,
+      "seconds": 0.855,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native presentation settings",
+      "returncode": 0,
+      "seconds": 1.3,
+      "evidence_type": "isolated native Windows HWND, bilingual mouse/keyboard, preference reload and fallback route",
+      "log_sha256": "adc05d055125c003a4b8999df68ebb98e1e1c34ac068b4ef60a922171b97d992"
+    },
+    {
+      "stage": "compile native fieldbook_pointer regression",
+      "returncode": 0,
+      "seconds": 0.792,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native fieldbook_pointer regression",
+      "returncode": 0,
+      "seconds": 7.059,
+      "evidence_type": "hidden real HWND client and screen coordinates, Bilingual Guide and Codex gate",
+      "log_sha256": "3a0f2810cc1ab4a100631c0e7bc278f3cf9704dd70c0ac8de2f1d2f0d6c7e24a"
+    },
+    {
+      "stage": "compile native fieldbook regression",
+      "returncode": 0,
+      "seconds": 0.841,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native fieldbook regression",
+      "returncode": 0,
+      "seconds": 6.12,
+      "evidence_type": "native bilingual fieldbook layout, sprites, remapped input, pointer navigation and scroll reachability",
+      "log_sha256": "a7c8728f0d68f21898c8473bd5ac352f8dce4e68c97ad56c490d3a4cc31e4040"
+    },
+    {
+      "stage": "compile native tree_visual regression",
+      "returncode": 0,
+      "seconds": 0.792,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native tree_visual regression",
+      "returncode": 0,
+      "seconds": 0.723,
+      "evidence_type": "native graph pixels, localized path endpoints, purchase hits and save reloads",
+      "log_sha256": "cde1ae9e2f0d4cd3cdf6b6c3926bf7ae56836c8c298a38e8b3c01e4ded0535c8"
+    },
+    {
+      "stage": "compile native language_preference regression",
+      "returncode": 0,
+      "seconds": 0.744,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native language_preference regression",
+      "returncode": 0,
+      "seconds": 0.84,
+      "evidence_type": "cold process, production settings and serialization, injected Win32 display language",
+      "log_sha256": "f263d81a8d16eaa07b603fc4aa555c2a5170088479020f4e2052fef4def5641f"
+    },
+    {
+      "stage": "compile native bank_selector regression",
+      "returncode": 0,
+      "seconds": 1.017,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native bank_selector regression",
+      "returncode": 0,
+      "seconds": 0.524,
+      "evidence_type": "production bank input, fresh Classic and draft rollback",
+      "log_sha256": "e6da80ce41b97c4d2c6822294725aef8eddd2ac039c39e31c3a792e455e49175"
+    },
+    {
+      "stage": "compile native shop_pointer regression",
+      "returncode": 0,
+      "seconds": 0.747,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native shop_pointer regression",
+      "returncode": 0,
+      "seconds": 0.56,
+      "evidence_type": "Win32 messages, presentation scaling and shop card paint",
+      "log_sha256": "5cfc916653fbfbd181e35acad3cd7982d7e2f8f9173be27e6f3c610deb1302f1"
+    },
+    {
+      "stage": "compile native economy and daily extraction regression",
+      "returncode": 0,
+      "seconds": 1.006,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native economy and daily extraction regression",
+      "returncode": 0,
+      "seconds": 0.597,
+      "evidence_type": "native economy and controls; isolated synthetic profile",
+      "log_sha256": "2c398e9bb6b0b6bc8171beb7a2401e384cd9cd0cfd8bbcc18e88cce13a8b7a15"
+    },
+    {
+      "stage": "compile native 2.56 RC1 verification",
+      "returncode": 0,
+      "seconds": 1.068,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native 2.56 RC1 1600-seed & rules verification",
+      "returncode": 0,
+      "seconds": 8.248,
+      "evidence_type": "native 2.56 RC1 paired 1600-seed, same-seed repro, v48 migration and rules",
+      "log_sha256": "e24587c819eac956a0257306ddc61c946a60cf4026708994b5cdfbda224e0c6b"
+    },
+    {
+      "stage": "compile native 2.56 RC2 verification",
+      "returncode": 0,
+      "seconds": 0.798,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native 2.56 RC2 7x4 & arbiter verification",
+      "returncode": 0,
+      "seconds": 4.932,
+      "evidence_type": "native 2.56 RC2 7x4 monster tiers, arbiter, visual diffs and codex",
+      "log_sha256": "e5085c5da3e72a94283fd2784600cbd21a0715f299ed7f0b2f9e33954a7ceebc"
+    },
+    {
+      "stage": "compile native 2.56 RC3 verification",
+      "returncode": 0,
+      "seconds": 0.813,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native 2.56 RC3 tools, wrench & roles verification",
+      "returncode": 0,
+      "seconds": 1.21,
+      "evidence_type": "native 2.56 RC3 14x7 matrix, 7 combos, 4-tier wrench, 10 env actions, 4 roles & wheel",
+      "log_sha256": "83adb6ae3948c1efc1531482d7dff8a935bfdbdfa92b5d1ef37db868c9e233fb"
+    },
+    {
+      "stage": "compile native 2.56 RC4 verification",
+      "returncode": 0,
+      "seconds": 0.791,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native 2.56 RC4 environment, F1-F8 & 194-asset verification",
+      "returncode": 0,
+      "seconds": 0.4,
+      "evidence_type": "native 2.56 RC4 F1-F8 facilities, 8 hides, 12 containers, 18 objects & 194-asset manifest",
+      "log_sha256": "dfba03f686d9a9e595f99ebe893e4149bb158344e7f4dedb45c7927559ae3a72"
+    },
+    {
+      "stage": "compile native 2.56 RC5 verification",
+      "returncode": 0,
+      "seconds": 0.78,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native 2.56 RC5 menus, modes, B-17, archive & skills verification",
+      "returncode": 0,
+      "seconds": 1.354,
+      "evidence_type": "native 2.56 RC5 direct main menu, 6 modes, B-17, 8-index archive, training isolation & skills",
+      "log_sha256": "85570383fe9f9a15416088c7b223d457f3afbbac4333ef3f8bee708e81105379"
+    },
+    {
+      "stage": "compile native 2.56 RC5 extended modes route",
+      "returncode": 0,
+      "seconds": 0.81,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native RC5 extended campaign, training, classic, endless and menu routes",
+      "returncode": 0,
+      "seconds": 2.243,
+      "evidence_type": "gameplay input and persisted profile with scripted positions, not human play",
+      "log_sha256": "68d175fa93718da56f42d2c91356a39540a40bc86818fe236860f875e1b395f2"
+    },
+    {
+      "stage": "compile native daily receipt fault and date rollback",
+      "returncode": 0,
+      "seconds": 0.75,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native dated receipt atomic write and cross-date rollback",
+      "returncode": 0,
+      "seconds": 1.826,
+      "evidence_type": "real Win32 sharing denial and simulated local calendar dates",
+      "log_sha256": "90c8bd1d3e13b5573be59ebafcd4759a0b118b507ce3cbe9ddc66e9e4df82503"
+    },
+    {
+      "stage": "compile native skill synthesis production comparison",
+      "returncode": 0,
+      "seconds": 0.758,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native skill preview production movement, resource ticks and bilingual rendering",
+      "returncode": 0,
+      "seconds": 5.897,
+      "evidence_type": "4 actual roles x 3 difficulties, real frame logic, 3 sizes x 2 languages",
+      "log_sha256": "02baa04cef9e43572e9e5bd10e5c54447d3a4a86708ff6e20dcdfdd00d0e0a32"
+    },
+    {
+      "stage": "compile native rhythm startup timing",
+      "returncode": 0,
+      "seconds": 0.924,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "native rhythm startup, score clock and acceleration invariants",
+      "returncode": 0,
+      "seconds": 0.847,
+      "evidence_type": "actual UI input/score logic, modeled audio seek and host latency",
+      "log_sha256": "83d494d1c202732b8c22757a185c9caff80e61baed5172a9c4011300d3fc8c09"
+    },
+    {
+      "stage": "compile Plan20 runtime harness",
+      "returncode": 0,
+      "seconds": 0.913,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "plan20 runtime off",
+      "returncode": 0,
+      "seconds": 0.412,
+      "evidence_type": "native full-game objects; controlled runtime; not a playthrough",
+      "log_sha256": "45b8cd03fc0a74e55fd762caf49bebeb8520509d26dd94b2cd13f78fe4ce534b"
+    },
+    {
+      "stage": "plan20 runtime mismatch",
+      "returncode": 0,
+      "seconds": 0.032,
+      "evidence_type": "native full-game objects; controlled runtime; not a playthrough",
+      "log_sha256": "dd9bd8b43a9acaa68a3acfedfaa970e192f2d3454ec85f1812cfd1b313321f34"
+    },
+    {
+      "stage": "plan20 runtime ghost",
+      "returncode": 0,
+      "seconds": 0.029,
+      "evidence_type": "native full-game objects; controlled runtime; not a playthrough",
+      "log_sha256": "1b1351a71a09a6970836bf05fd8ca083896dd46ae59c7d9d7d1ca72ce1acd7c1"
+    },
+    {
+      "stage": "plan20 runtime sealed",
+      "returncode": 0,
+      "seconds": 0.058,
+      "evidence_type": "native full-game objects; controlled runtime; not a playthrough",
+      "log_sha256": "da55fe047171ea181d269515a99dee4dc2af9135c72958b86f6905623123d0fd"
+    },
+    {
+      "stage": "plan20 runtime rescue",
+      "returncode": 0,
+      "seconds": 0.334,
+      "evidence_type": "native full-game objects; controlled runtime; not a playthrough",
+      "log_sha256": "e3b020725085963ef93317c6968e5e69d78bd45a6e4ee98655b9e0e6cb3d8014"
+    },
+    {
+      "stage": "plan20 runtime slow120",
+      "returncode": 0,
+      "seconds": 0.04,
+      "evidence_type": "native full-game objects; controlled runtime; not a playthrough",
+      "log_sha256": "195990ec8979b3d374849170c22ba9326ae879c5c7d5f11558cd5101b714c383"
+    },
+    {
+      "stage": "plan20 runtime slow30",
+      "returncode": 0,
+      "seconds": 0.031,
+      "evidence_type": "native full-game objects; controlled runtime; not a playthrough",
+      "log_sha256": "a5ecd291e98960afff59941fb7486d0080df2a9a0ead54d300cf99c39b2d093c"
+    },
+    {
+      "stage": "plan20 runtime slow15",
+      "returncode": 0,
+      "seconds": 0.035,
+      "evidence_type": "native full-game objects; controlled runtime; not a playthrough",
+      "log_sha256": "5ffb06f72f0af74d184a87a65ee5b754768fd127083766ef0ddc4dced3605443"
+    },
+    {
+      "stage": "plan20 runtime slow8",
+      "returncode": 0,
+      "seconds": 0.039,
+      "evidence_type": "native full-game objects; controlled runtime; not a playthrough",
+      "log_sha256": "5e03c93f8162effa2a7ef8973592be75ef3b3822ab78f24341066ab45b2bee16"
+    },
+    {
+      "stage": "plan20 runtime warden",
+      "returncode": 0,
+      "seconds": 0.029,
+      "evidence_type": "native full-game objects; controlled runtime; not a playthrough",
+      "log_sha256": "5d5506a92c31c47b9dc5b878b15a563affba0501cbeba18e8e9ac886b5627728"
+    },
+    {
+      "stage": "plan20 runtime warden-control",
+      "returncode": 0,
+      "seconds": 0.031,
+      "evidence_type": "native full-game objects; controlled runtime; not a playthrough",
+      "log_sha256": "26f185830fe4bb4383c63ae067ce5de31a0bc11f646ddf8af1d03db752a87dbb"
+    },
+    {
+      "stage": "plan20 runtime mimic",
+      "returncode": 0,
+      "seconds": 0.04,
+      "evidence_type": "native full-game objects; controlled runtime; not a playthrough",
+      "log_sha256": "f27061ce061dba08afbf579433dc179148a5c8110b8098ee0d02b7dd65836047"
+    },
+    {
+      "stage": "plan20 runtime economy",
+      "returncode": 0,
+      "seconds": 0.038,
+      "evidence_type": "native full-game objects; controlled runtime; not a playthrough",
+      "log_sha256": "9cfcd3d5e9e32a208f3b013121c5ca4109fd527a87cfb7a0833e74c2cb6c0126"
+    },
+    {
+      "stage": "compile Plan20 economy fixture",
+      "returncode": 0,
+      "seconds": 0.671,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "plan20 fixture economy",
+      "returncode": 0,
+      "seconds": 0.14,
+      "evidence_type": "native production accounting objects with synthetic gameplay inputs",
+      "log_sha256": "e1d8884c37f7afefe2ed826ab7036783551cd1cb98b78fde45475fe6f3cb0610"
+    },
+    {
+      "stage": "compile Plan20 ghost fixture",
+      "returncode": 0,
+      "seconds": 0.619,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "stage": "plan20 fixture ghost",
+      "returncode": 0,
+      "seconds": 0.012,
+      "evidence_type": "native production ghost state machine; ownership and other-silence fixtures",
+      "log_sha256": "a7f52cd270ed899caa4abee2b9f1ee95db4d375bb9ba2c771a51834898e21190"
+    },
+    {
+      "stage": "maintenance tool regressions",
+      "returncode": 0,
+      "seconds": 4.031,
+      "log_sha256": "dc6a003862886c870c75af23694648fea44d4eb3c12acee469b36efb1cfe088e"
+    },
+    {
+      "stage": "partition_check.py",
+      "returncode": 0,
+      "seconds": 0.862,
+      "log_sha256": "f7ce61aef91861e0896d93646bc51fb381864ecfef80fba49711e29892758fa1"
+    },
+    {
+      "stage": "content_check.py",
+      "returncode": 0,
+      "seconds": 0.035,
+      "log_sha256": "9e2adb01ab6f467261f285118b6b6d6e861fa8e419f36bd876a73018f90b25ce"
+    },
+    {
+      "stage": "skill_layout_check.py",
+      "returncode": 0,
+      "seconds": 0.035,
+      "log_sha256": "0be8d68b84b3aab670a1d313e39e866c62a91bb6cf11387e71b477ec776fd993"
+    },
+    {
+      "stage": "hotkey_check.py",
+      "returncode": 0,
+      "seconds": 0.056,
+      "log_sha256": "a076fca3515bf0f2d805329c0655d947c0444814562e2f43800ac3978e558a10"
+    },
+    {
+      "stage": "stub_scan.py",
+      "returncode": 0,
+      "seconds": 0.529,
+      "log_sha256": "10df25aa8f4e1eda2d6c5675a29c3309e67742facde4b8f82c56bcb43da0cc0f"
+    }
+  ]
+}

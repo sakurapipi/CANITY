@@ -1,0 +1,419 @@
+{
+  "commit": "f1eb6f37d3188f22bc23df882960a5f1f57d5178",
+  "stages": {
+    "sources": {
+      "rc": 0,
+      "seconds": 0.04
+    },
+    "preview": {
+      "rc": 0,
+      "seconds": 0.08
+    },
+    "coupling": {
+      "rc": 0,
+      "seconds": 0.49
+    },
+    "hud": {
+      "rc": 0,
+      "seconds": 0.02
+    },
+    "subtitle": {
+      "rc": 0,
+      "seconds": 0.04
+    },
+    "budget": {
+      "rc": 0,
+      "seconds": 0.21
+    },
+    "web-build": {
+      "rc": 0,
+      "seconds": 30.04
+    },
+    "chrome": {
+      "rc": 0,
+      "seconds": 28.38
+    },
+    "msedge": {
+      "rc": 0,
+      "seconds": 40.71
+    },
+    "shell-focus": {
+      "rc": 0,
+      "seconds": 4.57
+    },
+    "web-input": {
+      "rc": 0,
+      "seconds": 29.63
+    }
+  },
+  "web_sha256": {
+    "index.wasm": "46a12b5a3825855e4421f0b6e5365ab4ca51b6e0b894b4e915215b908bf43b83",
+    "index.js": "debe514cef65bfad25b83635fdcef0881c7ba7cc1a75322afe9d2206a19e5075",
+    "index.html": "8d50341377917eaf33a521700861fee6de656f372d02518c88763a44dc0b8a31"
+  },
+  "browser": {
+    "Chrome": {
+      "success": true,
+      "passed": 42,
+      "total": 42,
+      "errors": [],
+      "cases": [
+        {
+          "name": "fresh profile starts on root menu",
+          "pass_": true
+        },
+        {
+          "name": "TAB hold opens small map",
+          "pass_": true
+        },
+        {
+          "name": "TAB release closes small map",
+          "pass_": true
+        },
+        {
+          "name": "M opens toggle map",
+          "pass_": true
+        },
+        {
+          "name": "TAB does not steal a full map opened by M",
+          "pass_": true
+        },
+        {
+          "name": "M closes its own toggle map",
+          "pass_": true
+        },
+        {
+          "name": "fullscreen round trip 1",
+          "pass_": true
+        },
+        {
+          "name": "fullscreen round trip 2",
+          "pass_": true
+        },
+        {
+          "name": "fullscreen round trip 3",
+          "pass_": true
+        },
+        {
+          "name": "fullscreen round trip 4",
+          "pass_": true
+        },
+        {
+          "name": "fullscreen round trip 5",
+          "pass_": true
+        },
+        {
+          "name": "pause remains usable",
+          "pass_": true
+        },
+        {
+          "name": "fresh profile starts on root menu",
+          "pass_": true
+        },
+        {
+          "name": "mobile hold charges wrench",
+          "pass_": true
+        },
+        {
+          "name": "mobile release swings wrench",
+          "pass_": true
+        },
+        {
+          "name": "fresh profile starts on root menu",
+          "pass_": true
+        },
+        {
+          "name": "short deliberate tap produces a light strike",
+          "pass_": true
+        },
+        {
+          "name": "joystick starts moving",
+          "pass_": true
+        },
+        {
+          "name": "unrelated second-finger end does not stop joystick",
+          "pass_": true
+        },
+        {
+          "name": "map round trip restores still-held joystick",
+          "pass_": true
+        },
+        {
+          "name": "touch look keeps the camera horizontal",
+          "pass_": true
+        },
+        {
+          "name": "look release preserves independent movement",
+          "pass_": true
+        },
+        {
+          "name": "joystick release clears movement",
+          "pass_": true
+        },
+        {
+          "name": "escape button is visible",
+          "pass_": true
+        },
+        {
+          "name": "escape button forwards SPACE to control logic",
+          "pass_": true
+        },
+        {
+          "name": "save tools hidden during gameplay",
+          "pass_": true
+        },
+        {
+          "name": "mobile save tools can open",
+          "pass_": true
+        },
+        {
+          "name": "explicit slot-one export reads slot one",
+          "pass_": true
+        },
+        {
+          "name": "active-slot export uses actual caller slot",
+          "pass_": true
+        },
+        {
+          "name": "fresh profile starts on root menu",
+          "pass_": true
+        },
+        {
+          "name": "hidden lifecycle pauses gameplay",
+          "pass_": true
+        },
+        {
+          "name": "hidden lifecycle suspends audio",
+          "pass_": true
+        },
+        {
+          "name": "fresh profile starts on root menu",
+          "pass_": true
+        },
+        {
+          "name": "skill controls clear the description and fit each label",
+          "pass_": true
+        },
+        {
+          "name": "mobile plus zooms meta tree",
+          "pass_": true
+        },
+        {
+          "name": "mobile minus zooms out",
+          "pass_": true
+        },
+        {
+          "name": "mobile horizontal drag reaches shared tree",
+          "pass_": true
+        },
+        {
+          "name": "mobile drag release clears capture",
+          "pass_": true
+        },
+        {
+          "name": "hybrid mouse capability does not force touch overlay",
+          "pass_": true
+        },
+        {
+          "name": "fresh profile starts on root menu",
+          "pass_": true
+        },
+        {
+          "name": "hybrid mouse can turn the camera",
+          "pass_": true
+        },
+        {
+          "name": "no browser page errors",
+          "pass_": true
+        }
+      ]
+    },
+    "Edge": {
+      "success": true,
+      "passed": 42,
+      "total": 42,
+      "errors": [],
+      "cases": [
+        {
+          "name": "fresh profile starts on root menu",
+          "pass_": true
+        },
+        {
+          "name": "TAB hold opens small map",
+          "pass_": true
+        },
+        {
+          "name": "TAB release closes small map",
+          "pass_": true
+        },
+        {
+          "name": "M opens toggle map",
+          "pass_": true
+        },
+        {
+          "name": "TAB does not steal a full map opened by M",
+          "pass_": true
+        },
+        {
+          "name": "M closes its own toggle map",
+          "pass_": true
+        },
+        {
+          "name": "fullscreen round trip 1",
+          "pass_": true
+        },
+        {
+          "name": "fullscreen round trip 2",
+          "pass_": true
+        },
+        {
+          "name": "fullscreen round trip 3",
+          "pass_": true
+        },
+        {
+          "name": "fullscreen round trip 4",
+          "pass_": true
+        },
+        {
+          "name": "fullscreen round trip 5",
+          "pass_": true
+        },
+        {
+          "name": "pause remains usable",
+          "pass_": true
+        },
+        {
+          "name": "fresh profile starts on root menu",
+          "pass_": true
+        },
+        {
+          "name": "mobile hold charges wrench",
+          "pass_": true
+        },
+        {
+          "name": "mobile release swings wrench",
+          "pass_": true
+        },
+        {
+          "name": "fresh profile starts on root menu",
+          "pass_": true
+        },
+        {
+          "name": "short deliberate tap produces a light strike",
+          "pass_": true
+        },
+        {
+          "name": "joystick starts moving",
+          "pass_": true
+        },
+        {
+          "name": "unrelated second-finger end does not stop joystick",
+          "pass_": true
+        },
+        {
+          "name": "map round trip restores still-held joystick",
+          "pass_": true
+        },
+        {
+          "name": "touch look keeps the camera horizontal",
+          "pass_": true
+        },
+        {
+          "name": "look release preserves independent movement",
+          "pass_": true
+        },
+        {
+          "name": "joystick release clears movement",
+          "pass_": true
+        },
+        {
+          "name": "escape button is visible",
+          "pass_": true
+        },
+        {
+          "name": "escape button forwards SPACE to control logic",
+          "pass_": true
+        },
+        {
+          "name": "save tools hidden during gameplay",
+          "pass_": true
+        },
+        {
+          "name": "mobile save tools can open",
+          "pass_": true
+        },
+        {
+          "name": "explicit slot-one export reads slot one",
+          "pass_": true
+        },
+        {
+          "name": "active-slot export uses actual caller slot",
+          "pass_": true
+        },
+        {
+          "name": "fresh profile starts on root menu",
+          "pass_": true
+        },
+        {
+          "name": "hidden lifecycle pauses gameplay",
+          "pass_": true
+        },
+        {
+          "name": "hidden lifecycle suspends audio",
+          "pass_": true
+        },
+        {
+          "name": "fresh profile starts on root menu",
+          "pass_": true
+        },
+        {
+          "name": "skill controls clear the description and fit each label",
+          "pass_": true
+        },
+        {
+          "name": "mobile plus zooms meta tree",
+          "pass_": true
+        },
+        {
+          "name": "mobile minus zooms out",
+          "pass_": true
+        },
+        {
+          "name": "mobile horizontal drag reaches shared tree",
+          "pass_": true
+        },
+        {
+          "name": "mobile drag release clears capture",
+          "pass_": true
+        },
+        {
+          "name": "hybrid mouse capability does not force touch overlay",
+          "pass_": true
+        },
+        {
+          "name": "fresh profile starts on root menu",
+          "pass_": true
+        },
+        {
+          "name": "hybrid mouse can turn the camera",
+          "pass_": true
+        },
+        {
+          "name": "no browser page errors",
+          "pass_": true
+        }
+      ]
+    }
+  },
+  "web_input": {
+    "practice_function_keys": true,
+    "keyboard_html_focus": true,
+    "horizontal_wheel_zoom": true,
+    "side_specific_modifiers": true,
+    "empty_export_visible": true,
+    "live_save_export": true,
+    "touch_lift_stop": true,
+    "touch_forward_binding": true
+  },
+  "scope": "Isolated headless desktop; mobile/hybrid tests were emulated, not physical devices."
+}
