@@ -20,6 +20,7 @@
 #include "protocol.h"
 #include "run_rewards.h"
 #include "config_256.h"
+#include "tactical_256.h"
 #include "system_256.h"
 
 static void test_global_balance_invariants(void) {
@@ -1384,6 +1385,9 @@ static void test_full_supply_search_does_not_replay_old_pickup(void) {
 
 static void test_broken_cover_cannot_override_furniture(void) {
     prepare_ordinary_search_fixture();
+    memset(lightBeasts,0,sizeof lightBeasts);
+    SpiderReset();WardenReset();
+    hideRepairCount=0;
     hideSpotCount=1;
     hideSpots[0]=(HideSpot){.active=1,.broken=1,.x=11.1f,.y=10.5f};
     CHECK(RoomPropAdd(11.3f,10.5f,ROOMPROP_SHELF),"competing ordinary furniture exists");
@@ -1395,9 +1399,43 @@ static void test_broken_cover_cannot_override_furniture(void) {
     CHECK(hiddenIn<0 && hideSpots[0].broken && WalletRun()==600,
           "ordinary furniture neither enters the broken locker nor spends gold to repair it");
     RoomPropReset();Update(.008f);
-    CanityKeyDown(interact,0);Update(.008f);CanityKeyUp(interact);
-    CHECK(hiddenIn<0 && !hideSpots[0].broken && WalletRun()==(CanityRules256Active()?350:200),
-          "the same input can still repair the locker at its normal price when unobstructed");
+    if (CanityRules256Active()) {
+        /* 2.56 plan §13.3: repair holds are independent and interruptible.
+           Removing competing furniture restores the action, not an instant repair. */
+        CanityKeyDown(interact,0);Update(.008f);
+        CHECK(Tact256EnvActive() && Tact256EnvCurrentKind()==ENV_WRENCH_REPAIR_COVER &&
+              hiddenIn<0 && hideSpots[0].broken && WalletRun()==600 && hideRepairCount==0,
+              "unobstructed interact starts a repair hold without prepaying");
+        CanityKeyUp(interact);Update(.008f);
+        CHECK(!Tact256EnvActive() && hideSpots[0].broken && WalletRun()==600 && hideRepairCount==0,
+              "releasing the repair key early cancels without payment");
+
+        CanityKeyDown(interact,0);Update(.008f);
+        CHECK(Tact256EnvActive(),"repair can be attempted again after releasing interact");
+        const float oldX=posX;
+        posX-=2.0f;Update(.008f);
+        CHECK(!Tact256EnvActive() && hideSpots[0].broken && WalletRun()==600 && hideRepairCount==0,
+              "moving out of repair range cancels without payment");
+        posX=oldX;
+        CanityKeyUp(interact);Update(.008f);
+
+        CanityKeyDown(interact,0);
+        for(int i=0;i<300;i++)Update(.008f); /* 2.4s: still below the service duration. */
+        CHECK(Tact256EnvActive() && hiddenIn<0 && hideSpots[0].broken &&
+              WalletRun()==600 && hideRepairCount==0,"repair cannot complete early");
+        for(int i=0;i<14;i++)Update(.008f); /* 2.512s: the 2.5s hold has completed. */
+        CHECK(!Tact256EnvActive() && hiddenIn<0 && !hideSpots[0].broken &&
+              WalletRun()==350 && hideRepairCount==1,
+              "unobstructed full repair hold restores the locker at the normal price");
+        for(int i=0;i<30;i++)Update(.008f);
+        CanityKeyUp(interact);Update(.008f);
+        CHECK(hiddenIn<0 && !hideSpots[0].broken && WalletRun()==350 && hideRepairCount==1,
+              "keeping or releasing the completed key does not enter the locker or charge twice");
+    } else {
+        CanityKeyDown(interact,0);Update(.008f);CanityKeyUp(interact);
+        CHECK(hiddenIn<0 && !hideSpots[0].broken && WalletRun()==200,
+              "legacy unobstructed interact still repairs immediately at its normal price");
+    }
     StartFreshTestRun();
 }
 
