@@ -391,6 +391,10 @@ static int UpdateSurvival(float dt, int inSafe) {
 }
 
 static int UpdateCoverInput(void) {
+    static int hideKeyLatch;
+    /* Clear the edge latch on release even when cancelling a service hold
+       returns before the ordinary hide/repair selection below. */
+    if(!ActionIsDown(ACT_INTERACT))hideKeyLatch=0;
     if(!ActionIsDown(ACT_INTERACT))roomTheme.awaitingRelease=0;
     if(calibActive){CalibHandleInput(0);return 0;}
     /* 先判断交互目标，决定这一帧能不能移动 */
@@ -493,8 +497,6 @@ static int UpdateCoverInput(void) {
            于是「出来」刚执行完又被「进去」接上，净效果是 hiddenIn 恒为 0
            （验证报告 BUG2）。加一个锁存：只有键松开过才允许再次切换。 */
         {
-            static int hideKeyLatch = 0;
-            if (!ActionIsDown(ACT_INTERACT)) hideKeyLatch = 0;
             if (hiddenIn >= 0 && CalibOutroActive()) {
                 hideKeyLatch = 1;
                 keyPressed[g_bindings[ACT_INTERACT]] = 0;
@@ -547,7 +549,12 @@ static int UpdateCoverInput(void) {
                 repairMaxed = (hideRepairCount >= HIDESPOT_REPAIR_MAX);
             }
 
-            if (IsActionPressed(ACT_INTERACT)) {
+            if (CanityRules256Active() && !ActionIsDown(ACT_INTERACT)) {
+                /* A released key can still have its previous frame's pressed
+                   edge, e.g. a furniture search immediately before this.
+                   Do not start a hold (and latch it) on that release frame. */
+                keyPressed[g_bindings[ACT_INTERACT]]=0;
+            } else if (IsActionPressed(ACT_INTERACT)) {
                 hideKeyLatch = 1;
                 keyPressed[g_bindings[ACT_INTERACT]] = 0;
                 float tempLeft = CanityRules256Active() ? Pred256CoverTempBrokenLeft(hideSpotNear) : 0.0f;

@@ -1697,6 +1697,12 @@ static void test_scavenger_quiet_history_survives_continue(void) {
     clear_meta();
     StartFreshTestRun();
     CanitySetRuleVersion(CANITY_RULES_LEGACY);
+    /* This regression is for an actual legacy rule/map pair, not a new
+       alcove map forcibly relabelled as legacy. The latter must not save. */
+    g_c256.mapGenVersion=0;
+    GenerateLevel();
+    CHECK(CanityRuleVersion()==CANITY_RULES_LEGACY && g_c256.mapGenVersion==0,
+          "Scavenger quiet-history fixture has an actual legacy layout");
     ScavengerReset();
     hideStreak=2;
     ScavengerTickTrigger(6.75f);
@@ -1708,6 +1714,8 @@ static void test_scavenger_quiet_history_survives_continue(void) {
     hideStreak=0;
     CHECK(LoadSettings(),"Scavenger history profile loads from disk");
     ContinueRun();
+    CHECK(CanityRuleVersion()==CANITY_RULES_LEGACY && g_c256.mapGenVersion==0,
+          "Continue preserves legacy rule/map pairing");
     CHECK(hideStreak==2,"Continue preserves the prior two hides");
     CHECK(fabsf(ScavengerQuietTTest()-6.75f)<0.001f,
           "Continue preserves elapsed quiet time for the Scavenger trigger");
@@ -1718,6 +1726,9 @@ static void test_scavenger_quiet_history_survives_continue(void) {
     hideStreak=0;
     /* 2.56 alert model also summons cleanly at alert == 100. */
     CanitySetRuleVersion(CANITY_RULES_256_RC1);
+    g_c256.mapGenVersion=CANITY_RULES_256_RC1;
+    GenerateLevel();
+    ScavengerReset();
     Pred256ScavSetAlertForTest(100.0f);
     ScavengerTickTrigger(1.0f/60.0f);
     CHECK(ScavengerActive(),"2.56 alert 100 summons a Scavenger");

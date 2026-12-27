@@ -106,6 +106,9 @@ static int hide_walk(const SpatialAnchor *a) {
     stand_at(a);pulse();
     CHECK(hideSpots[i].broken && WalletRun()==600 && !Tact256EnvActive(),"quick press cancels recess repair without fee");
     down();
+    CHECK(Tact256EnvActive() && Tact256EnvCurrentKind()==ENV_WRENCH_REPAIR_COVER &&
+          hideSpots[i].broken && WalletRun()==600,
+          "release then immediately press starts a new repair hold");
     for(int t=0;t<245;t++)Update(.01f);
     CHECK(hideSpots[i].broken && WalletRun()==600,"2.46 second hold is not enough");
     for(int t=0;t<16;t++)Update(.01f);
@@ -185,6 +188,12 @@ static void save_layout(int marker,int floor,unsigned seed){
     int hcount=hideSpotCount,ccount=containerCount;
     if(marker==CANITY_MAPGEN_256_ALCOVE){
         quiet_area();
+        /* This test warps to the stand-off pose without the usual walking
+           time. Let the existing post-lock/search hide cooldown elapse
+           naturally before exercising the normal E entry. */
+        up();
+        for(int t=0;t<50 && hideBlockTimer>0;t++)Update(.01f);
+        CHECK(hideBlockTimer<=0,"post-interaction hide cooldown elapsed through real frames");
         for(int i=0;i<hideSpotCount;i++){
             const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_HIDESPOT,i);
             if(a && a->recess && !hideSpots[i].broken && !Blocked(a->approachX,a->approachY)){

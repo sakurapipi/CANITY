@@ -1,0 +1,15 @@
+# Recess interaction and old/new save recheck
+
+Base aaea669ad90ffdbdbbdba248d1a4dd451e905505, WCG66 native. The archived compile profile matches 175 of 175 game sources, all headers, compiler identity and flags. Only loop_frame.c was recompiled for the final overlay; test sources came from this branch. Each executable ran with a fresh isolated CANITY_DATA_DIR. No production save, UI window, or frozen source/cache was changed.
+
+| Execution | Original frozen candidate | Final overlay |
+|---|---:|---:|
+| Native alcove interaction | 110 pass, 2 fail | 116/116 |
+| Runtime world | failed at line 1406 | 965/965 |
+| Runtime save | failed at line 1706 | 796/796, including 5/5 historical fixtures |
+
+**Actual input defects (not test-only).** Releasing interact while a cover repair was active cancelled with an early return before clearing the release latch. The next actual press was swallowed (active=0, wallet 600, broken=1 after 2.6s). Also a furniture search's pressed edge could survive in the release frame with down=0. It started a new repair during release, then the frame-tail cancelled it and the next real key press encountered a stale latch. This is visible in the attached trace. For RC rules, release clears the latch unconditionally, and a broken-cover service may start only with a held interact key. The old instantaneous repair keeps its tap semantics. All duration, price, safety-distance, cancellation, and once-only gates are retained. The repaired true-recess interaction completes for 250 gold, leaving 350 of 600, one repair; the regression confirms immediate release and re-press starts a new hold.
+
+**Corrected test setup (not production defects).** The new map save fixture places an offscreen player at a real generated approach immediately; the legitimate 0.354s post-search/lock hide cooldown was still active. It now uses ordinary Update frames to wait for that cooldown, not a direct state reset. It enters a generated alcove, saves, discards live map/entity data, reloads through LoadSettings/ContinueRun, verifies exact map, entities, coordinates and hidden state, then exits through E. The legacy Scavenger regression had relabelled a new marker-257 layout as rule-0, a deliberately invalid combination. It now generates the corresponding real legacy map and verifies the saved rule/map pairing; the later 256 check also uses its corresponding map. Unknown future map marker 258 remains rejected and its file stays byte-identical after attempted save.
+
+**Coverage and limits.** Actual generated approach, E input, cancelled/retried repair, occupied/closed sole opening and restored exit, wrench probe, native dial click solution, normal pickup and wrist target removal were exercised. Generation chose a true north/south recess and three crate samples. The controlled test moves the player to the real stand-off pose instead of claiming a full-floor walking playthrough. Cold restoration means clearing live state before the game's actual disk load within an isolated process; not a separate human playthrough or GPU/audio judgment. The six-way final integration must repeat the relevant checks against its final source.

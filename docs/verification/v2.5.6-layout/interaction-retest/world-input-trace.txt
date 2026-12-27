@@ -1,0 +1,21 @@
+TRACE update entry press=1 down=1 reset=1 curr=1
+TRACE after begin press=1 down=1 reset=1 curr=1
+TRACE cover start down=1 pressed=1 latch=0 env=0 hold=0 hideNear=-1 hover=0 reset=1
+TRACE refresh down=1 press=1 latch=0 hover=3 consume=0 env=0 charge=0
+TRACE near=0 press=1 down=1 latch=0 hidden=-1 hover=3
+TRACE after cover active=0
+TRACE update entry press=1 down=0 reset=0 curr=1
+TRACE after begin press=1 down=0 reset=0 curr=1
+TRACE cover start down=0 pressed=1 latch=0 env=0 hold=1 hideNear=0 hover=3 reset=0
+TRACE refresh down=0 press=1 latch=0 hover=0 consume=0 env=0 charge=0
+TRACE near=0 press=1 down=0 latch=0 hidden=-1 hover=0
+TRACE broken branch pressed=1
+TRACE repair start attempted
+TRACE after cover active=1
+TRACE update entry press=1 down=1 reset=0 curr=1
+TRACE after begin press=1 down=1 reset=0 curr=1
+TRACE cover start down=1 pressed=1 latch=1 env=0 hold=0 hideNear=0 hover=0 reset=0
+TRACE refresh down=1 press=1 latch=1 hover=0 consume=0 env=0 charge=0
+TRACE near=0 press=1 down=1 latch=1 hidden=-1 hover=0
+TRACE after cover active=0
+FAIL: unobstructed interact starts a repair hold without prepaying (line 1406)

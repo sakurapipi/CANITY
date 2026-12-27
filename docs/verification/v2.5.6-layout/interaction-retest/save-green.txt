@@ -1,0 +1,8 @@
+CANITY runtime suite save: PASS (796 checks)
+  ---- 历史存档迁移（tests/fixtures/saves）----
+  [fixture] sav_v2_3_6.sav       OK    level=3 sanity=61.5 pos=(12.5,9.5)
+  [fixture] sav_v2_3_9.sav       OK    level=3 sanity=61.5 pos=(12.5,9.5)
+  [fixture] sav_v2_4-rc.sav      OK    level=3 sanity=61.5 pos=(12.5,9.5)
+  [fixture] sav_v2_4.sav         OK    level=3 sanity=61.5 pos=(12.5,9.5)
+  [fixture] sav_v2_4_1.sav       OK    level=3 sanity=61.5 pos=(12.5,9.5)
+  ---- 迁移结果: 5/5 正确 ----

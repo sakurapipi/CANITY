@@ -1,0 +1,17 @@
+{
+  "sha": "aaea669ad90ffdbdbbdba248d1a4dd451e905505",
+  "source_count": 175,
+  "test_hash": "392c1ca97b62206ce003e02ce10cf2fe72557b5c433ad861be16301402b47e40",
+  "include_hash": "ef9c628944f3b503bae491c5b7aa93aba15043a8ef9b15212da1df1934e70fea",
+  "compile_flags": [
+    "-Iinclude",
+    "-std=c99",
+    "-O2",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-DCANITY_LOCAL_RENEWAL=1",
+    "-DCANITY_LOCAL_256_RC5=1"
+  ],
+  "object_digest": "5edfe545a31f79266e8ff9b67f30cf76a9fb881a7e3612b2e5c1b3638f2ab13f"
+}
