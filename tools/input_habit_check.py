@@ -88,7 +88,11 @@ class Game:
         def cb(h, _):
             pid = ctypes.c_ulong()
             u32.GetWindowThreadProcessId(h, ctypes.byref(pid))
-            if pid.value == self.pid and u32.IsWindowVisible(h):
+            # A process may also own visible IME/UAC indicator windows on Windows.
+            # Only the engine window receives game input and layout shortcuts.
+            klass = ctypes.create_unicode_buffer(128)
+            u32.GetClassNameW(h, klass, len(klass))
+            if pid.value == self.pid and u32.IsWindowVisible(h) and klass.value == 'CanityEngine':
                 found.append(h)
             return True
 
