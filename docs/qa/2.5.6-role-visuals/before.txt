@@ -1,0 +1,3 @@
+role=1 active raised world vertices=0
+failed: model>100 line 65
+failed: !checkGeometry() line 155

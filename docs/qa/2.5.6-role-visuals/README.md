@@ -6,8 +6,8 @@ Baseline: 3d4b2e187c3f5648ddd7466612663105e06fff7c (integrated RC6 candidate). U
 
 ## Evidence
 
-- before.log: real Mason activation succeeds; model vertices above .12m within the marker bounds = 0. The regression fails.
-- after.log: equivalent active state gives Mason 754 and Lumen 1848 raised vertices. Both marker types persist beyond 0.85s, when the original hand-use animation ends; the 2D RenderSprites path still draws them. The marker disappears upon actual duration expiry; Lumen moves and disappears on direct contact (no upgraded tail). Survivor and Ward hand animation and Ward first-hit protection/impact expiry also verified. The ordinary throwable's folded/armed model and armed ring remain present until expiration.
+- before.txt: real Mason activation succeeds; model vertices above .12m within the marker bounds = 0. The regression fails.
+- after.txt: equivalent active state gives Mason 754 and Lumen 1848 raised vertices. Both marker types persist beyond 0.85s, when the original hand-use animation ends; the 2D RenderSprites path still draws them. The marker disappears upon actual duration expiry; Lumen moves and disappears on direct contact (no upgraded tail). Survivor and Ward hand animation and Ward first-hit protection/impact expiry also verified. The ordinary throwable's folded/armed model and armed ring remain present until expiration.
 - active-contact.png: the actual 432x288 native framebuffer before full-screen overlays from the production scene3 route for Mason and Lumen, viewed from behind, side and front. Six CPU-only frames and six actual D3D11 Combine frames (not fallback). The screen captures preserve the original ring and visibly restore the figure/barrier.
 - hands-decoy-contact.png: four role activation frames and the separate folded/armed throwable rendered on CPU and D3D11. Geometry/API assertions check early hand and active/expired states; no global HUD changes.
 - For both role markers, CPU and D3D11 visible frames differ from the natural-expiry baseline from all three directions. Placing a full wall between player and marker makes active/expired frames byte-identical; no through-wall marker leak.
