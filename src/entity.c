@@ -3,6 +3,10 @@
 #include "protocol.h"
 #include "monster_evolution.h"
 #include "threat_tier.h"
+#include "config_256.h"
+#include "predatory_256.h"
+#include "tactical_256.h"
+#include "environment_256.h"
 #include "tactical_tools.h"
 /*
  * Canity — 实体层实现：玩家状态 / 状态效果 / 三种怪物 + 跳脸虫 QTE
@@ -438,7 +442,8 @@ void MakeActionNoise(float x,float y,float radius,NoiseKind kind) {
 
     const EventDef *event=EventDefinition(levelEvent);
     if(event)radius*=event->hearing;
-    radius *= EconomyHearMul() * CampaignNoiseAlertMul() * RelicNoiseMul() * modNoiseMul;
+    radius *= EconomyHearMul() * CampaignNoiseAlertMul() * RelicNoiseMul() * modNoiseMul
+            * Env256CovenantMonsterSearchMul();
     if(radius<=0)return;
     if(footsteps)WardenHearFootstep(x,y,radius,kind==NOISE_SPRINT);
 #if CANITY_SOUND_EVENT
@@ -552,30 +557,70 @@ static void UpdateOneLightBeast(Monster* L, float dt) {
         return;
     }
 
-    /* 目标：看得见的玩家（手电开着）优先，其次是地上的荧光棒 */
+    /* 目标：看得见的玩家（手电开着）优先，其次是地上的荧光棒。
+       2.56 RC2 7.3 II+: 人工诱光（光球）偏好 120% 与 1.5 倍权重取高值（光球更易吸走追光鬼）。 */
     float tx = 0.0f, ty = 0.0f;
     int has = 0,lightSource=0;
+    float bestLightScore = 1e9f;
     if (hiddenIn<0 && flashlightOn && battery>0.0f && !SegmentInSmoke(L->x,L->y,posX,posY) &&
+        !(CanityRules256Active() && Env256SightBlockedBySteamOrCurtain(L->x,L->y,posX,posY)) &&
         Dist2(posX, posY, L->x, L->y) < EvolutionLightRange()*EvolutionLightRange() &&
         HasLOS(L->x, L->y, posX, posY)) {
-        tx = posX; ty = posY; has = 1;lightSource=1;
-    } else {
+        tx = posX; ty = posY; has = 1; lightSource = 1;
+        bestLightScore = Dist2(posX, posY, L->x, L->y);
+    }
+    {
+        int preferOrb = CanityRules256Active() && MonsterTierAtLeast(1);
         float best=256.f;
         for(int i=0;i<MAX_THROWN;i++){
             if(!thrown[i].active || (thrown[i].type!=0 && thrown[i].type!=9))continue;
             float d=Dist2(thrown[i].x,thrown[i].y,L->x,L->y);
             if(d<best && HasLOS(L->x,L->y,thrown[i].x,thrown[i].y) &&
-               !SegmentInSmoke(L->x,L->y,thrown[i].x,thrown[i].y)){
-                best=d; tx=thrown[i].x;ty=thrown[i].y;has=1;lightSource=i+2;
+               !SegmentInSmoke(L->x,L->y,thrown[i].x,thrown[i].y) &&
+               !(CanityRules256Active() && Env256SightBlockedBySteamOrCurtain(L->x,L->y,thrown[i].x,thrown[i].y))){
+                float score = preferOrb ? (d / 2.25f) : d; /* 1.5x orb draw weight */
+                if (!has || (lightSource >= 2 && d < best) || (preferOrb && score < bestLightScore)) {
+                    best = d; bestLightScore = score;
+                    tx = thrown[i].x; ty = thrown[i].y; has = 1; lightSource = i + 2;
+                }
             }
         }
     }
 
+    if (!has && CanityRules256Active()) {
+        /* 8.1 Decoy weak lamp attracts Light Beast when within 8 cells and clear LOS. */
+        float bestD2 = 64.0f;
+        for (int i = 0; i < MAX_DECOY; i++) {
+            if (!decoysArr[i].active || !decoysArr[i].armed) continue;
+            float d2 = Dist2(decoysArr[i].x, decoysArr[i].y, L->x, L->y);
+            if (d2 < bestD2 && HasLOS(L->x, L->y, decoysArr[i].x, decoysArr[i].y) &&
+                !SegmentInSmoke(L->x, L->y, decoysArr[i].x, decoysArr[i].y) &&
+                !Env256SightBlockedBySteamOrCurtain(L->x, L->y, decoysArr[i].x, decoysArr[i].y)) {
+                bestD2 = d2;
+                tx = decoysArr[i].x; ty = decoysArr[i].y; has = 1; lightSource = 100 + i;
+            }
+        }
+    }
     if (!has && ProtocolOpticalTarget(&tx,&ty) && Dist2(tx,ty,L->x,L->y)<144 &&
         HasLOS(L->x,L->y,tx,ty) && !SegmentInSmoke(L->x,L->y,tx,ty)) has=1;
     int evolutionAction=EvolutionLightUpdate(L,&has,lightSource,&tx,&ty,dt);
     if(evolutionAction==1)return;
     if(evolutionAction==2)goto LightContact;
+    if (has) {
+        int lightEvo = EVO_LIGHT + (int)(L - lightBeasts);
+        if (CanityRules256Active()) {
+            if (!Pred256CanChase(lightEvo) && lightSource == 1) {
+                has = 0;
+            } else {
+                Pred256SetChasing(lightEvo, 1);
+                Pred256SetAction(lightEvo, PRED_ACT_CHASE, 0.5f);
+            }
+        }
+    } else if (CanityRules256Active()) {
+        int lightEvo = EVO_LIGHT + (int)(L - lightBeasts);
+        Pred256SetChasing(lightEvo, 0);
+        Pred256SetAction(lightEvo, PRED_ACT_PATROL, 1.0f);
+    }
     if (has) {
         if(lightSource==1)floorSpotted=runSpotted=1;
         float side=L==&lightBeasts[0]?-.28f:.28f;
@@ -623,13 +668,16 @@ static void UpdateOneLightBeast(Monster* L, float dt) {
         float py=L->pathLen?L->path[L->pathIdx][1]+.5f:ty;
         float dx=px-L->x,dy=py-L->y,d=hypotf(dx,dy);
         if (d>.001f) {
-            float speed=L->speed*fminf(ProtocolHunterMul(L,1),MonsterInGlue(L->x,L->y)?GLUE_MONSTER_MUL:1);
+            float speed=L->speed*Pred256TierSpeedMul(CurrentRunThreatTier())*
+                        fminf(ProtocolHunterMul(L,1), Tact256GlueSpeedMulFor(1, L->x, L->y));
+            if (CanityRules256Active() && speed > MonsterMovementCap()) speed = MonsterMovementCap();
             float fraction=fminf(1,speed*dt/d);
             float x=L->x+dx*fraction,y=L->y+dy*fraction;
             if (AiLaneClear(L->x,L->y,x,y)) { L->x=x;L->y=y; }
             else if (fabsf(dx)>.001f && !Blocked(x,L->y)) L->x=x;
             else if (fabsf(dy)>.001f && !Blocked(L->x,y)) L->y=y;
             else { L->pathLen=L->pathIdx=0;L->repath=0;L->wanderTimer=0; }
+            if (CanityRules256Active()) Env256OnActorMoveThrough(L->x, L->y, 0);
         }
     }
 
@@ -641,7 +689,9 @@ LightContact: ;
     } else if (hiddenIn < 0 && !PlayerInsidePoweredExitSafety() &&
                L->hitCooldown <= 0.0f && pd2 < MONSTER_CATCH_R * MONSTER_CATCH_R &&
                HasLOS(L->x, L->y, posX, posY)) {
-        sanity -= ProtocolContactLoss(14.0f,14.0f);
+        float lightDmg = 14.0f * Pred256TierDamageMul(CurrentRunThreatTier());
+        sanity -= ProtocolContactLoss(lightDmg, lightDmg);
+        if (CanityRules256Active()) Pred256NotePlayerCaught();
         BestiaryMarkCaught(BST_ID_LIGHT);
         BestiaryNoteFloor(BST_ID_LIGHT,currentLevel);
         CatchCountBumpRun();
@@ -900,6 +950,7 @@ void TickSecondSpawn(float dt) {
         s_breathT = 0.0f;
     }
     if (s_hunterSpawned >= MON_HUNTER_MAX || currentLevel==1) return;
+    if (CanityRules256Active() && !Pred256HunterSpawnAllowed(s_hunterSpawned, currentLevel, CurrentRunThreatTier())) return;
     int pressure=GoldTier()+(int)floorf(ThreatEffective());
     if(s_hunterSpawned==1 && currentLevel<2 && pressure<2)return;
     if(s_hunterSpawned==2 && currentLevel<4 && pressure<6)return;
@@ -921,6 +972,7 @@ void TickSecondSpawn(float dt) {
     int idx = s_hunterSpawned;
     if (!PlaceHunter(idx)) return;      /* 没找到位置 → 下帧再试 */
     s_hunterSpawned = idx + 1;
+    if (CanityRules256Active()) Pred256NoteHunterSpawn();
 }
 
 
@@ -1018,6 +1070,24 @@ static int HunterUpdateState(Monster *m,float dt){
     if(!isfinite(m->hitCooldown)||m->hitCooldown<0)m->hitCooldown=0;
     if(!isfinite(m->stun)||m->stun<0)m->stun=0;
     m->hitCooldown=fmaxf(0,m->hitCooldown-dt);m->growlTimer-=dt;
+    int hId = HunterIndex(m);
+    if (CanityRules256Active()) {
+        if (m->stun > 0) {
+            Pred256SetChasing(hId, 0);
+            Pred256SetAction(hId, PRED_ACT_STAGGER, m->stun);
+        } else if (m->state == 1) {
+            if (!Pred256CanChase(hId)) {
+                HunterStartSearch(m, 3.0f);
+                Pred256SetAction(hId, PRED_ACT_SEARCH, 3.0f);
+            } else {
+                Pred256SetChasing(hId, 1);
+                Pred256SetAction(hId, PRED_ACT_CHASE, 0.5f);
+            }
+        } else {
+            Pred256SetChasing(hId, 0);
+            Pred256SetAction(hId, m->state == 2 ? PRED_ACT_SEARCH : PRED_ACT_PATROL, 1.0f);
+        }
+    }
     if(m->stun>0){ m->stun=fmaxf(0,m->stun-dt);return 0; }
     m->repath-=dt;
     if(m->state==1){
@@ -1062,7 +1132,7 @@ static int MonLeg(Monster *m,float x,float y,float *budget){
 }
 static void HunterFollowPath(Monster *m,float dt){
     float budget=m->speed*dt*GoldSpeedMul()*
-        fminf(ProtocolHunterMul(m,0),MonsterInGlue(m->x,m->y)?GLUE_MONSTER_MUL:1);
+        fminf(ProtocolHunterMul(m,0), Tact256GlueSpeedMulFor(0, m->x, m->y));
     for(int hops=0;hops<=MON_MAXPATH && budget>.0001f && m->pathIdx<m->pathLen;hops++){
         AimAlongRoute(m);
         int x=m->path[m->pathIdx][0],y=m->path[m->pathIdx][1];
@@ -1119,7 +1189,12 @@ static int HunterResolveContact(Monster* M, float dt) {
 
         if (hiddenIn < 0) {
             /* v3.0：厚皮三层叠加 —— 改造树 -15%、局内 THICK HIDE -35% */
-            sanity -= ProtocolContactLoss(catchLoss * RunDamageTakenMul() * BenchFearDamageMul(),catchLoss);
+            float scaledCatch = catchLoss * Pred256TierDamageMul(CurrentRunThreatTier());
+            sanity -= ProtocolContactLoss(scaledCatch * RunDamageTakenMul() * BenchFearDamageMul(), scaledCatch);
+            if (CanityRules256Active()) {
+                Pred256NotePlayerCaught();
+                Pred256SetAction(HunterIndex(M), PRED_ACT_ATTACK, 0.6f);
+            }
             CatchCountBump();   /* v2.4.93：这一次记账，下次更疼 */
             {  CatchCountBumpRun(); }
             {  BestiaryMarkCaught(BST_ID_HUNTER); BestiaryNoteFloor(BST_ID_HUNTER,currentLevel); }   /* 图鉴：任何一只听声鬼抓到都算 */
@@ -1205,6 +1280,8 @@ static void UpdateOneHunter(Monster* M, float dt) {
     if (!HunterUpdateState(M, dt)) return;
     float previousX = M->x, previousY = M->y;
     HunterFollowPath(M, dt);
+    if (CanityRules256Active() && Dist2(previousX, previousY, M->x, M->y) > 0.000001f)
+        Env256OnActorMoveThrough(M->x, M->y, 0);
     int hunter = (int)(M - monHunters);
     if (hunter > 0 && !monsterMuted && Dist2(previousX, previousY, M->x, M->y) > .000001f) {
         static float stepTime[MON_HUNTER_MAX];

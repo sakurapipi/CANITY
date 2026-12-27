@@ -56,6 +56,8 @@
 #include "bestiary.h"
 #include "lang.h"
 #include "config_256.h"
+#include "environment_256.h"
+#include "system_256.h"
 #include "spatial_anchor.h"
 
 typedef struct LevelBuildWorkspace {
@@ -904,8 +906,12 @@ static int ConfigureFloorResources(void) {
             if (fusesNeeded > 6) fusesNeeded = 6;
         }
     } else if (isEndlessRun) {
-        fusesNeeded = 2 + currentLevel / 3;   /* 见下方与箱子数联动的夹取 */
-        if(fusesNeeded>MAX_CONTAINERS-5)fusesNeeded=MAX_CONTAINERS-5;
+        if (CanityRules256Active()) {
+            fusesNeeded = Sys256EndlessFuses(currentLevel);
+        } else {
+            fusesNeeded = 2 + currentLevel / 3;   /* 见下方与箱子数联动的夹取 */
+            if(fusesNeeded>MAX_CONTAINERS-5)fusesNeeded=MAX_CONTAINERS-5;
+        }
         if(RunFuseLess() && fusesNeeded>2)fusesNeeded--;
     } else {
         /* v3.0 平衡：**不再封顶 4** ——
@@ -1551,7 +1557,12 @@ static void GenerateLevelOnce(LevelBuildWorkspace* work, int rebuild) {
     PlaceFloorContainers(work);
     DistributeFloorLoot();
     SpawnFloorPopulation();
-    if(isEndlessRun && currentLevel>10){float pressure=fminf(.65f,(currentLevel-10)*.025f);modSanityMul*=1+pressure;modBatteryMul*=1+pressure*.6f;modNoiseMul*=1+pressure*.4f;}
+    if (isEndlessRun && CanityRules256Active()) {
+        /* 11.2: Replace old >F10 pressure curve cleanly (no double-counting). */
+        Sys256EndlessBeginFloor(currentLevel);
+        modNoiseMul *= Sys256EndlessNoiseMul();
+        modShardMul *= Sys256EndlessCrateGoldMul() * Sys256EndlessBaseGoldMul();
+    } else if(isEndlessRun && currentLevel>10){float pressure=fminf(.65f,(currentLevel-10)*.025f);modSanityMul*=1+pressure;modBatteryMul*=1+pressure*.6f;modNoiseMul*=1+pressure*.4f;}
     PlaceFloorBreaker(work);
     if(CampaignExitDistNow()>1.01f && breaker.active)
         FindFarthestFromCell((int)breaker.x,(int)breaker.y,&exitX,&exitY);
@@ -1578,6 +1589,7 @@ void GenerateLevel(void) {
         EventResetRun();
         TrainingBuildArena();
         SpatialAnchorReset();
+        Env256ResetFloor();
         return;
     }
     if (protocolRun.story) {
@@ -1595,6 +1607,7 @@ void GenerateLevel(void) {
         PhaseResetPlacement();
         ResetLeeches();
         SpatialAnchorReset();
+        Env256ResetFloor();
         return;
     }
     if (IsClassic256Floor()) {
@@ -1623,8 +1636,11 @@ void GenerateLevel(void) {
                                                : (savedStreak == 0 || chk.directSupplyCount >= 1);
             if (routeOk && supplyOk && chk.exitOpenNeighbors >= 2) break;
         }
+        Env256BuildFloor(currentLevel, roomTheme.active ? roomTheme.theme : 0);
         return;
     }
     GenerateLevelOnce(&work, rebuild);
     SpatialAnchorRebuildForFloor(roomSeedUsed, currentLevel);
+    if (CanityRules256Active()) Env256BuildFloor(currentLevel, roomTheme.active ? roomTheme.theme : 0);
+    else Env256ResetFloor();
 }

@@ -18,6 +18,9 @@
 #include "spider.h"
 #include "control_effect.h"
 #include "audio.h"
+#include "config_256.h"
+#include "predatory_256.h"
+#include "tactical_256.h"
 
 /* 2026-11-06（分区 S3）：PlaySfx 的原型本来就在 audio.h 里，
    这里不许再声明一遍 —— 跨分区只认头文件的公开符号。 */
@@ -217,6 +220,98 @@ void SpiderTick(float dt) {
     /* 藏起来的时候蜘蛛也"看不见"玩家 —— 和听声鬼一致 */
     int playerHidden = (hiddenIn >= 0);
 
+    /* 7.4 III-tier Ceiling Ambush & IV-tier Brood Nest (2.56 RC2). */
+    if (CanityRules256Active()) {
+        /* IV-tier Brood Nest: 1 nest (3.5-cell radius, up to 4 webs, 35s, 45s rebuild cd). */
+        if (MonsterTierAtLeast(3)) {
+            PredSpiderNest* nest = Pred256SpiderNestState();
+            if (!nest->active && nest->cooldown <= 0.0f && s_spider.state == SPIDER_PATROL &&
+                Pred256CellSafeForHazard(s_spider.x, s_spider.y) &&
+                EvolutionPermit(EVO_SPIDER, s_spider.x, s_spider.y, 1.5f)) {
+                nest->active = 1;
+                nest->x = s_spider.x;
+                nest->y = s_spider.y;
+                nest->ttl = 35.0f;
+                static const float ox[4] = { 1.2f, -1.2f, 0.0f, 0.0f };
+                static const float oy[4] = { 0.0f, 0.0f, 1.2f, -1.2f };
+                for (int k = 0; k < 4; k++)
+                    Pred256PlaceWebPatch(nest->x + ox[k], nest->y + oy[k], 0.85f, 35.0f, 1);
+                evolution.actors[EVO_SPIDER].cooldown = 12.0f;
+                Pred256SetAction(EVO_SPIDER, PRED_ACT_TIER4_SPECIAL, 1.2f);
+                EvolutionRelease(EVO_SPIDER);
+            }
+            float alertX = 0.f, alertY = 0.f;
+            if (s_spider.state == SPIDER_PATROL && Pred256SpiderTakeNestAlert(&alertX, &alertY)) {
+                s_spider.tx = alertX;
+                s_spider.ty = alertY;
+                s_spider.wanderT = 4.0f;
+                Pred256SetAction(EVO_SPIDER, PRED_ACT_ALERT, 1.0f);
+            }
+        }
+        /* III-tier Ceiling Ambush: 2-cell trigger, 1.2s windup, 1.1-cell landing, 25s cd; dodge exposes spider. */
+        if (MonsterTierAtLeast(2)) {
+            PredSpiderCeiling* ceil = Pred256SpiderCeilingState();
+            if (ceil->phase == 1) {
+                ceil->timer -= dt;
+                evolution.actors[EVO_SPIDER].signal = fmaxf(0.2f, ceil->timer);
+                if (ceil->timer <= 0.0f) {
+                    int hit = !playerHidden && !PlayerInsidePoweredExitSafety() &&
+                              Pred256CanForceMove() &&
+                              Dist2(posX, posY, ceil->targetX, ceil->targetY) <= 1.21f &&
+                              HasLOS(ceil->targetX, ceil->targetY, posX, posY);
+                    s_spider.x = ceil->targetX;
+                    s_spider.y = ceil->targetY;
+                    ceil->phase = 2;
+                    ceil->timer = 1.8f; /* Landed & exposed window for wrench / escape */
+                    ceil->cooldown = 25.0f;
+                    Pred256ReleaseSpecial(EVO_SPIDER);
+                    if (hit) {
+                        float webWin = SPIDER_WEB_WINDOW * DiffWebHoldMul();
+                        float perPress = SPIDER_WEB_REDUCE * (SkillCounterFreeOwned() ? 1.5f : 1.0f);
+                        if (ControlBeginTimed(CTRL_SPIDER_WEB, webWin, perPress, SPIDER_WEB_MIN)) {
+                            CatchCountBumpRun();
+                            BestiaryMarkCaught(BST_ID_SPIDER);
+                            PlaySfx(SFX_GLUE, 0.9f);
+                        }
+                        Pred256SetAction(EVO_SPIDER, PRED_ACT_ATTACK, 0.8f);
+                    } else {
+                        Pred256SetAction(EVO_SPIDER, PRED_ACT_WHIFF, 1.8f);
+                        PlaySfx(SFX_STEP, 0.7f);
+                    }
+                }
+                return;
+            }
+            if (ceil->phase == 2) {
+                ceil->timer -= dt;
+                if (ceil->timer <= 0.0f) { ceil->phase = 0; ceil->active = 0; }
+                return;
+            }
+            if (!playerHidden && s_spider.state == SPIDER_PATROL && ceil->cooldown <= 0.0f &&
+                Dist2(s_spider.x, s_spider.y, posX, posY) <= 4.0f &&
+                HasLOS(s_spider.x, s_spider.y, posX, posY) &&
+                Pred256CanForceMove() &&
+                Pred256AcquireSpecial(EVO_SPIDER, PRED_SPEC_LUNGE | PRED_SPEC_FORCE_MOVE, 1.4f)) {
+                ceil->active = 1;
+                ceil->phase = 1;
+                ceil->x = s_spider.x;
+                ceil->y = s_spider.y;
+                ceil->targetX = posX;
+                ceil->targetY = posY;
+                ceil->timer = 1.2f;
+                evolution.actors[EVO_SPIDER].signal = 1.2f;
+                Pred256SetAction(EVO_SPIDER, PRED_ACT_WINDUP, 1.2f);
+                AudioPlayWorld(SFX_SCAV_STEP, s_spider.x, s_spider.y, 0.55f, 10.0f, 2);
+                return;
+            }
+        }
+        /* II-tier Weaver: periodic ground webs (max 2, 20s, 12s cd, -35% slow 2.5s). */
+        if (MonsterTierAtLeast(1) && s_spider.state == SPIDER_PATROL &&
+            evolution.actors[EVO_SPIDER].cooldown <= 0.0f &&
+            Pred256PlaceWebPatch(s_spider.x, s_spider.y, 0.75f, 20.0f, 0)) {
+            evolution.actors[EVO_SPIDER].cooldown = 12.0f;
+        }
+    }
+
     switch (s_spider.state) {
     case SPIDER_PATROL:
         s_spider.wanderT -= dt;
@@ -224,10 +319,13 @@ void SpiderTick(float dt) {
             s_spider.wanderT = 2.5f;
             PickWander();
         }
-        MoveToward(dt, s_spider.tx, s_spider.ty, SPIDER_MOVE_SPEED);
+        MoveToward(dt, s_spider.tx, s_spider.ty,
+                   SPIDER_MOVE_SPEED * Pred256TierSpeedMul(CurrentRunThreatTier()) *
+                   Tact256GlueSpeedMulFor(2, s_spider.x, s_spider.y));
+        if (CanityRules256Active()) Pred256SetAction(EVO_SPIDER, PRED_ACT_PATROL, 1.0f);
 
-        /* 发现玩家：距离够近 + 有视线 + 不在藏身 */
-        if (!playerHidden) {
+        /* 发现玩家：距离够近 + 有视线 + 不在藏身（2.56：守门人扫描强制静止期间禁止发网冲突） */
+        if (!playerHidden && (!CanityRules256Active() || Pred256CanForceMove())) {
             float d2 = Dist2(s_spider.x, s_spider.y, posX, posY);
             if (d2 <= SPIDER_RANGE * SPIDER_RANGE * MonsterThreatScale(SPAWN_SPIDER)*MonsterThreatScale(SPAWN_SPIDER) &&
                 HasLOS(s_spider.x, s_spider.y, posX, posY)) {
@@ -238,6 +336,7 @@ void SpiderTick(float dt) {
 
                 s_spider.aimT *= DiffQteWindowMul(); /* pre-shot reaction window only */
                 s_spider.aimStart=s_spider.aimT;
+                if (CanityRules256Active()) Pred256SetAction(EVO_SPIDER, PRED_ACT_WINDUP, s_spider.aimT);
                 PlaySfx(SFX_SCREAM, 0.45f);   /* 前摇听得见 */
             }
         }

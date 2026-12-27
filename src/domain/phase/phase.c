@@ -18,6 +18,9 @@
 #include "lang.h"
 #include "audio.h"
 #include "map_rooms.h"
+#include "control_effect.h"
+#include "config_256.h"
+#include "tactical_256.h"
 #include "phase.h"
 
 /* ==================================================================
@@ -61,7 +64,7 @@ float phaseX = 0.0f, phaseY = 0.0f;
 
 void PhaseGive(void) {
     phaseOwned = 1;
-    phaseCharges = PHASE_MAX_CHARGES;
+    phaseCharges = CanityRules256Active() ? 2 : PHASE_MAX_CHARGES;
     phasePlaced = 0;
 }
 
@@ -133,13 +136,19 @@ void PhaseOnThrowLanded(int kind, float lx, float ly) {
     }
 
     if (kind == 12) {
-        /* 信标：设定回溯点，可供**一次**传送（见 PHASE_MAX_CHARGES 的注释） */
+        /* 信标：2.56 允许重放不扣次数，每枚最多成功传送 2 次 */
         phaseX = lx; phaseY = ly;
         phasePlaced = 1;
         phaseOwned = 1;
-        phaseCharges = PHASE_MAX_CHARGES;
-        pickupMsg = (g_lang == LANG_ZH) ? "信标已固定 - 按 Q 传送回来（一次）"
-                                        : "BEACON SET - PRESS Q TO RETURN (ONE USE)";
+        if (CanityRules256Active()) {
+            if (phaseCharges <= 0) phaseCharges = 2;
+            pickupMsg = (g_lang == LANG_ZH) ? "信标已固定 - 按 Q 启动传送（0.8秒，剩最多2次）"
+                                            : "BEACON SET - PRESS Q TO WARP (0.8s, UP TO 2 USES)";
+        } else {
+            phaseCharges = PHASE_MAX_CHARGES;
+            pickupMsg = (g_lang == LANG_ZH) ? "信标已固定 - 按 Q 传送回来（一次）"
+                                            : "BEACON SET - PRESS Q TO RETURN (ONE USE)";
+        }
         pickupMsgTimer = 2.0f;
         PlaySfx(SFX_POWER, 0.7f);
     }
@@ -173,12 +182,14 @@ int PhaseTryPlace(void) {
     phaseX = posX;
     phaseY = posY;
     phasePlaced = 1;
-    phaseCharges = PHASE_MAX_CHARGES;
+    if (!CanityRules256Active()) phaseCharges = PHASE_MAX_CHARGES; /* 8.1: re-placing never deducts charges */
     return 1;
 }
 
 int PhaseTryTeleport(void) {
     if (hiddenIn>=0 || !phaseOwned || phaseCharges<=0 || !phasePlaced) return 0;
+    if (CanityRules256Active() && ControlActive()) return 0; /* 8.1: forbidden while fully bound */
+    if (CanityRules256Active() && Tact256PhaseCooldownLeft() > 0.0f) return 0;
     /* ==================================================================
      * 2026-11-06（用户实测第二轮）：**旁边有箱子就失效**
      * ------------------------------------------------------------------
@@ -202,8 +213,15 @@ int PhaseTryTeleport(void) {
            早先试过"目标被占就往旁边挪一格"，但那会让人穿到墙的另一侧 ——
            等于免费穿墙。目标不可用就明确失败，让玩家重掷一枚信标。 */
     }
+    float originX = posX, originY = posY;
     posX = phaseX;
     posY = phaseY;
+    if (CanityRules256Active()) {
+        /* 8.1: expose origin only (residual shimmer + mechanical sound), 15s cooldown, max 2 teleports */
+        MakeNoise(originX, originY, 10.0f);
+        AudioPlayWorld(SFX_POWER, originX, originY, 0.65f, 10.0f, 2);
+        (void)Tact256PhaseRecordTeleport();
+    }
     phasePlaced = 0;
     phaseCharges--;
     if (phaseCharges <= 0) phaseOwned = 0;   /* 用完即消失 */

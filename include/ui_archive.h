@@ -1,7 +1,17 @@
 #ifndef CANITY_UI_ARCHIVE_H
 #define CANITY_UI_ARCHIVE_H
 #include "common.h"
-enum { ARCHIVE_MONSTERS=0, ARCHIVE_ROOMS=1, ARCHIVE_EVENTS=2, ARCHIVE_TAB_COUNT };
+enum {
+    ARCHIVE_MONSTERS = 0,
+    ARCHIVE_ROOMS = 1,
+    ARCHIVE_EVENTS = 2,
+    ARCHIVE_TOOLS = 3,
+    ARCHIVE_ROLES = 4,
+    ARCHIVE_SUPPLIES = 5,
+    ARCHIVE_STORY = 6,
+    ARCHIVE_ACHIEVEMENTS = 7,
+    ARCHIVE_TAB_COUNT = 8
+};
 int UiArchiveTab(void);
 void UiArchiveOpen(void);
 void UiArchiveSetTab(int tab);

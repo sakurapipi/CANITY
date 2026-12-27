@@ -53,5 +53,6 @@ void EvolutionForgetHide(int spot);
 int EvolutionHideRemembered(int spot);
 void EvolutionDrawWorld(void);
 float EvolutionPoseSignal(int sprite);
+void EvolutionPoseAction(int sprite, int *outPhase, float *outProgress);
 int EvolutionMimicUpdate(int index, float dt);
 #endif

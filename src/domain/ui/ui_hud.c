@@ -44,6 +44,7 @@
 #include "lockbox.h"   /* v3.0 锁盘 */   /* v2.7 改造树 */
 #include "ui_theme.h"
 #include "config_256.h"
+#include "tactical_256.h"
 #include "ui_archive.h"
 #include "sprites.h"
 #include "relics.h"
@@ -416,10 +417,14 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
 
             if (wrenchCd > 0.0f) {
                 snprintf(wb, sizeof(wb), Tr("WRENCH  %.1fs", "扳手  %.1f秒"), wrenchCd);
-                wc = 0x00806060u;
+                wc = CanityRules256Active() ? 0x00889098u : 0x00806060u; /* 13.3: cool grey on cooldown */
+            } else if (CanityRules256Active() && Tact256LastWrenchFeedback() > 0.0f &&
+                       Tact256LastWrenchAction() == WRENCH_ACT_PERFECT) {
+                snprintf(wb, sizeof(wb), "%s", Tr("PERFECT COUNTER!", "精准反制！"));
+                wc = 0x00F5C854u;
             } else {
                 snprintf(wb, sizeof(wb), "%s", Tr("WRENCH  READY", "扳手  就绪"));
-                wc = UI_FIELD_DIM;
+                wc = CanityRules256Active() ? 0x00F2E8D5u : UI_FIELD_DIM; /* 13.3: warm white when ready */
             }
             /* ============================================================
              * v6 第 ㊼ 轮：**这一行压在别的东西上**
@@ -1361,6 +1366,38 @@ void DrawHUD(void) {
     DrawHudLightBar(&bars);
     DrawHudPerception();
     DrawHudActionHints(&bars);
+    if (currentState == STATE_PLAYING && CanityRules256Active()) {
+        /* 8.1 Phase beacon 0.8s charge bar */
+        if (Tact256PhaseCasting()) {
+            int pw = UIS(180), ph = UIS(6);
+            int px = (winW - pw) / 2, py = winH / 2 + UIS(74);
+            BlendRectWin(px - 2, py - 2, px + pw + 2, py + ph + 2, 0x00081018u, 0.88f);
+            BlendRectWin(px, py, px + (int)(pw * Tact256PhaseCastProgress()), py + ph, 0x0074D2E8u, 0.96f);
+            HudCenter(winW / 2, py - UIS(20), Tr("PHASE WARP...", "相位启动中..."), 0x0074D2E8u);
+        }
+        /* 8.5 Five-category tactical wheel overlay */
+        if (Tact256WheelOpen()) {
+            static const char *catEn[WHEEL_CAT_COUNT] = { "LURE", "RECON", "CONTROL", "COUNTER", "ESCAPE" };
+            static const char *catZh[WHEEL_CAT_COUNT] = { "诱导", "照明侦察", "区域控制", "专项反制", "紧急逃生" };
+            int wx = winW / 2 - UIS(165), wy = winH / 2 - UIS(95), ww = UIS(330), wh = UIS(190);
+            BlendRectWin(wx, wy, wx + ww, wy + wh, 0x000B1116u, 0.88f);
+            FrameRectWin(wx, wy, wx + ww, wy + wh, UI_FIELD_ACCENT, 0.90f, 1);
+            int cat = Tact256WheelCategory();
+            char hdr[96];
+            snprintf(hdr, sizeof hdr, Tr("WHEEL [%s]  SLOW %.1fs", "战术轮盘 [%s]  缓时 %.1f秒"),
+                     Tr(catEn[cat], catZh[cat]), (double)Tact256WheelSlowLeft());
+            HudText(wx + UIS(12), wy + UIS(10), hdr, UI_FIELD_ACCENT);
+            int cnt = Tact256WheelItemCount(cat);
+            for (int k = 0; k < cnt; k++) {
+                int id = Tact256WheelItemAt(cat, k);
+                int rowY = wy + UIS(42) + k * UIS(26);
+                char line[96];
+                snprintf(line, sizeof line, "%d. %s x%d  - %s", k + 1,
+                         InventoryName(id), InventoryCount(id), Tact256ToolRoleShort(id));
+                HudText(wx + UIS(16), rowY, line, InventoryCount(id) > 0 ? UI_FIELD_INK : UI_INK_DIM);
+            }
+        }
+    }
     if (currentState==STATE_PLAYING && !calibActive && hiddenIn<0 &&
         !isCharging && protocolRun.story) {
         char text[192];

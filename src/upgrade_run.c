@@ -11,6 +11,8 @@
 #include "world_api.h"
 #include "present_api.h"
 #include "lang.h"
+#include "config_256.h"
+#include "tactical_256.h"
 #include "audio.h"
 #include "bench.h"
 #include "skills.h"
@@ -31,11 +33,11 @@ int RunUpgCost(int kind) {
     if (upg[kind] >= RUN_UPG_MAX) return -1;
     /* 60 / 130 / 220 —— 一局大约能满 1~2 条线 */
     static const int costs[RUN_UPG_MAX]  = { 60, 130, 220 };
-    /* v7：扳手是「拿到就能用」的能力升级，价格单独一档 */
+    /* v7：扳手是「拿到就能用」的能力升级，2.56 价格为 100/220/400 (累计720) */
     static const int wrench[RUN_UPG_MAX] = { 300, 800, 1800 };
     static const int role[RUN_UPG_MAX]={180,390,720};
     if (kind==RUN_UPG_ROLE) return role[upg[kind]];
-    if (kind == 4) return wrench[upg[kind]];
+    if (kind == 4) return CanityRules256Active() ? Tact256WrenchUpgradeCost(upg[kind]) : wrench[upg[kind]];
     return costs[upg[kind]];
 }
 
@@ -99,7 +101,9 @@ const char* RunUpgDesc(int kind) {
     case 1: return "Lose 10% less sanity when grabbed";
     case 2: return "Sprint stamina -15% / lv";
     case 3: return "Flashlight drain -15% / lv";
-    case 4: return "Cooldown 8/7/6/5s; knockback and stagger improve.";
+    case 4: return CanityRules256Active()
+        ? "Light 6/5.5/5/5s, Heavy 8/7/6/5s (1.75-1.90m, 2.8-3.5m push), Perfect Counter 5s."
+        : "Cooldown 8/7/6/5s; knockback and stagger improve.";
     case RUN_UPG_ROLE: return "Ability cooldown -3s and duration +0.5s per rank.";
     default: return "Minimap drains 2 fewer battery units/sec per rank (10 to 4)";
     }
@@ -111,7 +115,9 @@ const char* RunUpgDescZh(int kind) {
     case 1: return "被抓时少掉 10% 理智 / 级";
     case 2: return "冲刺体力消耗 -15% / 级";
     case 3: return "手电耗电 -15% / 级";
-    case 4: return "冷却8/7/6/5秒；逐级提升击退与硬直。";
+    case 4: return CanityRules256Active()
+        ? "轻击6/5.5/5/5秒、重击8/7/6/5秒(1.75-1.90格/2.8-3.5击退)、精准反制5秒。"
+        : "冷却8/7/6/5秒；逐级提升击退与硬直。";
     case RUN_UPG_ROLE: return "每级技能冷却缩短3秒，持续时间增加0.5秒。";
     default: return "每级小地图每秒少耗 2 点电（10 → 4）";
     }
@@ -186,6 +192,11 @@ float RunUpgWrenchCooldown(void) {
 
 float RunUpgWrenchRange(void) {
     int lv = RunUpgWrenchLevel();
+    if (CanityRules256Active()) {
+        WrenchActionSpec sp;
+        Tact256WrenchSpec(WRENCH_ACT_HEAVY, lv, &sp);
+        return sp.range;
+    }
     return (lv >= 3) ? 4.0f : (lv >= 1 ? 3.0f : 2.0f);
 }
 float RunUpgWrenchStun(void) {

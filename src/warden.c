@@ -6,6 +6,9 @@
 #include "monster_evolution.h"
 #include "threat_tier.h"
 #include "tactical_tools.h"
+#include "control_effect.h"
+#include "config_256.h"
+#include "environment_256.h"
 /*
  * Canity — THE WARDEN 守门人（v2.4.42 机制修缮）
  *
@@ -58,6 +61,9 @@
 #include "audio.h"
 #include "lang.h"
 #include "warden.h"
+#include "config_256.h"
+#include "predatory_256.h"
+#include "tactical_256.h"
 
 /* v2.4.51：状态效果（减速） */
 
@@ -474,7 +480,11 @@ float WardenSpeedNow(void)      { return WARDEN_SPEED; }
 float WardenChaseSpeedNow(void) { return WARDEN_CHASE_SPEED; }
 
 float WardenY(void)       { return warden.y; }
-static int TrialPassage(void){return CurrentRunThreatTier()==2 && Plan20WardenGap(warden.blockT);}
+static int TrialPassage(void){
+    if (CanityRules256Active() && MonsterTierAtLeast(2) && warden.state == WD_BLOCK)
+        return Pred256WardenInPassWindow(warden.blockT, 12.0f);
+    return CurrentRunThreatTier()==2 && Plan20WardenGap(warden.blockT);
+}
 int   WardenBlocking(void){ return warden.state == WD_BLOCK && warden.blockT > 0.0f && !TrialPassage(); }
 
 void WardenReset(void) {
@@ -485,6 +495,42 @@ void WardenReset(void) {
     /* Every spawn owns a fresh detection timer, cues and movement state. */
     memset(&warden, 0, sizeof(warden));
     warden.state = WD_PATROL;
+}
+
+void WardenWrenchImpact(float fromX, float fromY, float push, float stun, int isPerfect) {
+    if (!warden.active) return;
+    /* 13.3: Warden knockback is restrained (never cancels blockade or exit power conditions). */
+    float cappedPush = fminf(push, isPerfect ? 1.8f : 1.0f);
+    float dx = warden.x - fromX, dy = warden.y - fromY;
+    float len = hypotf(dx, dy);
+    if (len > 0.01f && cappedPush > 0.0f && warden.state != WD_BLOCK) {
+        float ux = dx / len, uy = dy / len;
+        for (int step = 4; step >= 1; step--) {
+            float nx = warden.x + ux * cappedPush * (float)step / 4.0f;
+            float ny = warden.y + uy * cappedPush * (float)step / 4.0f;
+            if (!Blocked(nx, ny) && HasLOS(warden.x, warden.y, nx, ny)) {
+                warden.x = nx;
+                warden.y = ny;
+                break;
+            }
+        }
+    }
+    if (isPerfect) {
+        /* Neutralise imminent contact or scan windup without ending exit blockade. */
+        warden.spotT = 0.0f;
+        if (warden.state == WD_CHASE) warden.state = WD_LOST;
+        if (evolution.actors[EVO_WARDEN].phase == 2 || evolution.actors[EVO_WARDEN].phase == 3) {
+            evolution.actors[EVO_WARDEN].phase = 0;
+            evolution.actors[EVO_WARDEN].timer = 0.0f;
+            Pred256SetWardenScanning(0);
+            Pred256ReleaseSpecial(EVO_WARDEN);
+            EvolutionRelease(EVO_WARDEN);
+        }
+    } else if (stun >= 1.5f && warden.state == WD_CHASE) {
+        warden.spotT = fmaxf(0.0f, warden.spotT - 0.8f);
+    }
+    if (CanityRules256Active())
+        Pred256SetAction(EVO_WARDEN, PRED_ACT_STAGGER, fmaxf(0.6f, stun));
 }
 
 /* 通电之后才出现：站在配电箱旁边 */
@@ -565,6 +611,7 @@ void WardenSpawnIfPowered(void) {
     wdBfsBuild();
 
     {  BestiaryMarkSeen(BST_ID_WARDEN); BestiaryNoteFloor(BST_ID_WARDEN, currentLevel); }
+    if (CanityRules256Active()) AudioPlayWorld(SFX_METAL_SCRAPE, warden.x, warden.y, .55f, 18, 2);
     AudioPlayWorld(SFX_STEP,warden.x,warden.y,.5f,10,2);
 }
 
@@ -685,7 +732,8 @@ static int WardenCue(float *x,float *y){
     float dist=hypotf(dx,dy);
     if(hiddenIn<0 && playerMoveSpeedNow>WARDEN_MOVE_EPS && dist<sight &&
        dx*cosf(warden.facing)+dy*sinf(warden.facing)>=cosf(WARDEN_CONE_HALF)*dist &&
-       HasLOS(warden.x,warden.y,posX,posY) && !SegmentInSmoke(warden.x,warden.y,posX,posY)){
+       HasLOS(warden.x,warden.y,posX,posY) && !SegmentInSmoke(warden.x,warden.y,posX,posY) &&
+       !(CanityRules256Active() && Env256SightBlockedBySteamOrCurtain(warden.x,warden.y,posX,posY))){
         *x=posX;*y=posY;return 1;
     }
     warden.hearNow=footstepTime>0?footstepRadius:0;
@@ -793,10 +841,15 @@ static int WardenTickState(float dt) {
         }
 
         if (warden.blockT <= 0.0f) {
-            /* 解除 → 撤退 */
+            /* 解除 → 撤退（2.56 III+: 25s 再封冷却） */
             warden.blockT = 0.0f;
-            warden.coolT = WARDEN_COOLDOWN;
+            warden.coolT = CanityRules256Active() ? 25.0f : WARDEN_COOLDOWN;
             warden.state = WD_RETREAT;
+            if (CanityRules256Active()) {
+                Pred256SetWardenScanning(0);
+                Pred256ReleaseOwner(EVO_WARDEN);
+                Pred256SetAction(EVO_WARDEN, PRED_ACT_DISENGAGE, 1.0f);
+            }
             float dx = warden.x - exitX, dy = warden.y - exitY;
             float d = sqrtf(dx * dx + dy * dy);
             if (d < 0.01f) { dx = 1.0f; dy = 0.0f; d = 1.0f; }
@@ -852,7 +905,7 @@ static int WardenTickState(float dt) {
             wdPBRebuildT = 0.25f;
         }
         float speed=fminf(MonsterMovementCap(),WARDEN_CHASE_SPEED*(EventBloodMoon()?1.10f:1));
-        if(MonsterInGlue(warden.x,warden.y))speed*=GLUE_MONSTER_MUL;
+        speed *= Tact256GlueSpeedMulFor(5, warden.x, warden.y);
         wdStepAlongPlayerBfs(&warden.x,&warden.y,speed,dt);
         {
             float fx = warden.tx - warden.x, fy = warden.ty - warden.y;
@@ -903,12 +956,16 @@ static int WardenTickState(float dt) {
                 warden.ty = exitY;
                 return 0;
             }
-            /* **真正站到位了才开计时** —— 这是修 bug① 的关键 */
+            /* **真正站到位了才开计时** —— 这是修 bug① 的关键
+               2.56 III+ 封锁者：单次 12 秒含 3 秒真实可通过窗口（[3.0..6.0]）。 */
             warden.state = WD_BLOCK;
             warden.blockCount++;
             warden.passCuePlayed=0;
-            warden.blockT = fminf(24,WARDEN_BLOCK_TIME+(MonsterTierAtLeast(2)?2:0));
+            warden.blockT = CanityRules256Active()
+                ? 12.0f
+                : fminf(24,WARDEN_BLOCK_TIME+(MonsterTierAtLeast(2)?2:0));
             evolution.actors[EVO_WARDEN].flags&=~2u;evolution.actors[EVO_WARDEN].phase=0;
+            if (CanityRules256Active()) Pred256SetAction(EVO_WARDEN, PRED_ACT_ALERT, 1.0f);
             PlaySfx(SFX_HEART, 0.8f);
             (void)0; /* Enemy encounter narration removed. */
             (void)0; /* No encounter-toast timer. */
@@ -1178,14 +1235,19 @@ static int WardenEvolution(float dt) {
         a->phase = 0;
         return 0;
     }
-    if (warden.state != WD_BLOCK && a->phase == 2) {
+    if (warden.state != WD_BLOCK && a->phase >= 2) {
         a->phase = 0;
+        if (CanityRules256Active()) Pred256SetWardenScanning(0);
         EvolutionRelease(EVO_WARDEN);
     }
     if (warden.state != WD_PATROL && a->phase == 1)
         a->phase = 0;
     if ((a->flags & 8u) && a->signal > 0) {
         a->phase = 0;
+        if (CanityRules256Active()) {
+            Pred256SetWardenScanning(0);
+            Pred256SetAction(EVO_WARDEN, PRED_ACT_STAGGER, a->signal);
+        }
         EvolutionRelease(EVO_WARDEN);
         return warden.state == WD_PATROL;
     }
@@ -1193,6 +1255,7 @@ static int WardenEvolution(float dt) {
     if (a->phase == 1) {
         a->timer -= dt;
         warden.facing = a->aimX + (.45f - a->timer) * 1.16355f;
+        if (CanityRules256Active()) Pred256SetAction(EVO_WARDEN, PRED_ACT_SENSE, 0.9f);
         if (a->timer <= 0) {
             a->phase = 0;
             warden.facing = a->aimX;
@@ -1201,6 +1264,65 @@ static int WardenEvolution(float dt) {
     }
     int moving = playerMoveSpeedNow > WARDEN_MOVE_EPS && hiddenIn < 0 && !playerInSafe;
     float dx = posX - warden.x, dy = posY - warden.y, d2 = dx * dx + dy * dy;
+    /* 2.56 IV-tier Judge: 1.5s windup (phase 2) -> 2.5s active scan (phase 3) -> 3.0s recovery (phase 4), 25s cd. */
+    if (CanityRules256Active()) {
+        if (a->phase == 2) {
+            a->timer -= dt;
+            a->signal = fmaxf(0.15f, a->timer / 1.5f);
+            Pred256SetAction(EVO_WARDEN, PRED_ACT_TIER4_SPECIAL, 1.5f);
+            if (a->timer <= 0.0f) {
+                a->phase = 3;
+                a->timer = 2.5f;
+                a->signal = 1.0f;
+                Pred256SetWardenScanning(1);
+                AudioPlayWorld(SFX_HUM, warden.x, warden.y, 0.7f, 14.0f, 3);
+            }
+            return 0;
+        }
+        if (a->phase == 3) {
+            a->timer -= dt;
+            a->signal = fmaxf(0.2f, a->timer / 2.5f);
+            Pred256SetWardenScanning(1);
+            Pred256SetAction(EVO_WARDEN, PRED_ACT_ATTACK, 2.5f);
+            /* Only penalises body displacement; turning view, turning off light or hiding behind wall/smoke stays safe. */
+            if (moving && d2 <= 49.0f && d2 > 0.01f &&
+                HasLOS(warden.x, warden.y, posX, posY) &&
+                !SegmentInSmoke(warden.x, warden.y, posX, posY)) {
+                PlayerSpendStamina(12.0f * dt);
+            }
+            if (a->timer <= 0.0f) {
+                Pred256SetWardenScanning(0);
+                a->phase = 4;
+                a->timer = 3.0f;
+                a->cooldown = 25.0f;
+                Pred256SetAction(EVO_WARDEN, PRED_ACT_WHIFF, 3.0f);
+                EvolutionRelease(EVO_WARDEN);
+            }
+            return 0;
+        }
+        if (a->phase == 4) {
+            a->timer -= dt;
+            if (a->timer <= 0.0f) a->phase = 0;
+            return 0;
+        }
+        if (warden.state == WD_BLOCK && MonsterTierAtLeast(3) && a->cooldown <= 0.0f &&
+            !(a->flags & 2u) && d2 > 0.01f && d2 <= 49.0f &&
+            HasLOS(warden.x, warden.y, posX, posY) &&
+            !SegmentInSmoke(warden.x, warden.y, posX, posY) &&
+            !ControlActive() &&
+            EvolutionPermit(EVO_WARDEN, warden.x, warden.y, 4.2f)) {
+            float len = sqrtf(d2);
+            a->aimX = dx / len;
+            a->aimY = dy / len;
+            a->flags |= 2u;
+            a->phase = 2;
+            a->timer = 1.5f;
+            a->signal = 1.0f;
+            Pred256SetAction(EVO_WARDEN, PRED_ACT_TIER4_SPECIAL, 1.5f);
+            AudioPlayWorld(SFX_WARDEN, warden.x, warden.y, .75f, 14, 3);
+        }
+        return 0;
+    }
     if (a->phase == 2 && !EvolutionPermit(EVO_WARDEN, warden.x, warden.y, 1.8f)) {
         a->phase = 0;
         return 0;

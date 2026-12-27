@@ -2,6 +2,7 @@
  * Stage I establishes proportions and identity; later stages progressively
  * expose the cage, break the plates and loosen cables. No reference pixels. */
 #include "common.h"
+#include "config_256.h"
 #include "sprite_bake.h"
 
 typedef struct {
@@ -124,16 +125,25 @@ static void BlindHead(float x, float y, float r, ModelLook m, int tall) {
     if (m.tier >= 1) {
         for (int s = -1; s <= 1; s += 2) {
             Cable(x + s * (r + 4), y - 1, m.tier == 1 ? 3.5f : 6, 9, 0xA2A68E);
+            if (CanityRules256Active())
+                cvEllipse(x + s * (r + 3), y - 2, 2.5f + m.tier * 0.9f, 6.0f + m.tier * 1.4f, 0x162028, 1);
             if (m.tier >= 2) {
                 cvLine(x + s * r, y + 2, x + s * (r + 12), y + 5, 2, 0x7E8070, 1);
                 for (int n = 0; n < 3; n++)
                     cvLine(x + s * (r + 8), y - 5 + n * 5, x + s * (r + 13), y - 5 + n * 5, 1,
                            m.seam, .8f);
+                if (CanityRules256Active())
+                    cvLine(x + s * (r + 10), y - 8, x + s * (r + 15), y + 8, 1.4f, m.seam, .9f);
             }
         }
     }
     if (m.tier == 3) {
         Crack(x + r * .3f, y - r, 3, 1);
+        if (CanityRules256Active()) {
+            /* 7.9 Hunter IV: neck resonance sac & reinforced jaw struts. */
+            cvEllipse(x, y + r * 1.55f, r * .55f, r * .42f, 0x222D35, 1);
+            cvEllipse(x, y + r * 1.55f, r * .35f, r * .24f, 0xA85143, .85f);
+        }
         cvLine(x - r * .7f, y + r * 1.2f, x - r * .4f, y + r * 2.1f, 1.5f, 0x7E5146, 1);
         if (tall)
             Link(x, y - r * 1.35f, x, y - r * 1.35f - 8, 2);
@@ -221,6 +231,23 @@ static void LightCreature(int pose) {
         Crack(m.x + 7, 29, 3, 0);
         cvLine(m.x, 101, m.x, 143, 2, 0xD1AB78, 1);
     }
+    if (CanityRules256Active()) {
+        if (m.tier >= 1) {
+            LampEye(m.x - 10, 39, 2.6f);
+            LampEye(m.x + 10, 39, 2.6f);
+        }
+        if (m.tier >= 2) {
+            cvLine(m.x, 96, m.x, 149, 3.0f, 0xE6D298, .9f);
+            for (int s = -1; s <= 1; s += 2) {
+                float wing[] = { m.x + s * 16, 94, m.x + s * 36, 76, m.x + s * 31, 118 };
+                cvPolyGrad(wing, 3, 0xC8D2BE, 0x354852, .85f);
+            }
+        }
+        if (m.tier == 3) {
+            Cable(m.x, 47, 24, 24, 0xD89A58);
+            cvEllipse(m.x, 47, 20, 20, 0x161E2A, .35f);
+        }
+    }
 }
 static void Spider(int pose) {
     ModelLook m = Look(pose);
@@ -259,6 +286,24 @@ static void Spider(int pose) {
     if (m.tier >= 2) {
         Crack(m.x + 14, 139, m.tier, 0);
         Armor(m.x, 133, 10, 20, m.seam);
+    }
+    if (CanityRules256Active()) {
+        if (m.tier >= 1) {
+            cvEllipse(m.x, 142, 24, 15, 0x949F98, .75f);
+            cvLine(m.x - 6, 157, m.x - 8, 176, 1.5f, 0xCBD4CC, .85f);
+            cvLine(m.x + 6, 157, m.x + 9, 174, 1.5f, 0xCBD4CC, .85f);
+        }
+        if (m.tier >= 2) {
+            for (int s = -1; s <= 1; s += 2) {
+                cvLine(m.x + s * 22, 128, m.x + s * 36, 108, 2.4f, 0xB8A684, 1);
+                cvLine(m.x + s * 36, 108, m.x + s * 30, 100, 2.0f, 0xD2C6A3, 1);
+            }
+        }
+        if (m.tier == 3) {
+            cvEllipse(m.x, 126, 42, 24, 0x5B4A68, .85f);
+            for (int n = -2; n <= 2; n++)
+                cvEllipse(m.x + n * 12, 124 + abs(n) * 3, 5.5f, 4.5f, 0xA892B8, .9f);
+        }
     }
 }
 static void Collector(int pose) {
@@ -303,6 +348,19 @@ static void Collector(int pose) {
         Crack(65, 105, 3, 1);
         Crack(97, 109, 3, 0);
     }
+    if (CanityRules256Active()) {
+        if (m.tier >= 1) {
+            cvEllipse(72, 126, 20, 11, 0x9C8548, .85f);
+            cvLine(56, 123, 88, 123, 2, 0xE2C466, .9f);
+        }
+        if (m.tier >= 2) {
+            cvEllipse(x + 28, 126, 16, 14, 0x6F6248, 1);
+            cvLine(x + 22, 138, x + 44, 198, 2.2f, 0xB8AA78, .9f);
+        }
+        if (m.tier == 3) {
+            Armor(x - 2, 114, 24, 34, 0xD8B058);
+        }
+    }
 }
 static void Scavenger(int pose) {
     ModelLook m = Look(pose);
@@ -336,6 +394,20 @@ static void Scavenger(int pose) {
     if (m.tier == 3)
         for (int n = 0; n < 5; n++)
             Tear(96 + n * 15, 132 + (n % 2) * 12, 3, 80 + (n % 3) * 9, n);
+    if (CanityRules256Active()) {
+        if (m.tier >= 1) {
+            cvLine(m.x + 28, 172, m.x + 48, 212, 3.5f, 0x9CA49A, 1);
+            cvLine(m.x + 48, 212, m.x + 41, 222, 3.0f, 0xC6BD9A, 1);
+        }
+        if (m.tier >= 2)
+            Armor(m.x - 28, 126, 10, 28, m.seam);
+        if (m.tier == 3) {
+            for (int s = -1; s <= 1; s += 2) {
+                Link(m.x + s * 18, 76, m.x + s * 38, 62, 3.0f);
+                cvEllipse(m.x + s * 39, 60, 4.5f, 4.5f, 0xC85A46, 1);
+            }
+        }
+    }
 }
 static void Warden(int pose) {
     ModelLook m = Look(pose);
@@ -377,6 +449,21 @@ static void Warden(int pose) {
         Crack(m.x - 7, 44, 3, 0);
         for (int n = 0; n < 5; n++)
             cvEllipse(m.x - 17 + (n % 2) * 4, 163 + n * 9, 4, 5, 0x9D9F86, .85f);
+    }
+    if (CanityRules256Active()) {
+        if (m.tier >= 1)
+            cvEllipse(lamp, 66, 12, 17, 0xF0DC9E, .45f);
+        if (m.tier >= 2) {
+            cvLine(m.x - 54, 148, m.x + 54, 148, 5.0f, 0x5B6666, 1);
+            cvLine(m.x - 50, 158, m.x + 50, 158, 3.5f, 0x9BA38E, 1);
+            for (int n = -2; n <= 2; n++)
+                cvLine(m.x + n * 22, 141, m.x + n * 22, 165, 2.5f, 0xC4B688, 1);
+        }
+        if (m.tier == 3) {
+            Cable(lamp, 66, 24, 24, 0xE26A4E);
+            LampEye(m.x - 28, 72, 4.0f);
+            LampEye(m.x + 28, 72, 4.0f);
+        }
     }
 }
 static void Mimic(int pose) {
@@ -421,6 +508,18 @@ static void Mimic(int pose) {
         cvLine(m.x - 38, 177, m.x + 35, 201, 2, 0x918D76, 1);
         for (int n = 0; n < 5; n++)
             Pin(m.x - 35 + n * 16, 177 + n * 6, 2);
+    }
+    if (CanityRules256Active()) {
+        if (m.tier >= 1)
+            cvLine(86, 168, 170, 168, 2.0f, 0xB8624D, .85f);
+        if (m.tier >= 2)
+            for (int side = -1; side <= 1; side += 2)
+                cvEllipse(m.x + side * 26, 166, 6, 4, 0x9E4A40, .9f);
+        if (m.tier == 3)
+            for (int side = -1; side <= 1; side += 2) {
+                Link(m.x + side * 44, 180, m.x + side * 68, 208, 4.5f);
+                Link(m.x + side * 68, 208, m.x + side * 58, 246, 3.8f);
+            }
     }
 }
 int BakeEvolvedCreature(int kind, int pose) {

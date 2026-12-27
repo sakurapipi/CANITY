@@ -6,6 +6,9 @@
 #include "common.h"
 #include "tactical_tools.h"
 #include "monster_evolution.h"
+#include "config_256.h"
+#include "predatory_256.h"
+#include "tactical_256.h"
 #include "threat_tier.h"
 #include "state.h"
 #include "player_api.h"
@@ -30,27 +33,29 @@ static void Failed(const char *en, const char *zh) {
     uiDirty = 1;
 }
 float TacticalFootstepMul(float x, float y, float hush) {
-    float best = ProgressionInAcousticLink(x, y) ? fminf(hush, .20f) : hush;
+    float footMul = CanityRules256Active() ? 0.10f : 0.20f; /* 8.2: -90% footsteps */
+    float best = ProgressionInAcousticLink(x, y) ? fminf(hush, footMul) : hush;
     for (int i = 0; i < 2; i++)
         if (tactical.acoustic[i].ttl > 0 &&
             Dist2(x, y, tactical.acoustic[i].x, tactical.acoustic[i].y) <=
                 ProgressionToolValue(PG_DAMP_RADIUS) * ProgressionToolValue(PG_DAMP_RADIUS) &&
             HasLOS(x, y, tactical.acoustic[i].x, tactical.acoustic[i].y))
-            best = fminf(best, .20f);
+            best = fminf(best, footMul);
     return best / fmaxf(.01f, hush);
 }
 /* Newly emitted non-footstep sounds are absorbed too; existing heard events
  * and contact attacks are deliberately not erased. Solid walls block the field. */
 float TacticalNoiseMul(float x, float y) {
+    float noiseMul = CanityRules256Active() ? 0.25f : 0.30f; /* 8.2: -75% other new sounds */
     if (ProgressionInAcousticLink(x, y))
-        return .30f;
+        return noiseMul;
     for (int i = 0; i < 2; i++) {
         const ToolZone *z = &tactical.acoustic[i];
         if (z->ttl > 0 &&
             Dist2(x, y, z->x, z->y) <=
                 ProgressionToolValue(PG_DAMP_RADIUS) * ProgressionToolValue(PG_DAMP_RADIUS) &&
             HasLOS(x, y, z->x, z->y))
-            return .30f;
+            return noiseMul;
     }
     return 1;
 }
@@ -66,6 +71,7 @@ int TacticalEmergencySolvent(void) {
     return 1;
 }
 void TacticalTick(float dt) {
+    if (CanityRules256Active()) Tact256Tick(dt);
     jammerEffect.ttl=fmaxf(0,jammerEffect.ttl-dt);
     if (tactical.solvent.ttl > 0) {
         tactical.solvent.ttl = fmaxf(0, tactical.solvent.ttl - dt);
@@ -83,6 +89,12 @@ int TacticalTryUse(int item, float charge) {
         return 0;
     if (tool == TOOL_TETHER) {
         if (!CollectorMagneticPull(0) || !CollectorMagneticPull(1)) {
+            if (CanityRules256Active() &&
+                Tact256TetherDisruptFakeCoins(posX, posY, ProgressionToolValue(PG_TETHER_RANGE)) > 0) {
+                tactical.inventory[tool]--;
+                PlaySfx(SFX_GLASS, 0.5f);
+                return 1;
+            }
             Failed("NO STOLEN LOOT IN REACH", "范围内没有可追回赃款");
             return 0;
         }
@@ -90,7 +102,7 @@ int TacticalTryUse(int item, float charge) {
         return 1;
     }
     if (tool == TOOL_TRACE) {
-        if (!MonsterTierAtLeast(1)) {
+        if (!MonsterTierAtLeast(1) && !CanityRules256Active()) {
             Failed("NO OLD HIDE TRACE", "当前档位没有回查痕迹");
             return 0;
         }
@@ -105,18 +117,26 @@ int TacticalTryUse(int item, float charge) {
                     dist = d;
                 }
             }
-        if (best < 0) {
+        int canCalmAlert = CanityRules256Active() && Pred256ScavAlert() > 0.0f && Pred256ScavAlert() < 100.0f;
+        if (best < 0 && !canCalmAlert) {
             Failed("NO OLD HIDE TRACE", "附近没有旧藏点痕迹");
             return 0;
         }
-        EvolutionForgetHide(best);
+        if (best >= 0) EvolutionForgetHide(best);
+        if (CanityRules256Active()) {
+            /* 8.2 Trace Eraser: alert -25 when below 100 + 8s -60% new traces; never erases witnessed chase. */
+            if (Pred256ScavAlert() < 100.0f)
+                Pred256ScavSetAlertForTest(Pred256ScavAlert() - 25.0f);
+            Tact256TriggerTraceSuppress(8.0f);
+        }
         tactical.inventory[tool]--;
         return 1;
     }
     if (tool == TOOL_SOLVENT) {
         if (TacticalEmergencySolvent())
             return 1;
-        const EvoZone *target=NULL;
+        float tx = 0.0f, ty = 0.0f;
+        int found = 0;
         float nearest=25;
         for(int i=0;i<2;i++) {
             const EvoZone *zone=&evolution.zones[i];
@@ -124,15 +144,26 @@ int TacticalTryUse(int item, float charge) {
             if(zone->ttl<=0 || distance>nearest ||
                 dx*dirX+dy*dirY<sqrtf(distance)*.6f ||
                 !HasLOS(posX,posY,zone->x,zone->y))continue;
-            target=zone;
+            tx=zone->x; ty=zone->y; found=1;
             nearest=distance;
         }
-        if (!target) {
+        if (CanityRules256Active()) {
+            for (int i = 0; i < PRED_WEB_MAX; i++) {
+                const PredWebPatch *w = Pred256WebPatchAt(i);
+                if (!w || w->ttl <= 0.0f) continue;
+                float dx = w->x - posX, dy = w->y - posY, distance = dx * dx + dy * dy;
+                if (distance > nearest || dx * dirX + dy * dirY < sqrtf(distance) * .6f ||
+                    !HasLOS(posX, posY, w->x, w->y)) continue;
+                tx = w->x; ty = w->y; found = 1;
+                nearest = distance;
+            }
+        }
+        if (!found) {
             Failed("NO WEB IN REACH", "投掷范围内没有蛛网");
             return 0;
         }
         if(nearest<=6.25f){
-            TacticalImpact(TOOL_SHOT_FIRST+tool,target->x,target->y);
+            TacticalImpact(TOOL_SHOT_FIRST+tool,tx,ty);
             tactical.inventory[tool]--;
             totalThrown++;
             PlaySfx(SFX_THROW,.4f);
@@ -199,13 +230,26 @@ int TacticalInterruptWarden(float x,float y,float radius) {
         !HasLOS(x,y,WardenX(),WardenY())) return 0;
     EvoActor *actor=&evolution.actors[EVO_WARDEN];
     if (actor->resist>0) return -1;
-    actor->resist=JAMMER_RESIST_SECONDS;
+    actor->resist = CanityRules256Active() ? 18.0f : (float)JAMMER_RESIST_SECONDS;
     actor->signal=ProgressionToolValue(PG_JAM_TIME);
     actor->flags|=8;
-    if (actor->phase==2) {
+    if (actor->phase==2 || (CanityRules256Active() && actor->phase==3)) {
         actor->phase=0;
         actor->flags|=2;
         EvolutionRelease(EVO_WARDEN);
+    }
+    if (CanityRules256Active()) {
+        float jamDur = ProgressionToolValue(PG_JAM_TIME);
+        float scale = Pred256ControlScale(EVO_WARDEN, PRED_CC_JAM);
+        if (scale > 0.0f) {
+            actor->signal = jamDur * scale;
+            Pred256ControlRecord(EVO_WARDEN, PRED_CC_JAM, actor->signal);
+        } else {
+            return -1;
+        }
+        Pred256SetWardenScanning(0);
+        Pred256ReleaseSpecial(EVO_WARDEN);
+        Pred256SetAction(EVO_WARDEN, PRED_ACT_STAGGER, actor->signal);
     }
     actor->aux=0;
     return 1;
@@ -227,15 +271,33 @@ void TacticalImpact(int kind, float x, float y) {
     } else if (tool == TOOL_SOLVENT) {
         EvolutionClearWeb(x, y, 2.5f);
         tactical.solvent = (ToolZone){x, y, 1.5f, TOOL_SOLVENT};
+        if (CanityRules256Active())
+            Tact256AddWebBanZone(x, y, 2.5f, 6.0f); /* 8.2: 6s local web-ban */
     } else if (tool == TOOL_PRISM) {
+        float prismR2 = CanityRules256Active() ? (1.8f * 1.8f) : 2.25f;
+        if (CanityRules256Active()) {
+            Pred256CancelLightDim();
+            Pred256ShortenEclipse(3.0f);
+        }
         for (int i = 0; i < LIGHTBEAST_MAX; i++)
-            if (lightBeasts[i].active && Dist2(x, y, lightBeasts[i].x, lightBeasts[i].y) <= 2.25f &&
+            if (lightBeasts[i].active && Dist2(x, y, lightBeasts[i].x, lightBeasts[i].y) <= prismR2 &&
                 HasLOS(x, y, lightBeasts[i].x, lightBeasts[i].y)) {
                 EvoActor *a = &evolution.actors[EVO_LIGHT + i];
                 if (a->resist > 0)
                     continue;
                 a->resist = 10;
-                a->signal = ProgressionToolValue(PG_BLIND_TIME);
+                float blindDur = CanityRules256Active()
+                    ? Tact256PrismBlindSeconds(CurrentRunThreatTier())
+                    : ProgressionToolValue(PG_BLIND_TIME);
+                if (CanityRules256Active()) {
+                    float scale = Pred256ControlScale(EVO_LIGHT + i, PRED_CC_BLIND);
+                    if (scale <= 0.0f) continue;
+                    blindDur *= scale;
+                    Pred256ControlRecord(EVO_LIGHT + i, PRED_CC_BLIND, blindDur);
+                    Pred256ReleaseSpecial(EVO_LIGHT + i);
+                    Pred256SetAction(EVO_LIGHT + i, PRED_ACT_STAGGER, blindDur);
+                }
+                a->signal = blindDur;
                 if (SkillOwned(SK_BREAKER)) {
                     a->flags |= 16u;
                     a->x = x;
@@ -254,23 +316,40 @@ void TacticalImpact(int kind, float x, float y) {
         if (flashlightOn && Dist2(posX, posY, x, y) < 2.25f)
             tactical.prismFlicker = .5f;
     } else if (tool == TOOL_REVEAL) {
-        int best = -1;
-        float dist = 6.25f;
-        for (int i = 0; i < containerCount; i++)
-            if (containers[i].active && !containers[i].searched &&
-                HasLOS(x, y, containers[i].x, containers[i].y)) {
-                float d = Dist2(x, y, containers[i].x, containers[i].y);
-                if (d < dist) {
-                    best = i;
-                    dist = d;
+        if (CanityRules256Active()) {
+            /* 8.2 Reveal Dust: 1.8-cell visible field for 15s (crates, webs, mimic trails). */
+            float dur = ProgressionToolValue(PG_DUST_TIME);
+            Tact256AddDustField(x, y, 1.8f, dur);
+            for (int i = 0; i < containerCount && i < 12; i++)
+                if (containers[i].active && !containers[i].searched &&
+                    Dist2(x, y, containers[i].x, containers[i].y) <= 1.8f * 1.8f &&
+                    HasLOS(x, y, containers[i].x, containers[i].y))
+                    tactical.dust[i] = dur;
+        } else {
+            int best = -1;
+            float dist = 6.25f;
+            for (int i = 0; i < containerCount; i++)
+                if (containers[i].active && !containers[i].searched &&
+                    HasLOS(x, y, containers[i].x, containers[i].y)) {
+                    float d = Dist2(x, y, containers[i].x, containers[i].y);
+                    if (d < dist) {
+                        best = i;
+                        dist = d;
+                    }
                 }
-            }
-        if (best >= 0)
-            tactical.dust[best] = ProgressionToolValue(PG_DUST_TIME);
+            if (best >= 0)
+                tactical.dust[best] = ProgressionToolValue(PG_DUST_TIME);
+        }
     } else if (tool==TOOL_JAMMER) {
         jammerEffect=(ToolZone){x,y,.72f,TOOL_JAMMER};
-        int interrupted=TacticalInterruptWarden(x,y,RunSkillOwned(IR_WIDEPULSE)?3:2.5f);
+        float jamR = CanityRules256Active()
+            ? (RunSkillOwned(IR_WIDEPULSE) ? 3.5f : 3.0f)
+            : (RunSkillOwned(IR_WIDEPULSE) ? 3.0f : 2.5f);
+        int interrupted=TacticalInterruptWarden(x,y,jamR);
         if (interrupted<0) Failed("WARDEN RESISTS JAMMER", "守门人抵抗干扰");
+        /* 8.2 Circuit Jammer produces a loud burst (risky vs Hunter unless covered by Dampener). */
+        if (CanityRules256Active())
+            MakeNoise(x, y, 16.0f * TacticalNoiseMul(x, y));
         AudioPlayWorld(SFX_POWER,x,y,.45f,6,1);
         SpawnParticles(x,y,0);
         return;

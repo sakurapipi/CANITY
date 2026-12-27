@@ -27,6 +27,8 @@
 #include "item_effects.h"
 #include "mimic.h"
 #include "config_256.h"
+#include "predatory_256.h"
+#include "tactical_256.h"
 #include "bestiary.h"
 #include "loop_api.h"
 #include "player_api.h"
@@ -140,8 +142,14 @@ static void MimicRecordCaught(Mimic* m) {
     }
 }
 
+static int MimicSlotIndex(const Mimic* m) {
+    int idx = (int)(m - mimics);
+    return (idx >= 0 && idx < MIM_MAX) ? idx : 0;
+}
+
 static void MimicReveal(Mimic* m, int bitten) {
     if (!m || m->state != MIM_DISGUISED) return;
+    int idx = MimicSlotIndex(m);
     BestiaryMarkSeen(BST_ID_MIMIC);
     BestiaryNoteFloor(BST_ID_MIMIC, currentLevel);
     m->state = MIM_ANGRY;
@@ -149,11 +157,18 @@ static void MimicReveal(Mimic* m, int bitten) {
         containers[m->containerIdx].active=0;
     m->timer = 0.0f;
     m->noiseT = MIM_NOISE_T;      /* 现形后 2 秒发第一声 */
+    if (CanityRules256Active()) {
+        PredMimicState* pm = Pred256MimicState(idx);
+        if (pm) { pm->moving = 0; pm->unseenTime = 0.0f; pm->lungeUsed = 0; }
+        Pred256SetAction(EVO_MIMIC + idx, PRED_ACT_ALERT, 0.5f);
+    }
     PlaySfx(SFX_GLASS, 0.85f);
     SpawnParticles(m->x, m->y, 2);
     if (bitten) {
         MimicRecordCaught(m);
-        ApplyMimicSanityLoss(MIM_SCARE_SANITY);
+        float scareLoss = CanityRules256Active() ? 22.0f : MIM_SCARE_SANITY;
+        ApplyMimicSanityLoss(scareLoss);
+        if (CanityRules256Active()) Pred256SetAction(EVO_MIMIC + idx, PRED_ACT_ATTACK, 0.5f);
         (void)0; /* Enemy encounter narration removed. */
         (void)0; /* No encounter-toast timer. */
     } else {
@@ -169,9 +184,14 @@ static void MimicReveal(Mimic* m, int bitten) {
 
 static void MimicVanish(Mimic* m, int escaped) {
     if (!m || m->state == MIM_GONE) return;
+    int idx = MimicSlotIndex(m);
     if (escaped) BestiaryMarkEscaped(BST_ID_MIMIC);
     else MimicRecordCaught(m);
     m->state = MIM_GONE;
+    if (CanityRules256Active()) {
+        Pred256ReleaseOwner(EVO_MIMIC + idx);
+        Pred256SetAction(EVO_MIMIC + idx, PRED_ACT_DISENGAGE, 0.6f);
+    }
     /* 2026-11-05：**在原地留下空壳** —— 这是全部奖励的载体。
        它生成时占着一个 container 槽并把它 active=0 掉，
        这里把那个槽原样激活即可，不需要新位置。 */
@@ -207,7 +227,8 @@ int MimicOnSearchStep(int containerIdx, float progress) {
         /* 只有"已经离场"的才不参与；DISGUISED / SEEN 都还能咬 */
         if (m->state == MIM_NONE || m->state == MIM_ANGRY || m->state == MIM_GONE) continue;
         if (m->containerIdx != containerIdx) continue;
-        if (EventEntranceProtected() || progress < MIM_REVEAL_PCT-(EventBloodMoon()?.08f:0)) return 0;
+        float revealPct = CanityRules256Active() ? 0.65f : MIM_REVEAL_PCT;
+        if (EventEntranceProtected() || progress < revealPct - (EventBloodMoon() ? .08f : 0)) return 0;
         MimicReveal(m, 1);
         return 1;
     }
@@ -254,6 +275,7 @@ int MimicWrenchSweep(float px, float py, float facing, float range) {
             MimicReveal(m, 0);             /* 不挨咬 */
         } else {
             m->stun=fmaxf(m->stun,MIM_WRENCH_STUN+ProtocolWrenchStunBonus());
+            if (CanityRules256Active()) Pred256SetAction(EVO_MIMIC + i, PRED_ACT_STAGGER, m->stun);
             float len=fmaxf(.01f,sqrtf(d2));
             for(int step=4;step>=1;step--) {
                 float push=MIM_WRENCH_KNOCK*step/(4*len);
@@ -342,16 +364,33 @@ void MimicTick(float dt) {
         if (m->state == MIM_SEEN) continue;
 
         if (m->state == MIM_ANGRY) {
-            if(m->timer>=(MonsterTierAtLeast(2)?8.4f:MIM_CHASE_TIME)){MimicVanish(m,1);continue;}
+            float chaseLimit = CanityRules256Active()
+                ? (MonsterTierAtLeast(2) ? 9.0f : MIM_CHASE_TIME)
+                : (MonsterTierAtLeast(2) ? 8.4f : MIM_CHASE_TIME);
+            if(m->timer>=chaseLimit){MimicVanish(m,1);continue;}
             m->hideTime=hiddenIn>=0?m->hideTime+dt:0;
             if(m->hideTime>=3.0f){MimicVanish(m,1);continue;}
+            if (CanityRules256Active()) {
+                if (m->stun > 0.0f) {
+                    Pred256SetChasing(EVO_MIMIC + i, 0);
+                    Pred256SetAction(EVO_MIMIC + i, PRED_ACT_STAGGER, m->stun);
+                } else {
+                    Pred256SetChasing(EVO_MIMIC + i, 1);
+                }
+            }
             if(m->stun>0 || EvolutionMimicUpdate(i,dt))continue;
             /* 抓中判定 */
             float dx = posX - m->x, dy = posY - m->y;
             float d2 = dx * dx + dy * dy;
             if (d2 < MIM_CATCH_R * MIM_CATCH_R && hiddenIn < 0 && !PlayerInsidePoweredExitSafety() &&
                 HasLOS(m->x, m->y, posX, posY)) {
-                ApplyMimicSanityLoss(ProtocolContactLoss(MIM_CATCH_SANITY,MIM_CATCH_SANITY));
+                float catchDmg = ProtocolContactLoss(MIM_CATCH_SANITY, MIM_CATCH_SANITY) *
+                                 Pred256TierDamageMul(CurrentRunThreatTier());
+                ApplyMimicSanityLoss(catchDmg);
+                if (CanityRules256Active()) {
+                    Pred256NotePlayerCaught();
+                    Pred256SetAction(EVO_MIMIC + i, PRED_ACT_ATTACK, 0.5f);
+                }
                 MonsterContactCue();
                 /* 强制脱手全部投掷物 */
                 { 
@@ -369,13 +408,16 @@ void MimicTick(float dt) {
             if (d2 > MIM_LOSE_DIST * MIM_LOSE_DIST) { MimicVanish(m,1); continue; }
 
             /* 超时 */
-            if (m->timer >= (MonsterTierAtLeast(2)?8.4f:MIM_CHASE_TIME)) { MimicVanish(m,1); continue; }
+            if (m->timer >= chaseLimit) { MimicVanish(m,1); continue; }
 
             /* 追击移动（硬直时不走） */
             if (m->stun <= 0.0f && d2 > 0.01f) {
                 float sp = playerMoveSpeedNow;
                 if (sp < 1.6f) sp = 1.6f;              /* 走路基准 */
-                sp=fminf(MonsterMovementCap(),sp*MIM_SPEED_MUL*MonsterThreatScale(SPAWN_MIMIC)*modSpeedMul);
+                sp=fminf(MonsterMovementCap(),sp*MIM_SPEED_MUL*MonsterThreatScale(SPAWN_MIMIC)*
+                         Pred256TierSpeedMul(CurrentRunThreatTier())*modSpeedMul*
+                         Tact256GlueSpeedMulFor(6, m->x, m->y));
+                if (CanityRules256Active()) Pred256SetAction(EVO_MIMIC + i, PRED_ACT_CHASE, 0.5f);
                 float len = sqrtf(d2);
                 const float nx = m->x + dx / len * sp * dt;
                 const float ny = m->y + dy / len * sp * dt;

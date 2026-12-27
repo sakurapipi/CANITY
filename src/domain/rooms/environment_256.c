@@ -1,0 +1,854 @@
+#include "common.h"
+#include "environment_256.h"
+#include "config_256.h"
+#include "predatory_256.h"
+#include "tactical_256.h"
+#include "tactical_tools.h"
+#include "spatial_anchor.h"
+#include "room_theme.h"
+#include "room_archetype.h"
+#include "cell_meta.h"
+#include "map_rooms.h"
+#include "hatch.h"
+#include "wallet.h"
+#include "player_tick.h"
+#include "player_api.h"
+#include "world_api.h"
+#include "entity.h"
+#include "state.h"
+#include "campaign.h"
+#include "daily.h"
+#include "spider.h"
+#include "warden.h"
+#include "audio.h"
+#include "lang.h"
+
+/* ================================================================== */
+/* 10.4 Structured 194-asset registry (honest reuse + procedural new) */
+/* ================================================================== */
+static const EnvAssetGroup kAssetGroups[ENV_ASSET_GROUP_COUNT] = {
+    { "Wall Architecture",       "墙体建筑",       24, 14, 10 },
+    { "Beams & Brackets",        "梁柱支架连接",   18,  8, 10 },
+    { "Pipes & Cables",          "管道电缆",       16,  6, 10 },
+    { "Lighting & Electrical",   "灯具电气",       14,  8,  6 },
+    { "Furniture & Shelving",    "家具货架",       16,  8,  8 },
+    { "Searchable Containers",   "搜索容器",       12,  7,  5 },
+    { "Hide Spots",              "藏身点",          8,  4,  4 },
+    { "Interactive Mechanisms",  "交互机关",       18,  5, 13 },
+    { "Core Facility Devices",   "核心装置",        7,  7,  0 },
+    { "Large Theme Machinery",   "主题大型设备",   21, 14,  7 },
+    { "Bio & Anomalous Forms",   "生物与异常结构", 16,  8,  8 },
+    { "Floor Clutter & Grates",  "地面杂物",       24, 12, 12 }
+};
+
+/* ================================================================== */
+/* Runtime state (pure runtime; never breaks SaveBlob ABI)            */
+/* ================================================================== */
+typedef struct {
+    int   isFinalFloor;
+    float f4StabilizeT;
+    int   f3CrankUsed;
+
+    EnvSpatialGate gate;
+
+    EnvMadnessCovenant covenant; /* Persists across floors within the same run */
+    float madnessHallucinationCd;
+
+    EnvF8ControlKind f8Used;
+    float f8Timer;
+    float f8LureX, f8LureY, f8LurePulseT;
+    float f8LockX, f8LockY;
+    int   f8LockActive;
+
+    /* 10.1 Hide animation timer (0.63s enter / 0.30s emergency exit; never delays protection) */
+    float hideAnimT;
+    float hideAnimDur;
+
+    /* 10.3 World interactive objects */
+    EnvWorldObject objs[ENV_WORLD_OBJ_MAX];
+    int objCount;
+} Env256Runtime;
+
+static Env256Runtime s_e;
+
+void Env256ResetFloor(void) {
+    EnvMadnessCovenant keepCov = s_e.covenant;
+    memset(&s_e, 0, sizeof s_e);
+    s_e.covenant = keepCov;
+    s_e.madnessHallucinationCd = 18.0f;
+}
+
+void Env256ResetRun(void) {
+    memset(&s_e, 0, sizeof s_e);
+    s_e.madnessHallucinationCd = 18.0f;
+}
+
+/* ================================================================== */
+/* 9.1 Five-stage facility lifecycle                                  */
+/* ================================================================== */
+EnvFacilityStage Env256FacilityStage(void) {
+    if (!roomTheme.active || hatchCount <= 0) return ENV_STAGE_DORMANT;
+    if (hatches[0].state == HATCH_OPENING) return ENV_STAGE_STARTING;
+    if (roomTheme.spent || hatches[0].state == HATCH_FIRED) {
+        if ((RoomThemeEventKind() == roomTheme.theme && RoomThemeEventRemaining() > 0.0f) ||
+            (s_e.isFinalFloor && s_e.f8Timer > 0.0f))
+            return ENV_STAGE_RUNNING;
+        return ENV_STAGE_EXHAUSTED;
+    }
+    const RoomArchetype *def = RoomArchetypeGet(roomTheme.theme);
+    if (def && roomTheme.prepared &&
+        (roomTheme.prepared & def->preparationMask) == def->preparationMask)
+        return ENV_STAGE_PREPARED;
+    return ENV_STAGE_DORMANT;
+}
+
+int Env256IsFinalContainmentFloor(int level) {
+    return CanityRules256Active() && !campaignMode && !dailyMode && !isEndlessRun && level == 8;
+}
+
+/* ================================================================== */
+/* 9.4 F3 Option B: 4s crank -> up to +65 battery (0 if full)         */
+/* ================================================================== */
+int Env256F3ChooseCrankOption(void) {
+    if (s_e.f3CrankUsed || roomTheme.spent) return 0;
+    if (battery >= (float)BatteryMax() - 0.5f) return 0; /* Full battery never consumes */
+    float before = battery;
+    battery = fminf((float)BatteryMax(), battery + 65.0f);
+    if (battery <= before + 0.01f) return 0;
+    s_e.f3CrankUsed = 1;
+    roomTheme.spent = 1;
+    if (hatchCount > 0) HatchSetState(0, HATCH_FIRED);
+    MakeNoise(roomTheme.landmarkX, roomTheme.landmarkY, 14.0f);
+    AudioPlayWorld(SFX_CRANK, roomTheme.landmarkX, roomTheme.landmarkY, 0.50f, 14.0f, 2);
+    return 1;
+}
+
+/* ================================================================== */
+/* 9.5 F4 Option 3: Emergency Stabilize (+45 sanity, 30s -20% drain)  */
+/* ================================================================== */
+int Env256F4EmergencyStabilize(void) {
+    if (roomTheme.spent) return 0;
+    if (sanity >= SanityMax() - 0.5f && s_e.f4StabilizeT > 0.0f) return 0;
+    /* No extra med-inventory system added (9.5): clear 80 run-gold fee. */
+    if (!WalletSpendRun(80)) return 0;
+    sanity = fminf(SanityMax(), sanity + 45.0f);
+    s_e.f4StabilizeT = 30.0f; /* Non-stacking 30s -20% natural drain */
+    roomTheme.spent = 1;
+    if (hatchCount > 0) HatchSetState(0, HATCH_FIRED);
+    AudioPlayWorld(SFX_POWER, roomTheme.landmarkX, roomTheme.landmarkY, 0.50f, 12.0f, 1);
+    return 1;
+}
+float Env256F4SanityDrainMul(void) {
+    return (CanityRules256Active() && s_e.f4StabilizeT > 0.0f) ? 0.80f : 1.00f;
+}
+float Env256F4StabilizeRemaining(void) { return s_e.f4StabilizeT; }
+
+/* ================================================================== */
+/* 9.6 F5 Fixed two-way spatial corridor gate (16..40 cells)          */
+/* ================================================================== */
+static void BuildSpatialGateForFloor(float anchorX, float anchorY) {
+    memset(&s_e.gate, 0, sizeof s_e.gate);
+    /* Pick Terminal B at 16..40 Manhattan cells away on walkable floor, never inside exit/breaker. */
+    float bestX = 0.0f, bestY = 0.0f;
+    int bestDist = 0;
+    int ax = (int)anchorX, ay = (int)anchorY;
+    for (int y = 2; y < MAP_HEIGHT - 2; y++) {
+        for (int x = 2; x < MAP_WIDTH - 2; x++) {
+            if (worldMap[y][x] || PropBlocksAt(x, y)) continue;
+            float wx = x + 0.5f, wy = y + 0.5f;
+            if (Blocked(wx, wy)) continue;
+            if (Dist2(wx, wy, exitX, exitY) < 9.0f) continue;
+            if (breaker.active && Dist2(wx, wy, breaker.x, breaker.y) < 4.0f) continue;
+            int md = abs(x - ax) + abs(y - ay);
+            if (md >= 16 && md <= 40) {
+                if (bestDist == 0 || abs(md - 24) < abs(bestDist - 24)) {
+                    bestDist = md; bestX = wx; bestY = wy;
+                }
+            }
+        }
+    }
+    if (bestDist >= 16) {
+        s_e.gate.active = 1;
+        s_e.gate.ax = anchorX; s_e.gate.ay = anchorY;
+        s_e.gate.bx = bestX;   s_e.gate.by = bestY;
+        s_e.gate.gridDist = bestDist;
+        s_e.gate.usesLeft = 2;
+    }
+}
+
+const EnvSpatialGate *Env256SpatialGateState(void) { return &s_e.gate; }
+
+int Env256SpatialGateDestinationSafe(float x, float y) {
+    if (Blocked(x, y)) return 0;
+    /* Refuse teleport if an active monster occupies the arrival pad (<= 0.9 cells). */
+    for (int i = 0; i < MON_HUNTER_MAX; i++)
+        if (monHunters[i].active && Dist2(x, y, monHunters[i].x, monHunters[i].y) < 0.81f) return 0;
+    for (int i = 0; i < LIGHTBEAST_MAX; i++)
+        if (lightBeasts[i].active && Dist2(x, y, lightBeasts[i].x, lightBeasts[i].y) < 0.81f) return 0;
+    if (WardenActive() && Dist2(x, y, WardenX(), WardenY()) < 0.81f) return 0;
+    if (ScavengerActive() && Dist2(x, y, ScavengerX(), ScavengerY()) < 0.81f) return 0;
+    return 1;
+}
+
+int Env256SpatialGateTrigger(float px, float py, char *reason, int cap) {
+    if (reason && cap > 0) reason[0] = 0;
+    if (!s_e.gate.active) {
+        if (reason && cap > 0) snprintf(reason, (size_t)cap, "%s", Tr("GATE INACTIVE", "空间门未激活"));
+        return 0;
+    }
+    if (s_e.gate.usesLeft <= 0) {
+        if (reason && cap > 0) snprintf(reason, (size_t)cap, "%s", Tr("GATE DEPLETED", "空间门已耗尽"));
+        return 0;
+    }
+    if (s_e.gate.cooldown > 0.0f) {
+        if (reason && cap > 0) snprintf(reason, (size_t)cap, Tr("GATE COOLDOWN %.1fs", "空间门冷却 %.1f秒"), (double)s_e.gate.cooldown);
+        return 0;
+    }
+    int nearA = Dist2(px, py, s_e.gate.ax, s_e.gate.ay) <= 6.25f;
+    int nearB = Dist2(px, py, s_e.gate.bx, s_e.gate.by) <= 6.25f;
+    if (!nearA && !nearB) {
+        if (reason && cap > 0) snprintf(reason, (size_t)cap, "%s", Tr("STEP CLOSER TO GATE", "请靠近空间门"));
+        return 0;
+    }
+    if (!s_e.gate.unlocked) {
+        if (stamina < 25.0f) {
+            if (reason && cap > 0) snprintf(reason, (size_t)cap, "%s", Tr("NEED 25 STAMINA", "需要25点体力激活"));
+            return 0;
+        }
+    }
+    float destX = nearA ? s_e.gate.bx : s_e.gate.ax;
+    float destY = nearA ? s_e.gate.by : s_e.gate.ay;
+    if (!Env256SpatialGateDestinationSafe(destX, destY)) {
+        /* 9.6: destination occupied -> refuse without consuming a use! */
+        if (reason && cap > 0) snprintf(reason, (size_t)cap, "%s", Tr("ARRIVAL OCCUPIED - NO CHARGE USED", "落点被占，未消耗次数"));
+        return 0;
+    }
+    if (!s_e.gate.unlocked) {
+        PlayerSpendStamina(25.0f);
+        s_e.gate.unlocked = 1;
+    }
+    s_e.gate.castT = 1.2f;
+    s_e.gate.castFromB = nearB ? 1 : 0;
+    MakeNoise(px, py, 20.0f);
+    AudioPlayWorld(SFX_GATE, px, py, 0.72f, 20.0f, 3);
+    return 1;
+}
+
+/* ================================================================== */
+/* 9.7 F6 Three-way Madness Covenant                                  */
+/* ================================================================== */
+void Env256SetCovenant(EnvMadnessCovenant cov) {
+    if (s_e.covenant != COV_NONE) return; /* Irreversible once signed this run */
+    if (cov >= COV_GREED && cov <= COV_PREY) s_e.covenant = cov;
+}
+EnvMadnessCovenant Env256Covenant(void) { return s_e.covenant; }
+float Env256CovenantNoiseMul(void)        { return (CanityRules256Active() && s_e.covenant == COV_GREED) ? 1.30f : 1.00f; }
+float Env256CovenantCrateGoldMul(void)    { return (CanityRules256Active() && s_e.covenant == COV_GREED) ? 1.40f : 1.00f; }
+float Env256CovenantFlashDrainMul(void)   { return (CanityRules256Active() && s_e.covenant == COV_DARK)  ? 1.30f : 1.00f; }
+float Env256CovenantSanityDrainMul(void)  { return (CanityRules256Active() && s_e.covenant == COV_DARK)  ? 0.75f : 1.00f; }
+float Env256CovenantMonsterSearchMul(void){ return (CanityRules256Active() && s_e.covenant == COV_PREY)  ? 1.20f : 1.00f; }
+float Env256CovenantRewardMul(void)       { return (CanityRules256Active() && s_e.covenant == COV_PREY)  ? 1.35f : 1.00f; }
+
+/* ================================================================== */
+/* 9.8 F7 Borrowed Heart: 10/15/20s tiers, no Phase Beacon, BPM       */
+/* ================================================================== */
+int Env256F7ItemStallSeconds(int itemSlot) {
+    if (itemSlot == 6) return 0; /* 9.8: Phase Beacon forbidden */
+    if (itemSlot == 0 || itemSlot == 1) return 10; /* Flare / Sling */
+    if (itemSlot == 2 || itemSlot == 3 || itemSlot == 7) return 15; /* Smoke / Glue / Dampener */
+    if (itemSlot >= 4 && itemSlot < ITEM_SLOT_COUNT) return 20; /* Decoy, Echo & other legal specialists */
+    return 0;
+}
+
+int Env256F7HeartBpm(void) {
+    if (RoomThemeEventKind() == HATCH_FLESH && RoomThemeEventRemaining() > 0.0f) {
+        if (RoomThemeEventRemaining() <= 3.0f) return 100; /* Final 3s warning */
+        return 72;
+    }
+    EnvFacilityStage st = Env256FacilityStage();
+    if (st == ENV_STAGE_PREPARED || st == ENV_STAGE_STARTING) return 72;
+    if (roomTheme.active && Dist2(posX, posY, roomTheme.landmarkX, roomTheme.landmarkY) < 36.0f) return 54;
+    return 36;
+}
+
+/* ================================================================== */
+/* 9.9 F8 Final Containment Sector three-way controller               */
+/* ================================================================== */
+int Env256F8TriggerController(EnvF8ControlKind kind, char *reason, int cap) {
+    if (reason && cap > 0) reason[0] = 0;
+    if (!s_e.isFinalFloor) {
+        if (reason && cap > 0) snprintf(reason, (size_t)cap, "%s", Tr("ONLY IN F8 CONTAINMENT", "仅最终收容区可用"));
+        return 0;
+    }
+    if (s_e.f8Used != F8_CTRL_NONE) {
+        if (reason && cap > 0) snprintf(reason, (size_t)cap, "%s", Tr("F8 CONTROLLER ALREADY USED", "终局控制器每层仅限一次"));
+        return 0;
+    }
+    if (kind == F8_CTRL_POWER) {
+        s_e.f8Used = F8_CTRL_POWER;
+        s_e.f8Timer = 30.0f;
+        hatchLightsT = fmaxf(hatchLightsT, 30.0f);
+        RoomThemeStartEvent(HATCH_POWER, 30.0f);
+        AudioPlayWorld(SFX_POWER, posX, posY, 0.70f, 18.0f, 2);
+        return 1;
+    }
+    if (kind == F8_CTRL_LURE) {
+        s_e.f8Used = F8_CTRL_LURE;
+        s_e.f8Timer = 25.0f;
+        s_e.f8LureX = roomTheme.active ? roomTheme.landmarkX : exitX;
+        s_e.f8LureY = roomTheme.active ? roomTheme.landmarkY : exitY;
+        s_e.f8LurePulseT = 0.0f;
+        MakeNoise(s_e.f8LureX, s_e.f8LureY, 30.0f);
+        AudioPlayWorld(SFX_ECHO, s_e.f8LureX, s_e.f8LureY, 0.80f, 30.0f, 3);
+        return 1;
+    }
+    if (kind == F8_CTRL_LOCKDOWN) {
+        /* Choose a bypassable side-lane cell (>= 2 open neighbours, away from exit/breaker). */
+        float lx = 0.0f, ly = 0.0f;
+        int found = 0;
+        for (int y = 2; y < MAP_HEIGHT - 2 && !found; y++) {
+            for (int x = 2; x < MAP_WIDTH - 2 && !found; x++) {
+                float wx = x + 0.5f, wy = y + 0.5f;
+                if (worldMap[y][x] || !Pred256CellSafeForHazard(wx, wy)) continue;
+                if (Dist2(wx, wy, posX, posY) < 4.0f || Dist2(wx, wy, posX, posY) > 100.0f) continue;
+                int openN = (!worldMap[y][x+1]) + (!worldMap[y][x-1]) + (!worldMap[y+1][x]) + (!worldMap[y-1][x]);
+                if (openN >= 3) { lx = wx; ly = wy; found = 1; }
+            }
+        }
+        if (!found) { lx = roomTheme.landmarkX; ly = roomTheme.landmarkY; }
+        s_e.f8Used = F8_CTRL_LOCKDOWN;
+        s_e.f8Timer = 12.0f;
+        s_e.f8LockX = lx; s_e.f8LockY = ly; s_e.f8LockActive = 1;
+        AudioPlayWorld(SFX_GATE, lx, ly, 0.70f, 18.0f, 2);
+        return 1;
+    }
+    return 0;
+}
+
+EnvF8ControlKind Env256F8UsedController(void) { return s_e.f8Used; }
+float Env256F8Remaining(void) { return s_e.f8Timer; }
+int Env256F8SideLaneBlockedAt(float x, float y) {
+    return s_e.f8LockActive && s_e.f8Timer > 0.0f && Dist2(x, y, s_e.f8LockX, s_e.f8LockY) < 0.64f;
+}
+
+/* ================================================================== */
+/* 10.1 Eight hide spot archetypes & wall-inset clearance             */
+/* ================================================================== */
+EnvHideArchetype Env256HideArchetypeFor(int themeId, int spotIndex) {
+    switch (themeId) {
+    case 5: return HIDE_ARCH_MINE_CABINET;
+    case 1: return HIDE_ARCH_STORAGE_LOCKER;
+    case 4: return HIDE_ARCH_POWER_BAY;
+    case 3: return (spotIndex & 1) ? HIDE_ARCH_MED_BED : HIDE_ARCH_MED_ISO;
+    case 0: return HIDE_ARCH_STONE_ALCOVE;
+    case 2: return HIDE_ARCH_MURAL_NICHE;
+    case 6: return HIDE_ARCH_FLESH_CAVITY;
+    default: return (EnvHideArchetype)(spotIndex % HIDE_ARCH_COUNT);
+    }
+}
+
+const char *Env256HideArchetypeName(EnvHideArchetype arch) {
+    static const char *en[HIDE_ARCH_COUNT] = {
+        "Wall Maintenance Cabinet", "Double Storage Locker", "Electrical Maintenance Bay",
+        "Medical Isolation Cabinet", "Under Hospital Bed", "Stone Wall Alcove",
+        "Mural Secret Niche", "Biological Cavity"
+    };
+    static const char *zh[HIDE_ARCH_COUNT] = {
+        "嵌墙维修柜", "双开储物柜", "配电维护间", "医疗隔离柜",
+        "病床下", "石墙暗室", "壁画暗格", "生物空腔"
+    };
+    if ((unsigned)arch >= HIDE_ARCH_COUNT) return "";
+    return Tr(en[arch], zh[arch]);
+}
+
+int Env256WallInsetBackClear(int cx, int cy, int wallDx, int wallDy) {
+    /* Verify the recess wall exists and the cell behind it is also solid so
+     * embedding a cabinet never punches a hole into an adjacent corridor! */
+    int wx = cx + wallDx, wy = cy + wallDy;
+    int bx = cx + wallDx * 2, by = cy + wallDy * 2;
+    if (wx < 0 || wy < 0 || wx >= MAP_WIDTH || wy >= MAP_HEIGHT) return 0;
+    if (!worldMap[wy][wx]) return 0;
+    if (bx < 0 || by < 0 || bx >= MAP_WIDTH || by >= MAP_HEIGHT) return 1; /* Outer boundary wall */
+    return worldMap[by][bx] != 0;
+}
+
+int Env256FindSafeExitSpot(int spotIndex, float *outX, float *outY) {
+    if (spotIndex < 0 || spotIndex >= hideSpotCount) return 0;
+    float hx = hideSpots[spotIndex].x, hy = hideSpots[spotIndex].y;
+    static const float offs[9][2] = {
+        { 0.0f, 0.0f }, { 0.65f, 0.0f }, { -0.65f, 0.0f }, { 0.0f, 0.65f }, { 0.0f, -0.65f },
+        { 0.65f, 0.65f }, { -0.65f, 0.65f }, { 0.65f, -0.65f }, { -0.65f, -0.65f }
+    };
+    for (int i = 0; i < 9; i++) {
+        float tx = hx + offs[i][0], ty = hy + offs[i][1];
+        if (!Blocked(tx, ty) && !Env256CellBlockedByShutterOrShelf(tx, ty) && HasLOS(hx, hy, tx, ty)) {
+            if (outX) *outX = tx;
+            if (outY) *outY = ty;
+            return 1;
+        }
+    }
+    if (outX) *outX = hx;
+    if (outY) *outY = hy;
+    return 0;
+}
+
+void Env256HideBeginEnter(int spotIndex) {
+    (void)spotIndex;
+    /* 10.1: 0.18 + 0.25 + 0.20 = 0.63s visual animation (never delays protection). */
+    s_e.hideAnimT = 0.0f;
+    s_e.hideAnimDur = 0.63f;
+}
+void Env256HideBeginExit(int emergency) {
+    s_e.hideAnimT = 0.0f;
+    s_e.hideAnimDur = emergency ? 0.30f : 0.45f;
+}
+float Env256HideAnimProgress(void) {
+    if (s_e.hideAnimDur <= 0.001f) return 1.0f;
+    float p = s_e.hideAnimT / s_e.hideAnimDur;
+    return p > 1.0f ? 1.0f : p;
+}
+
+EnvHideVisualState Env256HideVisualStateAt(int spotIndex) {
+    if (spotIndex < 0 || spotIndex >= hideSpotCount) return HIDE_VIS_NORMAL;
+    if (hideSpots[spotIndex].broken) return HIDE_VIS_BROKEN;
+    if (Pred256CoverTempBrokenLeft(spotIndex) > 0.0f) return HIDE_VIS_BROKEN;
+    if (ScavengerActive() && Dist2(ScavengerX(), ScavengerY(), hideSpots[spotIndex].x, hideSpots[spotIndex].y) < 2.25f)
+        return HIDE_VIS_INSPECTED;
+    if (hideRepairCount > 0 && spotIndex < hideRepairCount) return HIDE_VIS_PATCHED;
+    return HIDE_VIS_NORMAL;
+}
+
+/* ================================================================== */
+/* 10.2 Twelve containers & movable support sync                      */
+/* ================================================================== */
+EnvContainerArchetype Env256ContainerArchetypeFor(int themeId, int content, int slot) {
+    if (content == 11) return CONT_ARCH_WALL_SAFE;
+    if (content == 3)  return CONT_ARCH_MED_KIT;
+    switch (themeId) {
+    case 5: return (slot & 1) ? CONT_ARCH_METAL_TOOLBOX : CONT_ARCH_PARTS_CABINET;
+    case 1: return (slot & 1) ? CONT_ARCH_IND_SUPPLY : CONT_ARCH_WOOD_CRATE;
+    case 4: return (slot & 1) ? CONT_ARCH_POWER_BOX : CONT_ARCH_METAL_TOOLBOX;
+    case 3: return (slot & 1) ? CONT_ARCH_MED_KIT : CONT_ARCH_DESK_DRAWER;
+    case 0: return (slot & 1) ? CONT_ARCH_STONE_COFFER : CONT_ARCH_BACKPACK;
+    case 2: return (slot & 1) ? CONT_ARCH_SUITCASE : CONT_ARCH_DESK_DRAWER;
+    case 6: return CONT_ARCH_BIO_POD;
+    default: return (EnvContainerArchetype)(slot % CONT_ARCH_COUNT);
+    }
+}
+
+const char *Env256ContainerArchetypeName(EnvContainerArchetype arch) {
+    static const char *en[CONT_ARCH_COUNT] = {
+        "Wood Crate", "Metal Toolbox", "Industrial Supply Case", "Medical First-Aid Box",
+        "Desk Drawer", "Wall-Inset Safe", "Power Maintenance Box", "Abandoned Backpack",
+        "Mechanical Parts Cabinet", "Stone Coffer", "Damaged Suitcase", "Biological Pod"
+    };
+    static const char *zh[CONT_ARCH_COUNT] = {
+        "木箱", "金属工具箱", "工业物资箱", "医疗急救箱",
+        "办公桌抽屉", "嵌墙保险柜", "配电维护箱", "废弃背包",
+        "机械零件柜", "石质储物匣", "破损行李箱", "生物包裹物"
+    };
+    if ((unsigned)arch >= CONT_ARCH_COUNT) return "";
+    return Tr(en[arch], zh[arch]);
+}
+
+float Env256ContainerHeightM(EnvContainerArchetype arch, int mountLayer) {
+    (void)arch;
+    switch (mountLayer) {
+    case MOUNT_FLOOR:      return 0.12f; /* 0-0.2m */
+    case MOUNT_LOW_SHELF:  return 0.50f; /* 0.35-0.65m */
+    case MOUNT_BENCH:      return 0.85f; /* 0.75-0.95m */
+    case MOUNT_MID_SHELF:  return 1.10f; /* 0.9-1.3m */
+    case MOUNT_WALL_INSET: return 1.25f; /* 1.0-1.5m */
+    case MOUNT_HIGH_SHELF: return 1.50f; /* 1.4-1.65m */
+    default:               return 0.15f;
+    }
+}
+
+void Env256SyncMovedSupport(float oldX, float oldY, float newX, float newY) {
+    float dx = newX - oldX, dy = newY - oldY;
+    for (int i = 0; i < containerCount && i < MAX_CONTAINERS; i++) {
+        if (!containers[i].active) continue;
+        if (Dist2(containers[i].x, containers[i].y, oldX, oldY) < 0.81f) {
+            float nx = containers[i].x + dx, ny = containers[i].y + dy;
+            if (!Blocked(nx, ny)) {
+                containers[i].x = nx;
+                containers[i].y = ny;
+            }
+        }
+    }
+    /* Keep SpatialAnchor & Wrist coordinates atomically synced with moved support. */
+    SpatialAnchorRebuildForFloor(roomSeedUsed, currentLevel);
+}
+
+/* ================================================================== */
+/* 10.3 Eighteen interactive environment objects                      */
+/* ================================================================== */
+const char *Env256ObjectName(EnvObjectKind kind) {
+    static const char *en[ENV_OBJ_COUNT] = {
+        "Light Switch", "Sub Breaker", "Steam Valve", "Metal Pipe", "Mine Cart",
+        "Movable Shelf", "Roll Shutter", "Isolation Curtain", "Fire Alarm",
+        "Emergency Generator", "Service Cabinet", "Vent Fan", "Iron Chain",
+        "Broken Glass", "Water Puddle", "Bio Membrane", "Access Door", "Mechanical Clock"
+    };
+    static const char *zh[ENV_OBJ_COUNT] = {
+        "电灯开关", "断路器", "蒸汽阀", "金属管道", "运输矿车",
+        "移动货架", "卷帘门", "隔离帘", "消防报警器",
+        "应急发电机", "维修电柜", "通风扇", "铁链",
+        "碎玻璃", "水洼", "生物薄膜", "检修门", "机械钟"
+    };
+    if ((unsigned)kind >= ENV_OBJ_COUNT) return "";
+    return Tr(en[kind], zh[kind]);
+}
+
+static void PushObj(EnvObjectKind kind, float x, float y, float dx, float dy, int uses) {
+    if (s_e.objCount >= ENV_WORLD_OBJ_MAX) return;
+    s_e.objs[s_e.objCount++] = (EnvWorldObject){
+        1, kind, x, y, dx, dy, (kind == ENV_OBJ_LIGHT_SWITCH || kind == ENV_OBJ_BREAKER_SUB) ? 1 : 0,
+        0.0f, 0.0f, uses, 0.0f
+    };
+}
+
+void Env256BuildFloor(int level, int roomThemeId) {
+    Env256ResetFloor();
+    s_e.isFinalFloor = Env256IsFinalContainmentFloor(level);
+
+    float cx = roomTheme.active ? roomTheme.landmarkX : posX + 3.0f;
+    float cy = roomTheme.active ? roomTheme.landmarkY : posY;
+
+    /* F5 Spatial Gate */
+    if (CanityRules256Active() && roomThemeId == HATCH_BRICK && !s_e.isFinalFloor)
+        BuildSpatialGateForFloor(cx, cy);
+
+    /* Place priority ★ and theme-appropriate interactive objects on safe open tiles. */
+    static const EnvObjectKind baseSet[5] = {
+        ENV_OBJ_LIGHT_SWITCH, ENV_OBJ_STEAM_VALVE, ENV_OBJ_METAL_PIPE,
+        ENV_OBJ_MOVABLE_SHELF, ENV_OBJ_ISO_CURTAIN
+    };
+    static const EnvObjectKind themeExtras[7][2] = {
+        { ENV_OBJ_MINE_CART,    ENV_OBJ_VENT_FAN     }, /* F1 Mine */
+        { ENV_OBJ_ROLL_SHUTTER, ENV_OBJ_FIRE_ALARM   }, /* F2 Storage */
+        { ENV_OBJ_BREAKER_SUB,  ENV_OBJ_EMERG_GEN    }, /* F3 Power */
+        { ENV_OBJ_PUDDLE,       ENV_OBJ_SERVICE_CAB  }, /* F4 Ward */
+        { ENV_OBJ_IRON_CHAIN,   ENV_OBJ_ACCESS_DOOR  }, /* F5 Fortress */
+        { ENV_OBJ_BROKEN_GLASS, ENV_OBJ_MECH_CLOCK   }, /* F6 Madness */
+        { ENV_OBJ_BIO_MEMBRANE, ENV_OBJ_PUDDLE       }  /* F7 Flesh */
+    };
+    int placed = 0;
+    for (int y = 2; y < MAP_HEIGHT - 2 && placed < 7; y += 2) {
+        for (int x = 2; x < MAP_WIDTH - 2 && placed < 7; x += 3) {
+            float wx = x + 0.5f, wy = y + 0.5f;
+            if (worldMap[y][x] || PropBlocksAt(x, y) || !Pred256CellSafeForHazard(wx, wy)) continue;
+            if (Dist2(wx, wy, posX, posY) < 4.0f) continue;
+            EnvObjectKind k = placed < 5
+                ? baseSet[placed]
+                : themeExtras[(roomThemeId >= 0 && roomThemeId < 7) ? roomThemeId : 0][placed - 5];
+            PushObj(k, wx, wy, 1.0f, 0.0f, (k == ENV_OBJ_FIRE_ALARM || k == ENV_OBJ_EMERG_GEN) ? 2 : 99);
+            placed++;
+        }
+    }
+}
+
+int Env256WorldObjectCount(void) { return s_e.objCount; }
+const EnvWorldObject *Env256WorldObjectAt(int index) {
+    return (index >= 0 && index < s_e.objCount) ? &s_e.objs[index] : NULL;
+}
+
+int Env256FindNearestObject(float px, float py, float maxDist) {
+    int best = -1;
+    float bestD2 = maxDist * maxDist;
+    for (int i = 0; i < s_e.objCount; i++) {
+        if (!s_e.objs[i].active) continue;
+        float d2 = Dist2(px, py, s_e.objs[i].x, s_e.objs[i].y);
+        if (d2 < bestD2 && HasLOS(px, py, s_e.objs[i].x, s_e.objs[i].y)) {
+            bestD2 = d2; best = i;
+        }
+    }
+    return best;
+}
+
+int Env256InteractObject(int index, float px, float py, char *feedback, int cap) {
+    if (feedback && cap > 0) feedback[0] = 0;
+    if (index < 0 || index >= s_e.objCount || !s_e.objs[index].active) return 0;
+    EnvWorldObject *o = &s_e.objs[index];
+    if (o->cooldown > 0.0f) return 0;
+    (void)px; (void)py;
+
+    switch (o->kind) {
+    case ENV_OBJ_LIGHT_SWITCH:
+    case ENV_OBJ_BREAKER_SUB:
+        o->state = !o->state;
+        o->cooldown = 0.5f;
+        AudioPlayWorld(SFX_PICKUP, o->x, o->y, 0.45f, 8.0f, 1);
+        if (feedback && cap > 0)
+            snprintf(feedback, (size_t)cap, "%s", o->state ? Tr("LOCAL LIGHT ON", "局部灯光开启") : Tr("LOCAL LIGHT OFF", "局部灯光关闭"));
+        return 1;
+    case ENV_OBJ_STEAM_VALVE:
+        /* ★ 8s steam: obscures sight, reveals spider webs, emits sound (dampener cuts valve noise). */
+        o->state = 1;
+        o->timer = 8.0f;
+        o->cooldown = 12.0f;
+        MakeNoise(o->x, o->y, 12.0f * TacticalNoiseMul(o->x, o->y));
+        AudioPlayWorld(SFX_HUM, o->x, o->y, 0.55f, 12.0f, 2);
+        if (feedback && cap > 0) snprintf(feedback, (size_t)cap, "%s", Tr("STEAM VENTING 8s", "蒸汽喷射 8秒（挡视/显丝）"));
+        return 1;
+    case ENV_OBJ_METAL_PIPE:
+        /* ★ Pipe knock: 18-cell far echo */
+        o->cooldown = 2.0f;
+        MakeNoise(o->x, o->y, 18.0f * TacticalNoiseMul(o->x, o->y));
+        AudioPlayWorld(SFX_METAL_SCRAPE, o->x, o->y, 0.72f, 18.0f, 3);
+        if (feedback && cap > 0) snprintf(feedback, (size_t)cap, "%s", Tr("PIPE ECHO (18 CELLS)", "敲管远距回声（18格）"));
+        return 1;
+    case ENV_OBJ_MINE_CART: {
+        /* Push 3..5 cells along open lane, making noise & creating cover. */
+        float oldX = o->x, oldY = o->y;
+        float nx = oldX, ny = oldY;
+        for (int s = 1; s <= 4; s++) {
+            float tx = oldX + o->dirX * (float)s, ty = oldY + o->dirY * (float)s;
+            if (!Blocked(tx, ty)) { nx = tx; ny = ty; } else break;
+        }
+        if (Dist2(oldX, oldY, nx, ny) < 0.25f) return 0;
+        o->x = nx; o->y = ny; o->state = 1; o->cooldown = 4.0f;
+        Env256SyncMovedSupport(oldX, oldY, nx, ny);
+        MakeNoise(nx, ny, 16.0f);
+        AudioPlayWorld(SFX_METAL_SCRAPE, nx, ny, 0.70f, 16.0f, 3);
+        return 1;
+    }
+    case ENV_OBJ_MOVABLE_SHELF: {
+        /* ★ 15 stamina -> shift shelf to open side passage & sync mounted containers. */
+        if (o->state || stamina < 15.0f) return 0;
+        float oldX = o->x, oldY = o->y;
+        float nx = oldX + o->dirX * 1.2f, ny = oldY + o->dirY * 1.2f;
+        if (Blocked(nx, ny)) { nx = oldX - o->dirX * 1.2f; ny = oldY - o->dirY * 1.2f; }
+        if (Blocked(nx, ny)) return 0;
+        PlayerSpendStamina(15.0f);
+        o->x = nx; o->y = ny; o->state = 1;
+        Env256SyncMovedSupport(oldX, oldY, nx, ny);
+        MakeNoise(nx, ny, 14.0f);
+        AudioPlayWorld(SFX_CRANK, nx, ny, 0.65f, 14.0f, 2);
+        if (feedback && cap > 0) snprintf(feedback, (size_t)cap, "%s", Tr("SIDE PASSAGE OPENED", "移动货架：侧通道已开启"));
+        return 1;
+    }
+    case ENV_OBJ_ROLL_SHUTTER:
+        /* 8s temporary two-way barrier; checks player isn't crushed inside shutter cell. */
+        if (Dist2(posX, posY, o->x, o->y) < 0.45f) return 0;
+        o->state = 1; o->timer = 8.0f; o->cooldown = 16.0f;
+        MakeNoise(o->x, o->y, 16.0f);
+        AudioPlayWorld(SFX_GATE, o->x, o->y, 0.70f, 16.0f, 3);
+        return 1;
+    case ENV_OBJ_ISO_CURTAIN:
+        /* ★ Soft sight blocker (monsters can pass; sways visibly). */
+        o->state = !o->state;
+        o->sway = 1.0f;
+        o->cooldown = 0.4f;
+        return 1;
+    case ENV_OBJ_FIRE_ALARM:
+        if (o->usesLeft <= 0) return 0;
+        o->usesLeft--;
+        o->state = 1; o->timer = 10.0f; o->cooldown = 20.0f;
+        MakeNoise(o->x, o->y, 26.0f);
+        AudioPlayWorld(SFX_SCREAM, o->x, o->y, 0.65f, 26.0f, 3);
+        return 1;
+    case ENV_OBJ_EMERG_GEN:
+        if (o->usesLeft <= 0 || battery >= (float)BatteryMax() - 0.5f) return 0;
+        o->usesLeft--;
+        battery = fminf((float)BatteryMax(), battery + 25.0f);
+        o->cooldown = 10.0f;
+        MakeNoise(o->x, o->y, 15.0f);
+        AudioPlayWorld(SFX_CRANK, o->x, o->y, 0.55f, 15.0f, 2);
+        return 1;
+    case ENV_OBJ_SERVICE_CAB:
+    case ENV_OBJ_ACCESS_DOOR:
+        o->state = 1; o->cooldown = 3.0f;
+        AudioPlayWorld(SFX_CRANK, o->x, o->y, 0.45f, 10.0f, 1);
+        return 1;
+    case ENV_OBJ_VENT_FAN:
+        o->state = !o->state; o->cooldown = 1.0f;
+        AudioPlayWorld(SFX_HUM, o->x, o->y, 0.30f, 8.0f, 1);
+        return 1;
+    case ENV_OBJ_MECH_CLOCK:
+        /* Delayed sound lure after 4.0s */
+        o->state = 1; o->timer = 4.0f; o->cooldown = 10.0f;
+        AudioPlayWorld(SFX_PICKUP, o->x, o->y, 0.40f, 6.0f, 1);
+        return 1;
+    default:
+        /* Passive reactive objects (chain, glass, puddle, bio membrane) also react cleanly. */
+        o->sway = 1.0f;
+        MakeNoise(o->x, o->y, 8.0f);
+        return 1;
+    }
+}
+
+int Env256CellBlockedByShutterOrShelf(float x, float y) {
+    if (Env256F8SideLaneBlockedAt(x, y)) return 1;
+    for (int i = 0; i < s_e.objCount; i++) {
+        const EnvWorldObject *o = &s_e.objs[i];
+        if (!o->active) continue;
+        if (o->kind == ENV_OBJ_ROLL_SHUTTER && o->state && o->timer > 0.0f &&
+            Dist2(x, y, o->x, o->y) < 0.49f)
+            return 1;
+    }
+    return 0;
+}
+
+int Env256SightBlockedBySteamOrCurtain(float x0, float y0, float x1, float y1) {
+    for (int i = 0; i < s_e.objCount; i++) {
+        const EnvWorldObject *o = &s_e.objs[i];
+        if (!o->active) continue;
+        int blocks = (o->kind == ENV_OBJ_STEAM_VALVE && o->state && o->timer > 0.0f) ||
+                     (o->kind == ENV_OBJ_ISO_CURTAIN && o->state);
+        if (!blocks) continue;
+        float r2 = (o->kind == ENV_OBJ_STEAM_VALVE) ? 2.25f : 0.64f;
+        float dx = x1 - x0, dy = y1 - y0, len2 = dx * dx + dy * dy;
+        if (len2 < 0.0001f) continue;
+        float t = ((o->x - x0) * dx + (o->y - y0) * dy) / len2;
+        if (t < 0.0f) t = 0.0f;
+        if (t > 1.0f) t = 1.0f;
+        float px = x0 + t * dx, py = y0 + t * dy;
+        if (Dist2(px, py, o->x, o->y) <= r2) return 1;
+    }
+    return 0;
+}
+
+float Env256LightSwitchAmbientMul(float x, float y) {
+    for (int i = 0; i < s_e.objCount; i++) {
+        const EnvWorldObject *o = &s_e.objs[i];
+        if (o->active && (o->kind == ENV_OBJ_LIGHT_SWITCH || o->kind == ENV_OBJ_BREAKER_SUB) &&
+            !o->state && Dist2(x, y, o->x, o->y) <= 25.0f)
+            return 0.45f; /* Local lights switched off */
+    }
+    return 1.00f;
+}
+
+int Env256SteamRevealsWebAt(float x, float y) {
+    for (int i = 0; i < s_e.objCount; i++) {
+        const EnvWorldObject *o = &s_e.objs[i];
+        if (o->active && o->kind == ENV_OBJ_STEAM_VALVE && o->state && o->timer > 0.0f &&
+            Dist2(x, y, o->x, o->y) <= 6.25f)
+            return 1;
+    }
+    return 0;
+}
+
+void Env256OnActorMoveThrough(float x, float y, int isPlayer) {
+    for (int i = 0; i < s_e.objCount; i++) {
+        EnvWorldObject *o = &s_e.objs[i];
+        if (!o->active || Dist2(x, y, o->x, o->y) > 0.64f) continue;
+        if (o->kind == ENV_OBJ_ISO_CURTAIN || o->kind == ENV_OBJ_IRON_CHAIN || o->kind == ENV_OBJ_BIO_MEMBRANE) {
+            o->sway = 1.0f;
+            if (o->kind == ENV_OBJ_IRON_CHAIN && o->cooldown <= 0.0f) {
+                o->cooldown = 2.0f;
+                MakeNoise(o->x, o->y, 10.0f);
+            }
+        } else if (isPlayer && (o->kind == ENV_OBJ_BROKEN_GLASS || o->kind == ENV_OBJ_PUDDLE) && o->cooldown <= 0.0f) {
+            o->cooldown = 1.5f;
+            MakeNoise(o->x, o->y, o->kind == ENV_OBJ_BROKEN_GLASS ? 12.0f : 7.0f);
+        }
+    }
+}
+
+int Env256StoneHitObject(float x, float y) {
+    for (int i = 0; i < s_e.objCount; i++) {
+        EnvWorldObject *o = &s_e.objs[i];
+        if (!o->active || Dist2(x, y, o->x, o->y) > 2.25f) continue;
+        if (o->kind == ENV_OBJ_METAL_PIPE) {
+            MakeNoise(o->x, o->y, 18.0f);
+            AudioPlayWorld(SFX_METAL_SCRAPE, o->x, o->y, 0.78f, 18.0f, 3);
+            return 1;
+        }
+        if (o->kind == ENV_OBJ_SERVICE_CAB) {
+            MakeNoise(o->x, o->y, 15.0f);
+            AudioPlayWorld(SFX_POWER, o->x, o->y, 0.65f, 15.0f, 2);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* ================================================================== */
+/* 10.4 194-asset registry queries                                    */
+/* ================================================================== */
+const EnvAssetGroup *Env256AssetGroupAt(int idx) {
+    return (idx >= 0 && idx < ENV_ASSET_GROUP_COUNT) ? &kAssetGroups[idx] : NULL;
+}
+int Env256AssetTotalTarget(void) {
+    int sum = 0;
+    for (int i = 0; i < ENV_ASSET_GROUP_COUNT; i++) sum += kAssetGroups[i].targetCount;
+    return sum;
+}
+int Env256AssetTotalCovered(void) {
+    int sum = 0;
+    for (int i = 0; i < ENV_ASSET_GROUP_COUNT; i++)
+        sum += kAssetGroups[i].reusedCount + kAssetGroups[i].proceduralNewCount;
+    return sum;
+}
+
+/* ================================================================== */
+/* Per-frame tick                                                     */
+/* ================================================================== */
+void Env256Tick(float dt) {
+    if (!(dt > 0.0f) || !isfinite(dt)) return;
+    if (s_e.f4StabilizeT > 0.0f) s_e.f4StabilizeT = fmaxf(0.0f, s_e.f4StabilizeT - dt);
+    if (s_e.hideAnimDur > 0.0f && s_e.hideAnimT < s_e.hideAnimDur)
+        s_e.hideAnimT = fminf(s_e.hideAnimDur, s_e.hideAnimT + dt);
+
+    /* F5 Spatial Gate 1.2s activation & 12s cooldown */
+    if (s_e.gate.cooldown > 0.0f) s_e.gate.cooldown = fmaxf(0.0f, s_e.gate.cooldown - dt);
+    if (s_e.gate.castT > 0.0f) {
+        s_e.gate.castT -= dt;
+        if (s_e.gate.castT <= 0.0f) {
+            s_e.gate.castT = 0.0f;
+            float dx = s_e.gate.castFromB ? s_e.gate.ax : s_e.gate.bx;
+            float dy = s_e.gate.castFromB ? s_e.gate.ay : s_e.gate.by;
+            if (Env256SpatialGateDestinationSafe(dx, dy) && s_e.gate.usesLeft > 0) {
+                posX = dx; posY = dy;
+                s_e.gate.usesLeft--;
+                s_e.gate.cooldown = 12.0f;
+                MakeNoise(dx, dy, 18.0f);
+                AudioPlayWorld(SFX_POWER, dx, dy, 0.70f, 18.0f, 2);
+            }
+        }
+    }
+
+    /* F8 active controller timers */
+    if (s_e.f8Timer > 0.0f) {
+        s_e.f8Timer = fmaxf(0.0f, s_e.f8Timer - dt);
+        if (s_e.f8Used == F8_CTRL_LURE && s_e.f8Timer > 0.0f) {
+            s_e.f8LurePulseT -= dt;
+            if (s_e.f8LurePulseT <= 0.0f) {
+                s_e.f8LurePulseT = 2.5f;
+                MakeNoise(s_e.f8LureX, s_e.f8LureY, 30.0f);
+            }
+        }
+        if (s_e.f8Timer <= 0.0f) s_e.f8LockActive = 0;
+    }
+
+    /* F6 low-frequency non-lethal atmospheric hallucinations */
+    if (CanityRules256Active() && s_e.covenant != COV_NONE) {
+        s_e.madnessHallucinationCd -= dt;
+        if (s_e.madnessHallucinationCd <= 0.0f) {
+            s_e.madnessHallucinationCd = 24.0f;
+            AudioPlayWorld(SFX_STEP, posX + 3.0f, posY - 2.0f, 0.20f, 10.0f, 1);
+        }
+    }
+
+    /* 18 interactive environment objects */
+    for (int i = 0; i < s_e.objCount; i++) {
+        EnvWorldObject *o = &s_e.objs[i];
+        if (!o->active) continue;
+        if (o->cooldown > 0.0f) o->cooldown = fmaxf(0.0f, o->cooldown - dt);
+        if (o->sway > 0.0f) o->sway = fmaxf(0.0f, o->sway - dt * 1.5f);
+        if (o->timer > 0.0f) {
+            o->timer -= dt;
+            if (o->timer <= 0.0f) {
+                o->timer = 0.0f;
+                if (o->kind == ENV_OBJ_MECH_CLOCK && o->state) {
+                    MakeNoise(o->x, o->y, 18.0f);
+                    AudioPlayWorld(SFX_ECHO, o->x, o->y, 0.65f, 18.0f, 2);
+                }
+                if (o->kind == ENV_OBJ_STEAM_VALVE || o->kind == ENV_OBJ_ROLL_SHUTTER ||
+                    o->kind == ENV_OBJ_FIRE_ALARM || o->kind == ENV_OBJ_MECH_CLOCK)
+                    o->state = 0;
+            }
+        }
+    }
+}

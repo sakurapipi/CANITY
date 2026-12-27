@@ -279,6 +279,92 @@ static void shelter3(float x,float y,int theme){
         slab3(v3(x+.151f,y+s*.247f,.549f),.025f,.018f,.028f,lamps3[theme],VOL_LAMP);
     }
 }
+static void shelter3_visual(float x,float y,int theme,int spotIdx){
+    if(CanityRules256Active()){
+        EnvHideArchetype arch=Env256HideArchetypeFor(theme,spotIdx);
+        EnvHideVisualState vis=Env256HideVisualStateAt(spotIdx);
+        if(arch==HIDE_ARCH_MED_BED){
+            /* 10.1 Under-hospital-bed low horizontal frame + curtain skirt. */
+            for(int s=-1;s<=1;s+=2)for(int t=-1;t<=1;t+=2)
+                block3(x+s*.27f,y+t*.18f,.18f,.032f,.032f,.36f,0x8c9aa0);
+            block3(x,y,.38f,.62f,.42f,.075f,vis==HIDE_VIS_BROKEN?0x584042:0x667d78);
+            block3(x,y,.45f,.58f,.38f,.06f,0xb8c2ba);
+            if(vis==HIDE_VIS_PATCHED)block3(x,y+.20f,.26f,.24f,.022f,.045f,0x988868);
+            return;
+        }
+        shelter3(x,y,theme);
+        if(vis==HIDE_VIS_BROKEN){
+            block3(x+.18f,y+.22f,.38f,.14f,.035f,.42f,0x362422);
+            slab3(v3(x+.15f,y+.255f,.55f),.032f,.02f,.032f,0xd84c3e,VOL_LAMP);
+        }else if(vis==HIDE_VIS_PATCHED){
+            block3(x,y+.225f,.48f,.32f,.026f,.06f,0x948a72);
+        }else if(vis==HIDE_VIS_INSPECTED){
+            block3(x-.16f,y+.225f,.46f,.08f,.04f,.62f,0x1d2022);
+        }
+        return;
+    }
+    shelter3(x,y,theme);
+}
+static void envObject3(const EnvWorldObject *o){
+    float x=o->x,y=o->y;
+    switch(o->kind){
+    case ENV_OBJ_LIGHT_SWITCH:
+    case ENV_OBJ_BREAKER_SUB:
+        block3(x,y,.62f,.14f,.08f,.24f,0x484d52);
+        slab3(v3(x,y+.05f,.68f),.04f,.02f,.04f,o->state?0x7ee69a:0xc85242,VOL_LAMP);
+        break;
+    case ENV_OBJ_STEAM_VALVE:
+        bar3(v3(x,y,.08f),v3(x,y,.76f),.055f,.055f,0x786452,VOL_SOLID,8);
+        bar3(v3(x,y+.05f,.54f),v3(x,y+.09f,.54f),.11f,.11f,0xa63c2e,VOL_SOLID,8);
+        if(o->state&&o->timer>0.0f)
+            bulb3(v3(x,y,.65f+.12f*sinf(clock3*5.0f)),.28f,.28f,.26f,0xcbdce2,VOL_WET);
+        break;
+    case ENV_OBJ_METAL_PIPE:
+        bar3(v3(x-.24f,y,.72f),v3(x+.24f,y,.72f),.048f,.048f,0x8f8270,VOL_SOLID,8);
+        bar3(v3(x,y,.10f),v3(x,y,.72f),.042f,.042f,0x766c5e,VOL_SOLID,8);
+        break;
+    case ENV_OBJ_MOVABLE_SHELF:
+        for(int s=-1;s<=1;s+=2)block3(x+s*.24f,y,.46f,.04f,.24f,.92f,0x645448);
+        for(int j=0;j<3;j++)block3(x,y,.16f+j*.32f,.52f,.26f,.04f,0x7a6856);
+        break;
+    case ENV_OBJ_ROLL_SHUTTER:{
+        float h=o->state&&o->timer>0.0f?.92f:.16f;
+        block3(x,y,1.02f-h*.5f,.64f,.09f,h,0x52575b);
+        slab3(v3(x,y+.06f,1.04f),.18f,.02f,.035f,o->state?0xe07e3c:0x6ea88c,VOL_LAMP);
+        break;}
+    case ENV_OBJ_ISO_CURTAIN:{
+        float sw=o->sway*.10f*sinf(clock3*9.0f);
+        block3(x,y,.98f,.62f,.05f,.05f,0x768084);
+        block3(x+sw,y,.54f,o->state?.58f:.22f,.035f,.82f,0x8aa29c);
+        break;}
+    case ENV_OBJ_MINE_CART:
+        block3(x,y,.26f,.52f,.36f,.30f,0x5c534c);
+        block3(x,y,.08f,.44f,.30f,.10f,0x343638);
+        break;
+    case ENV_OBJ_FIRE_ALARM:
+        block3(x,y,.74f,.14f,.08f,.18f,0x942e28);
+        slab3(v3(x,y+.05f,.76f),.045f,.02f,.045f,o->state?0xff6a4a:0xd89460,VOL_LAMP);
+        break;
+    case ENV_OBJ_EMERG_GEN:
+        block3(x,y,.28f,.46f,.32f,.42f,0x566454);
+        slab3(v3(x,y+.17f,.36f),.10f,.02f,.04f,o->usesLeft>0?0x80dc9c:0x525858,VOL_LAMP);
+        break;
+    case ENV_OBJ_MECH_CLOCK:
+        block3(x,y,.48f,.24f,.18f,.84f,0x5a4636);
+        slab3(v3(x,y+.10f,.72f),.14f,.02f,.14f,o->state?0xf2c868:0xb4aa96,VOL_LAMP);
+        break;
+    default:
+        block3(x,y,.18f,.26f,.22f,.22f,0x64686c);
+        break;
+    }
+}
+static void spatialGatePad3(float x,float y,int usesLeft,float cooldown){
+    unsigned col=usesLeft<=0?0x4c545a:(cooldown>0.0f?0xc89a52:0x60d8f2);
+    for(int s=-1;s<=1;s+=2)block3(x+s*.32f,y,.56f,.07f,.10f,1.12f,0x3c444c);
+    block3(x,y,1.12f,.72f,.12f,.09f,0x2c343c);
+    slab3(v3(x,y,1.10f),.48f,.05f,.04f,col,VOL_LAMP);
+    if(usesLeft>0&&cooldown<=0.0f)glow3(v3(x,y,.58f),.09f,col);
+}
 static void scenery3(void){
     SpriteDrawEntry list[MAX_SPRITES];
     StoryDecoration story[STORY_DRAW_COUNT];
@@ -297,7 +383,7 @@ static void scenery3(void){
         case 12:{
             if(hiddenIn==k)break;
             float x=hideSpots[k].x,y=hideSpots[k].y;
-            shelter3(x,y,SceneMaterialAt((int)x,(int)y));
+            shelter3_visual(x,y,SceneMaterialAt((int)x,(int)y),k);
             break;}
         case 15:{
             Mimic *m=&mimics[k];
@@ -333,5 +419,17 @@ static void scenery3(void){
     if(trial)device3(x,y,.92f,trial,0x75bbed);
     if(TacticalJammerEffect(&x,&y)>0)VolumeGround(x,y,.64f,0x98beef,1);
     if(phasePlaced)VolumeBeacon(phaseX,phaseY);
+    if(CanityRules256Active()){
+        const EnvSpatialGate *sg=Env256SpatialGateState();
+        if(sg&&sg->active){
+            if(near3(sg->ax,sg->ay,15))spatialGatePad3(sg->ax,sg->ay,sg->usesLeft,sg->cooldown);
+            if(near3(sg->bx,sg->by,15))spatialGatePad3(sg->bx,sg->by,sg->usesLeft,sg->cooldown);
+        }
+        int envN=Env256WorldObjectCount();
+        for(int i=0;i<envN;i++){
+            const EnvWorldObject *eo=Env256WorldObjectAt(i);
+            if(eo&&eo->active&&near3(eo->x,eo->y,14))envObject3(eo);
+        }
+    }
     EvolutionDrawWorld();TacticalDrawWorld();
 }

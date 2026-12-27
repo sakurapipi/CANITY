@@ -13,6 +13,8 @@
 #include "ui.h"
 #include "audio.h"
 #include "lang.h"
+#include "config_256.h"
+#include "environment_256.h"
 
 #define LOCK_DIALS 3
 #define LOCK_DIGITS 8
@@ -211,7 +213,8 @@ static void LockUnlock(void) {
     /* Vault receipts already include the puzzle: no extra gold outside its pool. */
     if(!RoomThemeVaultChest(idx)) {
 
-        int gld = (int)(GOLD_LOCK_BASE + GOLD_LOCK_STEP * (float)currentLevel + 0.5f);
+        int gld = (int)((GOLD_LOCK_BASE + GOLD_LOCK_STEP * (float)currentLevel) *
+                        (CanityRules256Active() ? Env256CovenantRewardMul() : 1.0f) + 0.5f);
         WalletAddRun(gld);
         totalGoldEarned += gld;
 

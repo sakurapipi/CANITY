@@ -28,6 +28,8 @@
 #include "upgrade_run.h"
 #include "lang.h"
 #include "config_256.h"
+#include "tactical_256.h"
+#include "environment_256.h"
 
 static int secondWindUsed = 0;
 static int sprintExhausted;
@@ -65,7 +67,8 @@ int PlayerTickVitals(float dt,int inSafe){
     if (sanity<=0 || ProtocolPeacefulStory()) return 1;
     float drain=SanityDrainRate()*PositiveDrainFactor(SkillCalmMul())*
         PositiveDrainFactor(modSanityMul)*(1+fmaxf(0,FxStrength(FX_DRAIN))*1.5f)*
-        PositiveDrainFactor(RelicSanityMul())*EventSanityScale();
+        PositiveDrainFactor(RelicSanityMul())*EventSanityScale()*
+        Env256F4SanityDrainMul()*Env256CovenantSanityDrainMul();
     if(hiddenIn<0){
         float range=flashlightOn?MONSTER_SIGHT:MONSTER_SIGHT_DARK;
         if(CanityRules256Active()){
@@ -126,7 +129,8 @@ void PlayerTickBattery(float dt){
         if(battery<threshold)battery=fminf(threshold,battery+SkillPwrSiphonAdd()*dt);
     }
     if(flashlightOn && !CampaignFlashlightLocked() && hiddenIn<0){
-        float rate=BatteryDrainRate()*PositiveDrainFactor(RunBatteryDrainMul())*PositiveDrainFactor(SkillGhostStepDrainMul());
+        float rate=BatteryDrainRate()*PositiveDrainFactor(RunBatteryDrainMul())*
+                   PositiveDrainFactor(SkillGhostStepDrainMul())*Env256CovenantFlashDrainMul();
         battery-=rate*dt;
     }
     battery=fmaxf(0,fminf((float)BatteryMax(),battery));
@@ -230,7 +234,9 @@ void PlayerApplyMovement(float dt, const PlayerFrameInput* input) {
     /* v3.3：玩家侧也加体积半径，踩到边就减速（否则「有时候不生效」）。
        减速量 -45% → -20%，只做轻微提醒，不至于逃跑时被自己钉住。 */
     float glueSelf = 1.0f;
-    {
+    if (CanityRules256Active()) {
+        glueSelf = Tact256GlueSpeedMulFor(-1, posX, posY); /* 8.1: player self-slow 15% */
+    } else {
         const float gr = GLUE_RADIUS + GLUE_BODY_PAD;
         for (int gi = 0; gi < MAX_GLUE; gi++) {
             if (!glues[gi].active) continue;
@@ -297,6 +303,8 @@ void PlayerApplyMovement(float dt, const PlayerFrameInput* input) {
     if (dy != 0.0f && !Blocked(posX, posY + dy)) posY += dy;
     float displacement=Dist2(fromX,fromY,posX,posY);
     playerMoveSpeedNow=dt>0 ? sqrtf(displacement)/dt : 0;
+    if (CanityRules256Active() && displacement > 0.0001f)
+        Env256OnActorMoveThrough(posX, posY, 1);
     /* Collision can reject all movement even while a direction key is held.
        Arm the silent steps at the first actual displacement, before noise. */
     quietStepTime=fmaxf(0,quietStepTime-dt);

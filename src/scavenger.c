@@ -45,6 +45,11 @@
 #include "audio.h"
 #include "lang.h"
 #include "skills.h"
+#include "config_256.h"
+#include "predatory_256.h"
+#include "tactical_256.h"
+#include "lockbox.h"
+#include "protocol.h"
 
 #define SCAV_TRIGGER_TIME  180.0f   /* v2.4.40 平调：150→180。
                                        一层正常 2~4 分钟，150 秒几乎每层必来。 */   /* v2.4.19 平衡：120→150。
@@ -393,6 +398,10 @@ void ScavengerTickTrigger(float dt) {
        215 秒（35 秒冷却 + 180 秒），和玩家理解的字面意思不符。
        它不在场时才累加；出场/离开各自归零。 */
     if (!scavenger.active) s_quietT += dt;
+    if (CanityRules256Active() && !scavenger.active) {
+        Pred256ScavTickAlert(dt, hiddenIn >= 0, hiddenIn, posX, posY,
+                             lockActive || protocolRun.story != 0, MonsterChaseActive());
+    }
 
     if (scavCooldown > 0.0f) {
         scavCooldown -= dt;
@@ -404,14 +413,18 @@ void ScavengerTickTrigger(float dt) {
     }
     if (scavenger.active) return;
 
-    /* 2026-11-08：**不再用本层累计时间**（那会永久上锁）。
-       现在要求"安静满 180 秒"才由时间触发。 */
-    int timeUp  = (s_quietT >= SCAV_TRIGGER_TIME*(EventBloodMoon()?.90f:1));
-    /* **连续躲 3 次**清道夫才出发。
-       （我在这条上反复过两次：2 → 3 → 2 → 3，是我不该擅自改。
-         现在定死 3，并写清楚：躲 1 次安全，躲 2 次安全，第 3 次它来。） */
-    int hideUp  = (hideStreak >= 3);
-    if (!timeUp && !hideUp) return;
+    int shouldTrigger = 0;
+    if (CanityRules256Active()) {
+        shouldTrigger = (Pred256ScavAlertStage() >= 3);
+    } else {
+        /* 2026-11-08：**不再用本层累计时间**（那会永久上锁）。
+           现在要求"安静满 180 秒"才由时间触发。 */
+        int timeUp  = (s_quietT >= SCAV_TRIGGER_TIME*(EventBloodMoon()?.90f:1));
+        int hideUp  = (hideStreak >= 3);
+        shouldTrigger = (timeUp || hideUp);
+    }
+    if (!shouldTrigger) return;
+    if (CanityRules256Active()) Pred256ScavResetAlertAfterHunt();
 
     float x, y;
     findStart(&x, &y);   /* v2.4.31：永远成功，不再因为找不到出生点就放弃 */
@@ -445,7 +458,14 @@ static void scavengerLeave(void) {
     scavenger.warnT = 0.0f;
     scavenger.grabSpot = -1;
     scavenger.searchT = 0.0f;
-    scavCooldown = SCAV_COOLDOWN;
+    if (CanityRules256Active()) {
+        int tier = CurrentRunThreatTier();
+        scavCooldown = (tier >= 3) ? 60.0f : (tier >= 2 ? 45.0f : SCAV_COOLDOWN);
+        Pred256ReleaseOwner(EVO_SCAV);
+        Pred256SetAction(EVO_SCAV, PRED_ACT_DISENGAGE, 0.8f);
+    } else {
+        scavCooldown = SCAV_COOLDOWN;
+    }
     s_quietT = 0.0f;          /* 2026-11-08：安静计时也一起归零 */
     {  hideStreak = 0; }
 }
@@ -544,7 +564,11 @@ static int ScavengerPreflight(float dt) {
                 AddHitFlash(0.85f);
                 AddShake(0.28f, 0.20f);
                 if (spot >= 0 && spot < HIDESPOT_MAX) {
-                    hideSpots[spot].broken = 1;   /* 真的撬坏，要花钱修 */
+                    if (!CanityRules256Active() || Pred256CanBreakCover(spot)) {
+                        hideSpots[spot].broken = 1;   /* 真的撬坏，要花钱修或 60s 恢复 */
+                        if (CanityRules256Active() && MonsterTierAtLeast(2))
+                            Pred256CoverSetTempBroken(spot, 60.0f);
+                    }
                 }
                 {  hiddenIn = -1; resetInputState = 1; }
                 MonsterContactCue();
@@ -566,10 +590,12 @@ static int ScavengerPreflight(float dt) {
              * 代价是柜子报废 + 它继续在场上，不再是白嫖。
              * ================================================================ */
             if (spot >= 0 && spot < HIDESPOT_MAX && hideSpots[spot].active) {
-                hideSpots[spot].broken = 1;
-                PlaySfx(SFX_GLASS, 0.7f);
-                (void)0; /* Enemy encounter narration removed. */
-                (void)0; /* No encounter-toast timer. */
+                if (!CanityRules256Active() || Pred256CanBreakCover(spot)) {
+                    hideSpots[spot].broken = 1;
+                    if (CanityRules256Active() && MonsterTierAtLeast(2))
+                        Pred256CoverSetTempBroken(spot, 60.0f);
+                    PlaySfx(SFX_GLASS, 0.7f);
+                }
             }
             scavenger.grabSpot = -1;
             scavenger.warnT = 0.0f;
@@ -637,10 +663,14 @@ static int ScavengerEncounter(float d) {
     if (d < SCAV_ARRIVE_R && HasLOS(scavenger.x, scavenger.y, scavenger.tx, scavenger.ty)) {
 
 
-        /* (a) 玩家躲着 → 拉柜门 */
-        if (hiddenIn >= 0 && !PlayerInsidePoweredExitSafety()) {
-            scavenger.warnT = SCAV_GRAB_WARN;
+        /* (a) 玩家躲着 → 拉柜门（2.56：守门人扫描强制静止期间延后拉柜；III+ 破门前摇 3.0s） */
+        if (hiddenIn >= 0 && !PlayerInsidePoweredExitSafety() && Pred256CanStartCoverGrab()) {
+            scavenger.warnT = (CanityRules256Active() && MonsterTierAtLeast(2)) ? 3.0f : SCAV_GRAB_WARN;
             scavenger.grabSpot = hiddenIn;
+            if (CanityRules256Active()) {
+                evolution.actors[EVO_SCAV].signal = scavenger.warnT;
+                Pred256SetAction(EVO_SCAV, PRED_ACT_WINDUP, scavenger.warnT);
+            }
         /* v2.4-beta B02：刮擦声来自柜门外那一边 */
         { 
           AudioPlayWorld(SFX_SCAVENGER, scavenger.x, scavenger.y, 0.85f, 18.0f, 3); }
@@ -686,7 +716,7 @@ static void ScavengerMove(float dt) {
          · 有 5% 的随机跳过，让节奏不机械 */
     {
         float oxp = scavenger.x, oyp = scavenger.y;
-        stepAlongBfs(&scavenger.x, &scavenger.y, ScavengerSpeedNow(), dt);
+        stepAlongBfs(&scavenger.x, &scavenger.y, ScavengerSpeedNow() * Tact256GlueSpeedMulFor(4, scavenger.x, scavenger.y), dt);
 
         float mdx = scavenger.x - oxp, mdy = scavenger.y - oyp;
         float moved = sqrtf(mdx * mdx + mdy * mdy);
@@ -780,7 +810,7 @@ static int ScavengerOldHide(float dt) {
             a->phase = 0;
             return 0;
         }
-        float step = fminf(len, ScavengerSpeedNow() * dt), x = scavenger.x + dx / len * step,
+        float step = fminf(len, ScavengerSpeedNow() * Tact256GlueSpeedMulFor(4, scavenger.x, scavenger.y) * dt), x = scavenger.x + dx / len * step,
               y = scavenger.y + dy / len * step;
         if (!Blocked(x, y)) {
             scavenger.x = x;
@@ -858,4 +888,35 @@ void ScavengerForcePlace(float x, float y) {
     scavenger.x = x;
     scavenger.y = y;
     scavenger.life = 1e9f;
+}
+
+void ScavengerWrenchImpact(float fromX, float fromY, float push, float stun, int isPerfect) {
+    if (!scavenger.active) return;
+    float dx = scavenger.x - fromX, dy = scavenger.y - fromY;
+    float len = hypotf(dx, dy);
+    if (len > 0.01f && push > 0.0f) {
+        float ux = dx / len, uy = dy / len;
+        for (int step = 6; step >= 1; step--) {
+            float nx = scavenger.x + ux * push * (float)step / 6.0f;
+            float ny = scavenger.y + uy * push * (float)step / 6.0f;
+            if (!Blocked(nx, ny) && HasLOS(scavenger.x, scavenger.y, nx, ny)) {
+                scavenger.x = nx;
+                scavenger.y = ny;
+                break;
+            }
+        }
+    }
+    /* Heavy delays breach / Perfect cancels un-resolved grab or breach without teleporting. */
+    if (isPerfect) {
+        scavenger.warnT = 0.0f;
+        scavenger.grabSpot = -1;
+        evolution.actors[EVO_SCAV].phase = 0;
+        evolution.actors[EVO_SCAV].timer = 0.0f;
+    } else if (scavenger.warnT > 0.0f) {
+        scavenger.warnT += fmaxf(0.8f, stun * 0.6f);
+    }
+    if (CanityRules256Active())
+        Pred256SetAction(EVO_SCAV, PRED_ACT_STAGGER, fmaxf(0.8f, stun));
+    scavenger.searchT = fmaxf(scavenger.searchT, stun);
+    scavenger.retarget = fmaxf(scavenger.retarget, stun);
 }

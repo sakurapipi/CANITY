@@ -21,6 +21,8 @@
 #include "audio.h"
 #include "lang.h"
 #include "wallet.h"
+#include "config_256.h"
+#include "system_256.h"
 #include "save.h"
 #include "ui.h"
 #include "ui_theme.h"
@@ -417,7 +419,10 @@ void ProtocolCinematicDraw(void) {
     const int left=winW/10,width=winW-2*left;
     char subtitle[256];
     if (filmKind==2) {
-        snprintf(subtitle,sizeof subtitle,"%s",LangTr("B-17 closed. The evacuation log had no blank lines.","B-17已关闭，疏散名册上没有空着的名字。"));
+        snprintf(subtitle,sizeof subtitle,"%s",
+                 CanityRules256Active()
+                     ? Sys256StoryEndingRoster()
+                     : LangTr("B-17 closed. The evacuation log had no blank lines.","B-17已关闭，疏散名册上没有空着的名字。"));
     } else if (filmKind==1) {
         char chapter[112];
         snprintf(chapter,sizeof chapter,"F%02d   %s",protocolRun.story,ProtocolFloorName());

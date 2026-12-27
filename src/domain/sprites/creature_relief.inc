@@ -196,6 +196,44 @@ void DrawSpriteRelief(int id,int x,int y,int w,int h,float light,int zTest,float
     if(CreatureReliefMode()>=3 && DrawCreatureOrbit(id,x,y,w,h,baseLight,zTest,depth,tint,mix,pose,yaw,front))return;
     const float energy=fminf(1.f,fmaxf(0,pose->activity));
     const float signal=fminf(1.f,fmaxf(0,pose->signal));
+    /* 2.56 RC2 7.9 unified 13-stage skeletal phase modifiers (row-level, zero inner-loop cost). */
+    float actSpread = 0.0f, actDip = 0.0f, actLean = 0.0f;
+    {
+        float p = fminf(1.0f, fmaxf(0.0f, pose->actionProgress));
+        float wave = sinf(p * 3.14159265f);
+        switch (pose->actionPhase) {
+        case 6:  /* PRED_ACT_WINDUP: crouch & coil back before strike */
+            actSpread = 0.045f * p;
+            actDip    = 0.032f * p;
+            actLean   = -0.025f * p;
+            break;
+        case 7:  /* PRED_ACT_ATTACK: lunge surge */
+            actSpread = 0.065f * wave;
+            actDip    = -0.028f * wave;
+            actLean   = 0.045f * wave;
+            break;
+        case 8:  /* PRED_ACT_WHIFF: off-balance sway */
+            actSpread = -0.025f * wave;
+            actDip    = 0.022f * wave;
+            actLean   = 0.050f * wave;
+            break;
+        case 9:  /* PRED_ACT_STAGGER: recoil & compress */
+            actSpread = -0.040f * wave;
+            actDip    = 0.035f * wave;
+            actLean   = -0.055f * wave;
+            break;
+        case 12: /* PRED_ACT_TIER4_SPECIAL: predatory expansion */
+            actSpread = 0.060f * (0.4f + 0.6f * wave);
+            actDip    = -0.020f * wave;
+            break;
+        case 3:  /* PRED_ACT_SENSE */
+        case 4:  /* PRED_ACT_ALERT */
+            actDip    = -0.014f * wave;
+            break;
+        default:
+            break;
+        }
+    }
     const int spider=id==SPR_PROP_SPIDER, rigid=id==SPR_MON_SPIDER || id==SPR_MON_WARDEN_CHASE;
     const float breath=sinf(pose->time*1.65f)*(rigid?.35f:1.f);
     const float step=sinf(pose->stride*3.f)*(rigid?.72f:1.f)*energy;
@@ -228,8 +266,8 @@ void DrawSpriteRelief(int id,int x,int y,int w,int h,float light,int zTest,float
             turn=(spider?.29f:.42f)*sideAngle;
             bend=yaw*(.052f*head+.047f*chest);
         }
-        float width=1-turn + breath*chest*.012f + signal*chest*(id==SPR_MON_MIMIC?.07f:.022f);
-        float ridge=.5f+bend+((volume?.009f:.017f)*step*chest);
+        float width=1-turn + breath*chest*.012f + signal*chest*(id==SPR_MON_MIMIC?.07f:.022f) + actSpread*chest;
+        float ridge=.5f+bend+((volume?.009f:.017f)*step*chest) + actLean*(.6f*head+.4f*chest);
         /* Center skin projects further out than the flanks on a turn. Distal
          * joints counter-swing across the torso while the root stays planted. */
         float dst[5];
@@ -258,7 +296,7 @@ void DrawSpriteRelief(int id,int x,int y,int w,int h,float light,int zTest,float
                 lift=arc[legIndex]*feet*(spider?.036f:.061f)*(.70f+.30f*towards);
                 lift+=(1-v)*feet*(-reach[legIndex]*front*.10f);
             }
-            float vv=(v+lift+breath*.0027f*chest-signal*.006f*chest)*th-.5f;
+            float vv=(v+lift+(breath*.0027f-signal*.006f+actDip)*chest)*th-.5f;
             int ty=(int)floorf(vv),ty1=ty+1;
             if(ty1<s->by0||ty>s->by1)continue;
             float fy=vv-ty;

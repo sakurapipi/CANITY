@@ -4,6 +4,8 @@
  */
 #include "common.h"
 #include "control_effect.h"
+#include "config_256.h"
+#include "predatory_256.h"
 
 static ControlType s_type      = CTRL_NONE;
 static int         s_mashLeft  = 0;
@@ -137,13 +139,16 @@ int ControlPress(void) {
 
 void ControlRelease(int escaped) {
     (void)escaped;
+    ControlType prev = s_type;
     s_type     = CTRL_NONE;
     s_mashLeft = 0;
     s_mashNeed = 0;
     s_timeLeft = 0.0f;
     s_timeStart = 0.0f;
-    /* ④ 释放后免疫：成功与超时都给，避免"刚挣脱又被同一只抓住" */
+    /* ④ 释放后免疫：成功与超时都给（3.0s 覆盖 2.56 1.5s 同类抵抗基线）。 */
     s_immune   = CONTROL_IMMUNE_TIME;
+    if (CanityRules256Active() && prev == CTRL_SPIDER_WEB)
+        Pred256ControlRecord(0, PRED_CC_WEB, 0.0f);
 }
 
 void ControlReset(void) {
@@ -173,4 +178,11 @@ void ControlTimeout(void) {
     s_result = 2;
 }
 
-int ControlUseSolvent(float seconds){if(s_type!=CTRL_SPIDER_WEB || !isfinite(seconds) || seconds<=0 || s_timeLeft<=s_minTime)return 0;s_timeLeft=fmaxf(s_minTime,s_timeLeft-fminf(2.0f,seconds));return 1;}
+int ControlUseSolvent(float seconds) {
+    if (s_type != CTRL_SPIDER_WEB || !isfinite(seconds) || seconds <= 0.0f) return 0;
+    float floorSec = CanityRules256Active() ? 0.6f : s_minTime;
+    if (s_timeLeft <= floorSec) return 0; /* Never extend a shorter remaining time */
+    float reduced = s_timeLeft - fminf(2.0f, seconds);
+    s_timeLeft = fmaxf(floorSec, reduced);
+    return 1;
+}

@@ -13,6 +13,7 @@
 #include "present_api.h"
 #include "skills.h"
 #include "config_256.h"
+#include "environment_256.h"
 static const char* roomControlEn[7][2]={
         {"TUNE THE TRANSMITTER; COST PAID AT THE CENTRAL DEVICE", "ALIGN THE RETURN PIPE; THEN ACTIVATE THE CENTRAL DEVICE"},
         {"AUTHORIZE: 25% CARRIED GOLD (MIN 40) / VAULT POOL 80-120% RETURN / NOISE +25%", "CANCEL AUTHORIZATION; NO GOLD HAS BEEN PAID"},
@@ -52,9 +53,30 @@ static const char* roomEffectZh[7]={
     };
 
 const char* RoomThemeGuideEffect(int theme){
-    if (theme == HATCH_STORAGE && CanityRules256Active())
-        return Tr("20% CARRIED GOLD (MIN 40): 3-5 VAULT CHESTS RETURN 85-135% OF STAKE IN TOTAL. 40% LOSS / 60% PROFIT.",
-                  "携带金币20%（至少40）：3至5个独立密库箱总回款为本金85%至135%；五档回报、整体正期望。");
+    if (CanityRules256Active()) {
+        static const char* en256[7] = {
+            "15 BATTERY / 45s: SOUND WELL ATTRACTS HUNTERS WITHIN 28 CELLS, EVEN AFTER YOU LEAVE.",
+            "20% CARRIED GOLD (MIN 40): 3-5 VAULT CHESTS RETURN 85-135% OF STAKE IN TOTAL. 40% LOSS / 60% PROFIT.",
+            "OPTION A: 25 BATTERY / REVEAL 40s (15s FREE MAP). OPTION B: CRANK 4s FOR UP TO +65 BATTERY.",
+            "3-WAY POD: 20 BAT->35 SAN / 20 SAN->50 BAT / EMERGENCY STABILIZE (+45 SAN & 30s -20% DRAIN).",
+            "25 STAMINA: FIXED TWO-WAY SPATIAL GATE (16-40 CELLS, 1.2s CAST, 2 USES, 12s CD; REFUSES OCCUPIED PAD).",
+            "3-WAY RUN COVENANT: GREED (25% GOLD/+30% NOISE -> +40% CRATE GOLD) / DARK / PREY.",
+            "OFFER 1 TOOL (NO BEACON): SLING/FLARE 10s, SMOKE/GLUE/DAMPENER 15s, DECOY/ECHO/OTHER 20s STALL."
+        };
+        static const char* zh256[7] = {
+            "15电量：声源井持续45秒诱导28格内猎手；离开后仍持续工作。",
+            "携带金币20%（至少40）：3至5个独立密库箱总回款为本金85%至135%；五档正期望。",
+            "方案A：25电量揭示40秒（前15秒小地图免电）；方案B：手摇4秒最多回65电（满电不耗）。",
+            "三选一转换舱：20电换35理智 / 20理智换50电 / 应急稳定（+45理智且30秒自然流失-20%）。",
+            "25体力激活固定双向空间门（16-40格，1.2秒启动，共2次，12秒冷却；落点被占拒传不扣次）。",
+            "本局三选一契约：贪婪（25%金/+30%噪->箱金+40%）/ 黑暗 / 猎物，不叠加旧疯癫。",
+            "献祭1件道具（禁相位信标）：投石光球10秒、烟雾黏胶吸声15秒、人偶回声及专项20秒停滞。"
+        };
+        if (Env256IsFinalContainmentFloor(currentLevel))
+            return Tr("F8 FINAL CONTAINMENT: CHOOSE 1 CONTROLLER (30s POWER / 25s LURE / 12s SIDE-LANE LOCKDOWN).",
+                      "F8 最终收容区：三选一控制器（30秒应急供电 / 25秒远处强诱导 / 12秒侧道收容封锁）。");
+        if (theme >= 0 && theme < 7) return g_lang == LANG_ZH ? zh256[theme] : en256[theme];
+    }
     return theme>=0 && theme<7?(g_lang==LANG_ZH?roomEffectZh[theme]:roomEffectEn[theme]):"";
 }
 const char* RoomThemeGuideControl(int theme,int side){

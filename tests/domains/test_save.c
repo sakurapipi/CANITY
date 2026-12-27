@@ -1679,9 +1679,11 @@ static void test_backup_recovery_notice_is_not_a_write_error(void) {
 
 static void test_scavenger_quiet_history_survives_continue(void) {
     extern float ScavengerQuietTTest(void);
+    extern void Pred256ScavSetAlertForTest(float value);
     ResetRunModeFlags();
     clear_meta();
     StartFreshTestRun();
+    CanitySetRuleVersion(CANITY_RULES_LEGACY);
     ScavengerReset();
     hideStreak=2;
     ScavengerTickTrigger(6.75f);
@@ -1701,6 +1703,12 @@ static void test_scavenger_quiet_history_survives_continue(void) {
     CHECK(ScavengerActive(),"the next hide still summons a Scavenger");
     ScavengerReset();
     hideStreak=0;
+    /* 2.56 alert model also summons cleanly at alert == 100. */
+    CanitySetRuleVersion(CANITY_RULES_256_RC1);
+    Pred256ScavSetAlertForTest(100.0f);
+    ScavengerTickTrigger(1.0f/60.0f);
+    CHECK(ScavengerActive(),"2.56 alert 100 summons a Scavenger");
+    ScavengerReset();
 }
 
 static void test_bank_intensity_preference_is_independent_of_pending_run(void) {

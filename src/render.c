@@ -4,6 +4,9 @@
 #include "skills.h"
 #include "threat_tier.h"
 #include "monster_evolution.h"
+#include "config_256.h"
+#include "predatory_256.h"
+#include "environment_256.h"
 /*
  * Canity — 渲染层实现：像素缓冲 / 贴图与查表 / 多线程光栅 / 3D / 精灵 / 地图
  *
@@ -50,6 +53,8 @@
 #endif
 
 static float FlareLightAt(float wx,float wy);
+static float s_frameAmbient256 = 1.0f;
+static float s_frameDim256 = 1.0f;
 void DrawCreatureActor(int spr,float wx,float wy,float halfH,float lightK,
                               int zTest,float facing,float stride,unsigned int tint,float tintMix,float activity);
 
@@ -657,7 +662,8 @@ void DrawBakedPropArt(int spr, float wx, float wy, float baseZ, float halfH, flo
         if(spr==SPR_PROP_SPIDER || spr==SPR_PROP_CRATE_MIMIC){
             float scale=(float)h/bh;
             int fullW=(int)(sp->w*scale+.5f),fullH=(int)(sp->h*scale+.5f);
-            SpritePose pose={(float)g_timeSec+(spr==SPR_PROP_SPIDER?.8f:2.1f),(float)g_timeSec*1.8f,spr==SPR_PROP_SPIDER?.3f:0,0,EvolutionPoseSignal(spr)};
+            SpritePose pose={(float)g_timeSec+(spr==SPR_PROP_SPIDER?.8f:2.1f),(float)g_timeSec*1.8f,spr==SPR_PROP_SPIDER?.3f:0,0,EvolutionPoseSignal(spr),0,0.0f};
+            EvolutionPoseAction(spr, &pose.actionPhase, &pose.actionProgress);
             float localLight=light*lightK+FlareLightAt(wx,wy)*.8f;
             int px=dx-(int)(sp->bx0*scale),py=dy-(int)(sp->by0*scale);
             if(spr==SPR_PROP_SPIDER && CreatureReliefEnabled()){
@@ -756,11 +762,19 @@ void DrawCreatureActor(int spr,float wx,float wy,float halfH,float lightK,
     if(levelEvent==EV_FOG && box.ty>4) light*=fmaxf(.16f,1-(box.ty-4)*.12f);
     DrawGroundShadow(box.centerX,box.baseY,w/3,box.ty);
     float signal=EvolutionPoseSignal(spr);
+    int actPhase = 0; float actProg = 0.0f;
+    EvolutionPoseAction(spr, &actPhase, &actProg);
     if(spr==SPR_MON_LIGHT && lightBeasts[1].active &&
        Dist2(wx,wy,lightBeasts[1].x,lightBeasts[1].y)<.0001f){
         signal=fminf(1,evolution.actors[EVO_LIGHT+1].signal);
+        if (CanityRules256Active()) {
+            float ps = Pred256ActionSignal(EVO_LIGHT + 1);
+            if (ps > signal) signal = ps;
+            actPhase = (int)Pred256GetAction(EVO_LIGHT + 1);
+            actProg = Pred256ActionProgress(EVO_LIGHT + 1);
+        }
     }
-    SpritePose pose={(float)g_timeSec+spr*.27f,stride,CreatureReliefMode()>=2?activity:fminf(1,activity+signal*.4f),mirror,signal};
+    SpritePose pose={(float)g_timeSec+spr*.27f,stride,CreatureReliefMode()>=2?activity:fminf(1,activity+signal*.4f),mirror,signal,actPhase,actProg};
     if(relief)
         DrawSpriteRelief(use,box.centerX-size/2,box.baseY-size,size,size,light,zTest,box.ty,tint,tintMix,&pose,yaw,front);
     else DrawSpriteCreature(use,box.centerX-size/2,box.baseY-size,size,size,light,1,zTest,box.ty,tint,tintMix,&pose);
@@ -1669,9 +1683,10 @@ static void RenderFloorRows(int y0, int y1) {
         if (reachF < 0.0f) reachF = 0.0f;
         reachF *= reachF;
 
-        float ambientMul=levelEvent==EV_BLACKOUT?.60f:1;
+        float ambientMul=(levelEvent==EV_BLACKOUT?.60f:1) * s_frameAmbient256;
+        float dimF = s_frameDim256;
         unsigned eventFog=EventFogAmount(rowDistance);
-        float shadow = (ambF * (lightOnF?.28f:.055f)*ambientMul + (lightOnF ? reachF * 0.95f : 0.0f)) * smokeDim;
+        float shadow = (ambF * (lightOnF?.28f:.055f)*ambientMul + (lightOnF ? reachF * 0.95f * dimF : 0.0f)) * smokeDim;
         int shadowI = (int)(shadow * 256.0f);
         if (shadowI < 0) shadowI = 0;
         if (shadowI > 1023) shadowI = 1023;
@@ -1954,9 +1969,10 @@ static void RenderWallSurface(int x, const WallRay* ray) {
     if (reach < 0.0f) reach = 0.0f;
     reach *= reach;
     float flash = flashTab[x];
-    float torch = lightOnW ? (flash * reach * 0.62f) : 0.0f;
+    float dimW = s_frameDim256;
+    float torch = lightOnW ? (flash * reach * 0.62f * dimW) : 0.0f;
 
-    float ambientMul=levelEvent==EV_BLACKOUT?.60f:1;
+    float ambientMul=(levelEvent==EV_BLACKOUT?.60f:1) * s_frameAmbient256;
     unsigned eventFog=EventFogAmount(perpWallDist);
     float lit = (amb * (lightOnW?.26f:.045f)*ambientMul + torch) * smokeDim;
     if (side == 1) lit *= 0.62f;
@@ -2316,6 +2332,9 @@ static void DrawGroundShadow(int cx, int cyFloor, int halfW, float ty) {
 
 void Render3D(void) {
     SpritesSetEvolutionTier(CurrentRunThreatTier());
+    s_frameDim256 = Pred256LightDimFactor();
+    s_frameAmbient256 = Pred256EclipseAmbientMul(posX, posY) *
+                        (CanityRules256Active() ? Env256LightSwitchAmbientMul(posX, posY) : 1.0f);
     PerceptionUpdate(vignetteOn?RoomThemeSanityRatio(sanity/fmaxf(1,SanityMax())):1.0f,g_timeSec);
     /* Do not fade out the accessibility override: the previous low-sanity
        frame must not leave the vision blur running after Settings is closed. */
@@ -2326,7 +2345,7 @@ void Render3D(void) {
     memset(pixels, 0, (size_t)(halfH + 1) * renderW * sizeof(unsigned int));
 
     /* Stable illumination: no periodic low-charge or enemy-proximity strobe. */
-    const float flick=perception.flicker;
+    const float flick=perception.flicker * s_frameDim256;
     int lightOn=(flashlightOn && battery>0.0f && smokeDim >= 1);
     for (int x = 0; x < renderW; x++) {
         float f;

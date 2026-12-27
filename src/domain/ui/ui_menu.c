@@ -43,6 +43,8 @@
 #include "campaign.h"
 #include "state.h"
 #include "calibration.h"
+#include "config_256.h"
+#include "system_256.h"
 
 extern int safehouseHoverRow;   /* 定义在 game.c */
 #include "wallet.h"
@@ -115,7 +117,10 @@ static const MainMenuAction roleRewardActions[]={
 static const MainMenuAction welcomeActions[]={
     MENU_FIRST_STORY,MENU_WELCOME_PRACTICE,MENU_WELCOME_SKIP,MENU_NONE
 };
-static int WelcomeOpen(void) { return protocolProfile.briefSeen==0; }
+static int WelcomeOpen(void) {
+    if (Sys256SkipWelcomeOnFreshAccount()) return 0; /* 11.1: fresh 2.56 accounts go straight to main menu */
+    return protocolProfile.briefSeen==0;
+}
 static const MainMenuAction *CurrentActions(void) {
     if (WelcomeOpen()) return welcomeActions;
     if (mainMenuMore==PM_ROLES) return roleActions;
@@ -186,6 +191,10 @@ static const char* MenuLabel(int i) {
             if (UiArchiveTab()==ARCHIVE_EVENTS) {
                 const EventDef *event=EventDefinition(i);
                 return event?Tr(event->nameEn,event->nameZh):"";
+            }
+            if (UiArchiveTab()!=ARCHIVE_MONSTERS) {
+                snprintf(bb, sizeof bb, "%s #%02d", Sys256ArchiveTabName(UiArchiveTab()), i + 1);
+                return bb;
             }
             if (!BestiaryIsSeen(i)) {
                 sprintf(bb, "???   [LOCKED]");
@@ -1677,7 +1686,7 @@ void UiDrawMenuPages(void) {
 static const char* MainMenuVisibleLabel(int index) {
     static const char *const labels[][2]={
         [MENU_CONTINUE]={"Continue","继续游戏"},
-        [MENU_STORY]={"Story Prologue","剧情序章：失序协议"},
+        [MENU_STORY]={"Story Prologue (Recommended)","剧情模式：失序协议（推荐）"},
         [MENU_FIRST_STORY]={"Enter the Facility","进入设施（推荐）"},
         [MENU_CLASSIC]={"Classic Exploration","经典探索"},
         [MENU_ROLES]={"Character Dossiers","角色档案"},
@@ -1689,7 +1698,7 @@ static const char* MainMenuVisibleLabel(int index) {
         [MENU_PRACTICE_ARENA]={"Practice Arena","自由训练场"},
         [MENU_DAILY]={"Daily Challenge","每日挑战"},
         [MENU_ENDLESS]={"Endless","无尽模式"},
-        [MENU_BESTIARY]={"Codex","图鉴"},
+        [MENU_BESTIARY]={"Containment Archive","收容档案"},
         [MENU_ACHIEVEMENTS]={"Achievements","成就档案"},
         [MENU_HELP]={"Survival Guide","生存指南"},
         [MENU_SETTINGS]={"Settings","设置"},

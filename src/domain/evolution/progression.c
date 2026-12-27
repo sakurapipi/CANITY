@@ -5,6 +5,7 @@
 #include "skills.h"
 #include "bench.h"
 #include "tactical_tools.h"
+#include "config_256.h"
 #include "monster_evolution.h"
 #include "entity.h"
 #include "world_api.h"
@@ -12,12 +13,14 @@
 float ProgressionToolValue(int stat) {
     static const float base[] = {TOOL_ACOUSTIC_RADIUS, TOOL_ACOUSTIC_SECONDS, TOOL_PRISM_BLIND_SECONDS,
                                  8, 1, 1.5f, 3, 1.8f};
+    /* 2.56 RC3 8.2 absolute candidate baselines (never double-stacked). */
+    static const float base256[] = {3.0f, 12.0f, 3.5f, 15.0f, 2.5f, 2.0f, 5.0f, 2.5f};
     static const int bonus[] = {BENCH_DAMP_RADIUS,  BENCH_DAMP_TIME,  BENCH_BLIND_TIME,
                                 BENCH_DUST_TIME,    BENCH_JAM_TIME,   BENCH_SOLVENT_TIME,
                                 BENCH_TETHER_RANGE, BENCH_TRACE_RANGE};
     if (stat < 0 || stat >= 8)
         return 0;
-    float value = base[stat] + BenchTacticalBonus(bonus[stat]);
+    float value = (CanityRules256Active() ? base256[stat] : base[stat]) + BenchTacticalBonus(bonus[stat]);
     if (stat == PG_DUST_TIME && RunSkillOwned(IR_DUSTCOAT))
         value += 4;
     return value;

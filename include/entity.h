@@ -122,4 +122,5 @@ void CollectorLoadRun(const int data[3]);
 int CollectorRecoveredEncounter(void);
 void CollectorRestoreRecoveredEncounter(int encounter);
 void CollectorRecordBountyPickup(void);
+void ScavengerWrenchImpact(float fromX, float fromY, float push, float stun, int isPerfect);
 #endif /* CANITY_ENTITY_H */

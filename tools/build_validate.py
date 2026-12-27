@@ -32,10 +32,14 @@ parser.add_argument('--local-horror2', action='store_true', help='Build the sepa
 parser.add_argument('--local-horror3', action='store_true', help='Third independently isolated Windows candidate.')
 parser.add_argument('--local-horror4', action='store_true', help='Fourth independently isolated Windows candidate.')
 parser.add_argument('--local-256-rc1', action='store_true', help='CANITY 2.56 RC1 isolated local candidate.')
+parser.add_argument('--local-256-rc2', action='store_true', help='CANITY 2.56 RC2 isolated local candidate.')
+parser.add_argument('--local-256-rc3', action='store_true', help='CANITY 2.56 RC3 isolated local candidate.')
+parser.add_argument('--local-256-rc4', action='store_true', help='CANITY 2.56 RC4 isolated local candidate.')
+parser.add_argument('--local-256-rc5', action='store_true', help='CANITY 2.56 RC5 isolated local candidate.')
 args = parser.parse_args()
 if sum((args.local_horror2,args.local_horror3,args.local_horror4)) > 1:
     parser.error('Select exactly one local Horror candidate.')
-if args.local_horror2 or args.local_horror3 or args.local_horror4 or args.local_256_rc1:
+if args.local_horror2 or args.local_horror3 or args.local_horror4 or args.local_256_rc1 or args.local_256_rc2 or args.local_256_rc3 or args.local_256_rc4 or args.local_256_rc5:
     args.local_renewal = True
 
 
@@ -76,6 +80,14 @@ if args.local_horror4:
     compile_flags.append('-DCANITY_LOCAL_HORROR4=1')
 if args.local_256_rc1:
     compile_flags.append('-DCANITY_LOCAL_256_RC1=1')
+if args.local_256_rc2:
+    compile_flags.append('-DCANITY_LOCAL_256_RC2=1')
+if args.local_256_rc3:
+    compile_flags.append('-DCANITY_LOCAL_256_RC3=1')
+if args.local_256_rc4:
+    compile_flags.append('-DCANITY_LOCAL_256_RC4=1')
+if args.local_256_rc5:
+    compile_flags.append('-DCANITY_LOCAL_256_RC5=1')
 sources = game_sources(root)
 profile_path = cache / 'compile-profile.json'
 previous = read_profile(profile_path)
@@ -425,6 +437,51 @@ if objects_ok and run([GCC,'tests/test_rc1_256_native.c',*objects,*flags,*libs,'
         run([rc1_verify,str(report_file),str(directory)],env,label='native 2.56 RC1 1600-seed & rules verification',
             cwd=root,timeout=180,
             evidence_type='native 2.56 RC1 paired 1600-seed, same-seed repro, v48 migration and rules',
+            required_output=(b'0 failed',))
+
+rc2_verify=cache/'test_rc2_256_native.exe'
+if objects_ok and run([GCC,'tests/test_rc2_256_native.c',*objects,*flags,*libs,'-o',rc2_verify],
+                      label='compile native 2.56 RC2 verification'):
+    with tempfile.TemporaryDirectory(prefix='native-rc2-256-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        report_file=root/'work'/'rc2_7x4_verification.md'
+        run([rc2_verify,str(report_file)],env,label='native 2.56 RC2 7x4 & arbiter verification',
+            cwd=root,timeout=120,
+            evidence_type='native 2.56 RC2 7x4 monster tiers, arbiter, visual diffs and codex',
+            required_output=(b'0 failed',))
+
+rc3_verify=cache/'test_rc3_256_native.exe'
+if objects_ok and run([GCC,'tests/test_rc3_256_native.c',*objects,*flags,*libs,'-o',rc3_verify],
+                      label='compile native 2.56 RC3 verification'):
+    with tempfile.TemporaryDirectory(prefix='native-rc3-256-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        report_file=root/'work'/'rc3_tactical_wrench_verification.md'
+        run([rc3_verify,str(report_file)],env,label='native 2.56 RC3 tools, wrench & roles verification',
+            cwd=root,timeout=120,
+            evidence_type='native 2.56 RC3 14x7 matrix, 7 combos, 4-tier wrench, 10 env actions, 4 roles & wheel',
+            required_output=(b'0 failed',))
+
+rc4_verify=cache/'test_rc4_256_native.exe'
+if objects_ok and run([GCC,'tests/test_rc4_256_native.c',*objects,*flags,*libs,'-o',rc4_verify],
+                      label='compile native 2.56 RC4 verification'):
+    with tempfile.TemporaryDirectory(prefix='native-rc4-256-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        report_file=root/'work'/'rc4_environment_verification.md'
+        manifest_file=root/'work'/'rc4_asset_manifest.md'
+        run([rc4_verify,str(report_file),str(manifest_file)],env,label='native 2.56 RC4 environment, F1-F8 & 194-asset verification',
+            cwd=root,timeout=120,
+            evidence_type='native 2.56 RC4 F1-F8 facilities, 8 hides, 12 containers, 18 objects & 194-asset manifest',
+            required_output=(b'0 failed',))
+
+rc5_verify=cache/'test_rc5_256_native.exe'
+if objects_ok and run([GCC,'tests/test_rc5_256_native.c',*objects,*flags,*libs,'-o',rc5_verify],
+                      label='compile native 2.56 RC5 verification'):
+    with tempfile.TemporaryDirectory(prefix='native-rc5-256-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        report_file=root/'work'/'rc5_system_evolution_verification.md'
+        run([rc5_verify,str(report_file)],env,label='native 2.56 RC5 menus, modes, B-17, archive & skills verification',
+            cwd=root,timeout=120,
+            evidence_type='native 2.56 RC5 direct main menu, 6 modes, B-17, 8-index archive, training isolation & skills',
             required_output=(b'0 failed',))
 
 trials=cache/'test_plan20_prototypes.exe'

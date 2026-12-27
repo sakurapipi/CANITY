@@ -22,12 +22,37 @@
 #include "render.h"
 #include "lang.h"
 #include "present_api.h"
+#include "protocol.h"
+#include "achievements.h"
+#include "config_256.h"
+#include "tactical_256.h"
+#include "system_256.h"
+#include "tactical_tools.h"
 static int archiveTab=ARCHIVE_MONSTERS,roomSelection=0,eventSelection=0;
+static int extraTabSelection[ARCHIVE_TAB_COUNT]={0};
 static int detailScroll=0,detailScrollMax=0;
 static int portraitTier=-1;
 int UiArchiveTab(void){return archiveTab;}
-int UiArchiveEntryCount(void){return archiveTab==ARCHIVE_ROOMS?ROOM_ARCHETYPE_COUNT:archiveTab==ARCHIVE_EVENTS?EVENT_COUNT:BESTIARY_COUNT;}
-int UiArchiveSelection(void){return archiveTab==ARCHIVE_ROOMS?roomSelection:archiveTab==ARCHIVE_EVENTS?eventSelection:bestiarySel;}
+int UiArchiveEntryCount(void){
+    switch(archiveTab){
+    case ARCHIVE_MONSTERS:     return BESTIARY_COUNT;
+    case ARCHIVE_ROOMS:        return ROOM_ARCHETYPE_COUNT;
+    case ARCHIVE_EVENTS:       return EVENT_COUNT;
+    case ARCHIVE_TOOLS:        return 14;
+    case ARCHIVE_ROLES:        return 4;
+    case ARCHIVE_SUPPLIES:     return 6;
+    case ARCHIVE_STORY:        return 6;
+    case ARCHIVE_ACHIEVEMENTS: return ACH_COUNT;
+    default:                   return BESTIARY_COUNT;
+    }
+}
+int UiArchiveSelection(void){
+    if(archiveTab==ARCHIVE_MONSTERS) return bestiarySel;
+    if(archiveTab==ARCHIVE_ROOMS)    return roomSelection;
+    if(archiveTab==ARCHIVE_EVENTS)   return eventSelection;
+    if(archiveTab>=0 && archiveTab<ARCHIVE_TAB_COUNT) return extraTabSelection[archiveTab];
+    return bestiarySel;
+}
 void UiArchiveSelect(int entry){
     if(entry<0 || entry>UiArchiveEntryCount())return;
     if(archiveTab==ARCHIVE_ROOMS){if(roomSelection!=entry){detailScroll=detailScrollMax=0;}roomSelection=entry;}
@@ -35,16 +60,24 @@ void UiArchiveSelect(int entry){
         if(eventSelection!=entry)detailScroll=detailScrollMax=0;
         eventSelection=entry;
     }
-    else bestiarySel=entry;
+    else if(archiveTab==ARCHIVE_MONSTERS) bestiarySel=entry;
+    else if(archiveTab>=0 && archiveTab<ARCHIVE_TAB_COUNT){
+        if(extraTabSelection[archiveTab]!=entry)detailScroll=detailScrollMax=0;
+        extraTabSelection[archiveTab]=entry;
+    }
     uiDirty=1;
 }
 void UiArchiveSetTab(int tab){
     if(tab<ARCHIVE_MONSTERS || tab>=ARCHIVE_TAB_COUNT || tab==archiveTab)return;
+    Sys256ArchivePreviewLeave();
     archiveTab=tab;detailScroll=detailScrollMax=0;menuScrollOffsets[STATE_BESTIARY]=0;uiDirty=1;
 }
 void UiArchiveOpen(void){
     portraitTier=-1;
-    archiveTab=ARCHIVE_MONSTERS;bestiarySel=0;roomSelection=eventSelection=0;detailScroll=detailScrollMax=0;
+    Sys256ArchivePreviewLeave();
+    archiveTab=ARCHIVE_MONSTERS;bestiarySel=0;roomSelection=eventSelection=0;
+    memset(extraTabSelection,0,sizeof extraTabSelection);
+    detailScroll=detailScrollMax=0;
     menuScrollOffsets[STATE_BESTIARY]=0;uiDirty=1;
 }
 MenuGeo UiArchiveGeometry(void){
@@ -231,7 +264,18 @@ static void DrawMonsterArchive(MenuGeo g) {
     }
     const BestiaryEntry* entry = &bestiary[id];
     int seen = BestiaryIsSeen(id), stage = BestiaryStage(id), active = BestiaryIsActive(id);
-    int y = UiDossierText(seen ? ((id==BST_ID_HUNTER)?Tr("SOUND HUNTERS / THREE FORMS","听声鬼 / 三种形态"):Tr(entry->nameEn,entry->nameZh)) : Tr("UNIDENTIFIED","未知生物"),x,g.firstY,right-x,g.panel.bottom-pad,UI_INK_TITLE);
+    char heading[160];
+    if (seen) {
+        if (CanityRules256Active())
+            snprintf(heading, sizeof heading, "%s · %s", Sys256DossierCode(id),
+                     (id==BST_ID_HUNTER)?Tr("SOUND HUNTERS / THREE FORMS","听声鬼 / 三种形态"):Tr(entry->nameEn,entry->nameZh));
+        else
+            snprintf(heading, sizeof heading, "%s",
+                     (id==BST_ID_HUNTER)?Tr("SOUND HUNTERS / THREE FORMS","听声鬼 / 三种形态"):Tr(entry->nameEn,entry->nameZh));
+    } else {
+        snprintf(heading, sizeof heading, "%s", Tr("UNIDENTIFIED","未知生物"));
+    }
+    int y = UiDossierText(heading,x,g.firstY,right-x,g.panel.bottom-pad,UI_INK_TITLE);
     snprintf(text,sizeof(text),"%s / %s",active ? Tr("ACTIVE","现行") : Tr("ARCHIVED","旧版记录"),seen?Tr(entry->tagEn,entry->tagZh):"???");
     y = UiDossierText(text,x,y,right-x,g.panel.bottom-pad,UI_INK_DIM);
     int threatTier=DisplayTier();
@@ -513,18 +557,111 @@ static void DrawEventArchive(MenuGeo g) {
     EventArchiveBody(event,x,top-detailScroll*step,width,top,limit,1);
     if(detailScrollMax)DrawDetailButtons(g);
 }
+static void DrawCatalogArchive(MenuGeo g) {
+    int pad=UIS(10),split=ArchiveSplit(g),right=g.panel.right-pad;
+    int x=split+UIS(16),bottom=g.panel.bottom-pad,y=g.firstY,th=TextHeightWin();
+    int sel=UiArchiveSelection(), count=UiArchiveEntryCount();
+    UiPanel9(g.panel.left,g.panel.top,g.panel.right,g.panel.bottom,1);
+    DrawTextWin(g.panel.left+pad,g.titleY,Tr("CONTAINMENT ARCHIVE","收容档案"),UI_ACCENT);
+    BlendRectWin(split,y-UIS(8),split+1,bottom,UI_EDGE_HOT,.9f);
+
+    static const char *const toolNamesEn[14]={
+        "Light Orb","Sling Stone","Smoke Bomb","Glue Pot","Echo Dart","Decoy Doll","Phase Beacon",
+        "Acoustic Dampener","Refraction Prism","Web Solvent","Magnetic Tether","Reveal Dust","Trace Eraser","Pulse Jammer"
+    };
+    static const char *const toolNamesZh[14]={
+        "光球","投石","烟雾弹","黏胶瓶","回声标","诱饵人偶","相位信标",
+        "吸声装置","折射棱镜","溶丝剂","磁力牵引索","显形粉尘","痕迹抹除剂","脉冲干扰器"
+    };
+    static const char *const supplyEn[6]={"Fuse Core","Battery Cell","Medical Kit","Run Gold","Bank Vault","Wrench Upgrade"};
+    static const char *const supplyZh[6]={"保险丝","电池电芯","急救药箱","局内金币","威胁银行","扳手升级"};
+    static const char *const supplyBodyEn[6]={
+        "Required to restore the exit breaker. Ordinary floors guarantee at least one unlocked fuse.",
+        "Restores flashlight power (+35). Also obtained via hand-crank or F3 emergency crank.",
+        "Recovers +25 sanity during exploration; does not stack beyond role maximum.",
+        "Collected in-run for shop, upgrades and risk multipliers. Settled on extraction or death refund.",
+        "Permanent reserve. Choose carry-in tier before starting a run; higher tiers boost reward and threat.",
+        "Four tiers (Lv0-Lv3, 100/220/400 gold) upgrading cooldowns, reach, knockback and visual hardware."
+    };
+    static const char *const supplyBodyZh[6]={
+        "用于给配电箱通电开启撤离门。经典楼层保底至少 1 根在未上锁普通箱中。",
+        "恢复手电电量（+35），也可通过手摇发电或 F3 应急手摇补充。",
+        "探索中恢复 +25 理智，不超过当前角色上限。",
+        "局内搜集并用于商店、局内强化与携金风险倍率，撤离或阵亡时按规则结算。",
+        "永久储备金库。出发前自选携金档位，高档同步提升收益与威胁。",
+        "四级扳手（Lv0-Lv3，100/220/400 金币），全面强化轻击、重击、精准反制与外观。"
+    };
+    static const char *const storyTitleEn[6]={
+        "CH1: B-17 Switch Log","CH1: Repeated All-Clear","CH2: Uncut Witness Reel",
+        "CH2: Four Voices Transcript","CH3: Final Evacuation Roster","CH3: Unnamed Survivor Note"
+    };
+    static const char *const storyTitleZh[6]={
+        "第一章：B-17 切换记录","第一章：重复的解除警报","第二章：未剪辑证词原带",
+        "第二章：第四人录音文字稿","第三章：最终疏散名册","第三章：无名幸存者记录"
+    };
+
+    for(int i=g.scrollOffset;i<g.count && i<g.scrollOffset+g.maxVisibleRows;i++){
+        RECT row=RowRect(g,i);
+        int selected=(i==sel);
+        if(selected)BlendRectWin(row.left,row.top,row.right,row.bottom,UI_BG_SEL,.96f);
+        char label[128];
+        if(i>=count) snprintf(label,sizeof label,"< %s",Tr("BACK","返回"));
+        else if(archiveTab==ARCHIVE_TOOLS) snprintf(label,sizeof label,"%02d  %s",i+1,Tr(toolNamesEn[i],toolNamesZh[i]));
+        else if(archiveTab==ARCHIVE_ROLES) snprintf(label,sizeof label,"%02d  %s",i+1,ProtocolRoleName(i));
+        else if(archiveTab==ARCHIVE_SUPPLIES) snprintf(label,sizeof label,"%02d  %s",i+1,Tr(supplyEn[i],supplyZh[i]));
+        else if(archiveTab==ARCHIVE_STORY) snprintf(label,sizeof label,"%02d  %s",i+1,Tr(storyTitleEn[i],storyTitleZh[i]));
+        else snprintf(label,sizeof label,"%02d  %s",i+1,g_achievements[i].unlocked?g_achievements[i].name:(kAchDefs[i].hidden?"???":g_achievements[i].name));
+        ClampRowText(label,row.right-row.left-UIS(12));
+        DrawTextWin(row.left+UIS(6),row.top+(row.bottom-row.top-th)/2,label,selected?UI_ACCENT:UI_INK_DIM);
+    }
+    if(sel<0 || sel>=count) return;
+    char body[512]; body[0]=0;
+    const char *title="";
+    if(archiveTab==ARCHIVE_TOOLS){
+        title=Tr(toolNamesEn[sel],toolNamesZh[sel]);
+        snprintf(body,sizeof body,Tr("PRICE: %d GOLD   CAP: %d\nROLE: %s\n\nCounter ratings align with Chapter 8.3 live combat matrix.",
+                                     "价格：%d 金币   携带上限：%d\n定位：%s\n\n克制关系与第 8.3 节实战矩阵完全同源。"),
+                 Tact256ToolPrice(sel),Tact256ToolCap(sel),Tact256ToolRoleShort(sel));
+    }else if(archiveTab==ARCHIVE_ROLES){
+        title=ProtocolRoleName(sel);
+        snprintf(body,sizeof body,Tr("BASE STATS: SAN %d / BAT %d / STA %d\nABILITY: %s\n\n%s",
+                                     "基础三围：理智 %d / 电量 %d / 体力 %d\n主动能力：%s\n\n%s"),
+                 ProtocolRoleBase(sel,0),ProtocolRoleBase(sel,1),ProtocolRoleBase(sel,2),
+                 ProtocolAbilityName(sel),ProtocolRoleAbility(sel));
+    }else if(archiveTab==ARCHIVE_SUPPLIES){
+        title=Tr(supplyEn[sel],supplyZh[sel]);
+        snprintf(body,sizeof body,"%s",Tr(supplyBodyEn[sel],supplyBodyZh[sel]));
+    }else if(archiveTab==ARCHIVE_STORY){
+        title=Tr(storyTitleEn[sel],storyTitleZh[sel]);
+        int unlocked=(protocolProfile.endings&PROTOCOL_STORY_COMPLETE)!=0 || protocolRun.story>=(sel/2+1);
+        if(!unlocked) snprintf(body,sizeof body,"%s",Tr("Play B-17 Story Protocol to uncover this evidence record.","游玩 B-17《失序协议》以解锁此物证与录音记录。"));
+        else if(sel==5) snprintf(body,sizeof body,"%s",Sys256StoryEndingRoster());
+        else snprintf(body,sizeof body,"%s",Sys256StoryKeyDialogue(sel/2+1));
+    }else{
+        title=g_achievements[sel].unlocked?g_achievements[sel].name:(kAchDefs[sel].hidden?"???":g_achievements[sel].name);
+        snprintf(body,sizeof body,Tr("STATUS: %s\nPROGRESS: %d / %d\nREWARD: +%d GOLD",
+                                     "状态：%s\n进度：%d / %d\n奖励：+%d 金币"),
+                 g_achievements[sel].unlocked?Tr("UNLOCKED","已解锁"):Tr("LOCKED","未解锁"),
+                 g_achievements[sel].progress,g_achievements[sel].target,kAchDefs[sel].reward);
+    }
+    int ty=UiDossierText(title,x,y,right-x,bottom,UI_INK_TITLE);
+    UiDossierText(body,x,ty+UIS(8),right-x,bottom,UI_INK);
+}
 void UiDrawArchivePage(MenuGeo g){
     g=UiArchiveGeometry(); /* Hit testing and drawing use the same geometry. */
     if(archiveTab==ARCHIVE_ROOMS)DrawRoomArchive(g);
     else if(archiveTab==ARCHIVE_EVENTS)DrawEventArchive(g);
-    else DrawMonsterArchive(g);
+    else if(archiveTab==ARCHIVE_MONSTERS)DrawMonsterArchive(g);
+    else DrawCatalogArchive(g);
     for(int tab=0;tab<ARCHIVE_TAB_COUNT;tab++){
         RECT r=UiArchiveTabRect(g,tab);
         if(UiFieldCombine())UiFieldPlate(r.left,r.top,r.right,r.bottom,tab==archiveTab);
         else {BlendRectWin(r.left,r.top,r.right,r.bottom,tab==archiveTab?UI_BG_SEL:UI_BG_PANEL,1);
             FrameRectWin(r.left,r.top,r.right,r.bottom,UI_EDGE_HOT,.95f,1);}
-        char label[96];snprintf(label,sizeof(label),"%s",tab==ARCHIVE_MONSTERS?Tr("MONSTERS","怪物图鉴"):tab==ARCHIVE_ROOMS?Tr("THEME ROOMS","主题房间"):Tr("SPECIAL EVENTS","特殊事件"));
-        ClampRowText(label,r.right-r.left-UIS(12));
-        DrawTextCenterWin((r.left+r.right)/2,r.top+(r.bottom-r.top-TextHeightWin())/2,label,tab==archiveTab?UI_ACCENT:UI_INK_DIM);
+        char label[96];snprintf(label,sizeof(label),"%s",Sys256ArchiveTabName(tab));
+        UiTrimSmallText(label,r.right-r.left-UIS(6));
+        int sh = (TextHeightWin() * 3) / 4;
+        if (sh < 8) sh = 8;
+        DrawTextSmallWin(r.left+UIS(3),r.top+(r.bottom-r.top-sh)/2,label,tab==archiveTab?UI_ACCENT:UI_INK_DIM);
     }
 }

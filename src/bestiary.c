@@ -13,6 +13,9 @@
 #include "bestiary.h"
 #include "content_db.h"
 #include "entity.h"
+#include "state.h"
+#include "loop_api.h"
+#include "system_256.h"
 
 int bestiarySel = 0;
 int bestiarySeen = 0;
@@ -65,6 +68,7 @@ void BestiaryRegister(void) {
 
 void BestiaryMarkSeen(int id) {
     if (id < 0 || id >= BESTIARY_COUNT) return;
+    if (trainingMode) { Sys256TrainingRecordEncounter(id); return; } /* 11.6 zero save pollution */
     bestiarySeen |= (1 << id);
 }
 
@@ -98,12 +102,15 @@ int BestiarySeenAll(void) {
 
 void BestiaryMarkEscaped(int id) {
     if (id < 0 || id >= BESTIARY_COUNT) return;
+    if (trainingMode) { Sys256TrainingRecordEncounter(id); return; }
     BestiaryMarkSeen(id);
     if (bestiaryEscapes[id] < INT_MAX) bestiaryEscapes[id]++;
+    Sys256DossierRecordEscape(id);
 }
 
 void BestiaryMarkCaught(int id) {
     if (id < 0 || id >= BESTIARY_COUNT) return;
+    if (trainingMode) { Sys256TrainingRecordEncounter(id); return; }
     BestiaryMarkSeen(id);
     if (bestiaryCaught[id] < INT_MAX) bestiaryCaught[id]++;
 }
@@ -129,6 +136,7 @@ static int s_lastFloor[BESTIARY_COUNT];
 
 void BestiaryNoteFloor(int id, int level) {
     if (id < 0 || id >= BESTIARY_COUNT) return;
+    if (trainingMode) { Sys256TrainingRecordEncounter(id); return; }
     if (s_lastFloor[id] == level) return;      /* 同一层只记一次 */
     s_lastFloor[id] = level;
     if (s_floorsSeen[id] < INT_MAX) s_floorsSeen[id]++;

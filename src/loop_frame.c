@@ -79,6 +79,10 @@
 #include "skills.h"
 #include "content_db.h"
 #include "config_256.h"
+#include "predatory_256.h"
+#include "tactical_256.h"
+#include "environment_256.h"
+#include "system_256.h"
 #include "bestiary.h"
 #include "score.h"
 #include "loop_private.h"
@@ -179,6 +183,7 @@ static int UpdatePreflight(float dt) {
         if(hiddenIn<0) s_hidingEntireHunt=0;
         else if(chasing && !s_previousHuntMask) s_hidingEntireHunt=1;
         if(s_hidingEntireHunt && !chasing) { fullHideDone=1; s_hidingEntireHunt=0; }
+        if (CanityRules256Active() && s_previousHuntMask && !chasing) Pred256ScavNotifyEscape();
         s_previousHuntMask=chasing;
     }
     {   /* v7 B4：第一次携带超过 8000 时提一句 */
@@ -195,6 +200,10 @@ static int UpdatePreflight(float dt) {
         if(currentState==STATE_PLAYING && wrenchCd > 0.0f) {
             wrenchCd -= dt*SkillCounterCooldownRate();
             if(wrenchCd < 0.0f) wrenchCd = 0.0f;
+        }
+        if (CanityRules256Active() && currentState == STATE_PLAYING &&
+            Tact256WrenchReadyCueCheck(wrenchCd)) {
+            PlaySfx(SFX_PICKUP, 0.32f); /* 13.3: single mechanical ready click */
         }
     }
 
@@ -405,6 +414,22 @@ static int UpdateCoverInput(void) {
         return 1;
     }
 
+    /* 2.56 RC2: interacting near a Collector stash recovers 80% remaining stolen gold once. */
+    if (CanityRules256Active() && hiddenIn < 0 && !lockActive && IsActionPressed(ACT_INTERACT)) {
+        int stashRec = 0;
+        if (Pred256CollectorTryClaimStash(posX, posY, &stashRec)) {
+            static char stashMsg[96];
+            snprintf(stashMsg, sizeof(stashMsg),
+                     Tr("RECOVERED STASH +%d GOLD (80%%)", "从藏点挖回 +%d 金币（80%%）"),
+                     stashRec);
+            pickupMsg = stashMsg;
+            pickupMsgTimer = 2.0f;
+            keyPressed[g_bindings[ACT_INTERACT]] = 0;
+            uiDirty = 1;
+            return 1;
+        }
+    }
+
     /* v3.1：藏身提示范围从 2.6 格收到 1.2 格。
        原来是一个直径 5 格的圆，站在房间中间就提示「按 E 躲藏」，
        玩家会以为整片空地都能藏；其实藏身点是一个具体位置。 */
@@ -462,8 +487,13 @@ static int UpdateCoverInput(void) {
         /* 在藏身点里再按 E → 出来 */
         if (hiddenIn >= 0) {
             if (IsActionPressed(ACT_INTERACT)) {
+                int prevSpot = hiddenIn;
                 hideKeyLatch = 1;
                 hiddenIn = -1;
+                if (CanityRules256Active()) {
+                    Env256HideBeginExit(0);
+                    Env256FindSafeExitSpot(prevSpot, &posX, &posY);
+                }
                 pickupMsg = g_lang == LANG_ZH ? "出来了" : "YOU LEAVE THE COVER";
                 pickupMsgTimer = 1.0f;
                 keyPressed[g_bindings[ACT_INTERACT]] = 0;
@@ -491,8 +521,18 @@ static int UpdateCoverInput(void) {
             if (IsActionPressed(ACT_INTERACT)) {
                 hideKeyLatch = 1;
                 keyPressed[g_bindings[ACT_INTERACT]] = 0;
-                if (!repairMaxed && !DailyForbidHide() && WalletSpendRun(price)) {
+                float tempLeft = CanityRules256Active() ? Pred256CoverTempBrokenLeft(hideSpotNear) : 0.0f;
+                if (tempLeft > 0.0f) {
+                    static char tempMsg[96];
+                    snprintf(tempMsg, sizeof(tempMsg),
+                             Tr("TEMP BROKEN: AUTO-REPAIRS IN %ds (FREE)",
+                                "门板暂坏：%d 秒后自动恢复（免费）"),
+                             (int)ceilf(tempLeft));
+                    pickupMsg = tempMsg;
+                    pickupMsgTimer = 1.8f;
+                } else if (!repairMaxed && !DailyForbidHide() && WalletSpendRun(price)) {
                     hideSpots[hideSpotNear].broken = 0;
+                    if (CanityRules256Active()) Pred256CoverSetTempBroken(hideSpotNear, 0.0f);
                     hideRepairCount++;
                     pickupMsg = (g_lang == LANG_ZH) ? "藏身点修好了" : "HIDE SPOT REPAIRED";
                     pickupMsgTimer = 1.6f;
@@ -516,6 +556,10 @@ static int UpdateCoverInput(void) {
             if (IsActionPressed(ACT_INTERACT)) {
                 hideKeyLatch = 1;
                 hiddenIn = hideSpotNear;
+                if (CanityRules256Active()) {
+                    Env256HideBeginEnter(hiddenIn);
+                    Pred256ScavNotifyHideEnter(hiddenIn);
+                }
         {  HintOnce(1); }   /* v7 B4 */
         {  hideStreak++; }   /* v7：清道夫触发条件 */
                 hideCount++;   /* v3.3：逃生向成就用 */
@@ -550,6 +594,35 @@ static int UpdateCoverInput(void) {
             }
         }
         hide_done: ;
+        }
+    }
+
+    /* 2.56 RC4: Spatial Gate (F5) and 18 interactive environment objects when no higher-priority target is hovered. */
+    if (CanityRules256Active() && hiddenIn < 0 && !lockActive && hoverKind == 0 && hideSpotNear < 0 &&
+        IsActionPressed(ACT_INTERACT)) {
+        static char envMsg[128];
+        envMsg[0] = 0;
+        const EnvSpatialGate *sg = Env256SpatialGateState();
+        if (sg && sg->active &&
+            (Dist2(posX, posY, sg->ax, sg->ay) <= 6.25f || Dist2(posX, posY, sg->bx, sg->by) <= 6.25f)) {
+            int ok = Env256SpatialGateTrigger(posX, posY, envMsg, (int)sizeof(envMsg));
+            pickupMsg = envMsg[0] ? envMsg : (ok ? Tr("SPATIAL GATE ACTIVATING (1.2s)...", "空间门启动中（1.2秒）...")
+                                                 : Tr("SPATIAL GATE UNAVAILABLE", "空间门暂不可用"));
+            pickupMsgTimer = 1.8f;
+            keyPressed[g_bindings[ACT_INTERACT]] = 0;
+            uiDirty = 1;
+            return 1;
+        }
+        int envIdx = Env256FindNearestObject(posX, posY, 1.8f);
+        if (envIdx >= 0) {
+            if (Env256InteractObject(envIdx, posX, posY, envMsg, (int)sizeof(envMsg))) {
+                const EnvWorldObject *eo = Env256WorldObjectAt(envIdx);
+                pickupMsg = envMsg[0] ? envMsg : (eo ? Env256ObjectName(eo->kind) : Tr("ACTIVATED", "已交互"));
+                pickupMsgTimer = 1.8f;
+                keyPressed[g_bindings[ACT_INTERACT]] = 0;
+                uiDirty = 1;
+                return 1;
+            }
         }
     }
 
@@ -801,6 +874,22 @@ static void UpdatePhaseAndCrank(float dt) {
         } else if (!phasePlaced) {
             pickupMsg=Tr("THROW A PHASE BEACON FIRST","先装备并投掷相位信标");
             pickupMsgTimer = 1.4f;
+        } else if (CanityRules256Active() && ControlActive()) {
+            pickupMsg = Tr("CANNOT TELEPORT WHILE BOUND", "完全束缚中无法传送");
+            pickupMsgTimer = 1.4f;
+        } else if (CanityRules256Active() && Tact256PhaseCooldownLeft() > 0.0f) {
+            static char pcdMsg[64];
+            snprintf(pcdMsg, sizeof pcdMsg, Tr("PHASE COOLDOWN %.1fs", "相位冷却 %.1f秒"),
+                     (double)Tact256PhaseCooldownLeft());
+            pickupMsg = pcdMsg;
+            pickupMsgTimer = 1.4f;
+        } else if (CanityRules256Active()) {
+            if (Tact256PhaseStartCast()) {
+                pickupMsg = Tr("PHASE WARP CHARGING (0.8s)...", "相位启动中（0.8秒）...");
+                pickupMsgTimer = 0.9f;
+                PlaySfx(SFX_ECHO, 0.45f);
+                uiDirty = 1;
+            }
         } else if (PhaseTryTeleport()) {
             holdingNow=0;holdTimer=0;hoverKind=0;hoverIndex=-1;
             pickupMsg = (g_lang == LANG_ZH) ? "相位传送！" : "PHASE SHIFT!";
@@ -809,6 +898,20 @@ static void UpdatePhaseAndCrank(float dt) {
             uiDirty = 1;
         } else {
             /* 目标格被墙占了（期间塌过 / 被改过地形） */
+            pickupMsg = (g_lang == LANG_ZH) ? "信标位置已失效" : "BEACON OBSTRUCTED";
+            pickupMsgTimer = 1.4f;
+            phasePlaced = 0;
+        }
+    }
+    if (CanityRules256Active() && Tact256PhaseCasting() && Tact256PhaseCastProgress() >= 0.999f) {
+        Tact256PhaseCancelCast();
+        if (PhaseTryTeleport()) {
+            holdingNow=0;holdTimer=0;hoverKind=0;hoverIndex=-1;
+            pickupMsg = (g_lang == LANG_ZH) ? "相位传送！" : "PHASE SHIFT!";
+            pickupMsgTimer = 1.4f;
+            PlaySfx(SFX_POWER, 0.9f);
+            uiDirty = 1;
+        } else {
             pickupMsg = (g_lang == LANG_ZH) ? "信标位置已失效" : "BEACON OBSTRUCTED";
             pickupMsgTimer = 1.4f;
             phasePlaced = 0;
@@ -1043,6 +1146,7 @@ static void CompleteHeldContainer(void) {
         SpawnParticles(c->x, c->y, 2);   /* v2.1：翻箱扬起灰尘 */
                 searchedCount++;
                 runSearched++;
+                if (CanityRules256Active()) Pred256ScavNotifyCrate();
         int shardGain = (int)(GoldSearchAt(currentLevel) * SkillScavengerShardMul() * SkillCrateGoldMul() * BenchCrateGoldMul()
                               * RelicShardMul() * modShardMul * RoomThemeLootMul() * (RunFuseLess()?.9f:1) + 0.5f);   /* v2.0：遗物+事件 */
                 /* 第 8 轮「赌徒」：50% 双倍 / 50% 归零 —— 把开箱变成赌注 */
@@ -1075,7 +1179,10 @@ static void CompleteHeldContainer(void) {
                 totalGoldEarned += shardGain;
                 PlaySfx(SFX_PICKUP, 0.55f);
                 MakeActionNoise(posX,posY,8.0f*SkillSearchNoiseMul(),NOISE_SEARCH);
-                if (c->content == 1) { fusesHeld++; fusesCollectedRun++; pickupMsg = "+FUSE"; }
+                if (c->content == 1) {
+                    fusesHeld++; fusesCollectedRun++; pickupMsg = "+FUSE";
+                    if (CanityRules256Active()) Pred256ScavNotifyFuse();
+                }
                 else if (c->content == 4 || c->content == 5) {
                 /* v1.16：纯随机产出，酸瓶与烟雾明显稀有 */
                 /* v6 **删掉 BRICK / ACID 两行** ——
@@ -1158,6 +1265,7 @@ static void CompleteHeldContainer(void) {
 
             fusesHeld++;                 /* 必给一根保险丝 */
             fusesCollectedRun++;
+            if (CanityRules256Active()) Pred256ScavNotifyFuse();
 
             {   /* 再给一件道具（沿用箱子那套权重） */
                 int r = DailyCandidateLootRandom() % 100;
@@ -1997,6 +2105,23 @@ static void UpdateExitProgression(float dt) {
 void Update(float dt) {
     int inSafe;
     TickFrameBegin();
+    if (CanityRules256Active() && Sys256ClassicElevatorActive()) {
+        /* 11.3: Skippable elevator transition never drains sanity/battery/stamina. */
+        if (keyPressed[VK_RETURN] || keyPressed[VK_SPACE]) {
+            keyPressed[VK_RETURN] = 0;
+            keyPressed[VK_SPACE] = 0;
+            Sys256ClassicElevatorSkip();
+        } else {
+            Sys256ClassicElevatorTick(dt);
+        }
+        return;
+    }
+    if (CanityRules256Active()) {
+        Tact256WheelTickReal(dt);
+        if (currentState != STATE_PLAYING || lockActive || calibActive || exitChoiceOpen)
+            Tact256WheelSetOpen(0);
+        dt *= Tact256WheelTimeScale(difficulty);
+    }
     if(!ProtocolCinematicActive() && !calibActive)UpdateAutosave(dt);
     PlayerTickBatteryWarning(dt);
     if (ProtocolCinematicActive()) {
@@ -2011,6 +2136,11 @@ void Update(float dt) {
     if (!UpdateCoverInput()) return;
     if (!UpdateEarlyActions(dt)) return;
     EvolutionTick(dt);TacticalTick(dt);
+    if (CanityRules256Active() && Tact256EnvActive()) {
+        float sanBeforeEnv = sanity;
+        (void)Tact256EnvTick(dt);
+        if (sanity < sanBeforeEnv - 0.5f) Tact256EnvInterruptByHit();
+    }
     UpdateTimers(dt);   /* v8: 回声扫描 / 锁定窗口 / 周期自动存档（src/uptimers.c） */
     /* v3.0 改造树「消失」：脱离视线 3 秒后完全隐身。
        判据用「怪物是否在追捕状态」——它没在追（游荡/搜寻）就算脱离视线。 */

@@ -41,6 +41,9 @@
 #include "entity.h"
 #include "audio.h"
 #include "lang.h"
+#include "config_256.h"
+#include "predatory_256.h"
+#include "tactical_256.h"
 
 #define COLLECTOR_SPEED        1.70f   /* v2.4.67 追你时的速度（慢于玩家走速 2.0，走得掉） */
 #define COLLECTOR_FLEE_SPEED   2.30f   /* v2.4.67 **得手后逃跑速度** ——
@@ -103,11 +106,16 @@ float CollectorY(void)        { return collector.y; }
 int   CollectorBounty(void)   { return collector.bounty; }
 
 /* v6：图鉴读这里，保证"改速度 → 图鉴自动变" */
-float CollectorSpeedNow(void) { return fminf(MonsterMovementCap(),COLLECTOR_SPEED*MonsterThreatScale(SPAWN_COLLECTOR)); }
+float CollectorSpeedNow(void) {
+    float base = COLLECTOR_SPEED * MonsterThreatScale(SPAWN_COLLECTOR) *
+                 Pred256TierSpeedMul(CurrentRunThreatTier()) *
+                 Tact256GlueSpeedMulFor(3, collector.x, collector.y);
+    return fminf(MonsterMovementCap(), base);
+}
 
 static float CollectorFleeSpeed(void) {
     float base=MonsterTierAtLeast(2)?2.34f:COLLECTOR_FLEE_SPEED;
-    return base*(EventBloodMoon()?1.08f:1);
+    return base*(EventBloodMoon()?1.08f:1)*Tact256GlueSpeedMulFor(3, collector.x, collector.y);
 }
 int   CollectorHasMoney(void) { return collector.bounty > 0; }
 
@@ -216,6 +224,16 @@ void CollectorReset(void) {
     collector.lifeT = 0.0f;
     collector.bfsT = 0.0f;
     collector.stunT = 0.0f;
+}
+
+void CollectorDebugPlace(float x, float y, int bounty, float flee) {
+    CollectorReset();
+    collector.active = 1;
+    collector.x = x;
+    collector.y = y;
+    collector.bounty = bounty > 0 ? bounty : 0;
+    collector.fleeTimer = flee > 0.0f ? flee : 0.0f;
+    colBfsBuild();
 }
 
 void CollectorSpawnIfEligible(void) {
@@ -347,12 +365,44 @@ static void UpdateCollectorMotion(float dt) {
     if (collector.stunT > 0.0f) {
         collector.stunT -= dt;
         if (collector.stunT < 0.0f) collector.stunT = 0.0f;
+        if (CanityRules256Active()) Pred256SetAction(EVO_COLLECTOR, PRED_ACT_STAGGER, collector.stunT);
         return;
     }
 
     if (collector.fleeTimer > 0.0f) {
         EvoActor* a=&evolution.actors[EVO_COLLECTOR];
+        if (CanityRules256Active()) {
+            Pred256CollectorRecordTrail(collector.x, collector.y);
+            /* 7.5 III-tier Stasher: stashing remaining loot at 6-12 cells for 2.0s. */
+            if (a->phase == 2) {
+                a->timer -= dt;
+                a->signal = fmaxf(0.2f, a->timer * 0.5f);
+                Pred256SetAction(EVO_COLLECTOR, PRED_ACT_WINDUP, 2.0f);
+                if (a->timer <= 0.0f) {
+                    if (collector.bounty > 0 && Pred256CollectorPlaceStash(collector.x, collector.y, collector.bounty)) {
+                        collector.bounty = 0;
+                        AudioPlayWorld(SFX_METAL_SCRAPE, collector.x, collector.y, 0.5f, 12.0f, 2);
+                    }
+                    a->phase = 0;
+                    collector.active = 0;
+                    Pred256ReleaseOwner(EVO_COLLECTOR);
+                }
+                return;
+            }
+            if (MonsterTierAtLeast(2) && collector.bounty > 0 && !(a->flags & 8u)) {
+                float d2p = Dist2(collector.x, collector.y, posX, posY);
+                if (d2p >= 36.0f && d2p <= 144.0f && !Blocked(collector.x, collector.y)) {
+                    a->flags |= 8u;
+                    a->phase = 2;
+                    a->timer = 2.0f;
+                    a->signal = 1.0f;
+                    AudioPlayWorld(SFX_GLASS, collector.x, collector.y, 0.3f, 10.0f, 1);
+                    return;
+                }
+            }
+        }
         if(a->phase==1){a->timer-=dt;if(a->timer>0)return;a->phase=0;}
+        if (CanityRules256Active()) Pred256SetAction(EVO_COLLECTOR, PRED_ACT_DISENGAGE, 0.6f);
 
         collector.fleeTimer -= dt;
         if (collector.fleeTimer <= 0.0f) {
@@ -435,6 +485,28 @@ static void UpdateCollectorMotion(float dt) {
        根因是原来「钱袋优先」的目标选择 —— 场上有钱袋时它会绕去找钱袋，
        而那套直线移动没有沿墙滑，撞墙就贴上去，读起来就是"钻墙"。
        现在**只锁玩家**，一路沿 BFS 梯度走过来。 */
+    /* 7.5 II-tier Thief (2.56): direct flashlight stare within 4.5 cells repels it without spending items. */
+    if (CanityRules256Active() && MonsterTierAtLeast(1) && hiddenIn < 0 && flashlightOn && battery > 0.0f) {
+        float dxp = collector.x - posX, dyp = collector.y - posY;
+        float dp = hypotf(dxp, dyp);
+        if (dp > 0.05f && dp < 4.5f && (dxp * dirX + dyp * dirY) / dp > 0.85f &&
+            HasLOS(posX, posY, collector.x, collector.y)) {
+            EvoActor* a = &evolution.actors[EVO_COLLECTOR];
+            a->aux += dt;
+            a->signal = fminf(1.0f, a->aux / 1.2f);
+            Pred256SetAction(EVO_COLLECTOR, PRED_ACT_SENSE, 0.5f);
+            if (a->aux >= 1.2f) {
+                a->aux = 0.0f;
+                collector.fleeTimer = 4.0f;
+                Pred256SetAction(EVO_COLLECTOR, PRED_ACT_DISENGAGE, 1.0f);
+                AudioPlayWorld(SFX_GLASS, collector.x, collector.y, 0.45f, 10.0f, 2);
+                return;
+            }
+        } else {
+            evolution.actors[EVO_COLLECTOR].aux = fmaxf(0.0f, evolution.actors[EVO_COLLECTOR].aux - dt);
+        }
+    }
+    if (CanityRules256Active()) Pred256SetAction(EVO_COLLECTOR, PRED_ACT_CHASE, 0.5f);
     colStepToPlayer(&collector.x, &collector.y, CollectorSpeedNow(), dt);
 
     /* 摸到你 → 偷钱 + 逃跑 */
@@ -444,9 +516,19 @@ static void UpdateCollectorMotion(float dt) {
         if (hiddenIn<0 && !CollectorProtectedPlayer() && d<COLLECTOR_TOUCH &&
             HasLOS(collector.x,collector.y,posX,posY)) {
 
-            int pct = COLLECTOR_STEAL_BASE + (runEncounters>0?runEncounters-1:0)*10;
-            if (pct > COLLECTOR_STEAL_MAX) pct = COLLECTOR_STEAL_MAX;
+            int pct;
+            if (CanityRules256Active()) {
+                /* 7.5 I-tier: 15% / 20% / 25% across the 3 encounters, capped at 2000 gold per steal. */
+                static const int pct256[3] = { 15, 20, 25 };
+                int idx = runEncounters > 0 ? runEncounters - 1 : 0;
+                if (idx > 2) idx = 2;
+                pct = pct256[idx];
+            } else {
+                pct = COLLECTOR_STEAL_BASE + (runEncounters>0?runEncounters-1:0)*10;
+                if (pct > COLLECTOR_STEAL_MAX) pct = COLLECTOR_STEAL_MAX;
+            }
             int steal = (int)((int64_t)carryGold*pct/100);
+            if (CanityRules256Active() && steal > 2000) steal = 2000;
             if (steal < 1 && carryGold > 0) steal = 1;
             if (steal > 0) {
                 {  WalletStealRun(steal); }
@@ -466,10 +548,11 @@ static void UpdateCollectorMotion(float dt) {
                 (void)0; /* Enemy encounter narration removed. */
                 (void)0; /* No encounter-toast timer. */
             }
-            /* 得手 → 转身逃 */
+            /* 得手 → 转身逃（2.56 III+: 12s escape window） */
             if(stealsThisRun<3)stealsThisRun++;
             memset(&evolution.actors[EVO_COLLECTOR],0,sizeof(EvoActor));
-            collector.fleeTimer = COLLECTOR_FLEE_TIME;
+            collector.fleeTimer = (CanityRules256Active() && MonsterTierAtLeast(2)) ? 12.0f : COLLECTOR_FLEE_TIME;
+            if (CanityRules256Active()) Pred256SetAction(EVO_COLLECTOR, PRED_ACT_ATTACK, 0.5f);
             if (d > 0.001f) {
                 float bx = collector.x - (dx / d) * 1.2f;
                 float by = collector.y - (dy / d) * 1.2f;
@@ -502,7 +585,7 @@ int CollectorMagneticPull(int apply) {
         Dist2(posX, posY, collector.x, collector.y) > ProgressionToolValue(PG_TETHER_RANGE)*ProgressionToolValue(PG_TETHER_RANGE) ||
         !HasLOS(posX, posY, collector.x, collector.y))
         return 0;
-    int amount = collector.bounty / 4;
+    int amount = CanityRules256Active() ? ((collector.bounty + 1) / 2) : (collector.bounty / 4);
     if (amount < 1)
         return 0;
     if (!apply)
@@ -514,8 +597,9 @@ int CollectorMagneticPull(int apply) {
         return 0;
     MoneyBagDropBountyAt(bagX,bagY,amount);
     collector.bounty -= amount;
-    collector.stunT = fmaxf(collector.stunT, .75f);
+    collector.stunT = fmaxf(collector.stunT, CanityRules256Active() ? 1.2f : 0.75f);
+    if (CanityRules256Active()) Pred256SetAction(EVO_COLLECTOR, PRED_ACT_STAGGER, collector.stunT);
     a->flags |= 2;
-    a->signal = .75f;
+    a->signal = CanityRules256Active() ? 1.2f : 0.75f;
     return 1;
 }

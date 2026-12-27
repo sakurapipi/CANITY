@@ -6,6 +6,8 @@
 #include "lang.h"
 #include "audio.h"
 #include "tactical_tools.h"
+#include "config_256.h"
+#include "tactical_256.h"
 #include "sound_event.h"
 #include "events.h"
 #include "entity.h"
@@ -31,9 +33,10 @@ void PlaceDecoy(float x, float y) {
     if (slot < 0) return;
     decoysArr[slot].x = x;
     decoysArr[slot].y = y;
-    decoysArr[slot].life = DECOY_LIFE;
+    decoysArr[slot].life = CanityRules256Active() ? 14.0f : DECOY_LIFE;
     decoysArr[slot].shoutT = DECOY_SHOUT_EVERY;
     decoysArr[slot].hp = DECOY_HP;
+    if (CanityRules256Active()) decoysArr[slot].hp = 2; /* 8.1: endures 2 hits */
     decoysArr[slot].active = 1;
     decoysArr[slot].armed = 0;
 }
@@ -72,6 +75,11 @@ int DecoyHitNear(float x,float y) {
         best=i;nearest=Dist2(x,y,d->x,d->y);
     }
     if(best<0)return 0;
+    if (CanityRules256Active() && decoysArr[best].hp > 1) {
+        decoysArr[best].hp--;
+        AudioPlayWorld(SFX_IMPACT, decoysArr[best].x, decoysArr[best].y, 0.55f, 12.0f, 2);
+        return 1;
+    }
     ShatterDecoy(best);
     return 1;
 }
@@ -95,8 +103,11 @@ void DecoyTick(float dt) {
             decoysArr[i].shoutT = DECOY_SHOUT_EVERY;
             const EventDef *event=EventDefinition(levelEvent);
             float hearing=event?event->hearing:1;
-            float radius=DECOY_SHOUT_R*hearing;
-            float strength=95.f*hearing*TacticalNoiseMul(decoysArr[i].x,decoysArr[i].y);
+            float baseR = CanityRules256Active() ? 14.0f : DECOY_SHOUT_R;
+            float radius=baseR*hearing;
+            int stage = CanityRules256Active() ? Tact256DecoyStage(14.0f - decoysArr[i].life) : 0;
+            float stageMul = (stage == 2) ? 1.15f : (stage == 1 ? 0.85f : 1.0f);
+            float strength=95.f*stageMul*hearing*TacticalNoiseMul(decoysArr[i].x,decoysArr[i].y);
             if (strength > 0) {
                 SoundEvent ev={.kind=SK_VOICE,.x=decoysArr[i].x,.y=decoysArr[i].y,
                     .strength=strength,.decay=5,.ttl=DECOY_SHOUT_EVERY+.35f,
@@ -104,7 +115,8 @@ void DecoyTick(float dt) {
                 SoundEmit(&ev);
 
             }
-            AudioPlayWorld(SFX_DECOY,decoysArr[i].x,decoysArr[i].y,.70f,DECOY_SHOUT_R,3);
+            AudioPlayWorld(stage == 0 || stage == 2 ? SFX_STEP : SFX_DECOY,
+                           decoysArr[i].x,decoysArr[i].y,.70f,baseR,3);
         }
     }
 }

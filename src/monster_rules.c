@@ -26,6 +26,11 @@ int MonsterFloorChance(int kind,int level) {
         }
         return (int)fminf(88,48+5*(level-2)+GoldTier()*2+ThreatEffective());
     }
+    if(kind==SPAWN_LIGHT && CanityRules256Active()){
+        int base = level >= 6 ? 70 : 60;
+        int chance = base + GoldTier() * 2 + (int)ThreatEffective();
+        return chance > 95 ? 95 : chance;
+    }
     static const int initial[SPAWN_KIND_COUNT]={100,65,32,65,25,100,100};
     int chance=initial[kind]+GoldTier()*2+(int)ThreatEffective();return chance>100?100:chance;
 }
@@ -55,6 +60,11 @@ int MonsterChaseActive(void) {
 int MonsterEligible(int kind,int level){
     if(kind<0 || kind>=SPAWN_KIND_COUNT || level<MonsterMinimumFloor(kind))return 0;
     if(kind==SPAWN_HUNTER || kind==SPAWN_COLLECTOR || kind==SPAWN_SCAVENGER || kind==SPAWN_MIMIC)return 1;
+    if(kind==SPAWN_LIGHT && CanityRules256Active()){
+        /* 7.3: zero/low carried gold keeps F3 minimum; gold tier >=1 allows F2 earliest. */
+        if (GoldTier() <= 0) return level >= 3;
+        return level >= 2;
+    }
     if(level==1 && kind!=SPAWN_LIGHT)return 0;
     float strength=GoldTier()+ThreatEffective()*.65f+fmaxf(0,level-1)*.85f;
     static const float threshold[SPAWN_KIND_COUNT]={0,1.4f,3,4,2.5f,6,7};

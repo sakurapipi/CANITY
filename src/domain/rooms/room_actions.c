@@ -19,6 +19,7 @@
 #include "audio.h"
 #include "lang.h"
 #include "config_256.h"
+#include "environment_256.h"
 int RoomThemeIsCurrent(int idx) {
     if(idx<0 || idx>=hatchCount)return 0;
     for(int i=0;i<roomPropCount;i++)if(roomProps[i].active &&
@@ -38,6 +39,7 @@ int RoomThemeGoldCost(int kind,int gold) {
 static int openingTarget[MAX_HATCHES];
 
 static int FleshOffering(int item) {
+    if (CanityRules256Active() && item == 6) return 0; /* 9.8: Phase Beacon forbidden */
     return item>=0 && item<ITEM_SLOT_COUNT &&
         item!=TOOL_FIRST_ITEM+TOOL_TETHER &&
         item!=TOOL_FIRST_ITEM+TOOL_REVEAL && item!=TOOL_FIRST_ITEM+TOOL_TRACE &&
@@ -119,9 +121,11 @@ int RoomThemeCanActivate(int idx,char* reason,int cap) {
     }
     char need[144];need[0]=0;
     switch(kind) {
-    case HATCH_BOILER:
-        if(battery>=20)return 1;
-        snprintf(need,sizeof(need),Tr("NEED 20 BATTERY; HAVE %.2f", "需要20电量，当前%.2f"),battery);break;
+    case HATCH_BOILER: {
+        float boilerBat = CanityRules256Active() ? 15.0f : 20.0f; /* 9.2: 20 -> 15 */
+        if(battery>=boilerBat)return 1;
+        snprintf(need,sizeof(need),Tr("NEED %.0f BATTERY; HAVE %.2f", "需要%.0f电量，当前%.2f"),(double)boilerBat,battery);break;
+    }
     case HATCH_STORAGE:case HATCH_HELL:
         if(kind==HATCH_STORAGE) {
             int eligible=0;
@@ -143,6 +147,11 @@ int RoomThemeCanActivate(int idx,char* reason,int cap) {
         if((!current || roomTheme.choice==2) && sanity>=25 && battery<BatteryMax()-1)return 1;
         return Missing(reason,cap,Tr("SELECTED EXCHANGE NEEDS RESOURCES AND RECOVERY SPACE", "所选转换需要足够资源和恢复空间"));
     case HATCH_BRICK:
+        if (CanityRules256Active() && Env256SpatialGateState()->active) {
+            if (Env256SpatialGateState()->usesLeft > 0 && (Env256SpatialGateState()->unlocked || stamina >= 25.0f))
+                return 1;
+            return Missing(reason, cap, Tr("NEED 25 STAMINA FOR TWO-WAY SPATIAL GATE", "双向空间门需要25体力激活"));
+        }
         if(stamina>=40){
             if(hatch->state==HATCH_OPENING){
                 if(SwapCandidate(openingTarget[idx]))return 1;
@@ -163,7 +172,8 @@ int RoomThemeActivate(int idx) {
     Hatch* hatch=&hatches[idx];int current=RoomThemeIsCurrent(idx);
     switch(hatch->kind) {
     case HATCH_BOILER:
-        battery-=20;RoomThemeStartEvent(0,45);MakeNoise(roomTheme.landmarkX,roomTheme.landmarkY,20);break;
+        battery -= CanityRules256Active() ? 15.0f : 20.0f;
+        RoomThemeStartEvent(0,45);MakeNoise(roomTheme.landmarkX,roomTheme.landmarkY,28);break;
     case HATCH_STORAGE: {
         int stake=RoomThemeGoldCost(hatch->kind,carryGold);
         if(!WalletCanPayRun(stake))return 0;
@@ -171,10 +181,12 @@ int RoomThemeActivate(int idx) {
         if(!WalletSpendRun(stake))return 0;
         RoomThemeStartEvent(1,75);MakeNoise(hatch->x,hatch->y,18);break;
     }
-    case HATCH_POWER:
-        battery-=25;hatchLightsT=35;RoomThemeStartEvent(2,35);
+    case HATCH_POWER: {
+        float powerSec = CanityRules256Active() ? 40.0f : 35.0f; /* 9.4: 35 -> 40s, first 15s free minimap */
+        battery-=25;hatchLightsT=powerSec;RoomThemeStartEvent(2,powerSec);
         if(SkillOwned(SK_SHORTCUTJR) && SaveEvolutionCanPersist())ToolReceive(TOOL_PRISM);
         MakeNoise(hatch->x,hatch->y,32);break;
+    }
     case HATCH_WARD: {
         int direction=current?roomTheme.choice:
             ((sanity/SanityMax()<battery/fmaxf(1,BatteryMax()) && battery>=20)?1:2);
@@ -184,6 +196,11 @@ int RoomThemeActivate(int idx) {
         RoomThemeStartEvent(3,4);break;
     }
     case HATCH_BRICK: {
+        if (CanityRules256Active() && Env256SpatialGateState()->active) {
+            if (!Env256SpatialGateTrigger(posX, posY, NULL, 0)) return 0;
+            RoomThemeStartEvent(4, 12);
+            break;
+        }
         int best=openingTarget[idx];if(!SwapCandidate(best))return 0;
         Monster* actor=&monHunters[best];float oldX=posX,oldY=posY;
         posX=actor->x;posY=actor->y;actor->x=oldX;actor->y=oldY;
@@ -194,16 +211,22 @@ int RoomThemeActivate(int idx) {
     case HATCH_HELL:
         if(!WalletSpendRun(RoomThemeGoldCost(hatch->kind,carryGold)))return 0;
         RoomThemeSetMadness(1);MakeNoise(hatch->x,hatch->y,24);break;
-    case HATCH_FLESH:
-        if(!FleshOffering(openingTarget[idx]) || !InventoryConsume(openingTarget[idx]))return 0;
-        MonsterStunAll(20);RoomThemeStartEvent(6,20);break;
+    case HATCH_FLESH: {
+        int offered = openingTarget[idx];
+        if(!FleshOffering(offered) || !InventoryConsume(offered))return 0;
+        float stall = CanityRules256Active() ? (float)Env256F7ItemStallSeconds(offered) : 20.0f;
+        if (stall <= 0.0f) stall = 10.0f;
+        MonsterStunAll(stall);RoomThemeStartEvent(6,stall);break;
+    }
     default:return 0;
     }
     /* Commit the persisted terminal state before returning to any caller. */
     HatchSetState(idx,HATCH_FIRED);roomTheme.spent=1;roomTheme.timer=.8f;
     AudioPlayWorld(hatch->kind==HATCH_HELL?SFX_IMPACT:SFX_POWER,hatch->x,hatch->y,.55f,18,3);
     RoomThemeNotify(hatch->kind==HATCH_POWER?
-        Tr("FLOOR REVEALED FOR 35s / MINIMAP FREE FOR 15s","全层已揭示35秒，小地图免耗电15秒"):
+        (CanityRules256Active()
+            ? Tr("FLOOR REVEALED FOR 40s / MINIMAP FREE FOR 15s","全层已揭示40秒，小地图免耗电15秒")
+            : Tr("FLOOR REVEALED FOR 35s / MINIMAP FREE FOR 15s","全层已揭示35秒，小地图免耗电15秒")):
         Tr("ACTIVATED / ONCE PER FLOOR","装置已生效，本层不可重复使用"));
     uiDirty=1;
     return 1;

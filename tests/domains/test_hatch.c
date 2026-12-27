@@ -211,7 +211,8 @@ static void test_all_hatch_effects(void){
     int kind=-1;float time=0;
     hatch_effect_scene(HATCH_BOILER);int rerolls=CollapseRerollCount();
     fire_test_hatch();RoomThemeSaveEvent(&kind,&time);
-    CHECK(battery==130 && kind==0 && time==45,"echo exchange pays 20 battery for a 45-second event");
+    CHECK(battery==(CanityRules256Active()?135:130) && kind==0 && time==45,
+          "echo exchange pays rule battery (15 in 2.56, 20 legacy) for a 45-second event");
     CHECK(CollapseRerollCount()==rerolls,"echo exchange does not secretly reroll the floor");
 
     hatch_effect_scene(HATCH_STORAGE);
@@ -222,14 +223,18 @@ static void test_all_hatch_effects(void){
     CHECK(fabsf(RoomThemeLootMul()-1.0f)<.001f && fabsf(RoomThemeNoiseMul()-1.25f)<.001f,"vault uses its independent bounded payout, without multiplying ordinary crate rewards");
 
     hatch_effect_scene(HATCH_POWER);fire_test_hatch();
-    CHECK(battery==125 && hatchLightsT>34 && hatchLightsT<=35,"lumen overload pays 25 battery and lasts 35 seconds");
-    CHECK(RoomThemeMapRevealed() && RoomThemeFreeMapRemaining()==15.f,
-          "the grid reveals the entire map and waives the first 15 seconds of drain");
-    RoomThemeTick(16.f);
-    CHECK(RoomThemeMapRevealed() && RoomThemeFreeMapRemaining()==0,
-          "the map remains visible after free minimap access ends");
-    RoomThemeTick(20.f);
-    CHECK(!RoomThemeMapRevealed(),"the map returns to ordinary exploration after 35 seconds");
+    {
+        float expectDur = CanityRules256Active() ? 40.f : 35.f;
+        CHECK(battery==125 && hatchLightsT>expectDur-1.f && hatchLightsT<=expectDur,
+              "lumen overload pays 25 battery and lasts rule duration (40s in 2.56, 35s legacy)");
+        CHECK(RoomThemeMapRevealed() && RoomThemeFreeMapRemaining()==15.f,
+              "the grid reveals the entire map and waives the first 15 seconds of drain");
+        RoomThemeTick(16.f);
+        CHECK(RoomThemeMapRevealed() && RoomThemeFreeMapRemaining()==0,
+              "the map remains visible after free minimap access ends");
+        RoomThemeTick(expectDur - 15.f);
+        CHECK(!RoomThemeMapRevealed(),"the map returns to ordinary exploration after event duration");
+    }
 
     hatch_effect_scene(HATCH_WARD);sanity=20;fire_test_hatch();
     CHECK(sanity==55 && battery==130,"ward trades 20 battery for 35 sanity");
@@ -245,7 +250,11 @@ static void test_all_hatch_effects(void){
     CHECK(RoomThemeSanityRatio(1)<=.12f && RoomThemeLootMul()>=1.25f && RoomThemeNoiseMul()>=1.35f,"madness covenant exposes pollution/reward/noise tradeoff");
 
     hatch_effect_scene(HATCH_FLESH);fire_test_hatch();RoomThemeSaveEvent(&kind,&time);
-    CHECK(flares==1 && monHunters[0].stun>=20 && kind==6 && time==20,"borrowed time consumes one throwable for 20-second hunter stasis");
+    {
+        float expectStall = CanityRules256Active() ? 10.f : 20.f; /* 9.8: flare/sling stall 10s in 2.56, 20s legacy */
+        CHECK(flares==1 && monHunters[0].stun>=expectStall && kind==6 && time==expectStall,
+              "borrowed time consumes one throwable for rule-version hunter stasis");
+    }
 
     hatch_effect_scene(HATCH_POWER);HatchSetState(0,HATCH_OPENING);battery=0;
     HatchTick(HATCH_OPEN_SECONDS+.02f);

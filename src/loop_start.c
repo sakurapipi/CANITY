@@ -7,6 +7,8 @@
 #include "common.h"
 #include "run_economy.h"
 #include "room_theme.h"
+#include "environment_256.h"
+#include "system_256.h"
 #include "lockbox.h"
 #include "mimic.h"
 #include "echo_marks.h"
@@ -421,6 +423,10 @@ void StartGame(void) {
         unsigned int hi = RunRngNext() ^ ((unsigned int)clock() * 2654435761u) ^ 0x51A7F00Du;
         if (!lo && !hi) lo = 1u;
         Config256ResetRun(lo, hi);
+        Env256ResetRun();
+        Sys256ResetRun(lo);
+        if (!trainingMode && !protocolRun.story && !campaignMode && !dailyMode && !isEndlessRun)
+            Sys256ClassicRememberSetup(protocolRun.role, difficulty, bankRiskPlan);
     }
     InitializeRunEconomy();
     InitializeRunScene();

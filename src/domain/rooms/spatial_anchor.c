@@ -5,6 +5,9 @@
 #include "entity.h"
 #include "map_rooms.h"
 #include "room_theme.h"
+#include "cell_meta.h"
+#include "config_256.h"
+#include "environment_256.h"
 
 static SpatialAnchor s_anchors[SPATIAL_ANCHOR_MAX];
 static int s_anchorCount = 0;
@@ -32,6 +35,19 @@ static int HasAdjacentWall(int cx, int cy, float* outYaw) {
         }
     }
     if (outYaw) *outYaw = 0.f;
+    return 0;
+}
+
+static int HasSafeWallInset(int cx, int cy, float* outYaw) {
+    static const int dx[4] = { 1, -1, 0, 0 };
+    static const int dy[4] = { 0, 0, 1, -1 };
+    static const float yaw[4] = { 180.f, 0.f, 270.f, 90.f };
+    for (int k = 0; k < 4; k++) {
+        if (Env256WallInsetBackClear(cx, cy, dx[k], dy[k])) {
+            if (outYaw) *outYaw = yaw[k];
+            return 1;
+        }
+    }
     return 0;
 }
 
@@ -110,7 +126,25 @@ void SpatialAnchorRebuildForFloor(int floorSeed, int level) {
         int layer = MOUNT_FLOOR;
         int support = SUPPORT_STANDALONE;
         float h = 0.10f;
-        if (containers[i].content == 11) {
+        if (CanityRules256Active()) {
+            int th = (cx >= 0 && cy >= 0 && cx < MAP_WIDTH && cy < MAP_HEIGHT && cellMeta[cy][cx].roomId)
+                ? cellMeta[cy][cx].themeId
+                : (roomTheme.active ? roomTheme.theme : 0);
+            EnvContainerArchetype arch = Env256ContainerArchetypeFor(th, containers[i].content, i);
+            int safeWall = HasSafeWallInset(cx, cy, &yaw);
+            if (arch == CONT_ARCH_WALL_SAFE) {
+                layer = safeWall ? MOUNT_WALL_INSET : MOUNT_MID_SHELF;
+                support = safeWall ? SUPPORT_WALL_INSET : SUPPORT_FURNITURE;
+            } else if (wall) {
+                static const int wallLayers[4] = { MOUNT_LOW_SHELF, MOUNT_BENCH, MOUNT_MID_SHELF, MOUNT_HIGH_SHELF };
+                layer = wallLayers[i & 3];
+                support = (layer == MOUNT_WALL_INSET) ? SUPPORT_WALL_INSET : SUPPORT_FURNITURE;
+            } else {
+                layer = (i % 3 == 0) ? MOUNT_FLOOR : ((i % 3 == 1) ? MOUNT_LOW_SHELF : MOUNT_BENCH);
+                support = (layer == MOUNT_FLOOR) ? SUPPORT_STANDALONE : SUPPORT_FURNITURE;
+            }
+            h = Env256ContainerHeightM(arch, layer);
+        } else if (containers[i].content == 11) {
             layer = wall ? MOUNT_WALL_INSET : MOUNT_LOW_SHELF;
             support = wall ? SUPPORT_WALL_INSET : SUPPORT_FURNITURE;
             h = wall ? 1.15f : 0.45f;
@@ -132,6 +166,23 @@ void SpatialAnchorRebuildForFloor(int floorSeed, int level) {
         int support = wall ? SUPPORT_WALL_INSET : (hideSpots[i].kind == 1 ? SUPPORT_FURNITURE : SUPPORT_STANDALONE);
         int layer = wall ? MOUNT_WALL_INSET : MOUNT_FLOOR;
         float h = hideSpots[i].kind == 1 ? 0.35f : 0.0f;
+        if (CanityRules256Active()) {
+            /* 10.1 target split: ~55% wall-inset (back-wall verified), ~30% furniture, ~15% standalone. */
+            int bucket = (i * 20) % 100;
+            if (bucket < 55 && HasSafeWallInset(cx, cy, &yaw)) {
+                support = SUPPORT_WALL_INSET;
+                layer = MOUNT_WALL_INSET;
+                h = 0.0f;
+            } else if (bucket < 85) {
+                support = SUPPORT_FURNITURE;
+                layer = MOUNT_FLOOR;
+                h = hideSpots[i].kind == 1 ? 0.35f : 0.0f;
+            } else {
+                support = SUPPORT_STANDALONE;
+                layer = MOUNT_FLOOR;
+                h = 0.0f;
+            }
+        }
         PushAnchor(floorSeed, level, ANCHOR_HIDESPOT, i,
                    hideSpots[i].x, hideSpots[i].y, layer, support, h, yaw,
                    CellOrNeighbourReachable(reach, cx, cy));

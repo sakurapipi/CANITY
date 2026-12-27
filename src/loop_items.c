@@ -1,6 +1,7 @@
 /* Transient item pools: smoke, glue and decoys. */
 #include "common.h"
 #include "item_effects.h"
+#include "config_256.h"
 #include "entity.h"
 #include "world_api.h"
 #include "player_api.h"
@@ -27,7 +28,7 @@ void SpawnSmoke(float x, float y) {
         if(smokes[i].life<smokes[slot].life)slot=i;
     }
     smokes[slot].x=x;smokes[slot].y=y;
-    smokes[slot].life=SMOKE_LIFE;
+    smokes[slot].life = CanityRules256Active() ? 10.65f : SMOKE_LIFE; /* 0.65 spread + 8s active + 2s fade */
     smokes[slot].active=1;
 }
 
@@ -46,16 +47,18 @@ int MonsterInGlue(float x, float y) {
 }
 
 void SpawnGlue(float x, float y) {
+    int maxZones = CanityRules256Active() ? 2 : MAX_GLUE;
+    if (maxZones > MAX_GLUE) maxZones = MAX_GLUE;
     int best = -1;
     float bestLife = 1e9f;
-    for (int i = 0; i < MAX_GLUE; i++) {
+    for (int i = 0; i < maxZones; i++) {
         if (!glues[i].active) { best = i; bestLife = -1.0f; break; }
         if (glues[i].life < bestLife) { bestLife = glues[i].life; best = i; }
     }
     if (best < 0) return;
     glues[best].x = x;
     glues[best].y = y;
-    glues[best].life = GLUE_LIFE;
+    glues[best].life = CanityRules256Active() ? 12.0f : GLUE_LIFE;
     glues[best].active = 1;
     /* 2026-11-05：宝箱怪不是普通怪，胶水管线扫不到它 —— 单独通知一次。
        命中后它硬直 2 秒，玩家可以趁机搜空壳（铁律二十二 登记点）。 */
