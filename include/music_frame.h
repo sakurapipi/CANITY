@@ -1,6 +1,7 @@
 #ifndef CANITY_MUSIC_FRAME_H
 #define CANITY_MUSIC_FRAME_H
 #include "music.h"
+#include "music_mood.h"
 #include "monster_rules.h"
 #include "loop_api.h"
 #include "player_api.h"
@@ -9,6 +10,7 @@
 #include "calibration.h"
 #include "cell_meta.h"
 #include "protocol.h"
+#include "tactical_tools.h"
 #include "render.h"
 #include "entity.h"
 static inline MusicWorldInput MusicWorldAtPlayer(void){
@@ -28,6 +30,9 @@ static inline void MusicGameFrame(float dt,int minimized,int focused){
         scene=MonsterChaseActive()?MUSIC_CHASE:MUSIC_EXPLORE;
     int pausedAudio=currentState==STATE_PAUSED || ((currentState==STATE_SETTINGS||currentState==STATE_HELP)&&prevState==STATE_PAUSED);
     if(calibActive||pausedAudio)scene=MusicCurrentScene();
+    /* Reuse acoustic radius, obstruction and linked capsule rules. */
+    MusicSetDamped(currentState==STATE_PLAYING && !calibActive &&
+        (tactical.acoustic[0].ttl>0 || tactical.acoustic[1].ttl>0) && TacticalNoiseMul(posX,posY)<1.f);
     MusicSetWorldInput(MusicWorldAtPlayer());MusicSetScene(scene);MusicSetMasterVolume(musicVolumeF);
     MusicSetPaused(pausedAudio||minimized||(calibActive&&!focused));MusicTick(dt);
 }

@@ -152,6 +152,11 @@ void TestCandidateDaily(void) {
         LoopQueueStart(START_DAILY,0); StartFreshTestRun();
         CHECK(dailyMode && dailySeed==(int)DailySeedToday(),"new daily latches date");
         currentLevel=6;
+        /* Poison reused slots on one pass, including days without a mimic. */
+        if(pass)for(int i=0;i<MAX_CONTAINERS;i++){
+            containers[i].mimicHost=i%2;
+            containers[i].mimicShell=1-i%2;
+        }
         for(int i=0;i<(pass?59:3);i++)(void)rand();
         GenerateLevel();
         unsigned h=2166136261u;
@@ -159,6 +164,8 @@ void TestCandidateDaily(void) {
         mapHash[pass]=h;h=2166136261u;
         for(int i=0;i<containerCount;i++) {
             const Container *c=&containers[i];
+            CHECK(!c->mimicShell,"new floor cannot inherit a mimic loot shell");
+            h=(h^(unsigned)c->mimicHost)*16777619u;
             h=(h^(unsigned)(c->x*2))*16777619u;h=(h^(unsigned)(c->y*2))*16777619u;
             h=(h^(unsigned)(c->content+1))*16777619u;h=(h^(unsigned)c->lockCode)*16777619u;
         }

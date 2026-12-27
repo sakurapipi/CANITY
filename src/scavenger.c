@@ -31,6 +31,7 @@
 #include "state.h"
 #include "economy.h"
 #include "common.h"
+#include "ai_steering.h"
 #include "ui.h"
 #include "monster_rules.h"
 #include "bestiary.h"
@@ -357,6 +358,7 @@ static void stepAlongBfs(float* x, float* y, float sp, float dt) {
     /* 朝那个格子中心走 */
     float tx = (float)(cx + dxs[bestI]) + 0.5f;
     float ty = (float)(cy + dys[bestI]) + 0.5f;
+    AiFieldAim(bfsD,*x,*y,&tx,&ty,0);
     stepToward(x, y, tx, ty, sp, dt);
 }
 
@@ -545,7 +547,7 @@ static int ScavengerPreflight(float dt) {
                     hideSpots[spot].broken = 1;   /* 真的撬坏，要花钱修 */
                 }
                 {  hiddenIn = -1; resetInputState = 1; }
-                PlaySfx(SFX_SCREAM, 0.7f);
+                MonsterContactCue();
                 (void)0; /* Enemy encounter narration removed. */
                 (void)0; /* No encounter-toast timer. */
                 scavenger.grabSpot = -1;
@@ -618,7 +620,7 @@ static int ScavengerEncounter(float d) {
 
                 AddHitFlash(0.80f);
                 AddShake(0.30f, 0.22f);
-                PlaySfx(SFX_SCREAM, 0.85f);
+                MonsterContactCue();
                 (void)0; /* Enemy encounter narration removed. */
                 (void)0; /* No encounter-toast timer. */
                 { 

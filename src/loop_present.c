@@ -5,6 +5,18 @@
 #include "world_api.h"
 #include "state.h"
 #include "entity.h"
+#include "audio.h"
+
+/* Shared contact cues from the existing bank. Simultaneous collisions
+   count separately for gameplay but share one audible attack. */
+static float contactRest;
+void MonsterContactCue(void){
+    if(monsterMuted || contactRest>0 || volumeF<=0)return;
+    contactRest=.72f;
+    PlaySfx(SFX_IMPACT,.55f);
+    PlaySfx(SFX_WARDEN,.46f);
+    PlaySfx(SFX_SCREAM,.67f);
+}
 
 void AddHitFlash(float amount) {
     hitFlash += amount;
@@ -20,6 +32,7 @@ void AddShake(float seconds, float mag) {
 }
 
 void PresentTickFeedback(float dt) {
+    if(contactRest>0)contactRest-=dt;
     if (hitFlash > 0.0f) { hitFlash -= dt * 3.2f; if (hitFlash < 0.0f) hitFlash = 0.0f; }
     if (muzzleFlash > 0.0f) { muzzleFlash -= dt * 9.0f; if (muzzleFlash < 0.0f) muzzleFlash = 0.0f; }
     if (shakeTime > 0.0f) {

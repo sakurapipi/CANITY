@@ -40,6 +40,7 @@
  */
 #include "difficulty.h"
 #include "common.h"
+#include "ai_steering.h"
 #include "protocol.h"
 #include "ui.h"
 #include "monster_rules.h"
@@ -259,6 +260,7 @@ static void wdStepAlongPlayerBfs(float* x, float* y, float sp, float dt) {
 
     float tx = (float)(cx + dxs[bestI]) + 0.5f;
     float ty = (float)(cy + dys[bestI]) + 0.5f;
+    AiFieldAim(wdPB,*x,*y,&tx,&ty,0);
     wdStepToward(x, y, tx, ty, sp, dt);
 }
 
@@ -384,6 +386,7 @@ static int wdStepGradient(float* x, float* y, float sp, float dt, int climb) {
     for (int i = 0; i < nc; i++) {
         float tx = (float)(cx + dxs[cand[i]]) + 0.5f;
         float ty = (float)(cy + dys[cand[i]]) + 0.5f;
+        AiFieldAim(wdB,*x,*y,&tx,&ty,climb);
         wdStepToward(x, y, tx, ty, sp, dt);
         if (*x != ox || *y != oy) {
             warden.stuckT = 0.0f;
@@ -646,7 +649,7 @@ static void SendPlayerToStart(void) {
     resetInputState = 1;
     AddHitFlash(0.6f);
     AddShake(0.22f, 0.18f);
-    PlaySfx(SFX_SCREAM, 0.55f);
+    MonsterContactCue();
     (void)0; /* Enemy encounter narration removed. */
     (void)0; /* No encounter-toast timer. */
 }

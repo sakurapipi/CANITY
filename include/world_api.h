@@ -9,6 +9,7 @@
 #include "score.h"
 
 extern int gameWon;
+#define PLAYER_RADIUS 0.24f  /* Shared by Blocked() and swept navigation. */
 extern int worldMap[MAP_HEIGHT][MAP_WIDTH];
 extern int explored[MAP_HEIGHT][MAP_WIDTH];
 extern int currentLevel;

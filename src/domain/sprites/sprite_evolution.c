@@ -116,7 +116,19 @@ void BakeTacticalTool(int id, int tool) {
         }
         cvLine(128, 64, 128, 79, 13, 0x627D82, 1);
         cvEllipse(128, 64, 11, 4, 0xC9DDCA, 1);
-        cvLine(106, 103, 106, 177, 4, 0x68D1CC, .9f);
+        for(int s=-1;s<=1;s+=2){
+            int h=137+s*55;
+            cvLine(96,h,160,h,8,0xad7746,1);
+            cvLine(99,h-6*s,157,h-6*s,3,0x75eee6,1);
+            cvLine(128+s*32,83,128+s*32,190,5,0x545b5a,1);
+            cvLine(128+s*23,191,128+s*42,214,6,0x7e7568,1);
+        }
+        cvEllipse(128,137,23,23,0xa27c54,1);
+        cvEllipse(128,137,19,19,0x16232a,1);
+        for(int i=-2;i<=2;i++){
+            int h=12-4*(i<0?-i:i);
+            cvLine(128+i*6,137-h,128+i*6,137+h,3,0x79d8df,1);
+        }
     } else if (tool == 4) {
         /* Powder cartridge: brass nozzle, glass window and loose amber dust. */
         float body[] = {99, 196, 97, 112, 107, 97, 150, 97, 160, 113, 157, 196};

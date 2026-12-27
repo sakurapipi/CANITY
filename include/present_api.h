@@ -125,6 +125,7 @@ void SpawnShards(float x, float y, float vx, float vy, float charge);
 /* v3.3：粘胶区域（实现放在 entity.c） */;
 
 
+void MonsterContactCue(void);
 void AddHitFlash(float amount);
 
 

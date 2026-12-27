@@ -5,9 +5,9 @@
 int MusicMoodTier(int previous,float sanity,float maximum){
     (void)previous;
     if(!isfinite(sanity)||!isfinite(maximum)||maximum<=0)return MUSIC_MOOD_CLEAN;
-    /* Multiplication keeps exact 60/30 percent inclusive for non-100 maxima. */
+    /* Multiplication keeps exact 80/30 percent inclusive for non-100 maxima. */
     float percent=sanity*100.f;
-    return percent>=maximum*60.f?MUSIC_MOOD_CLEAN:percent>=maximum*30.f?MUSIC_MOOD_UNEASY:MUSIC_MOOD_CRISIS;
+    return percent>=maximum*80.f?MUSIC_MOOD_CLEAN:percent>=maximum*30.f?MUSIC_MOOD_UNEASY:MUSIC_MOOD_CRISIS;
 }
 int MusicMoodLatch(MoodLatch *s,float v,float max,float dt){
     int next=MusicMoodTier(s->active,v,max);
@@ -92,12 +92,16 @@ EMSCRIPTEN_KEEPALIVE const float* CanityMoodThemeChannel(int tier,int theme,int 
 EMSCRIPTEN_KEEPALIVE const float* CanityMoodBed(int tier){return MusicMoodBed(tier);}
 EMSCRIPTEN_KEEPALIVE const float* CanityMoodRight(int tier){return MusicMoodRight(tier);}
 #else
+static volatile LONG damped;
+static float muffled,lowL,lowR;
+void MusicSetDamped(int inside){InterlockedExchange(&damped,!!inside);}
 static volatile LONG requested,ringRequest,themeRequest=5;
 enum { CRISIS_SLOT=MATERIAL_BEDS, VOICE_COUNT=MATERIAL_BEDS+1 };
 static float voice[VOICE_COUNT],base=1,ringVoice;
 static unsigned pos[VOICE_COUNT],ringPos;
 static int lastSlot=-1;
 void MusicMoodInit(void){
+    MusicSetDamped(0);muffled=lowL=lowR=0;
     for(int m=0;m<MATERIAL_BEDS;m++)makeMaterial(m);
     makeCrisis();
     for(int i=0;i<MUSIC_MOOD_RATE;i++)ring[i]=.009f*sinf(TAU*1088.f*i/MUSIC_MOOD_RATE)+.003f*sinf(TAU*1092.f*i/MUSIC_MOOD_RATE);
@@ -114,16 +118,18 @@ void MusicMoodMix(float *l,float *r,int n){
     int tier=pack&3u;
     float gain=((pack>>2)&1023u)*.001f;
     if((pack&(1u<<13)) || ((pack&(1u<<12))&&gain==0)){
+        muffled=lowL=lowR=0;
         base=(pack&(1u<<13))?1.f:MusicMoodBacking(tier);
         memset(voice,0,sizeof voice);ringVoice=0;
         if(pack&(1u<<13))lastSlot=-1;
         return;
     }
-    int slot=tier==MUSIC_MOOD_UNEASY?safeMaterial(InterlockedCompareExchange(&themeRequest,0,0)):tier==MUSIC_MOOD_CRISIS?CRISIS_SLOT:-1;
+    int slot=tier==MUSIC_MOOD_CLEAN?-1:safeMaterial(InterlockedCompareExchange(&themeRequest,0,0));
     if(slot!=lastSlot && slot>=0 && voice[slot]==0)pos[slot]=0;
     lastSlot=slot;
+    int quiet=InterlockedCompareExchange(&damped,0,0)!=0;
     float targetBase=MusicMoodBacking(tier),targetRing=tier==MUSIC_MOOD_CRISIS?gain*.001f*InterlockedCompareExchange(&ringRequest,0,0):0;
-    if(slot<0 && base==1 && !ringVoice){
+    if(!quiet && !muffled && slot<0 && base==1 && !ringVoice){
         int fading=0;for(int q=0;q<VOICE_COUNT;q++)fading|=voice[q]>0;if(!fading)return;
     }
     for(int i=0;i<n;i++){
@@ -133,7 +139,8 @@ void MusicMoodMix(float *l,float *r,int n){
     /* At steady state the six inaudible rooms cost no per-sample work.
        Theme changes overlap outgoing/incoming PCM instead of hard cuts. */
     for(int q=0;q<VOICE_COUNT;q++){
-        float goal=slot==q?gain:0;if(!voice[q]&&!goal)continue;
+        float goal=q==CRISIS_SLOT?(tier==MUSIC_MOOD_CRISIS?.84f*gain:0):
+                   q==slot?(tier==MUSIC_MOOD_CRISIS?.68f:1.f)*gain:0;if(!voice[q]&&!goal)continue;
         const float *ql=q==CRISIS_SLOT?crisis[0]:materialPCM[q][0];
         const float *qr=q==CRISIS_SLOT?crisis[1]:materialPCM[q][1];
         for(int i=0;i<n;i++){
@@ -143,10 +150,18 @@ void MusicMoodMix(float *l,float *r,int n){
             if(++pos[q]==MUSIC_MOOD_FRAMES)pos[q]=0;
         }
     }
+    /* Ease only the score bus into a low-pass pocket. Threats, UI and
+       contact sounds retain their position and full bandwidth. */
+    if(quiet || muffled>0)for(int i=0;i<n;i++){
+        muffled+=((float)quiet-muffled)*(quiet?.0013f:.0005f);
+        if(!quiet && muffled<.0001f)muffled=0;
+        lowL+=.135f*(l[i]-lowL);lowR+=.135f*(r[i]-lowR);
+        l[i]+=muffled*(.29f*lowL-l[i]);r[i]+=muffled*(.29f*lowR-r[i]);
+    }
     for(int i=0;i<n;i++){
         ringVoice+=(targetRing-ringVoice)*.00015f;
         if(!targetRing && ringVoice<.00002f)ringVoice=0;
-        if(ringVoice){float v=ring[ringPos++]*ringVoice;l[i]+=v;r[i]+=v;if(ringPos==MUSIC_MOOD_RATE)ringPos=0;}
+        if(ringVoice){float v=ring[ringPos++]*ringVoice*(1-.69f*muffled);l[i]+=v;r[i]+=v;if(ringPos==MUSIC_MOOD_RATE)ringPos=0;}
     }
 }
 #endif

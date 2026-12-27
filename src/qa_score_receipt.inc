@@ -66,8 +66,8 @@ static int ScoreReceiptRun(int cues){
     if(ScoreSample(dest,"menu",2,0,1)<.001)scorePass=0;
     StartGame();volumeF=0;musicVolumeF=.8f;
     if(currentState!=STATE_PLAYING)scorePass=0;
-    const int pct[]={100,60,59,30,29,5,30,60};
-    const char *names[]={"health100","health60","health59","health30","health29","health05","recover30","recover60"};
+    const int pct[]={100,80,79,30,29,5,30,80};
+    const char *names[]={"health100","health80","health79","health30","health29","health05","recover30","recover80"};
     for(unsigned i=0;i<sizeof(pct)/sizeof(*pct);i++){
         sanity=SanityMax()*(pct[i]/100.f);
         (void)ScoreSample(dest,"transition",1.7f,0,0);
@@ -127,7 +127,7 @@ static int ScoreReceiptRun(int cues){
     }
     currentState=STATE_MAIN_MENU;(void)ScoreSample(dest,"transition",2,0,0);
     if(ScoreSample(dest,"back_to_menu",2,0,1)<.001)scorePass=0;
-    if(useFiles && MusicPcmRequestedSlot()!=MUSIC_MENU)scorePass=0;
+    if(MusicCurrentScene()!=MUSIC_MENU || (useFiles && MusicPcmRequestedSlot()!=MUSIC_EXPLORE))scorePass=0;
     /* The same process can tear down and start again at a nonzero volume. */
     MusicShutdown();MusicInit();MusicLoadGameTracks();MusicSetMasterVolume(.8f);
     if(ScoreSample(dest,"director_reopened",2,0,1)<.001)scorePass=0;

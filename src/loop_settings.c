@@ -23,7 +23,12 @@ const int resolutions[RES_COUNT][2] = {
     {800, 600}, {1024, 768}, {1280, 720}, {1366, 768},
     {1600, 900}, {1920, 1080}, {2560, 1440}, {0, 0}
 };
-int isFullscreen = 0;
+#ifdef CANITY_WEB
+#define DEFAULT_FULLSCREEN 0
+#else
+#define DEFAULT_FULLSCREEN 1
+#endif
+int isFullscreen = DEFAULT_FULLSCREEN;
 int showFps = 0;
 int fpsCapIndex = 4;                                   /* 30 / 60 / 120 / 144 / 不限制 */
 const int fpsCaps[5] = {30, 60, 120, 144, 0};
@@ -266,7 +271,7 @@ void ApplySetting(int item, int value) {
 
 void SettingsResetDisplay(void) {
     /* Display-only reset never changes progress, slot, language, bindings or audio. */
-    resIndex=RES_AUTO;isFullscreen=0;fpsCapIndex=4;renderScaleIndex=0;
+    resIndex=RES_AUTO;isFullscreen=DEFAULT_FULLSCREEN;fpsCapIndex=4;renderScaleIndex=0;
 #ifndef CANITY_WEB
     if(!PlatPresentSetMode(PRESENT_CPU_ONLY))
         UiShowActionError(Tr("Could not save presentation mode.","无法保存画面输出模式。"));

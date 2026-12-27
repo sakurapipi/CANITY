@@ -126,42 +126,69 @@ static void prepare3(int part){
     int first,last;
     SplitRange(0,vertCount/3,part,activeParts3,&first,&last);
     V3 eye=v3(posX,posY,camera3.eye[2]);
+    float *lights[4],*smokesActive[4];
+    V3 smokeOffset[4];
+    int lightCount=0,smokeCount=0;
+    for(int l=0;l<4;l++){
+        if(camera3.light[l][3]>0)lights[lightCount++]=camera3.light[l];
+        float *sm=camera3.smoke[l];
+        if(sm[3]>0){
+            smokeOffset[smokeCount]=minus3(v3(sm[0],sm[1],sm[2]),eye);
+            smokesActive[smokeCount++]=sm;
+        }
+    }
+    float scaleX=torchPass?.8f:camera3.tone[0],scaleY=torchPass?.8f:camera3.tone[1];
     for(int j=first*3;j<last*3;j+=3){
         VolVertex *p=verts+j;
         int hand=p->mat==VOL_HAND||p->mat==VOL_HAND_LIT;
         if((torchPass&&hand)||p->mat==VOL_DARK)continue;
         SoftVert in[3],out[4];
-        V3 normal=v3(0,0,0);
-        if(!torchPass)normal=unit3(cross3(minus3(p[1].p,p[0].p),minus3(p[2].p,p[0].p)));
-        int n=0;
+        V3 delta[3];
+        int n=0,common=31;
+        /* Only reject a triangle when all corners are outside the SAME
+           plane. Keep a margin at screen edges and clip straddlers below. */
         for(int k=0;k<3;k++){
             V3 d=hand?p[k].p:minus3(p[k].p,eye);
+            delta[k]=d;
             float f=d.x*dirX+d.y*dirY,cs=camera3.lens[2],sn=camera3.lens[3];
             V3 q=hand?d:v3(d.y*dirX-d.x*dirY,d.z*cs-f*sn,f*cs+d.z*sn);
-            if(torchPass){q.x-=.105f;q.y+=.098f;in[k]=(SoftVert){q,0,0,0};continue;}
-            float r=sqrtf(dot3(d,d))+.0001f;
-            float cone=sat3((q.z/r-.58f)*2.45f);
-            float gain=hand?.83f:.146f+camera3.tone[2]*(.12f+1.62f*cone*cone)/(1+.135f*r+.06f*r*r);
-            if(!hand)for(int l=0;l<4;l++){
-                float *light=camera3.light[l];
-                if(light[3]>0){
-                    V3 delta=minus3(p[k].p,v3(light[0],light[1],light[2]));
-                    gain+=light[3]/(.24f+dot3(delta,delta));
-                }
+            if(torchPass){q.x-=.105f;q.y+=.098f;}
+            in[k]=(SoftVert){q,p[k].u,p[k].v,1.3f};
+            if(common){
+                float x=q.x*scaleX,y=q.y*scaleY,z=q.z+.0001f;
+                common&=(q.z<.018f)|((x>z)<<1)|((x< -z)<<2)|((y>z)<<3)|((y< -z)<<4);
             }
-            gain*=.38f+.80f*fabsf(dot3(normal,d))/r;
-            if(hand)gain*=camera3.tone[2]>0?.95f:.42f;
-            if(p->mat==VOL_LAMP||p->mat==VOL_HAND_LIT)gain=1.3f;
-            if(!hand)for(int l=0;l<4;l++){
-                float *sm=camera3.smoke[l];
-                if(sm[3]>0){
-                    V3 s=minus3(v3(sm[0],sm[1],sm[2]),eye);
+        }
+        if(common)continue;
+        int emissive=p->mat==VOL_LAMP||p->mat==VOL_HAND_LIT;
+        if(!torchPass && (!emissive||(!hand&&smokeCount))){
+            V3 normal=v3(0,0,0);
+            if(!emissive)normal=unit3(cross3(minus3(p[1].p,p[0].p),minus3(p[2].p,p[0].p)));
+            for(int k=0;k<3;k++){
+                V3 d=delta[k];
+                float r=sqrtf(dot3(d,d))+.0001f,gain=1.3f;
+                if(!emissive){
+                    gain=.83f;
+                    if(!hand){
+                        float cone=sat3((in[k].c.z/r-.58f)*2.45f);
+                        gain=.146f+camera3.tone[2]*(.12f+1.62f*cone*cone)/(1+.135f*r+.06f*r*r);
+                        for(int l=0;l<lightCount;l++){
+                            float *light=lights[l];
+                            V3 offset=minus3(p[k].p,v3(light[0],light[1],light[2]));
+                            gain+=light[3]/(.24f+dot3(offset,offset));
+                        }
+                    }
+                    gain*=.38f+.80f*fabsf(dot3(normal,d))/r;
+                    if(hand)gain*=camera3.tone[2]>0?.95f:.42f;
+                }
+                if(!hand)for(int l=0;l<smokeCount;l++){
+                    V3 s=smokeOffset[l];
                     V3 off=minus3(s,times3(d,sat3(dot3(s,d)/(r*r))));
-                    float opacity=sat3(sm[3]*(1-.24f*dot3(off,off)));
+                    float opacity=sat3(smokesActive[l][3]*(1-.24f*dot3(off,off)));
                     gain+=(.11f-gain)*opacity;
                 }
+                in[k].g=gain;
             }
-            in[k]=(SoftVert){q,p[k].u,p[k].v,gain};
         }
         for(int k=0;k<3;k++){
             SoftVert a=in[k],b=in[(k+1)%3];
@@ -172,10 +199,35 @@ static void prepare3(int part){
     }
 }
 
-/* A strip exclusively owns its depth, color and scaled destination rows.
-   Work stealing keeps the center of the flashlight from stalling a core. */
+/* Resolve after the strip barrier: neighbouring rows can belong to other
+   workers. Pixel-centred sampling, no history or filtering of HUD text. */
+static int columnWeight3[MAX_SCREEN],columnNext3[MAX_SCREEN];
+static inline unsigned blendRgb3(unsigned a,unsigned b,unsigned f){
+    unsigned rb=((a&0xff00ff)*(256-f)+(b&0xff00ff)*f)>>8;
+    unsigned g=((a&0xff00)*(256-f)+(b&0xff00)*f)>>8;
+    return (rb&0xff00ff)|(g&0xff00);
+}
+static void scaleRows3(int part){
+    int first,last;
+    SplitRange(0,renderH,part,activeParts3,&first,&last);
+    for(int y=first;y<last;y++){
+        unsigned *dst=pixels+(size_t)y*renderW;
+        if(sw3==renderW && sh3==renderH){
+            memcpy(dst,image3+(size_t)y*sw3,sw3*sizeof(*dst));continue;
+        }
+        int v=(int)(((2*y+1)*128LL*sh3)/renderH)-128;
+        if(v<0)v=0;
+        int row=v>>8;
+        const unsigned *a=image3+(size_t)row*sw3,*b=row+1<sh3?a+sw3:a;
+        for(int x=0;x<renderW;x++){
+            int i=sourceColumn3[x],j=columnNext3[x],f=columnWeight3[x];
+            dst[x]=blendRgb3(blendRgb3(a[i],a[j],f),blendRgb3(b[i],b[j],f),v&255);
+        }
+    }
+}
 static void volumeWork(int phase,int part){
     if(phase==VOLUME_PREPARE){prepare3(part);return;}
+    if(phase==VOLUME_SCALE){scaleRows3(part);return;}
     for(;;){
         int row=InterlockedIncrement(&nextStrip3)-1;
         int start=row*STRIP_H;
@@ -187,14 +239,6 @@ static void volumeWork(int phase,int part){
             SoftStrip *strip=batch->strips+row;
             for(int k=0;k<strip->count;k++)
                 drawTri3(batch->triangles+strip->indices[k],start,end);
-        }
-        if(!torchPass){
-            int last=(end*renderH+sh3-1)/sh3;
-            for(int y=(start*renderH+sh3-1)/sh3;y<last;y++){
-                unsigned *src=image3+(y*sh3/renderH)*sw3,*dst=pixels+y*renderW;
-                if(sw3==renderW)memcpy(dst,src,sw3*sizeof(*dst));
-                else for(int x=0;x<renderW;x++)dst[x]=src[sourceColumn3[x]];
-            }
         }
     }
 }
@@ -208,7 +252,12 @@ static int software3(void){
     sw3=(int)fmaxf(1,renderW*scale);sh3=(int)fmaxf(1,renderH*scale);
     memset(depth3,0,sw3*sh3*sizeof *depth3);memset(image3,0,sw3*sh3*sizeof *image3);
     activeParts3=g_workersBroken?1:g_parts;
-    for(int x=0;x<renderW;x++)sourceColumn3[x]=x*sw3/renderW;
+    for(int x=0;x<renderW;x++){
+        int u=(int)(((2*x+1)*128LL*sw3)/renderW)-128;
+        if(u<0)u=0;
+        sourceColumn3[x]=u>>8;columnWeight3[x]=u&255;
+        columnNext3[x]=(u>>8)+1<sw3?(u>>8)+1:u>>8;
+    }
     if(gammaUsed3!=camera3.tone[3]){
         gammaUsed3=camera3.tone[3];
         for(int i=0;i<256;i++)gamma3[i]=(unsigned char)(255*powf(i/255.f,gammaUsed3)+.5f);
@@ -222,6 +271,7 @@ static int software3(void){
         InterlockedExchange(&nextStrip3,0);
         RunPhase(VOLUME_DRAW);
     }
+    RunPhase(VOLUME_SCALE);
     return 1;
 }
 static int scene3(int lightOn){

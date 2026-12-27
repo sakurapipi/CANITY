@@ -29,7 +29,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='canity-score-check-') as d1,tempfile.TemporaryDirectory(prefix='canity-score-check-') as d2:
         a,b=pathlib.Path(d1),pathlib.Path(d2)
         rows=take(exe,music,a);take(exe,music,b,True)
-        for name in ('menu','health100','health60','health59','health30','health29','health05','recover30','recover60','resume05','calibration_dry','back_to_menu'):
+        for name in ('menu','health100','health80','health79','health30','health29','health05','recover30','recover80','resume05','calibration_dry','back_to_menu'):
             assert .001<float(rows[name]['rms'])<.40 and float(rows[name]['peak'])<.90,(name,rows[name])
         for name in ('decoder_fallback','director_reopened'):
             assert float(rows[name]['rms'])>.0007,(name,rows[name])
@@ -67,7 +67,7 @@ def main():
         ul=rms(delta[start:start+12000:2]);ur=rms(delta[start+1:start+12000:2])
         assert left>150 and left>3*right,(left,right)
         assert ul>150 and ur>150 and abs(ul-ur)<max(ul,ur)*.08,(ul,ur)
-        print('Windows score PCM 100/60/59/30/29/5:',*[rows['health'+q]['rms'] for q in ('100','60','59','30','29','05')])
+        print('Windows score PCM 100/80/79/30/29/5:',*[rows['health'+q]['rms'] for q in ('100','80','79','30','29','05')])
         print('Independent world cue L/R and UI L/R (16-bit RMS):',*(round(x,2) for x in (left,right,ul,ur)))
         print('Real StartGame/Continue, menu recovery, mute, pause and original calibration: PASS')
 if __name__=='__main__':main()

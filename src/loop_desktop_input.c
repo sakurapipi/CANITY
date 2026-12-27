@@ -1864,6 +1864,27 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
             return 0;
         }
 
+        case WM_DISPLAYCHANGE:
+            if(g_hwnd==hwnd && !IsIconic(hwnd))ApplyDisplayMode();
+            return 0;
+        case WM_DPICHANGED:
+            if(g_hwnd==hwnd && !IsIconic(hwnd) && lParam){
+                RECT r=*(RECT*)lParam;
+                MONITORINFO mi={0};mi.cbSize=sizeof(mi);
+                if(GetMonitorInfo(MonitorFromRect(&r,MONITOR_DEFAULTTONEAREST),&mi)){
+                    if(isFullscreen)r=mi.rcMonitor;
+                    else{
+                        RECT a=mi.rcWork;
+                        LONG w=(LONG)fmin(r.right-r.left,a.right-a.left),h=(LONG)fmin(r.bottom-r.top,a.bottom-a.top);
+                        r.left=(LONG)fmax(a.left,fmin(r.left,a.right-w));
+                        r.top=(LONG)fmax(a.top,fmin(r.top,a.bottom-h));
+                        r.right=r.left+w;r.bottom=r.top+h;
+                    }
+                }
+                SetWindowPos(hwnd,NULL,r.left,r.top,r.right-r.left,r.bottom-r.top,
+                             SWP_NOZORDER|SWP_NOACTIVATE);
+            }
+            return 0;
         case WM_SIZE: return WindowSizeChanged(hwnd, uMsg, wParam, lParam);
 
         case WM_ACTIVATE:

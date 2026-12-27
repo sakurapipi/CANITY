@@ -219,7 +219,9 @@ static void LockUnlock(void) {
         pickupMsg = "LOCK +GOLD";
         pickupMsgTimer = 1.4f;
     }
-    PlaySfx(SFX_POWER, 0.7f);
+    /* The latch and reward have separate transients from the recharge cue. */
+    PlaySfx(SFX_CRANK,.30f);
+    PlaySfx(SFX_ECHO,.49f);
     pickupMsg = "UNLOCKED";
     pickupMsgTimer = 2.0f;
     CloseLockOverlay();
@@ -411,7 +413,6 @@ static void OverloadRelease(void) {
 
     if (d <= LOCK_OV_ZONE_W) {
         LockUnlock();
-        PlaySfx(SFX_POWER, 0.9f);
     } else {
         /* 没进绿区就松手 = 空放：不炸，但要重来 */
         lockOvVal = 0.0f;
@@ -665,7 +666,7 @@ static void LockTuneBoxes(int i, LockBox* dec, LockBox* knob, LockBox* inc) {
     inc->y1 = inc->y0 + bs;
 }
 
-/* 调波器的绿色数值读数，放在旋钮内部，避免再抢占旋钮行下面的标签空间。 */
+/* 调波器的高反差数值读数，放在旋钮内部，避免再抢占旋钮行下面的标签空间。 */
 static void LockTuneReadout(LockBox knob, int value, int onTarget) {
     char buf[16];
     sprintf(buf, "%d/7", value);
@@ -674,11 +675,11 @@ static void LockTuneReadout(LockBox knob, int value, int onTarget) {
     int rh = TextHeightWin() + LUIS(4);
     int x0 = (knob.x0 + knob.x1 - rw) / 2;
     int y0 = knob.y1 - rh - LUIS(5);
-    BlendRectWin(x0, y0, x0 + rw, y0 + rh, 0x00102218u, 0.96f);
+    BlendRectWin(x0, y0, x0 + rw, y0 + rh, onTarget?0x0038FAFFu:0x00141920u, 0.96f);
     FrameRectWin(x0, y0, x0 + rw, y0 + rh,
-                 onTarget ? 0x0040FF80u : 0x00307050u, 0.95f, LUIS(1));
+                 onTarget ? 0x0038FAFFu : 0x00546167u, 0.95f, LUIS(1));
     DrawTextCenterWin((knob.x0 + knob.x1) / 2, y0 + LUIS(2), buf,
-                      onTarget ? 0x0080E0A0u : 0x0060B080u);
+                      onTarget ? 0x0005252Au : 0x00ACA598u);
 }
 
 /* 底部只有一个 BACK 按钮：谜题一解开就自动开锁，不需要 TRY */
@@ -760,28 +761,30 @@ static void LockDrawDialBody(int hit, int ha) {
         LockDrawButton(up, "^", hotUp, 0x00E0C060u);
         LockDrawButton(dn, "v", hotDn, 0x00E0C060u);
 
-        unsigned int fill = sel ? 0x00202832u : 0x0013181Du;
-        unsigned int edge = sel ? 0x00E0C060u : (hotDg ? 0x00988A50u : 0x004A525Au);
-        BlendRectWin(dg.x0, dg.y0, dg.x1, dg.y1, fill, 0.98f);
-        FrameRectWin(dg.x0, dg.y0, dg.x1, dg.y1, edge, 0.95f, sel ? LUIS(2) : 1);
-        /* 这一格已经拨对：内侧描一圈细绿边（声音之外的视觉兜底） */
-        if (LockDialSolved(d)) {
-            int t = LUIS(2);
-            FrameRectWin(dg.x0 + t, dg.y0 + t, dg.x1 - t, dg.y1 - t,
-                         0x0040FF80u, 0.85f, 2);
-        }
-
+        int seated=LockDialSolved(d);
+        unsigned int fill=seated?0x083c46u:sel?0x202832u:0x13181du;
+        unsigned int edge=sel?0xe0c060u:hotDg?0x988a50u:0x4a525au;
+        BlendRectWin(dg.x0,dg.y0,dg.x1,dg.y1,fill,.98f);
         LockDrumTeeth(dg);
+        FrameRectWin(dg.x0,dg.y0,dg.x1,dg.y1,edge,.98f,sel?LUIS(2):1);
+        if(seated){
+            int t=LUIS(3),cx=(dg.x0+dg.x1)/2;
+            FrameRectWin(dg.x0+t,dg.y0+t,dg.x1-t,dg.y1-t,0x38faff,1,t);
+            /* A lit, seated latch below the digit remains readable without colour. */
+            int y=dg.y1-3*t;
+            BlendRectWin(cx-4*t,y,cx+4*t,y+t,0xe6ffff,1);
+            BlendRectWin(cx-t,y-t,cx+t,y,0x38faff,1);
+        }
         char dbuf[8];
         sprintf(dbuf, "%d", lockDigits[d] % LOCK_DIGITS);
         DrawTextCenterWin((dg.x0 + dg.x1) / 2, (dg.y0 + dg.y1) / 2 - TextHeightWin() / 2,
-                          dbuf, sel ? 0x00FFE080u : 0x00D0D8E0u);
+                          dbuf, seated ? 0xe6ffffu : sel ? 0x00FFE080u : 0x00D0D8E0u);
     }
 
-    /* 解谜提示：声音是主反馈，绿色圈是视觉兜底。
+    /* 解谜提示：声音是主反馈，亮青框和白色刻线是视觉兜底。
        拆成两行短句，避免在 800×600 下撑出 540px 面板。 */
     LockBox p = LockPanelBox();
-    DrawTextCenterWin(winW / 2, p.y0 + LUIS(274), Tr("GREEN RING = RIGHT DIGIT","绿环表示数字正确"), 0x00B0B8C0u);
+    DrawTextCenterWin(winW / 2, p.y0 + LUIS(274), Tr("CYAN FRAME = RIGHT DIGIT","亮青框 = 数字正确"), 0x00B0B8C0u);
     DrawTextCenterWin(winW / 2, p.y0 + LUIS(302), Tr("THUD = WRONG","闷响表示数字不对"), 0x00889098u);
 }
 
@@ -864,7 +867,7 @@ static void LockDrawEqBody(int hit, int ha) {
         int barH = bar.y1 - bar.y0;
         int hgt = barH * (lockEqVal[band] + 1) / LOCK_EQ_STEPS;
         BlendRectWin(bar.x0 + LUIS(4), bar.y1 - hgt, bar.x1 - LUIS(4), bar.y1 - LUIS(4),
-                     solved ? 0x0040C060u : 0x004080C0u, 0.95f);
+                     solved ? 0x0038FAFFu : 0x00536370u, 0.95f);
 
         /* 目标高度：一条绿色标线 —— 这就是视觉线索 */
         int thgt = barH * (LockEqTarget(band) + 1) / LOCK_EQ_STEPS;
@@ -947,7 +950,7 @@ static void LockDrawTuneBody(int hit, int ha) {
 
         BlendRectWin(kn.x0, kn.y0, kn.x1, kn.y1, 0x001A2026u, 0.98f);
         FrameRectWin(kn.x0, kn.y0, kn.x1, kn.y1,
-                     onTarget ? 0x0040FF80u : 0x005A6268u, 0.95f, onTarget ? LUIS(2) : 1);
+                     onTarget ? 0x0038FAFFu : 0x005A6268u, 0.95f, onTarget ? LUIS(2) : 1);
 
         /* 指针：0 档朝上，顺时针一圈 */
         /* Reserve the numeric readout below the dial at every angle. */
@@ -962,12 +965,13 @@ static void LockDrawTuneBody(int hit, int ha) {
         int cx = (dial.x0 + dial.x1) / 2, cy = (dial.y0 + dial.y1) / 2;
         int r = (dial.x1 - dial.x0) / 2 - LUIS(5);
         LockDrawLine(cx, cy, cx + (int)(cosf(ang) * r), cy + (int)(sinf(ang) * r),
-                     onTarget ? 0x0040FF80u : 0x00E0C060u);
+                     onTarget ? 0x0038FAFFu : 0x00E0C060u);
 
+        if(onTarget)BlendRectWin(kn.x0,kn.y0,kn.x1,kn.y0+LUIS(5),0x38faff,1);
         LockTuneReadout(kn, lockTuneVal[k], onTarget);
 
         DrawTextCenterWin((kn.x0 + kn.x1) / 2, kn.y1 + LUIS(10), knobNames[k],
-                          onTarget ? 0x0080E0A0u : 0x00A8B0B8u);
+                          onTarget ? 0x00BCFFFFu : 0x00A8B0B8u);
     }
 }
 

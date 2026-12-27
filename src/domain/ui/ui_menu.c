@@ -729,16 +729,6 @@ static void DrawFacilityArt(RECT art) {
         BlendRectWin(cx-half,y,cx+half,y+edge,accent,.95f);
     }
     FrameRectWin(art.left,art.top,art.right,art.bottom,accent,.55f,1);
-    MainMenuAction action=MenuActionAt(menuSelection);
-    const char *note=action==MENU_TRAINING||action==MENU_WELCOME_PRACTICE
-        ?Tr("TRAINING / 20 LESSONS","训练 / 二十节课程"):action==MENU_FIRST_STORY||action==MENU_STORY
-        ?Tr("B-17 / STORY ARCHIVE","B-17 / 剧情档案"):action==MENU_CLASSIC||action==MENU_CONTINUE
-        ?Tr("SEARCH / POWER / EXTRACT","搜查 / 通电 / 撤离"):Tr("B-17 / FACILITY ACCESS","B-17 / 设施终端");
-    int smallH=FONT_H*winH/(renderH?renderH:1),pad=UIS(5);
-    if(h>smallH*4 && TextSmallLiteralWidth(note)*winW/(renderW?renderW:1)<w-2*pad){
-        BlendRectWin(art.left+1,art.bottom-smallH-2*pad,art.right-1,art.bottom-1,UiFieldBg(),.92f);
-        DrawTextSmallLiteralWin(art.left+pad,art.bottom-smallH-pad,note,UiFieldInk());
-    }
 }
 static void DrawMainMenuDetails(const MainMenuLayout *M) {
     RECT card=M->detail;
@@ -799,7 +789,6 @@ static void DrawMainMenu(const MainMenuLayout* M) {
     }
     DrawMainMenuDetails(M);
     BlendRectWin(M->panel.left,M->footRuleY,winW-UIS(20),M->footRuleY+1,UI_EDGE,.85f);
-    DrawTextSmallLiteralWin(left,M->footY,Tr("Enter / Click","回车或单击"),UI_INK_DIM);
     /* Literal 1x glyphs occupy render pixels before the final screen stretch. */
     int brandWidth = TextSmallLiteralWidth(CANITY_DISPLAY_VERSION)*winW/(renderW>0?renderW:1);
     DrawTextSmallLiteralWin(winW-brandWidth-UIS(20),M->footY,CANITY_DISPLAY_VERSION,UI_INK_DIM);

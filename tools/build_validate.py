@@ -176,6 +176,10 @@ if os.name=='nt' and sys.getwindowsversion().build>=18362 and game_ok:
                     run([unicode_save,'cold-load'],env,label='native Unicode cold Continue '+case,
                         required_output=(b'Unicode cold Continue: PASS',))
 
+wrist=cache/'test_wrist.exe'
+if run([GCC,'tests/test_wrist.c',*compile_flags,'-o',wrist],label='compile wrist targeting'):
+    run([wrist],label='9x9 wrist targeting and unlock transitions')
+
 smoke=cache/'test_canity.exe'
 if run([GCC,*test_canity_sources(root),'-Iinclude','-std=c99','-Wall','-Wextra','-o',smoke,'-lm'],label='compile offline contracts'):
     run([smoke],label='offline contracts')

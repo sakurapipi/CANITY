@@ -1,4 +1,5 @@
-static void item3(int id,V3 p,float size,int hand){
+#include "volume_field_tools.inc"
+static void item3(int id,V3 p,float size,int hand,int ability){
     static const unsigned paint[]={0xffbc52,0x938378,0x7a807c,0x40bbaa,0xb695cb,0x8b593b,0x65cbf7,0x78acbd,0xab99d7,0x84c788,0xb66b38,0xdbc284,0xab5779,0xd15b44};
     int solid=hand?VOL_HAND:VOL_SOLID,lamp=hand?VOL_HAND_LIT:VOL_LAMP;
     unsigned ink=paint[(unsigned)id%14];
@@ -50,12 +51,8 @@ static void item3(int id,V3 p,float size,int hand){
         bar3(badge,minus3(badge,times3(fore,.02f)),size*.105f,size*.105f,0x668c91,solid,8);
         return;
     }
-    if(id==5){
-        bulb3(p,size*.51f,size*.6f,size*.52f,ink,solid);
-        bulb3(plus3(p,times3(up,.8f)),size*.44f,size*.44f,size*.44f,0xae9873,solid);
-        for(int i=-1;i<=1;i+=2)bar3(p,plus3(p,v3(i*size*.9f,.01f,.01f)),size*.18f,size*.12f,ink,solid,6);
-        return;
-    }
+    if(id==5){decoy3(p,size,hand,0);return;}
+    if(id==7 && !ability){acoustic3(p,size,hand,0);return;}
     float width=id==4?.22f:id==3?.59f:.43f;
     bar3(minus3(p,times3(up,.69f)),plus3(p,times3(up,.49f)),width*size,.81f*width*size,ink,solid,8);
     bar3(plus3(p,times3(up,.45f)),plus3(p,times3(up,.87f)),.35f*size,.27f*size,0x333539,solid,8);
@@ -94,10 +91,10 @@ static void effects3(void){
     for(int i=0;i<MAX_SHOTS;i++)if(shot[i].active){
         int k=shot[i].kind;
         item3(k>=TOOL_SHOT_FIRST?k-TOOL_SHOT_FIRST+7:k==14?5:k==10?4:k>=12?6:k==4?2:k==8?3:k,
-            v3(shot[i].x,shot[i].y,fminf(1.36f,.44f*shot[i].z)),.092f,0);
+            v3(shot[i].x,shot[i].y,fminf(1.36f,.44f*shot[i].z)),.092f,0,0);
     }
     for(int i=0;i<MAX_DECOY;i++)if(decoysArr[i].active){
-        Decoy *d=&decoysArr[i];item3(5,v3(d->x,d->y,.171f),.24f,0);
+        Decoy *d=&decoysArr[i];decoy3(v3(d->x,d->y,.171f),.24f,0,d->armed);
         if(d->armed)VolumeGround(d->x,d->y,.36f,0x73a2c2,1);
     }
     for(int i=0;i<MAX_MONEYBAG;i++)if(MoneyBagAmount(i)>0){
@@ -111,16 +108,20 @@ static void effects3(void){
     for(int i=0;i<MAX_SHOTS*SHARD_COUNT;i++)if(shards_debris[i].active)
         slab3(v3(shards_debris[i].x,shards_debris[i].y,.015f+shards_debris[i].z*.1f),.03f,.019f,.013f,0xabcbcd,VOL_SOLID);
 }
+#include "volume_wrist.inc"
 static void hands3(void){
     if(hiddenIn>=0)return;
     float bob=sinf(bobPhase)*.005f;
     float t=fmaxf(0,1-wrenchSwingFxT/(WRENCH_SWING_TIME*1.9f));
     float push=sinf(fminf(1,t*1.8f)*3.14159f);
-    V3 grip=v3(.184f+bob-.052f*push,-.159f+fabsf(bob)+.041f*push,.41f+.067f*push);
+    float lift=fmaxf(0,.63f-1.f/camera3.tone[1])*.40f;
+    float inset=fmaxf(0,.85f-1.f/camera3.tone[0])*.255f;
+    V3 elbow=v3(.24f-inset,-.31f+lift,.29f);
+    V3 grip=v3(.184f-inset+bob-.052f*push,-.159f+lift+fabsf(bob)+.041f*push,.41f+.067f*push);
     V3 axis=unit3(v3(.16f-.3f*push,.81f-.46f*push,.41f+push));
     V3 side=unit3(cross3(axis,v3(0,0,1)));
     V3 top=plus3(grip,times3(axis,.154f));
-    bar3(v3(.24f,-.31f,.29f),grip,.064f,.041f,0x343c40,VOL_HAND,9);
+    bar3(elbow,grip,.064f,.041f,0x343c40,VOL_HAND,24);
     /* Canvas on the tool hand. */
     V3 cuff=plus3(grip,v3(.016f,-.042f,-.030f));
     bar3(cuff,plus3(cuff,v3(-.003f,.017f,.012f)),.044f,.043f,0x5b584c,VOL_HAND,8);
@@ -149,6 +150,7 @@ static void hands3(void){
         V3 p=plus3(grip,times3(axis,.054f+.008f*j));
         bar3(p,plus3(p,times3(axis,.004f)),.018f,.018f,0x3c3126,VOL_HAND,8);
     }
+    wristMeter3(elbow,grip);
     int id=throwSelected;
     int role=protocolRun.role;
     int ability=role==3?ProtocolAbilityRemaining()>0||ProtocolShieldImpact()>0:ProtocolAbilityRemaining()>0&&ProtocolAbilityAge()<.85f;
@@ -157,7 +159,7 @@ static void hands3(void){
         bar3(v3(-.21f,-.29f,.29f),p,.052f,.039f,0x4d403a,VOL_HAND,8);
         /* No wearable light prop: the real switch controls the world beam only. */
         V3 held=plus3(p,v3(0,.043f,0));
-        item3(ability?role+7:id,held,.055f,1);
+        item3(ability?role+7:id,held,.055f,1,ability);
         bulb3(plus3(p,v3(-.006f,.019f,.005f)),.039f,.03f,.033f,0x59483c,VOL_HAND);
         for(int k=0;k<4;k++){
             V3 knuckle=plus3(p,v3(-.034f,.009f+.011f*k,-.011f));

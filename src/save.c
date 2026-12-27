@@ -2018,7 +2018,7 @@ static void ApplyLoadedSettings(const LoadedSaveInfo* info) {
 
     resIndex = g_save.resIndex;
 #ifndef CANITY_WEB
-    isFullscreen = g_save.fullscreen;
+    isFullscreen = g_save.fullscreen==0?0:1;
 #endif
     fpsCapIndex = g_save.fpsCap;
     renderScaleIndex = g_save.scale;

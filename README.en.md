@@ -5,7 +5,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-light.svg">
-  <img alt="CANITY v2.5.4 — Pure C99 First-Person 3D Horror Roguelike Engine" src="docs/assets/hero-dark.svg" width="100%">
+  <img alt="CANITY v2.5.5 — Pure C99 First-Person 3D Horror Roguelike Engine" src="docs/assets/hero-dark.svg" width="100%">
 </picture>
 
 <br/>
@@ -18,7 +18,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/sakurapipi/CANITY/releases/latest"><img src="https://img.shields.io/badge/release-v2.5.4%20Final-8dc9ed?style=flat-square&logo=github&labelColor=0f172a" alt="Release v2.5.4 Final"></a>
+  <a href="https://github.com/sakurapipi/CANITY/releases/latest"><img src="https://img.shields.io/badge/release-v2.5.5%20Final-8dc9ed?style=flat-square&logo=github&labelColor=0f172a" alt="Release v2.5.5 Final"></a>
   <a href="https://github.com/sakurapipi/CANITY/actions"><img src="https://img.shields.io/badge/CI-272%20stages%20passing-10b981?style=flat-square&logo=githubactions&logoColor=white" alt="CI 272 Stages Passing"></a>
   <img src="https://img.shields.io/badge/C99-165%20source%20files-3b82f6?style=flat-square&logo=c&logoColor=white" alt="Pure C99">
   <img src="https://img.shields.io/badge/platform-Win64%20%2B%20WebAssembly-6366f1?style=flat-square" alt="Win64 and WebAssembly">
@@ -30,14 +30,14 @@
     <strong>English</strong> ·
     <a href="README.md">Bilingual Home</a> ·
     <a href="README.zh-CN.md">简体中文</a> ·
-    <a href="docs/RELEASE-v2.5.4.md">v2.5.4 Notes</a> ·
+    <a href="docs/RELEASE-v2.5.5.md">v2.5.5 Notes</a> ·
     <a href="docs/HORROR3_ENVIRONMENT.md">7 Room Architectures</a>
   </sub>
 </p>
 
 <p>
-  <a href="https://github.com/sakurapipi/CANITY/releases/download/v2.5.4/CANITY_v2.5.4_win64.zip"><img src="https://img.shields.io/badge/Download%20Win64%20(v2.5.4)-0ea5e9?style=for-the-badge&logo=windows11&logoColor=white" height="36" alt="Download Windows x64 v2.5.4"></a>&nbsp;
-  <a href="https://github.com/sakurapipi/CANITY/releases/download/v2.5.4/CANITY_v2.5.4_web_single.html"><img src="https://img.shields.io/badge/Play%20Single--File%20HTML-6366f1?style=for-the-badge" height="36" alt="Download Single-File Web v2.5.4"></a>
+  <a href="https://github.com/sakurapipi/CANITY/releases/download/v2.5.5/CANITY_v2.5.5_win64.zip"><img src="https://img.shields.io/badge/Download%20Win64%20(v2.5.5)-0ea5e9?style=for-the-badge&logo=windows11&logoColor=white" height="36" alt="Download Windows x64 v2.5.5"></a>&nbsp;
+  <a href="https://github.com/sakurapipi/CANITY/releases/download/v2.5.5/CANITY_v2.5.5_web_single.html"><img src="https://img.shields.io/badge/Play%20Single--File%20HTML-6366f1?style=for-the-badge" height="36" alt="Download Single-File Web v2.5.5"></a>
 </p>
 
 </div>
@@ -46,10 +46,10 @@
 
 **No Unity. No Unreal. No Godot.** Every wall, dynamic flashlight shadow, procedural floor, sound-driven hunter state machine, three-band sanity soundscape, embedded CJK bitmap font, and transactional `v47` save is written from scratch in pure C99 (+ HLSL for optional Direct3D 11 acceleration).
 
-## Quick Play (`v2.5.4 Final`)
+## Quick Play (`v2.5.5 Final`)
 
-- **Windows x64 (`CANITY_v2.5.4_win64.zip`)**: Extract with `music/` intact and run `canity.exe` to continue `v47` saves, or use `GPU Combine 启动.cmd` / `纯CPU启动.cmd` for the isolated preview profile.
-- **Browser (`CANITY_v2.5.4_web_single.html`)**: Double-click to play offline (click the canvas to enable audio), or host `CANITY_v2.5.4_web.zip` with `python -m http.server 8080`.
+- **Windows x64 (`CANITY_v2.5.5_win64.zip`)**: Extract with `music/` intact and run `canity.exe` to continue `v47` saves, or use `GPU Combine 启动.cmd` / `纯CPU启动.cmd` for the isolated preview profile.
+- **Browser (`CANITY_v2.5.5_web_single.html`)**: Double-click to play offline (click the canvas to enable audio), or host `CANITY_v2.5.5_web.zip` with `python -m http.server 8080`.
 - **Controls**: `WASD` Move · `Mouse / Right Stick` Look (±80°, `Home` recenter) · `Mouse Wheel` Switch throwables (14 icons) · `F` Flashlight · `R` Charge · `Shift` Sprint · `E` Interact · `G` Wrench · `1 / Space` Next floor · `2` Extract · `Space` (in hideout) Rhythm calibration (`Q/W/E/R`).
 
 ## Dual Rendering Modes (Windows x64)
@@ -80,14 +80,15 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/engine-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/engine-light.svg">
-  <img alt="CANITY v2.5.4 Pure C99 Architecture, Sanity Soundscapes and CPU Benchmark" src="docs/assets/engine-dark.svg" width="100%">
+  <img alt="CANITY v2.5.5 Pure C99 Architecture, Sanity Soundscapes and CPU Benchmark" src="docs/assets/engine-dark.svg" width="100%">
 </picture>
 </div>
 
-## What's New in v2.5.4
+## What's New in v2.5.5
 
-- **Three-Band Sanity Audio**: Continuous menu-to-facility score (≥60% sanity), **7 room-specific ambient soundscapes** (30–59%), and crisis score + tinnitus + **3 off-beat accents** (<30%), with decoupled audio output and Windows device recovery.
-- **Visual &amp; Gameplay Overhaul**: **30 revised higher-tier 3D hunter models**, **7 decaying wall treatments** (brick, steel, gallery, enamel, ice, boiler pipes, pulsing flesh), **14 mouse-wheel throwable icons**, and **6 redesigned lock &amp; calibration panels**.
+The new wrist meter scans a **9×9** area centred on your tile. Locked chests take priority. After unlocking, the needle moves to the next nearby chest and disappears when none remain. Hiding silently clears the routine message, while witnesses still trigger a warning.
+
+Windows adds adaptive display sizing, damaged lights, improved scaling and revised tool models. [Full notes](docs/RELEASE-v2.5.5.md)
 
 ## Build from Source
 

@@ -7,6 +7,7 @@ enum { MUSIC_MOOD_CLEAN, MUSIC_MOOD_UNEASY, MUSIC_MOOD_CRISIS, MUSIC_MOOD_COUNT 
 typedef struct { int active, pending; float dwell; } MoodLatch;
 int MusicMoodTier(int previous,float sanity,float maximum);
 int MusicMoodLatch(MoodLatch *state,float sanity,float maximum,float dt);
+void MusicSetDamped(int inside);
 float MusicMoodBacking(int tier);
 float MusicMoodRing(float sanity,float maximum);
 const float* MusicMoodThemeChannel(int tier,int physicalTheme,int channel);

@@ -10,10 +10,15 @@ Texture2D<float4> image:register(t0);
 cbuffer Geometry:register(b0) { uint2 origin,srcSize,dstSize,reserved; };
 float4 ps(float4 pos:SV_Position):SV_Target {
     uint2 local=uint2(pos.xy)-origin;
-    // Mirror COLORONCOLOR's exact center-to-source mapping. Floating texture
-    // interpolation may select the neighbour at exact integral downscale ties.
-    uint2 sampleAt=(local*srcSize+srcSize/2u)/dstSize;
-    return float4(image.Load(int3(sampleAt,0)).rgb,1);
+    if(all(srcSize==dstSize))return float4(image.Load(int3(local,0)).rgb,1);
+    // Pixel-centre reconstruction prevents doubled rows at fractional scales.
+    float2 uv=(float2(local)+.5)*float2(srcSize)/float2(dstSize)-.5;
+    int2 top=int2(floor(uv)),limit=int2(srcSize)-1;
+    int2 a=clamp(top,0,limit),b=clamp(top+1,0,limit);
+    float2 f=frac(uv);
+    float3 x0=lerp(image.Load(int3(a,0)).rgb,image.Load(int3(b.x,a.y,0)).rgb,f.x);
+    float3 x1=lerp(image.Load(int3(a.x,b.y,0)).rgb,image.Load(int3(b,0)).rgb,f.x);
+    return float4(lerp(x0,x1,f.y),1);
 }
 """
 

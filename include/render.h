@@ -100,6 +100,7 @@ void UpdatePitch(void);
 int VolumeActive(void);
 void VolumeGround(float x,float y,float radius,unsigned color,int dashed);
 void VolumeBeacon(float x,float y);
+void VolumeDampener(float x,float y);
 #endif
 void RenderSetLookMode(int enabled); /* Explicit legacy/experimental switch, starting level. */
 void RenderAddPitchInput(float delta); /* Available at every wall distance. */

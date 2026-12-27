@@ -112,7 +112,7 @@ const char* UpgradeName(int kind) {
 }
 
 
-#define PLAYER_RADIUS 0.24f
+
 
 void UnstickPlayer(void) {
     if (!Blocked(posX, posY)) return;

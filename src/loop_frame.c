@@ -515,8 +515,10 @@ static int UpdateCoverInput(void) {
                     hunter->repath=0;
                     witnessed=1;
                 }
-                pickupMsg=witnessed?Tr("IT SAW YOU HIDE","他看见你进来了"):Tr("HIDDEN","已藏好");
-                pickupMsgTimer=witnessed?1.8f:1.6f;
+                if(witnessed){
+                    pickupMsg=Tr("IT SAW YOU HIDE","他看见你进来了");
+                    pickupMsgTimer=1.8f;
+                }
                 keyPressed[g_bindings[ACT_INTERACT]] = 0;
                 uiDirty = 1;
             }
