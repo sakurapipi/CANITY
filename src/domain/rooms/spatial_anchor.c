@@ -30,10 +30,9 @@ static int AlcoveMouth(int cx,int cy,int k) {
             if(worldMap[y][x] || PropBlocksAt(x,y))return 0;
         }else if(!worldMap[y][x])return 0;
     }
-    /* A diagonal corner cannot become a leak into a parallel corridor. */
-    int bx=cx-alcoveDx[k],by=cy-alcoveDy[k];
-    return worldMap[by+alcoveDy[(k+1)&3]][bx+alcoveDx[(k+1)&3]] &&
-           worldMap[by+alcoveDy[(k+3)&3]][bx+alcoveDx[(k+3)&3]];
+    /* Three whole solid cells form the side/back walls. Adjacent diagonal
+       passages are separated by two solid orthogonals: no new edge. */
+    return 1;
 }
 
 int SpatialAlcoveGeometryAt(float x,float y,float* faceX,float* faceY,
@@ -55,7 +54,7 @@ int SpatialAlcoveGeometryAt(float x,float y,float* faceX,float* faceY,
 }
 
 static int AlcoveCandidate(int cx,int cy,int k,float ox,float oy){
-    if(!worldMap[cy][cx] || !AlcoveMouth(cx,cy,k))return 0;
+    if(!AlcoveMouth(cx,cy,k))return 0;
     int ax=cx+alcoveDx[k],ay=cy+alcoveDy[k];
     const CellMeta* a=CellMetaAt(ax,ay);
     const CellMeta* c=CellMetaAt(cx,cy);
@@ -63,31 +62,43 @@ static int AlcoveCandidate(int cx,int cy,int k,float ox,float oy){
     float px=ax+.5f,py=ay+.5f;
     /* Preserve corridor, hatch, exit and spawn clearance. Stay near the
        object's original region so no wholesale resource redistribution. */
-    if(Dist2(px,py,ox,oy)>36.f || Dist2(px,py,posX,posY)<4.f ||
+    if(Dist2(px,py,ox,oy)>81.f || Dist2(px,py,posX,posY)<4.f ||
        Dist2(px,py,exitX,exitY)<4.f || RoomThemeContains(px,py) ||
        !SpotClear(px,py,.95f,0,-1))return 0;
     return SpotClear(cx+.5f,cy+.5f,1.15f,0,-1);
 }
 
-static int PlaceAlcove(float* x,float* y) {
-    float ox=*x,oy=*y,best=1e9f;
-    int bx=-1,by=-1,bk=0;
+typedef struct {int x,y,k;float d;} AlcoveChoice;
+static void SelectAlcove(float ox,float oy,AlcoveChoice* wall,AlcoveChoice* open){
+    *wall=(AlcoveChoice){-1,0,0,1e9f};
+    *open=*wall;
     for(int cy=2;cy<MAP_HEIGHT-2;cy++)for(int cx=2;cx<MAP_WIDTH-2;cx++)
         for(int k=0;k<4;k++){
             if(!AlcoveCandidate(cx,cy,k,ox,oy))continue;
             float d=Dist2(ox,oy,cx+.5f,cy+.5f);
-            if(d<best){best=d;bx=cx;by=cy;bk=k;}
+            AlcoveChoice* c=worldMap[cy][cx]?wall:open;
+            if(d<c->d)*c=(AlcoveChoice){cx,cy,k,d};
         }
-    if(bx<0)return 0;
-    int old=worldMap[by][bx];
-    worldMap[by][bx]=0;
-    if(!MapTopologyAccepts(MapTopologyMeasure(&worldMap[0][0],MAP_WIDTH,MAP_HEIGHT))){
-        worldMap[by][bx]=old;return 0;
+}
+static int PlaceAlcove(float* x,float* y) {
+    AlcoveChoice wall,open,c;
+    SelectAlcove(*x,*y,&wall,&open);
+    /* Prefer making a genuine new cutout when it is near the original
+       region. A pre-existing safe blind bay is an equally real recess,
+       and lets us honour the maze's existing dead-end budget. */
+    c=wall.x>=0 && wall.d<=open.d+9.f?wall:open;
+    if(c.x<0)return 0;
+    if(worldMap[c.y][c.x]){
+        int old=worldMap[c.y][c.x];
+        worldMap[c.y][c.x]=0;
+        if(!MapTopologyAccepts(MapTopologyMeasure(&worldMap[0][0],MAP_WIDTH,MAP_HEIGHT))){
+            worldMap[c.y][c.x]=old;c=open;if(c.x<0)return 0;
+        }
     }
     /* Only terrain outside authored rooms is cut. Cell metadata is kept
        neutral exactly as it will be on save/continue. */
-    *x=bx+.5f-ALCOVE_BACK_OFFSET*alcoveDx[bk];
-    *y=by+.5f-ALCOVE_BACK_OFFSET*alcoveDy[bk];
+    *x=c.x+.5f-ALCOVE_BACK_OFFSET*alcoveDx[c.k];
+    *y=c.y+.5f-ALCOVE_BACK_OFFSET*alcoveDy[c.k];
     return 1;
 }
 
@@ -97,7 +108,7 @@ void SpatialLayoutPlaceAlcoves(void){
     int need=(hideSpotCount*55+50)/100;
     for(int i=0;i<hideSpotCount && need>0;i++){
         HideSpot* h=&hideSpots[i];
-        if(!h->active || h->kind==1 ||
+        if(!h->active ||
            Env256HideArchetypeFor(ProtocolFloorMaterial(),i)==HIDE_ARCH_MED_BED)continue;
         h->active=0; /* SpotClear must ignore the object being relocated. */
         if(PlaceAlcove(&h->x,&h->y))need--;
@@ -110,7 +121,10 @@ void SpatialLayoutPlaceAlcoves(void){
            c->content!=EVENT_CACHE_CONTENT && !RoomThemeVaultChest(i))eligible++;
     }
     int crates=(eligible*15+50)/100;
-    for(int i=0;i<containerCount&&crates>0;i++){
+    /* Rotate through the original slot order; no loot random draw and no
+       systematic relocation of every required key into a side alcove. */
+    for(int j=0;j<containerCount&&crates>0;j++){
+        int i=(j+(int)((unsigned)roomSeedUsed%(unsigned)containerCount))%containerCount;
         Container* c=&containers[i];
         if(!c->active || c->mimicShell || c->mimicHost ||
            c->content==EVENT_CACHE_CONTENT || RoomThemeVaultChest(i))continue;
