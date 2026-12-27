@@ -21,6 +21,7 @@
 #include "environment_256.h"
 #include "tactical_256.h"
 #include "spatial_anchor.h"
+#include "wrist_target.h"
 #include "room_theme.h"
 #include "room_archetype.h"
 #include "hatch.h"
@@ -480,6 +481,11 @@ static void Test18InteractiveObjects(void) {
             const SpatialAnchor *moved=SpatialAnchorFind(ANCHOR_CONTAINER,0);
             RC4_CHECK(moved && fabsf(moved->x-o->x)<.01f && fabsf(moved->y-o->y)<.01f,
                       "Moved box anchor follows the new shelf collision");
+            float mx=o->x-ox,my=o->y-oy;
+            float watchX=(int)ox+.5f-(mx>0?4:mx<0?-4:0),watchY=(int)oy+.5f-(my>0?4:my<0?-4:0);
+            RC4_CHECK(WristChestTarget(containers,1,2,watchX,watchY)==-1 &&
+                      WristChestTarget(containers,1,2,o->x,o->y)==0,
+                      "Wrist range follows the moved box and clears its old four-cell boundary");
             unsigned snapshot[ENV256_SAVE_WORDS];Env256Capture(snapshot);
             Env256BuildFloor(2,HATCH_STORAGE);Env256Restore(snapshot);
             RC4_CHECK(Blocked(o->x,o->y) && !Blocked(ox,oy) && o->state==1,"Restored shelf collision matches the saved pose");
@@ -591,10 +597,37 @@ static void TestAssetRegistryAndWriteReports(const char *verifyPath, const char 
     }
 }
 
+
+/* Real per-frame hunter perception, routing and locomotion in a controlled
+   open aisle; tune no speeds and don't tell the actor which side to take. */
+static void TestShelfRouteAndRestore(void){
+    SetupOpenFloor(2,HATCH_STORAGE);Env256BuildFloor(2,HATCH_STORAGE);
+    unsigned w[ENV256_SAVE_WORDS]; Env256Capture(w);
+    w[16+6*ENV_OBJ_MOVABLE_SHELF]=2050u|(1950u<<16);
+    Env256Restore(w);
+    RC4_CHECK(Blocked(20.5f,19.5f),"Solid navigation fixture in the test aisle");
+    Monster *m=&monHunters[0];*m=(Monster){0}; m->active=1;m->x=17.5f;m->y=19.5f;
+    m->tx=23.5f;m->ty=19.5f;m->state=1;m->suspTarget=-1;m->hitCooldown=99;
+    posX=27.5f;posY=27.5f;playerInSafe=0;hiddenIn=-1;modSpeedMul=1;Pred256ResetRun();
+    float closest=99,side=0;int crossed=0;
+    for(int i=0;i<600&&closest>=.63f;i++){
+        UpdateMonster(.016f);
+        closest=fminf(closest,hypotf(m->x-23.5f,m->y-19.5f));
+        side=fmaxf(side,fabsf(m->y-19.5f));crossed|=Blocked(m->x,m->y);
+    }
+    printf("Hunter shelf route: nearest=%.3f lateral=%.3f overlap=%d\n",closest,side,crossed);
+    RC4_CHECK(!crossed && side>.45f && closest<.63f,"Hunter physically bypasses shelf on route to cue");
+    posX=20.5f;posY=19.5f;Env256BuildFloor(2,HATCH_STORAGE);Env256Restore(w);
+    RC4_CHECK(!Blocked(posX,posY) && posX==20.5f && posY==19.5f,
+              "Opening a former non-solid shelf save does not trap or teleport the player");
+    m->active=0;
+}
+
 int main(int argc, char **argv) {
     const char *verifyPath = (argc > 1) ? argv[1] : "work/rc4_environment_verification.md";
     const char *manifestPath = (argc > 2) ? argv[2] : "work/rc4_asset_manifest.md";
 
+    TestShelfRouteAndRestore();
     TestFacilityLifecycleAndF1ToF4();
     TestF5ToF8Facilities();
     TestHideSpotsAndContainers();

@@ -7,6 +7,7 @@
 #include "predatory_256.h"
 #include "tactical_256.h"
 #include "environment_256.h"
+#include "domain/rooms/barrier_view.h"
 #include "tactical_tools.h"
 /*
  * Canity — 实体层实现：玩家状态 / 状态效果 / 三种怪物 + 跳脸虫 QTE
@@ -206,10 +207,13 @@ static int g_prev[MAP_HEIGHT][MAP_WIDTH];
 
 /* 网格 BFS，填进 monster.path（不含起点） */
 static void AimAlongRoute(Monster *m){
+    if(m->pathIdx+1>=m->pathLen)return;
+    RoomBarrierDisc bs[ENV_WORLD_OBJ_MAX+1];int n=RoomBarriersForNavigation(bs);
     int lookAhead=m->pathIdx+6;
     if(lookAhead>=m->pathLen)lookAhead=m->pathLen-1;
     for(int i=lookAhead;i>m->pathIdx;i--){
-        if(AiLaneClear(m->x,m->y,m->path[i][0]+.5f,m->path[i][1]+.5f)){
+        if(AiLaneClear(m->x,m->y,m->path[i][0]+.5f,m->path[i][1]+.5f) &&
+           !RoomBarriersCutLane(bs,n,m->x,m->y,m->path[i][0]+.5f,m->path[i][1]+.5f)){
             m->pathIdx=i;return;
         }
     }
@@ -228,6 +232,13 @@ static int MonPathFor(Monster* m, int sx, int sy, int tx, int ty) {
         for (int x = 0; x < MAP_WIDTH; x++) g_prev[y][x] = -1;
 
     int head = 0, tail = 0;
+    /* Bake only the few active discs into the field, not a fixture scan per tile. */
+    RoomBarrierDisc bs[ENV_WORLD_OBJ_MAX+1];int count=RoomBarriersForNavigation(bs);
+    for(int k=0;k<count;k++)for(int y=(int)bs[k].y-1;y<=(int)bs[k].y+1;y++)
+        for(int x=(int)bs[k].x-1;x<=(int)bs[k].x+1;x++)
+            if(x>0&&y>0&&x<MAP_WIDTH-1&&y<MAP_HEIGHT-1&&
+               Dist2(x+.5f,y+.5f,bs[k].x,bs[k].y)<bs[k].r2)g_prev[y][x]=-2;
+    if(g_prev[ty][tx]==-2)return 0;
     queue[tail++] = sy * MAP_WIDTH + sx;
     g_prev[sy][sx] = sy * MAP_WIDTH + sx;
 
@@ -243,6 +254,7 @@ static int MonPathFor(Monster* m, int sx, int sy, int tx, int ty) {
             if (worldMap[ny][nx] || PropBlocksAt(nx,ny)) continue;
             if (g_prev[ny][nx] != -1) continue;
             if(k>=4 && (worldMap[ny][cx] || worldMap[cy][nx] ||
+                       g_prev[ny][cx]==-2 || g_prev[cy][nx]==-2 ||
                        PropBlocksAt(cx,ny) || PropBlocksAt(nx,cy)))continue;
             g_prev[ny][nx] = cur;
             queue[tail++] = ny * MAP_WIDTH + nx;
@@ -667,7 +679,8 @@ static void UpdateOneLightBeast(Monster* L, float dt) {
         ++L->pathIdx;
     if (L->pathIdx>=L->pathLen) L->pathLen=L->pathIdx=0;
 
-    int direct=has && !Blocked(tx,ty) && HasLOS(L->x,L->y,tx,ty) &&
+    RoomBarrierDisc bs[ENV_WORLD_OBJ_MAX+1];int count=RoomBarriersForNavigation(bs);
+    int direct=has && !RoomBarriersCutLane(bs,count,L->x,L->y,tx,ty) && !Blocked(tx,ty) && HasLOS(L->x,L->y,tx,ty) &&
                    AiLaneClear(L->x,L->y,tx,ty);
         if(direct)L->pathLen=L->pathIdx=0;
         else AimAlongRoute(L);
@@ -681,7 +694,7 @@ static void UpdateOneLightBeast(Monster* L, float dt) {
             if (CanityRules256Active() && speed > MonsterMovementCap()) speed = MonsterMovementCap();
             float fraction=fminf(1,speed*dt/d);
             float x=L->x+dx*fraction,y=L->y+dy*fraction;
-            if (AiLaneClear(L->x,L->y,x,y)) { L->x=x;L->y=y; }
+            if (AiLaneClear(L->x,L->y,x,y) && !RoomBarriersCutLane(bs,count,L->x,L->y,x,y)) { L->x=x;L->y=y; }
             else if (fabsf(dx)>.001f && !Blocked(x,L->y)) L->x=x;
             else if (fabsf(dy)>.001f && !Blocked(L->x,y)) L->y=y;
             else { L->pathLen=L->pathIdx=0;L->repath=0;L->wanderTimer=0; }

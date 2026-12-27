@@ -2,6 +2,7 @@
 #include "common.h"
 #include "environment_256.h"
 #include "config_256.h"
+#include "barrier_view.h"
 #include "predatory_256.h"
 #include "tactical_256.h"
 #include "phase.h"
@@ -772,11 +773,8 @@ int Env256CellBlockedByShutterOrShelf(float x, float y) {
     if (Env256F8SideLaneBlockedAt(x, y)) return 1;
     for (int i = 0; i < s_e.objCount; i++) {
         const EnvWorldObject *o = &s_e.objs[i];
-        if (!o->active) continue;
-        if (o->kind == ENV_OBJ_MOVABLE_SHELF && Dist2(x,y,o->x,o->y)<0.36f) return 1;
-        if (o->kind == ENV_OBJ_ROLL_SHUTTER && o->state && o->timer > 0.0f &&
-            Dist2(x, y, o->x, o->y) < 0.49f)
-            return 1;
+        RoomBarrierDisc b;
+        if(RoomBarrierFromObject(o,&b) && Dist2(x,y,b.x,b.y)<b.r2)return 1;
     }
     return 0;
 }
@@ -1004,10 +1002,22 @@ void Env256Restore(const unsigned int *w){
         EnvWorldObject *o=&s_e.objs[i];
         if((unsigned)o->kind>=18)continue;
         const unsigned *q=w+16+6*o->kind;
-        if(q[1]>1 || q[5]<1 || q[5]>4 || !EnvReadPoint(q[0],&o->x,&o->y))continue;
+        float x,y;
+        if(q[1]>1 || q[5]<1 || q[5]>4 || !EnvReadPoint(q[0],&x,&y))continue;
+        /* Old installations allowed walking through a shelf. Never restore a
+           new solid underneath a saved player or across a required passage. */
+        if(o->kind==ENV_OBJ_MOVABLE_SHELF &&
+           (Dist2(posX,posY,x,y)<.36f || !FixtureAllowsBypass(x,y))){
+            if(Dist2(posX,posY,o->x,o->y)<.36f)o->active=0;
+            continue;
+        }
+        o->x=x;o->y=y;
         o->state=(int)q[1];o->timer=EnvSeconds(q[2]);o->cooldown=EnvSeconds(q[3]);
         if(q[4]<=(unsigned)o->usesLeft)o->usesLeft=(int)q[4];
         o->dirX=q[5]==1?1:q[5]==2?-1:0;o->dirY=q[5]==3?1:q[5]==4?-1:0;
-        if(o->kind==ENV_OBJ_ROLL_SHUTTER && Dist2(posX,posY,o->x,o->y)<.64f){o->state=0;o->timer=0;}
+        if(o->kind==ENV_OBJ_ROLL_SHUTTER && o->state &&
+           (Dist2(posX,posY,o->x,o->y)<.64f || !FixtureAllowsBypass(o->x,o->y))){
+            o->state=0;o->timer=0;
+        }
     }
 }
