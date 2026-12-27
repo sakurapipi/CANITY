@@ -55,7 +55,10 @@ static int start_floor(int marker,int level,unsigned seed) {
     g_c256.mapGenVersion=marker;
     Config256SetSeedOverride(1,seed);
     currentLevel=level;GenerateLevel();Config256SetSeedOverride(0,0);
-    CanityKeyUp(g_bindings[ACT_INTERACT]);
+    /* Exercise the alternate probe from a rebindable keyboard key without
+       depending on physical mouse-button polling in an offscreen process. */
+    g_bindings[ACT_CANCEL_CHARGE]='V';
+    CanityKeyUp(g_bindings[ACT_INTERACT]);CanityKeyUp('V');
     return g_c256.mapGenVersion==marker;
 }
 
@@ -121,6 +124,7 @@ static int solve_dial(int code) {
     const int xx=(winW-total)/2+box/2, yy=(winH-uis(440))/2+uis(122)+box/2;
     for(int d=0;d<3 && lockActive;d++){
         int n=(code>>(4*d))&7;
+        if(!d && !(code&0x777))n=8; /* even an all-zero dial needs a user turn */
         for(int k=0;k<n && lockActive;k++)LockClick(xx+d*(box+gap),yy);
     }
     return !lockActive;
