@@ -39,3 +39,21 @@
   这样不会出现“表里改了、调用点没改”的漂移。
 - `Transl()` 保留动态前缀规则（如 `GOLD 500` → `金币 500`）。
 - 词条里同一英文出现多个译法时，`export_tsv.py` 只保留第一条并打印冲突；需要人工取舍。
+## 2.56 CJK coverage gate
+
+Both native and Web build entry points reject an incomplete CJK atlas, including
+missing lookup entries, malformed row counts and invisible required glyphs.
+The gate uses only Python's standard library; it does not need installed fonts.
+
+- Diagnose: `python -X utf8 l10n/cjk_coverage.py`
+- Check the source lexer and atlas contracts: `python tests/test_cjk_coverage.py`
+- Add real bitmap glyphs: `python -m pip install pillow fonttools`, install the
+  licensed Noto Sans SC font at the existing FONT_PATH, and run
+  `python -X utf8 l10n/bake_cjk_atlas.py`.
+  The default adds missing glyphs at 12/24/36/48 pixels, preserves existing
+  raster data, and rejects unavailable font character mappings. Rebuilding
+  all raster data requires explicit `--full`.
+- The gate covers UTF-8 C literals including adjacent literal/byte escapes,
+  generated glossary .inc, dynamically formatted authored fragments, and
+  explicit extra punctuation. Arbitrary user-generated text and browser DOM
+  fonts are separate concerns; the native and Web game canvases share this atlas.

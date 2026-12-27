@@ -20,6 +20,10 @@ import time
 
 root = Path(__file__).resolve().parents[1]
 os.chdir(root)
+sys.path.insert(0,str(root / "l10n"))
+from cjk_coverage import verify as verify_cjk_coverage
+if not verify_cjk_coverage(root):
+    raise SystemExit("CJK atlas coverage is incomplete; see l10n/bake_cjk_atlas.py")
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--build-only', action='store_true')

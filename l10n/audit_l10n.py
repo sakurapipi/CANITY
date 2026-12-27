@@ -20,7 +20,7 @@ sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "l10n"))
-from bake_cjk_atlas import strip_comments_and_collect
+from cjk_coverage import strip_comments_and_collect, verify as verify_cjk_coverage
 TSV = ROOT / "l10n" / "zh.tsv"
 ATLAS = ROOT / "src" / "cjk_glyphs.c"
 
@@ -129,15 +129,9 @@ def main():
             print("  %-12s %s" % (f, s[:70]))
         warnings += 1
 
-    need = collect_strings()[0]
-    have = atlas_chars()
-    absent = sorted(need - have)
-    if absent:
-        print("ERROR CJK atlas is stale. Re-run: python l10n/bake_cjk_atlas.py")
-        print("  missing:", "".join(absent[:80]))
+    if not verify_cjk_coverage(ROOT):
         return 1
 
-    print("atlas glyphs:", len(have), " source CJK chars:", len(need))
     print("audit:", "PASS" if warnings == 0 else "PASS with warnings")
     return 0
 

@@ -18,6 +18,7 @@ import sys
 import os
 
 from PIL import Image, ImageDraw, ImageFont
+from fontTools.ttLib import TTFont
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FONT_PATH = pathlib.Path(r"C:\Windows\Fonts\NotoSansSC-VF.ttf")
@@ -25,76 +26,11 @@ BASE = 12
 SCALES = (1, 2, 3, 4)
 THRESHOLD = 96
 WEIGHT = 500                  # Medium
-EXTRA = "，。！？；：、（）【】「」《》“”‘’…—·×÷±℃°※→←↑↓★☆■□●○◆◇％＋－＝"
-# Retain this shipped bitmap for compatibility with the pre-output-settings atlas.
-EXTRA += "\u60ca"
-
-
-def strip_comments_and_collect(text: str) -> set[str]:
-    """Return every non-ASCII codepoint that appears inside a C string literal."""
-    chars: set[str] = set()
-    i, n = 0, len(text)
-    while i < n:
-        c = text[i]
-        if c == "/" and i + 1 < n and text[i + 1] == "/":
-            while i < n and text[i] != "\n":
-                i += 1
-        elif c == "/" and i + 1 < n and text[i + 1] == "*":
-            i += 2
-            while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
-                i += 1
-            i += 2
-        elif c == '"':
-            i += 1
-            buf = bytearray()
-            while i < n and text[i] != '"':
-                if text[i] == "\\" and i + 1 < n:
-                    esc = text[i + 1]
-                    mapping = {"n": b"\n", "t": b"\t", "r": b"\r",
-                               '"': b'"', "\\": b"\\", "'": b"'" }
-                    if esc in mapping:
-                        buf += mapping[esc]
-                        i += 2
-                        continue
-                    if esc == "x" and i + 3 < n:
-                        try:
-                            buf.append(int(text[i + 2:i + 4], 16))
-                            i += 4
-                            continue
-                        except ValueError:
-                            pass
-                    i += 1
-                    continue
-                buf += text[i].encode("utf-8")
-                i += 1
-            i += 1
-            try:
-                s = buf.decode("utf-8")
-            except UnicodeDecodeError:
-                continue
-            chars |= {ch for ch in s if ord(ch) >= 0x80}
-        elif c == "'":
-            i += 1
-            while i < n and text[i] != "'":
-                i += 2 if text[i] == "\\" else 1
-            i += 1
-        else:
-            i += 1
-    return chars
+from cjk_coverage import required_origins, read_atlas, strip_comments_and_collect, verify
 
 
 def collect_chars() -> set[str]:
-    chars: set[str] = set()
-    for pattern in ("src/**/*.c", "src/**/*.h", "src/**/*.inc", "include/**/*.h", "include/**/*.inc"):
-        for path in ROOT.glob(pattern):
-            chars |= strip_comments_and_collect(path.read_text(encoding="utf-8-sig"))
-    chars |= set(EXTRA)
-    # Include the authoritative glossary even before regenerating lang_table.inc.
-    for line in (ROOT / "l10n" / "zh.tsv").read_text(encoding="utf-8-sig").splitlines():
-        if line and not line.startswith("#") and "\t" in line:
-            chars |= {ch for ch in line.split("\t")[1] if ord(ch)>=0x80}
-    chars.discard(" ")
-    return chars
+    return set(map(chr,required_origins(ROOT)))
 
 
 def make_font(size: int):
@@ -218,15 +154,31 @@ def main():
         print("missing font:", FONT_PATH, file=sys.stderr)
         return 1
     chars = collect_chars()
-    glyphs = bake(chars)
-    out = write_c(glyphs)
+    atlas_path=ROOT/"src/cjk_glyphs.c"
+    # Preserve established raster appearance, even if FreeType or the installed
+    # font revision has changed. Full rebakes are explicit, never automatic.
+    glyph_map={} if "--full" in sys.argv else read_atlas(atlas_path)
+    missing=set(chars)-set(map(chr,glyph_map))
+    with TTFont(FONT_PATH) as font:
+        cmap=font.getBestCmap()
+        unavailable=sorted(c for c in missing if ord(c) not in cmap)
+        if unavailable:
+            print("Font has no character mapping:", [f"U+{ord(c):04X}" for c in unavailable],file=sys.stderr)
+            return 1
+    for cp,per in bake(missing):
+        if not chr(cp).isspace() and any(not any(rows) for rows in per.values()):
+            print("Rasterized an empty glyph:",f"U+{cp:04X}",file=sys.stderr)
+            return 1
+        glyph_map[cp]=per
+    glyphs=sorted(glyph_map.items())
+    out=write_c(glyphs)
     preview_path=pathlib.Path(os.environ.get("CANITY_CJK_PREVIEW",ROOT / "l10n" / "cjk_preview.png"))
     preview_path.parent.mkdir(parents=True,exist_ok=True)
     preview(preview_path)
     empty = [cp for cp, per in glyphs if not any(per[1])]
     print("glyphs: %d  -> %s" % (len(glyphs), out.relative_to(ROOT)))
     print("empty 12px glyphs:", ["U+%04X" % cp for cp in empty][:20], "total", len(empty))
-    return 0
+    return 0 if verify(ROOT) else 1
 
 
 if __name__ == "__main__":

@@ -24,6 +24,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 from build_sources import game_sources  # noqa: E402
+sys.path.insert(0,str(ROOT / "l10n"))
+from cjk_coverage import verify as verify_cjk_coverage
 
 # =====================================================================
 # 工具链定位（本地 / CI 都走这里）
@@ -67,6 +69,9 @@ SHELL = ROOT / 'web' / 'shell.html'
 
 
 def main(argv):
+    if not verify_cjk_coverage(ROOT):
+        return 1
+
     debug = '--debug' in argv
     single = '--single' in argv
 
