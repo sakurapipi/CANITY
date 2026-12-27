@@ -474,7 +474,15 @@ static void Test18InteractiveObjects(void) {
             stamina = 50.0f;
             containerCount = 1;
             containers[0].active = 1; containers[0].x = ox; containers[0].y = oy; containers[0].content = 2;
+            RC4_CHECK(Blocked(ox,oy), "Shelf occupies its original lane before sliding");
             RC4_CHECK(Env256InteractObject(i, ox, oy, fb, (int)sizeof fb), "Movable shelf shifts at 15 stamina");
+            RC4_CHECK(!Blocked(ox,oy) && Blocked(o->x,o->y), "A physical side lane opens; the solid shelf moves with its visible body");
+            const SpatialAnchor *moved=SpatialAnchorFind(ANCHOR_CONTAINER,0);
+            RC4_CHECK(moved && fabsf(moved->x-o->x)<.01f && fabsf(moved->y-o->y)<.01f,
+                      "Moved box anchor follows the new shelf collision");
+            unsigned snapshot[ENV256_SAVE_WORDS];Env256Capture(snapshot);
+            Env256BuildFloor(2,HATCH_STORAGE);Env256Restore(snapshot);
+            RC4_CHECK(Blocked(o->x,o->y) && !Blocked(ox,oy) && o->state==1,"Restored shelf collision matches the saved pose");
             RC4_CHECK(fabsf(stamina - 35.0f) < 0.1f, "Movable shelf spends 15 stamina");
             RC4_CHECK(Dist2(ox, oy, o->x, o->y) > 0.5f, "Movable shelf changes position to open side lane");
             RC4_CHECK(Dist2(containers[0].x, containers[0].y, o->x, o->y) < 0.25f,

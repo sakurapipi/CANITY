@@ -537,6 +537,33 @@ static void PushObj(EnvObjectKind kind, float x, float y, float dx, float dy, in
     };
 }
 
+/* A solid fixture must not cut off a corridor. On generation and interaction
+ * only, prove a local walk-around for all currently open adjacent cells.
+ * Conservative on long detours; no new work in per-frame path searches. */
+static int FixtureAllowsBypass(float x,float y) {
+    const int dx[4]={1,-1,0,0},dy[4]={0,0,1,-1};
+    int cx=(int)x,cy=(int)y;
+    int q[25],seen[25]={0},head=0,tail=0,adj=0;
+    seen[12]=1;
+    for(int k=0;k<4;k++) {
+        if(Blocked(cx+.5f+dx[k],cy+.5f+dy[k]))continue;
+        adj++;
+        if(!tail){int n=12+dx[k]+5*dy[k];q[tail++]=n;seen[n]=1;}
+    }
+    if(!adj)return 0;
+    while(head<tail){
+        int n=q[head++],a=n%5,b=n/5;
+        for(int k=0;k<4;k++){
+            int u=a+dx[k],v=b+dy[k];
+            if(u<0||u>4||v<0||v>4||seen[v*5+u]||Blocked(cx+u-1.5f,cy+v-1.5f))continue;
+            seen[v*5+u]=1; q[tail++]=v*5+u;
+        }
+    }
+    for(int k=0;k<4;k++)
+        if(!Blocked(cx+.5f+dx[k],cy+.5f+dy[k]) && !seen[12+dx[k]+5*dy[k]])return 0;
+    return 1;
+}
+
 void Env256BuildFloor(int level, int roomThemeId) {
     Env256ResetFloor();
     s_e.isFinalFloor = Env256IsFinalContainmentFloor(level);
@@ -587,6 +614,8 @@ void Env256BuildFloor(int level, int roomThemeId) {
             float score=space*.4f+(float)(h>>24)*.04f;
             if(i>=5)score+=32.f/(1+Dist2(wx,wy,cx,cy)*.055f);
             if(score<=best || !Pred256CellSafeForHazard(wx,wy) || !SpotClear(wx,wy,1.15f,0,-1))continue;
+            if((kind==ENV_OBJ_MOVABLE_SHELF || kind==ENV_OBJ_ROLL_SHUTTER) &&
+               !FixtureAllowsBypass(wx,wy))continue;
             int len=0,ax=1,ay=0;
             if(kind==ENV_OBJ_MOVABLE_SHELF || kind==ENV_OBJ_MINE_CART){
                 static const int step[4][2]={{1,0},{0,1},{-1,0},{0,-1}};
@@ -600,6 +629,7 @@ void Env256BuildFloor(int level, int roomThemeId) {
                     if(n>len){len=n;ax=step[j][0];ay=step[j][1];}
                 }
                 if(!len)continue;
+                if(kind==ENV_OBJ_MOVABLE_SHELF && !FixtureAllowsBypass(wx+ax,wy+ay))continue;
             }
             best=score;bx=wx;by=wy;dx=(float)ax;dy=(float)ay;
         }
@@ -678,11 +708,11 @@ int Env256InteractObject(int index, float px, float py, char *feedback, int cap)
         if (o->state || stamina < 15.0f) return 0;
         float oldX = o->x, oldY = o->y;
         float nx = oldX + o->dirX * 1.2f, ny = oldY + o->dirY * 1.2f;
-        if (Blocked(nx, ny) || Dist2(nx,ny,px,py)<.64f || !SpotClear(nx,ny,.75f,0,-1)) { nx = oldX - o->dirX * 1.2f; ny = oldY - o->dirY * 1.2f; }
-        if (Blocked(nx, ny) || Dist2(nx,ny,px,py)<.64f || !SpotClear(nx,ny,.75f,0,-1)) return 0;
+        if (Blocked(nx, ny) || Dist2(nx,ny,px,py)<.64f || !SpotClear(nx,ny,.75f,0,-1) || !FixtureAllowsBypass(nx,ny)) { nx = oldX - o->dirX * 1.2f; ny = oldY - o->dirY * 1.2f; }
+        if (Blocked(nx, ny) || Dist2(nx,ny,px,py)<.64f || !SpotClear(nx,ny,.75f,0,-1) || !FixtureAllowsBypass(nx,ny)) return 0;
         PlayerSpendStamina(15.0f);
-        o->x = nx; o->y = ny; o->state = 1;
         Env256SyncMovedSupport(oldX, oldY, nx, ny);
+        o->x = nx; o->y = ny; o->state = 1;
         MakeNoise(nx, ny, 14.0f);
         AudioPlayWorld(SFX_CRANK, nx, ny, 0.65f, 14.0f, 2);
         if (feedback && cap > 0) snprintf(feedback, (size_t)cap, "%s", Tr("SIDE PASSAGE OPENED", "移动货架：侧通道已开启"));
@@ -690,7 +720,7 @@ int Env256InteractObject(int index, float px, float py, char *feedback, int cap)
     }
     case ENV_OBJ_ROLL_SHUTTER:
         /* 8s temporary two-way barrier; checks player isn't crushed inside shutter cell. */
-        if (Dist2(posX, posY, o->x, o->y) < 0.64f) return 0;
+        if (Dist2(posX, posY, o->x, o->y) < 0.64f || !FixtureAllowsBypass(o->x,o->y)) return 0;
         o->state = 1; o->timer = 8.0f; o->cooldown = 16.0f;
         MakeNoise(o->x, o->y, 16.0f);
         AudioPlayWorld(SFX_GATE, o->x, o->y, 0.70f, 16.0f, 3);
@@ -743,6 +773,7 @@ int Env256CellBlockedByShutterOrShelf(float x, float y) {
     for (int i = 0; i < s_e.objCount; i++) {
         const EnvWorldObject *o = &s_e.objs[i];
         if (!o->active) continue;
+        if (o->kind == ENV_OBJ_MOVABLE_SHELF && Dist2(x,y,o->x,o->y)<0.36f) return 1;
         if (o->kind == ENV_OBJ_ROLL_SHUTTER && o->state && o->timer > 0.0f &&
             Dist2(x, y, o->x, o->y) < 0.49f)
             return 1;
