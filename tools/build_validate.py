@@ -537,6 +537,15 @@ if objects_ok and run([GCC,'tests/test_airlock257_native.c',*objects,*flags,'-Wl
             cwd=directory,timeout=150,evidence_type='staged player positions, scripted input and disk resume',
             required_output=(b'Airlock 257 PASS',))
 
+vertical_test=cache/'test_vertical258_native.exe'
+if objects_ok and run([GCC,'tests/test_vertical258_rc3_native.c',*objects,*flags,'-Wl,--wrap=PlatFocused',*libs,'-o',vertical_test],
+                      label='compile vertical sectors'):
+    with tempfile.TemporaryDirectory(prefix='native-258-decks-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        run([vertical_test],env,label='vertical sectors, endless rotation and stair saves',
+            cwd=directory,timeout=300,evidence_type='native generation, no accelerated gameplay',
+            required_output=(b'Vertical 258 PASS',))
+
 wire_test=cache/'test_circuit258_seeds_native.exe'
 if objects_ok and run([GCC,'tests/test_circuit258_seeds_native.c',*objects,*flags,'-Wl,--wrap=PlatFocused',*libs,'-o',wire_test],
                       label='compile independent circuit topology'):

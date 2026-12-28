@@ -75,5 +75,6 @@ int main(void){
             }
         }
     }
+    puts("Vertical 258 PASS");
     return 0;
 }
