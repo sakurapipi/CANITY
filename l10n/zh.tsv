@@ -509,7 +509,7 @@ kinds	种	tr
 Mouse Sens.	鼠标灵敏度	table
 SFX Volume	音效音量	table
 Music Volume	音乐音量	table
-Sanity FX	理智特效	localization-247
+Sanity / Motion FX	理智与动态特效	localization-247
 Show FPS	显示帧率	table
 Display	显示	table
 Key Bindings	按键绑定	table
