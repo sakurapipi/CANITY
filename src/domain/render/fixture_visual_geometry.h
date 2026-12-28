@@ -421,7 +421,8 @@ static inline void FixtureEnvGeometry(FixtureEmitBox emit,void *ctx,const EnvWor
     case ENV_OBJ_MECH_CLOCK:
         FX(b,0,0,.70f,.27f,.16f,.48f,0x584538);FX(b,0,.088f,.76f,.23f,.035f,.23f,0x39342e);FX(b,0,.116f,.76f,.18f,.02f,.17f,0xb0a18b);
         FX(b,0,.130f,.79f,.018f,.012f,.072f,0x423a34);FX(b,.034f,.13f,.756f,.067f,.012f,.018f,0x423a34);FX(b,0,.07f,.49f,.032f,.04f,.13f,0xa18a60);
-        if(o->state)FXL(b,0,.122f,.90f,.055f,.022f,.018f,0xdcb575);break;
+        if(o->state){FXL(b,0,.122f,.90f,.055f,.022f,.018f,0xdcb575);}
+        break;
     case ENV_OBJ_MOVABLE_SHELF:
         for(int s=-1;s<=1;s+=2)for(int t=-1;t<=1;t+=2)FX(b,s*.245f,t*.14f,.48f,.040f,.04f,.92f,0x514f48);
         for(int j=0;j<3;j++){FX(b,0,0,.16f+j*.32f,.52f,.31f,.042f,0x7b6e5d);if(j<2){FX(b,-.10f,-.01f,.26f+j*.32f,.18f,.23f,.15f,0x645944);FX(b,.13f,.02f,.235f+j*.32f,.16f,.19f,.10f,0x3f4743);}}break;
