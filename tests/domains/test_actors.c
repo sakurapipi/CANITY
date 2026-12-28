@@ -1217,7 +1217,8 @@ static void test_powered_exit_protects_captures_before_panel(void) {
     ThreatTierRestore(currentLevel,0,0);
     memset(worldMap,0,sizeof(worldMap)); memset(thrown,0,sizeof(thrown));
     posX=posY=12.5f; exitY=posY; roomPropCount=0;
-    for(int scenario=0;scenario<4;scenario++) {
+    for(int scenario=0;scenario<5;scenario++) {
+        AirNewRun(scenario==4); /* Open station portal has no force field. */
         /* A real forced cover exit moves the player; isolate each distance case. */
         posX=posY=12.5f; exitY=posY;
         /* No HUD or cached safety flag yet, including just inside the radius. */
@@ -1225,7 +1226,7 @@ static void test_powered_exit_protects_captures_before_panel(void) {
         breakerOpen=scenario!=0; exitChoiceOpen=0;
         int protected=scenario==1 || scenario==3;
         CHECK(PlayerInsidePoweredExitSafety()==protected,
-              "powered-exit safety requires power and remains exactly 1.4 cells");
+              "legacy powered exit keeps its 1.4-cell disk; open station has no force field");
         for(int actor=0;actor<5;actor++) {
             playerInSafe=0; hiddenIn=actor==4?0:-1;
             sanity=90; bottles=flares=1; tookDamage=floorTookDamage=0;
@@ -1265,8 +1266,10 @@ static void test_powered_exit_protects_captures_before_panel(void) {
                 "ordinary monster capture still deals damage beyond safety or before power");
         }
     }
+    AirNewRun(0); /* Last two cases specifically exercise the traditional exit. */
     if(CanityRules256Active()){
-        hiddenIn=-1; playerInSafe=0; breakerOpen=0; exitX=posX+.5f;
+        hiddenIn=-1; playerInSafe=0; breakerOpen=0; exitX=posX+.5f;exitY=posY;
+        EvolutionResetFloor();
         sanity=90; tookDamage=floorTookDamage=0;
         memset(monHunters,0,sizeof(monHunters));
         monHunters[0]=(Monster){.active=1,.x=posX+.2f,.y=posY,.wanderTimer=10};
@@ -1419,18 +1422,19 @@ static void test_spider_cannot_web_powered_exit(void) {
     currentState=STATE_PLAYING;currentLevel=4;levelEvent=-1;
     dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;playerInSafe=0;
     roomPropCount=0;ThreatTierRestore(currentLevel,0,0);
-    for(int i=0;i<3;i++) {
+    for(int i=0;i<4;i++) {
+        AirNewRun(i==3);
         SpiderReset();ControlReset();EvolutionResetFloor();
         posX=posY=12.5f;exitX=posX+(i==2?1.41f:1.39f);exitY=posY;breakerOpen=i!=0;
         SpiderDebugPlace(posX+2, posY);
         CHECK(PlayerInsidePoweredExitSafety()==(i==1),
-              "spider fixture uses the exact powered-exit safety boundary");
+              "spider fixture checks legacy safety boundary and open-station contact");
         for(int n=0;n<64 && SpiderState()!=SPIDER_COOLDOWN;n++)SpiderTick(1.f/32.f);
         CHECK(SpiderState()==SPIDER_COOLDOWN,"the real spider has aimed and fired in each fixture");
         CHECK(i==1?!ControlActive():ControlCurrent()==CTRL_SPIDER_WEB,
               "the powered exit protects against a fresh web without changing nearby open-floor catches");
     }
-    ControlReset();SpiderReset();breakerOpen=0;
+    AirNewRun(0);ControlReset();SpiderReset();breakerOpen=0;
 }
 
 static void test_full_map_freezes_floor_threats(void) {
@@ -1494,7 +1498,8 @@ static void test_collector_uses_current_player_safety(void) {
     currentState=STATE_PLAYING;currentLevel=16;levelEvent=-1;
     dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;roomPropCount=0;
     exitChoiceOpen=safeRoom.active=0;
-    for(int i=0;i<3;i++) {
+    for(int i=0;i<4;i++) {
+        AirNewRun(i==3);
         breakerOpen=0;posX=posY=17.5f;
         for(int n=0;n<64;n++){
             CollectorResetRun();CollectorSpawnIfEligible();
@@ -1506,12 +1511,12 @@ static void test_collector_uses_current_player_safety(void) {
         exitX=posX+(i==1?1.41f:1.39f);exitY=posY; breakerOpen=i!=0;
         playerInSafe=i!=2; /* Deliberately opposite the actual position's safety. */
         carryGold=1000;
-        CHECK(PlayerInsidePoweredExitSafety()==(i==2),"precise powered-exit boundary is established");
+        CHECK(PlayerInsidePoweredExitSafety()==(i==2),"legacy powered-exit boundary and open station safety contract are established");
         UpdateCollector(.016f);
         CHECK(i==2?carryGold==1000:carryGold<1000,
               "collector respects current exit protection without granting stale protection outside");
     }
-    CollectorResetRun();breakerOpen=playerInSafe=0;
+    AirNewRun(0);CollectorResetRun();breakerOpen=playerInSafe=0;
 }
 
 static void tap_bag_pickup(void) {
@@ -1693,12 +1698,12 @@ static void test_spider_dispel_cross_floor(void) {
 
 static void test_mimic_lunge_powered_exit_at_impact(void) {
     clear_meta();StartFreshTestRun();ProtocolFloorReset();
-    AirNewRun(0); /* The traditional powered exit owns this safety-radius contract. */
     memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
     currentState=STATE_PLAYING;currentLevel=6;levelEvent=-1;
     dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;playerInSafe=0;
     roomPropCount=0;exitChoiceOpen=0;ThreatTierRestore(currentLevel,3,0);
-    for(int inside=0;inside<=1;inside++) {
+    for(int inside=0;inside<=2;inside++) {
+        AirNewRun(inside==2);int protected=inside==1;
         MimicReset();EvolutionResetFloor();
         stamina=90;sanity=90;mimicCount=1;
         posX=20.5f;posY=20.5f;exitX=22.f;exitY=20.5f;breakerOpen=1;
@@ -1707,15 +1712,15 @@ static void test_mimic_lunge_powered_exit_at_impact(void) {
         MimicTick(1.f/120.f);
         CHECK(evolution.actors[EVO_MIMIC].phase==1,"Tier 3 mimic begins the visible lunge");
         posX=inside?20.7f:20.5f;
-        CHECK(PlayerInsidePoweredExitSafety()==inside,"lunge impact uses the current physical safety circle");
+        CHECK(PlayerInsidePoweredExitSafety()==protected,"lunge impact uses the current physical safety circle");
         for(int i=0;i<120 && evolution.actors[EVO_MIMIC].phase==1;i++) {
             EvolutionTick(1.f/120.f);
             MimicTick(1.f/120.f);
         }
         CHECK(evolution.actors[EVO_MIMIC].phase==2,"guarded lunge still resolves into recovery");
-        CHECK(stamina==(inside?90.f:82.f),"powered exit protects against mimic lunge stamina drain");
+        CHECK(stamina==(protected?90.f:82.f),"powered exit protects against mimic lunge stamina drain");
     }
-    MimicReset();EvolutionResetFloor();breakerOpen=0;
+    AirNewRun(0);MimicReset();EvolutionResetFloor();breakerOpen=0;
 }
 
 void TestSuite_actors(void) {
