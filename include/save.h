@@ -417,6 +417,7 @@ int LoadSettings(void);
 int SaveSelectSlot(int slot);
 int SaveEvolutionCanPersist(void);
 /* 把存档里的进度灌回运行时 */
+void RestoreUsableHideSpots(void);
 void ContinueRun(void);
 /* 存档里是否还有一局可继续（训练局退出后恢复菜单用） */
 int SaveHasPendingRun(void);

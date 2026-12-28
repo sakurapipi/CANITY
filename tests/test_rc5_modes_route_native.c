@@ -1,3 +1,4 @@
+#include "airlock.h"
 #include "present_api.h"
 #include "campaign_ops.h"
 #include "training_drills_256.h"
@@ -28,6 +29,7 @@ static void fresh(int mode,int stage){
 static void exits(int mode){
  int last=mode==START_ENDLESS?36:8;
  fresh(mode,0);
+ AirNewRun(0); /* Validate retained 2.56 lift and choice flows. */
  int lifts=0,boons=0;
  for(int floor=1;floor<=last;floor++){
    if(!draft()||currentState!=STATE_PLAYING || currentLevel!=floor){printf("BLOCKED floor=%d state=%d level=%d\n",floor,currentState,currentLevel);g_fails++;break;}

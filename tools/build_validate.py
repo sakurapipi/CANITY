@@ -510,6 +510,15 @@ if objects_ok and run([GCC,'tests/test_rc5_modes_route_native.c',*objects,*flags
             cwd=directory,timeout=150,evidence_type='gameplay input and persisted profile with scripted positions, not human play',
             required_output=(b'failures=0',))
 
+airlock_test=cache/'test_airlock257_native.exe'
+if objects_ok and run([GCC,'tests/test_airlock257_native.c',*objects,*flags,'-Wl,--wrap=PlatFocused',*libs,'-o',airlock_test],
+                      label='compile native 2.57 airlock'):
+    with tempfile.TemporaryDirectory(prefix='native-257-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        run([airlock_test],env,label='native 2.57 airlock, grid, services, resume and extraction',
+            cwd=directory,timeout=150,evidence_type='staged player positions, scripted input and disk resume',
+            required_output=(b'Airlock 257 PASS',))
+
 rc5_receipts=cache/'test_rc5_receipts_native.exe'
 if objects_ok and run([GCC,'tests/test_rc5_receipts_native.c',*objects,*flags,*libs,'-o',rc5_receipts],
                       label='compile native daily receipt fault and date rollback'):

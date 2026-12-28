@@ -1,3 +1,4 @@
+#include "airlock.h"
 /* tests/domains/test_progress.c —— progress 域的集成测试
  *
  * 第 5 轮（2026-11-08）从 test_runtime.c 原样搬过来，断言一条没改。
@@ -430,6 +431,9 @@ static void test_trees_shop(void) {
     shopPage=SHP_SHOP;shopRow=shopDiscountRow;carryGold=1000;int price=ShopPriceAt(shopRow);
     sanity=30;battery=30;bottles=flares=smokeBombs=gluePots=echoBolts=decoys=0;ShopResetCooldowns();
     ShopActivate();CHECK(carryGold==1000-price,"discount displayed is discount charged");
+    CHECK(air.enabled,"fresh classic uses shared airlock stock");
+    ShopRefresh();CHECK(!shopRefreshUsed,"cover cannot spend the airlock refresh");
+    AirNewRun(0); /* earlier saves retain the legacy cover refresh */
     ShopRefresh();CHECK(shopRefreshUsed==1,"one free refresh per floor");
     for(int i=0;i<SHOP_OFFERS;++i) offers[i]=shopOffer[i];
     ShopRefresh();

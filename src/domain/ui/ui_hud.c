@@ -1491,6 +1491,50 @@ static void DrawFieldSelector(void){
     FieldFittedLabel(base,y+h-rh,rw,rh,Tr("WHEEL / ARROWS   H EXIT","滚轮或方向键切换   H 关闭"),dim,0);
 }
 
+#ifdef CANITY_WEB
+/* The browser raycaster has no volume pass. Draw the real cabin coordinates,
+   service targets and heading instead of leaving a frozen maze behind. */
+static void WebCabin(void){
+    int unit=winH/8;
+    if(unit>winW/12)unit=winW/12;
+    int ox=winW/2-7*unit/2,oy=winH/2-5*unit/2;
+    BlendRectWin(0,0,winW,winH,0x090f11,1);
+    BlendRectWin(ox,oy,ox+7*unit,oy+5*unit,0x3b4647,1);
+    for(int y=1;y<4;y++)for(int x=1;x<6;x++)
+        BlendRectWin(ox+x*unit,oy+y*unit,ox+(x+1)*unit-2,oy+(y+1)*unit-2,0x1d292b,1);
+    for(int i=0;i<3;i++){
+        char label[8];snprintf(label,sizeof label,"0%d",i+1);
+        int x=ox+(2+i)*unit;
+        BlendRectWin(x+2,oy+2,x+unit-2,oy+unit-2,AirTarget()==i?0x378371:0x162222,1);
+        FieldFittedLabel(x,oy,unit,unit,label,AirOption(i,NULL,0,NULL,0)?0xffcf7e:0x65706d,1);
+    }
+    for(int k=0;k<6;k++){
+        int i=k==0?4:k==5?5:k-1;
+        const char *name=i==4?Tr("POWER","充电"):i==5?Tr("BANK","银行"):i==0?"I":i==1?"II":i==2?"III":"IV";
+        int x=ox+(i==4?unit:i==5?5*unit:2*unit+i*3*unit/4),w=i>=4?unit:3*unit/4;
+        BlendRectWin(x+2,oy+4*unit,x+w-2,oy+5*unit-2,CounterRow()==i?0x866039:0x182224,1);
+        FieldFittedLabel(x,oy+4*unit,w,unit,name,0xffcf7e,1);
+    }
+    FieldFittedLabel(ox,oy+2*unit,unit,unit,"W",0xf6a75e,1);
+    FieldFittedLabel(ox+6*unit,oy+2*unit,unit,unit,"E",0x66dfbc,1);
+    int x=ox+(int)(air.x*unit),y=oy+(int)(air.y*unit);
+    for(int i=0;i<unit;i+=3){
+        int a=x+(int)(dirX*i),b=y+(int)(dirY*i);
+        BlendRectWin(a-1,b-1,a+2,b+2,0x87e5c7,1);
+    }
+    BlendRectWin(x-5,y-5,x+6,y+6,0xffeed5,1);
+}
+static void WebRelayGuide(void){
+    float x,y;
+    if(!CircuitGuide(&x,&y) || hiddenIn>=0 || isMapOpen)return;
+    float dx=x-posX,dy=y-posY;
+    float a=atan2f(dy*dirX-dx*dirY,dx*dirX+dy*dirY);
+    char line[80];
+    snprintf(line,sizeof line,"%s  %02d   %s   %.1fm",Tr("GRID","回路"),grid257.done+1,
+        fabsf(a)<.12f?"|":a<0?"<<<":">>>",hypotf(dx,dy));
+    FieldFittedLabel(winW/4,winH/6,winW/2,UIS(32),line,0xffc174,1);
+}
+#endif
 void DrawHUD(void) {
     /* 锁盘是模态层：解锁时整层 HUD 让位，避免“藏好了 / 空格小游戏 /
        T 商店”这些提示从锁盘边缘透出来，和面板文字挤在一起。 */
@@ -1498,6 +1542,12 @@ void DrawHUD(void) {
     fieldDisplay=UiFieldCombine();
     /* Keep this order: later units intentionally overlay earlier drawing. */
     if (currentState == STATE_PLAYING && !isMapOpen) DrawCrosshair();
+#ifdef CANITY_WEB
+    if(currentState==STATE_PLAYING){
+        if(air.phase)WebCabin();
+        else WebRelayGuide();
+    }
+#endif
     if(air.phase && currentState==STATE_PLAYING){
         char line[256],detail[256];
         int h=UIS(32),w=winW/4,x=winW-w-UIS(14),y=winH/3;

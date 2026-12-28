@@ -1,3 +1,4 @@
+#include "airlock.h"
 /* Integration checks link the real game modules; all saves are isolated. */
 #include "common.h"
 #include "spider.h"
@@ -563,6 +564,9 @@ int fixture_copy(const char* from, const char* to) {
 
 
 void finish_floor(void) {
+    /* This fixture exercises the immediate pre-257 transition without a
+       recovery interval. test_airlock257_native drives new runs separately. */
+    AirNewRun(0);
     currentState=STATE_PLAYING;flashTime=0.0f;exitChoiceOpen=0;exitGoDeeper=1;breakerOpen=1;
     posX=exitX;posY=exitY;sanity=SanityMax();Hunter0()->active=lightBeast.active=0;WardenReset();
     memset(keyPressed,0,sizeof(keyPressed));Update(0.008f);

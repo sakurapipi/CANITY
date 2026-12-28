@@ -293,7 +293,15 @@ static float wrist_charge(void){
     CanityKeyUp('V');WrenchConsumeCancelPress();WrenchKnockUpdate(.01f);return v;
 }
 static float fast_hold(void){
-    peaceful();if(find_box(0)<0)return -1;
+    peaceful();
+    /* Progress only needs an unlocked searchable box, not a gold drop.
+       Compact sectors may contain only fuses and batteries. */
+    int found=0;
+    for(int i=0;i<containerCount;i++){
+        Container *box=&containers[i];
+        if(ordinary(i) && !box->locked && !box->searched && stand_target(box->x,box->y,1,i)){found=1;break;}
+    }
+    if(!found)return -1;
     CanityKeyDown(g_bindings[ACT_INTERACT],0);Update(.1f);float p=holdTimer;
     key_release();return p;
 }

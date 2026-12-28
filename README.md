@@ -5,7 +5,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-light.svg">
-  <img alt="CANITY v2.5.6 — Pure C99 First-Person 3D Horror Roguelike Engine" src="docs/assets/hero-dark.svg" width="100%">
+  <img alt="CANITY v2.5.7 — Pure C99 First-Person 3D Horror Roguelike Engine" src="docs/assets/hero-dark.svg" width="100%">
 </picture>
 
 <br/>
@@ -14,13 +14,13 @@
 
 <p>
   <strong>Zero external game engines. Pure C99. Pure dread.</strong><br/>
-  A first-person 3D horror roguelike built from scratch in <strong>179 C99 source files</strong> — <strong>CPU Only</strong> &amp; <strong>Direct3D 11 GPU Combine</strong> rendering, <strong>7 hunters across 4 threat tiers</strong>, <strong>7 decaying wall architectures</strong>, <strong>7 sanity-driven room soundscapes</strong>, and single-file WebAssembly play.
+  A first-person 3D horror roguelike built from scratch in <strong>184 C99 source files</strong> — <strong>CPU Only</strong> &amp; <strong>Direct3D 11 GPU Combine</strong> rendering, <strong>7 hunters across 4 threat tiers</strong>, <strong>7 decaying wall architectures</strong>, <strong>7 sanity-driven room soundscapes</strong>, and single-file WebAssembly play.
 </p>
 
 <p>
-  <a href="https://github.com/sakurapipi/CANITY/releases/latest"><img src="https://img.shields.io/badge/release-v2.5.6%20Final-8dc9ed?style=flat-square&logo=github&labelColor=0f172a" alt="Release v2.5.6 Final"></a>
+  <a href="https://github.com/sakurapipi/CANITY/releases/latest"><img src="https://img.shields.io/badge/release-v2.5.7%20Final-8dc9ed?style=flat-square&logo=github&labelColor=0f172a" alt="Release v2.5.7 Final"></a>
   <a href="https://github.com/sakurapipi/CANITY/actions"><img src="https://img.shields.io/badge/CI-workflows-10b981?style=flat-square&logo=githubactions&logoColor=white" alt="CI workflows"></a>
-  <img src="https://img.shields.io/badge/C99-179%20source%20files-3b82f6?style=flat-square&logo=c&logoColor=white" alt="Pure C99">
+  <img src="https://img.shields.io/badge/C99-184%20source%20files-3b82f6?style=flat-square&logo=c&logoColor=white" alt="Pure C99">
   <img src="https://img.shields.io/badge/platform-Win64%20%2B%20WebAssembly-6366f1?style=flat-square" alt="Win64 and WebAssembly">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MITNC--1.0-334155?style=flat-square" alt="MIT + NO CLAUDE License"></a>
 </p>
@@ -31,14 +31,14 @@
     <a href="#简体中文">简体中文</a> ·
     <a href="README.en.md">English Only</a> ·
     <a href="README.zh-CN.md">中文独立页</a> ·
-    <a href="docs/RELEASE-v2.5.6.md">v2.5.6 Notes</a> ·
+    <a href="docs/RELEASE-v2.5.7.md">v2.5.7 Notes</a> ·
     <a href="docs/HORROR3_ENVIRONMENT.md">7 Room Architectures</a>
   </sub>
 </p>
 
 <p>
-  <a href="https://github.com/sakurapipi/CANITY/releases/download/v2.5.6/CANITY_v2.5.6_win64.zip"><img src="https://img.shields.io/badge/Download%20Win64%20(v2.5.6)-0ea5e9?style=for-the-badge&logo=windows11&logoColor=white" height="36" alt="Download Windows x64 v2.5.6"></a>&nbsp;
-  <a href="https://github.com/sakurapipi/CANITY/releases/download/v2.5.6/CANITY_v2.5.6_web_single.html"><img src="https://img.shields.io/badge/Play%20Single--File%20HTML-6366f1?style=for-the-badge" height="36" alt="Download Single-File Web v2.5.6"></a>&nbsp;
+  <a href="https://github.com/sakurapipi/CANITY/releases/download/v2.5.7/CANITY_v2.5.7_win64.zip"><img src="https://img.shields.io/badge/Download%20Win64%20(v2.5.7)-0ea5e9?style=for-the-badge&logo=windows11&logoColor=white" height="36" alt="Download Windows x64 v2.5.7"></a>&nbsp;
+  <a href="https://github.com/sakurapipi/CANITY/releases/download/v2.5.7/CANITY_v2.5.7_web_single.html"><img src="https://img.shields.io/badge/Play%20Single--File%20HTML-6366f1?style=for-the-badge" height="36" alt="Download Single-File Web v2.5.7"></a>&nbsp;
   <a href="#build-from-source"><img src="https://img.shields.io/badge/Build%20in%20Pure%20C99-0f172a?style=for-the-badge&logo=c&logoColor=white" height="36" alt="Build from Source"></a>
 </p>
 
@@ -48,11 +48,11 @@
 
 <a id="english"></a>
 
-**No Unity. No Unreal. No Godot.** Every fractured wall, wet corridor reflection, dynamic flashlight shadow, procedural floor, sound-driven hunter state machine, three-band sanity soundscape, embedded CJK bitmap font, and transactional `v48` save is engineered from scratch in C99 (+ HLSL for optional Direct3D 11 acceleration).
+**No Unity. No Unreal. No Godot.** Every fractured wall, wet corridor reflection, dynamic flashlight shadow, procedural floor, sound-driven hunter state machine, three-band sanity soundscape, embedded CJK bitmap font, and transactional `v49` save is engineered from scratch in C99 (+ HLSL for optional Direct3D 11 acceleration).
 
 **Play anywhere, with no catch.** Extract a Windows x64 archive for the complete 3D experience, or open a self-contained single-file HTML build in your browser — no launcher, no account, no telemetry.
 
-## Quick Play (`v2.5.6 Final`)
+## Quick Play (`v2.5.7 Final`)
 
 <table dir="ltr">
 <tr>
@@ -60,25 +60,25 @@
     <strong>Windows x64 (Full 3D)</strong><br/>
     <code>CPU Only + D3D11 Combine</code>
     <p>28 hunter behavior profiles, 7 decaying wall treatments, 7 room soundscapes &amp; look.</p>
-    <a href="https://github.com/sakurapipi/CANITY/releases/download/v2.5.6/CANITY_v2.5.6_win64.zip"><strong>Download win64.zip →</strong></a>
+    <a href="https://github.com/sakurapipi/CANITY/releases/download/v2.5.7/CANITY_v2.5.7_win64.zip"><strong>Download win64.zip →</strong></a>
   </td>
   <td width="33%" align="center" valign="top">
     <strong>Single-File Web (Offline)</strong><br/>
     <code>Emscripten WebAssembly</code>
     <p>One standalone HTML file with classic renderer, audio (click to enable), and save import/export.</p>
-    <a href="https://github.com/sakurapipi/CANITY/releases/download/v2.5.6/CANITY_v2.5.6_web_single.html"><strong>Download single.html →</strong></a>
+    <a href="https://github.com/sakurapipi/CANITY/releases/download/v2.5.7/CANITY_v2.5.7_web_single.html"><strong>Download single.html →</strong></a>
   </td>
   <td width="33%" align="center" valign="top">
     <strong>Static Web Host</strong><br/>
-    <code>CANITY_v2.5.6_web.zip</code>
+    <code>CANITY_v2.5.7_web.zip</code>
     <p>Deploy on any static server or preview locally via <code>python -m http.server 8080</code>.</p>
-    <a href="https://github.com/sakurapipi/CANITY/releases/latest"><strong>All v2.5.6 Assets →</strong></a>
+    <a href="https://github.com/sakurapipi/CANITY/releases/latest"><strong>All v2.5.7 Assets →</strong></a>
   </td>
 </tr>
 </table>
 
 > [!TIP]
-> **New in v2.5.6 · Living Nightmare** Start at the main menu. Follow the B-17 story, learn the seven hunters in training or take fourteen tools into the eight-floor classic run. The wrist meter searches a 9×9 area around you.
+> **New in v2.5.7 · Seamless Nightmare** Seal the airlock, trade at the south window, and choose rewards at the north terminals. Follow the amber cable to reconnect the grid on floors 2 and 6. Tap L to switch the wrist meter, hold to inspect, or double-tap for automatic guidance.
 
 **Controls:** `WASD` Move · `Mouse / Right Stick` Look (`Home` recenter) · `Mouse Wheel` Switch throwables (14 icons) · `F` Flashlight · `R` Recharge · `Shift` Sprint · `E` Interact · `G` Wrench · `1 / Space` Descend · `2` Extract · `Space` (in hideout) Rhythm Calibration (`Q/W/E/R`)
 
@@ -109,7 +109,7 @@
 
 ## Dual Rendering Modes (Windows x64)
 
-CANITY v2.5.6 ships with **two selectable 3D rendering paths** sharing the exact same 40 hunter models, 7 decaying wall treatments, dynamic flashlight shadows, and vertical camera:
+CANITY v2.5.7 ships with **two selectable 3D rendering paths** sharing the exact same 40 hunter models, 7 decaying wall treatments, dynamic flashlight shadows, and vertical camera:
 
 | Mode | Architecture Split | Best For |
 |---|---|---|
@@ -118,7 +118,7 @@ CANITY v2.5.6 ships with **two selectable 3D rendering paths** sharing the exact
 
 **Three ways to switch:**
 1. **In-game menu:** `Settings → Display → Presentation Mode` → toggle **`CPU Only`** / **`GPU Combine`** (displays live active route status).
-2. **Bundled launchers:** Double-click **`纯CPU启动.cmd`** or **`GPU Combine 启动.cmd`** (keeps separate `%LOCALAPPDATA%\CANITY-2.53-Local` preview profile; launch `canity.exe` directly to migrate v47 saves to v48).
+2. **Bundled launchers:** Double-click **`纯CPU启动.cmd`** or **`GPU Combine 启动.cmd`** (keeps separate `%LOCALAPPDATA%\CANITY-2.53-Local` preview profile; launch `canity.exe` directly to migrate v48 saves to v49).
 3. **Environment variable:** Set `CANITY_DEPTH_MODE=cpu` or `CANITY_DEPTH_MODE=combine` before launching `canity.exe`.
 
 ---
@@ -201,14 +201,14 @@ python tools/build_validate.py --build-only
 ### Repository Layout
 
 ```text
-src/               179 C99 files (D3D11/CPU/Web renderers, decoupled audio, AI, v48 saves)
+src/               184 C99 files (D3D11/CPU/Web renderers, decoupled audio, AI, v49 saves)
 include/           Headers, UI semantic theme, bestiary & monster evolution contracts
 ArtSource/         Blender 4.5 pipeline (Depth.py, HorrorMetamorphosis.py, MaterialDecay.py, 40 variants)
 music/             Adaptive soundtrack & rhythm chart manifests
 l10n/              EN / ZH-CN localization tables & embedded CJK bitmap font pipeline
 web/               Emscripten WebAssembly shell & browser regression tests
 tools/             Build validators, native environment/prop probes & CI checkers
-docs/              Release notes (v2.4–v2.5.6), environment/props specs & visual assets
+docs/              Release notes (v2.4–v2.5.7), environment/props specs & visual assets
 ```
 
 </details>
@@ -225,18 +225,18 @@ docs/              Release notes (v2.4–v2.5.6), environment/props specs & visu
   <sub>
     <a href="#readme-top">↑ Back to Top / 返回英文主篇</a> ·
     <a href="README.zh-CN.md">纯中文独立页</a> ·
-    <a href="https://github.com/sakurapipi/CANITY/releases/latest">下载 v2.5.6 正式版</a> ·
-    <a href="docs/RELEASE-v2.5.6.md">v2.5.6 发布说明</a> ·
+    <a href="https://github.com/sakurapipi/CANITY/releases/latest">下载 v2.5.7 正式版</a> ·
+    <a href="docs/RELEASE-v2.5.7.md">v2.5.7 发布说明</a> ·
     <a href="docs/HORROR3_ENVIRONMENT.md">七大主题房间建筑说明</a>
   </sub>
 </p>
 
 > **零外部游戏引擎 · 纯 C99 从零手写 · 第一人称 3D 恐怖肉鸽逃生。**  
-> **CANITY 2.56（《失序协议》）**由 **179 个纯 C99 源文件**构建，以**探索、声音、光线、理智与高风险撤离**为核心，在 Windows 上原生提供 **纯 CPU（多线程软光栅）** 与 **CPU + GPU Combine（Direct3D 11 混合渲染）** 双 3D 模式，拥有 **7 类猎手与 4 档行为变化**、**七类腐朽墙面**、**三段理智七房间动态声景**，并附带浏览器单文件 WebAssembly 版本即开即玩。
+> **CANITY 2.57（《失序协议》）**由 **184 个纯 C99 源文件**构建，以**探索、声音、光线、理智与高风险撤离**为核心，在 Windows 上原生提供 **纯 CPU（多线程软光栅）** 与 **CPU + GPU Combine（Direct3D 11 混合渲染）** 双 3D 模式，拥有 **7 类猎手与 4 档行为变化**、**七类腐朽墙面**、**三段理智七房间动态声景**，并附带浏览器单文件 WebAssembly 版本即开即玩。
 
 **纯本地、零门槛、零套路。** 不依赖 Unity / Unreal / Godot，无启动器、无账号、无遥测。解压 Windows 压缩包即享完整 3D 版，或双击单文件 HTML 在浏览器随时开局。
 
-## 30 秒极速开玩（`v2.5.6 正式版`）
+## 30 秒极速开玩（`v2.5.7 正式版`）
 
 <table dir="ltr">
 <tr>
@@ -244,31 +244,31 @@ docs/              Release notes (v2.4–v2.5.6), environment/props specs & visu
     <strong>Windows x64 完整 3D 版</strong><br/>
     <code>纯 CPU + D3D11 GPU Combine</code>
     <p>七类猎手与四档行为、七类立体腐朽墙面、七房间环境音与 俯仰视角。</p>
-    <a href="https://github.com/sakurapipi/CANITY/releases/download/v2.5.6/CANITY_v2.5.6_win64.zip"><strong>下载 win64.zip →</strong></a>
+    <a href="https://github.com/sakurapipi/CANITY/releases/download/v2.5.7/CANITY_v2.5.7_win64.zip"><strong>下载 win64.zip →</strong></a>
   </td>
   <td width="33%" align="center" valign="top">
     <strong>浏览器单文件 HTML（离线即玩）</strong><br/>
     <code>Emscripten WebAssembly</code>
     <p>单个 HTML 内置经典渲染、音效（首次点击画面启用）与存档导入导出，双击即玩。</p>
-    <a href="https://github.com/sakurapipi/CANITY/releases/download/v2.5.6/CANITY_v2.5.6_web_single.html"><strong>下载 single.html →</strong></a>
+    <a href="https://github.com/sakurapipi/CANITY/releases/download/v2.5.7/CANITY_v2.5.7_web_single.html"><strong>下载 single.html →</strong></a>
   </td>
   <td width="33%" align="center" valign="top">
     <strong>静态网页部署包</strong><br/>
-    <code>CANITY_v2.5.6_web.zip</code>
+    <code>CANITY_v2.5.7_web.zip</code>
     <p>解压后运行 <code>python -m http.server 8080</code>，打开 <code>http://127.0.0.1:8080/</code>。</p>
-    <a href="https://github.com/sakurapipi/CANITY/releases/latest"><strong>查看全部 v2.5.6 产物 →</strong></a>
+    <a href="https://github.com/sakurapipi/CANITY/releases/latest"><strong>查看全部 v2.5.7 产物 →</strong></a>
   </td>
 </tr>
 </table>
 
 > [!NOTE]
-> **v2.5.6 更新** 首次启动直达主菜单。经典八层新增最终收容区，七类猎手各有四档行为。用 14 件工具和四级扳手反制，腕表只探测身边 9×9 的范围。
+> **v2.5.7 更新** 在气闸关门、交易、充电、封存金币和选取奖励。第 2、6 层沿琥珀色电缆逐个接通配电箱。短按 L 切换腕表，长按查看，双击恢复自动指引。
 
 **核心键位：** `WASD` 移动 · `鼠标 / 右摇杆` 观察（上下 ，`Home` 回正）· `鼠标滚轮` 切换有库存投掷物 · `F` 手电筒 · `R` 充电 · `Shift` 冲刺 · `E` 交互 · `G` 扳手反击 · `1 / 空格` 深入下一层 · `2` 确认撤离 · 藏身点内 `空格` 节奏校准（`Q/W/E/R`）
 
 ## 双渲染模式：纯 CPU 与 CPU + GPU Combine（Windows x64）
 
-CANITY v2.5.6 原生内置**两套可自由切换的 3D 渲染模式**，共享同一套 40 个猎手 3D 模型、七类立体腐朽墙面、动态手电阴影与 上下视角：
+CANITY v2.5.7 原生内置**两套可自由切换的 3D 渲染模式**，共享同一套 40 个猎手 3D 模型、七类立体腐朽墙面、动态手电阴影与 上下视角：
 
 | 渲染模式 | 架构分工 | 适用场景 |
 |---|---|---|
@@ -277,7 +277,7 @@ CANITY v2.5.6 原生内置**两套可自由切换的 3D 渲染模式**，共享�
 
 **三种切换方式：**
 1. **游戏内直接切换**：进入 **「设置 → 显示 → 画面输出」**，在 **`CPU Only`（仅用 CPU）** 与 **`GPU Combine`（GPU 画面合成）** 之间切换，面板会实时显示当前生效通道。
-2. **双击附带启动脚本**：完整解压并保留 `music/` 文件夹；直接双击 `canity.exe` 沿用正式档并将 v47 迁移到 v48，或运行 **`纯CPU启动.cmd`** / **`GPU Combine 启动.cmd`**（共用独立目录 `%LOCALAPPDATA%\CANITY-2.53-Local`）。
+2. **双击附带启动脚本**：完整解压并保留 `music/` 文件夹；直接双击 `canity.exe` 沿用正式档并将 v48 迁移到 v49，或运行 **`纯CPU启动.cmd`** / **`GPU Combine 启动.cmd`**（共用独立目录 `%LOCALAPPDATA%\CANITY-2.53-Local`）。
 3. **环境变量控制**：启动 `canity.exe` 前设置 `CANITY_DEPTH_MODE=cpu` 或 `CANITY_DEPTH_MODE=combine`。
 
 ## 猎手生态与求生反制

@@ -10,7 +10,6 @@
 #include "save.h"
 #include "audio.h"
 #include "lang.h"
-#include <limits.h>
 
 unsigned airServices;
 static float drawers[4],confirmTime,receipt;

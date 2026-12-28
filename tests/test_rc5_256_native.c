@@ -1,3 +1,4 @@
+#include "airlock.h"
 /*
  * CANITY 2.56 RC5 native verification harness.
  * Covers Chapters 11, 12, 13 & Section 15.2 RC5 acceptance criteria:
@@ -472,7 +473,8 @@ static void TestRoundTrips(void){
     runInProgress=0;currentState=STATE_MAIN_MENU;
     LoopQueueStart(START_ENDLESS,0);StartGame();
     if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
-    RC5_CHECK(isEndlessRun && currentLevel==1,"Real endless start");
+    RC5_CHECK(isEndlessRun && currentLevel==1 && air.enabled,"Real endless start");
+    AirNewRun(0); /* v2.5.6 continuation, modal exit and lift */
     unsigned anomalies=0;
     for(unsigned s=1;s<=96;s++){
         Sys256ResetRun(s);Sys256EndlessBeginFloor(36);
@@ -507,6 +509,7 @@ static void TestRoundTrips(void){
     runInProgress=0;currentState=STATE_MAIN_MENU;
     LoopQueueStart(START_NORMAL,0);StartGame();
     if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
+    AirNewRun(0);
     currentLevel=2;GenerateLevel();ReachPoweredExit();
     exitChoiceT=.3f;RunExitChoiceKey('1');Update(.008f);
     RC5_CHECK(currentLevel==3 && Sys256ClassicElevatorActive(),"F2 exit dispatch starts the lift");

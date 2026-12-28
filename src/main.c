@@ -186,13 +186,8 @@ static int CombinePreviewProfileIsolated(void) {
 #ifdef CANITY_LOCAL_RENEWAL
 #include "qa_score_receipt.inc"
 #endif
-int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow) {
 #ifdef CANITY_LOCAL_RENEWAL
-    if(lpCmdLine && !strcmp(lpCmdLine,"--qa-audio-device"))return AudioEndpointProbe();
-    if(lpCmdLine && !strcmp(lpCmdLine,"--qa-score"))return ScoreReceiptRun(0);
-    if(lpCmdLine && !strcmp(lpCmdLine,"--qa-score-cues"))return ScoreReceiptRun(1);
-#endif
-#ifdef CANITY_LOCAL_RENEWAL
+static int SelectCandidateProfile(void){
     /* Desktop candidate bootstrap only. The production save backend already
        treats an explicit profile with AUTO=0 as authoritative; do not add a
        new save format, cloud sync path, migration, or fallback to retail. */
@@ -237,6 +232,17 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
        _wputenv_s(L"CANITY_DATA_DIR_AUTO",L"0") ||
        !SetEnvironmentVariableW(L"CANITY_DEPTH_LOCAL",L"1") ||
        _wputenv_s(L"CANITY_DEPTH_LOCAL",L"1"))return 70;
+    return 0;
+}
+#endif
+int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow) {
+#ifdef CANITY_LOCAL_RENEWAL
+    if(lpCmdLine && !strcmp(lpCmdLine,"--qa-audio-device"))return AudioEndpointProbe();
+    if(lpCmdLine && !strcmp(lpCmdLine,"--qa-score"))return ScoreReceiptRun(0);
+    if(lpCmdLine && !strcmp(lpCmdLine,"--qa-score-cues"))return ScoreReceiptRun(1);
+#endif
+#ifdef CANITY_LOCAL_RENEWAL
+    if(SelectCandidateProfile())return 70;
 #endif
     /* The normal Windows release uses the standard save path. Keep the
        old opt-in preview namespace fail-closed, never required for play. */

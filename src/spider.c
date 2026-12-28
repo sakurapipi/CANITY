@@ -1,3 +1,5 @@
+#include "airlock.h"
+#include "map_rooms.h"
 #include "item_effects.h"
 #include "system_256.h"
 #include "daily_candidate.h"
@@ -138,7 +140,15 @@ int SpiderTrySpawn(int level) {
         int chance = MonsterFloorChance(SPAWN_SPIDER,level);
         if((Sys256DailyActive(DAILY_TPL_SPIDER_WEEK) || Sys256EndlessHasAnomaly(END_ANOM_SPIDER_NEST)))chance+=30;
         if (chance > SPIDER_APPEAR_CAP) chance = SPIDER_APPEAR_CAP;
-        if (DailyCandidateSimRandom() % 100 >= chance) return 0;
+        int roll=DailyCandidateSimRandom()%100;
+        /* Keep the encounter roll independent of how much RNG an anomaly
+           consumed to place supplies. Preserve the legacy draw above. */
+        if(air.enabled && isEndlessRun){
+            unsigned h=(unsigned)roomSeedUsed ^ (unsigned)level*2654435761u;
+            h^=h>>16;h*=0x7feb352du;h^=h>>15;
+            roll=(int)(h%100u);
+        }
+        if(roll>=chance)return 0;
     }
     float x, y;
     if (!SpawnCell(&x, &y)) return 0;

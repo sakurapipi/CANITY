@@ -1,3 +1,4 @@
+#include "airlock.h"
 #include "event_runtime.h"
 /* tests/domains/test_save.c —— save 域的集成测试
  *
@@ -1742,6 +1743,7 @@ static void test_bank_intensity_preference_is_independent_of_pending_run(void) {
     StartFreshTestRun();
     CHECK(CurrentRunThreatTier()==1 && ThreatTierCommittedPlan()==4 && contractKind==1,
           "a zero-carry standard run starts at II");
+    AirNewRun(0); /* save with pre-airlock exit semantics */
     SaveGame();
     CHECK(g_saveState==1 && SaveHasPendingRun(),"persist the old standard run");
     ResetRunModeFlags();
