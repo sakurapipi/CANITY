@@ -9,7 +9,7 @@
 #include "map_rooms.h"
 
 typedef struct {float x,y,r2; int rectangular; EnvBarrierGeometry g;} RoomBarrierShape;
-static inline int RoomBarrierNewLayout(void){return g_c256.mapGenVersion>=CANITY_MAPGEN_256_ALCOVE;}
+static inline int RoomBarrierNewLayout(void){return CanityMapGenUsesAlcoves(g_c256.mapGenVersion);}
 
 static inline int RoomPointInRectangle(const EnvBarrierGeometry *g,float x,float y,float padding){
     float dx=x-g->x,dy=y-g->y;

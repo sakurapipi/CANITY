@@ -154,7 +154,8 @@ void Env256Capture(unsigned int *words);
 void Env256Restore(const unsigned int *words);
 void Env256ResetRun(void);
 void Env256ResetFloor(void);
-void Env256BuildFloor(int level, int roomThemeId);
+void Env256BuildFloor(int level, int roomThemeId); /* restore: never excavates terrain */
+void Env256BuildGeneratedFloor(int level, int roomThemeId); /* generation only */
 void Env256Tick(float dt);
 
 /* ---- 9.1-9.9 Facility rules ---- */

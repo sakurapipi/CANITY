@@ -13,6 +13,7 @@
 #include "protocol.h"
 #include "state.h"
 #include "loop_api.h"
+#include "system_256.h"
 
 static SpatialAnchor s_anchors[SPATIAL_ANCHOR_MAX];
 static int s_anchorCount = 0;
@@ -102,7 +103,7 @@ static int PlaceAlcove(float* x,float* y) {
     return 1;
 }
 
-void SpatialLayoutPlaceAlcoves(void){
+static void SpatialLayoutPlaceAlcoves257(void){
     if(!CanityRules256Active() || g_c256.mapGenVersion!=CANITY_MAPGEN_256_ALCOVE ||
        dailyMode || campaignMode || trainingMode || protocolRun.story)return;
     int need=(hideSpotCount*55+50)/100;
@@ -131,6 +132,265 @@ void SpatialLayoutPlaceAlcoves(void){
         c->active=0;
         if(PlaceAlcove(&c->x,&c->y))crates--;
         c->active=1;
+    }
+}
+
+
+/* 258: choose all legal recesses, not a percentage cap. A failed
+ * placement is non-destructive and the original object still exists. */
+static int NeutralTerrain(int cx,int cy){
+    if(cx<2||cy<2||cx>=MAP_WIDTH-2||cy>=MAP_HEIGHT-2)return 0;
+    const CellMeta* c=CellMetaAt(cx,cy);
+    return !c->roomId && !(c->flags&CELLFLAG_ROOMWALL);
+}
+
+static int DenseActorClear(float x,float y){
+    for(int i=0;i<MON_HUNTER_MAX;i++)
+        if(monHunters[i].active&&Dist2(x,y,monHunters[i].x,monHunters[i].y)<.81f)return 0;
+    for(int i=0;i<LIGHTBEAST_MAX;i++)
+        if(lightBeasts[i].active&&Dist2(x,y,lightBeasts[i].x,lightBeasts[i].y)<.81f)return 0;
+    return 1;
+}
+
+int SpatialLayoutDensePocket(int cx,int cy,int k,int allowCarve,
+                             float* x,float* y,float* approachX,float* approachY){
+    if(g_c256.mapGenVersion!=CANITY_MAPGEN_256_DENSE || k<0 || k>=4 ||
+       !NeutralTerrain(cx,cy) || (worldMap[cy][cx]&&!allowCarve) || !AlcoveMouth(cx,cy,k))return 0;
+    int ax=cx+alcoveDx[k],ay=cy+alcoveDy[k];
+    if(!NeutralTerrain(ax,ay))return 0;
+    float px=ax+.5f,py=ay+.5f;
+    float tx=cx+.5f-ALCOVE_BACK_OFFSET*alcoveDx[k],ty=cy+.5f-ALCOVE_BACK_OFFSET*alcoveDy[k];
+    if(Dist2(px,py,posX,posY)<4.f || Dist2(px,py,exitX,exitY)<4.f ||
+       !SpotClear(px,py,.95f,0,-1) || !SpotClear(tx,ty,1.15f,0,-1) ||
+       !DenseActorClear(px,py) || !DenseActorClear(tx,ty))return 0;
+    if(x)*x=tx;
+    if(y)*y=ty;
+    if(approachX)*approachX=px;
+    if(approachY)*approachY=py;
+    return 1;
+}
+
+int SpatialLayoutCommitPocket(float x,float y){
+    if(g_c256.mapGenVersion!=CANITY_MAPGEN_256_DENSE || !isfinite(x) || !isfinite(y) ||
+       x<2||y<2||x>=MAP_WIDTH-2||y>=MAP_HEIGHT-2)return 0;
+    int cx=(int)x,cy=(int)y;
+    int found=0;
+    for(int k=0;k<4;k++){
+        float tx,ty;
+        if(SpatialLayoutDensePocket(cx,cy,k,1,&tx,&ty,NULL,NULL) &&
+           Dist2(x,y,tx,ty)<.0001f){found=1;break;}
+    }
+    if(!found)return 0;
+    if(!worldMap[cy][cx])return 1;
+    int before=worldMap[cy][cx];
+    worldMap[cy][cx]=0;
+    if(MapTopologyAccepts(MapTopologyMeasure(&worldMap[0][0],MAP_WIDTH,MAP_HEIGHT)))return 1;
+    worldMap[cy][cx]=before;
+    return 0;
+}
+
+static void DenseDistanceGrid(float originX,float originY,short dist[MAP_HEIGHT][MAP_WIDTH]){
+    int queue[MAP_WIDTH*MAP_HEIGHT],head=0,tail=0;
+    for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++)dist[y][x]=-1;
+    int sx=(int)originX,sy=(int)originY;
+    if(sx<1||sy<1||sx>=MAP_WIDTH-1||sy>=MAP_HEIGHT-1||worldMap[sy][sx]||PropBlocksAt(sx,sy))return;
+    dist[sy][sx]=0;queue[tail++]=sy*MAP_WIDTH+sx;
+    while(head<tail){
+        int n=queue[head++],x=n%MAP_WIDTH,y=n/MAP_WIDTH;
+        for(int k=0;k<4;k++){
+            int ax=x+alcoveDx[k],ay=y+alcoveDy[k];
+            if(ax<1||ay<1||ax>=MAP_WIDTH-1||ay>=MAP_HEIGHT-1||
+               dist[ay][ax]>=0||worldMap[ay][ax]||PropBlocksAt(ax,ay))continue;
+            dist[ay][ax]=(short)(dist[y][x]+1);queue[tail++]=ay*MAP_WIDTH+ax;
+        }
+    }
+}
+static int PickDensePocket(float* x,float* y,float range){
+    AlcoveChoice wall={-1,0,0,1e9f},open=wall;
+    short distance[MAP_HEIGHT][MAP_WIDTH];
+    DenseDistanceGrid(*x,*y,distance);
+    for(int cy=2;cy<MAP_HEIGHT-2;cy++)for(int cx=2;cx<MAP_WIDTH-2;cx++){
+        if(Dist2(cx+.5f,cy+.5f,*x,*y)>range*range)continue;
+        for(int k=0;k<4;k++){
+            float tx,ty;
+            if(!SpatialLayoutDensePocket(cx,cy,k,1,&tx,&ty,NULL,NULL))continue;
+            int road=distance[cy+alcoveDy[k]][cx+alcoveDx[k]];
+            if(road<0 || road>(int)(3.f*range))continue;
+            float d=Dist2(tx,ty,*x,*y);
+            AlcoveChoice* a=worldMap[cy][cx]?&wall:&open;
+            if(d<a->d)*a=(AlcoveChoice){cx,cy,k,d};
+        }
+    }
+    /* An existing safe niche saves wall budget; otherwise cut one whole
+       blind bay. Limit relocation range to retain regional loot pacing. */
+    AlcoveChoice choice=(open.x>=0 && open.d<=wall.d+16.f)?open:wall;
+    for(int attempt=0;attempt<2;attempt++){
+        if(choice.x<0)return 0;
+        float nx=choice.x+.5f-ALCOVE_BACK_OFFSET*alcoveDx[choice.k];
+        float ny=choice.y+.5f-ALCOVE_BACK_OFFSET*alcoveDy[choice.k];
+        if(SpatialLayoutCommitPocket(nx,ny)){*x=nx;*y=ny;return 1;}
+        if(choice.x==open.x&&choice.y==open.y)return 0;
+        choice=open;
+    }
+    return 0;
+}
+
+/* When no blind bay can be opened without compromising the maze, use
+ * a wall edge in a wider existing side area. Beds need their original
+ * full-body clearance, so only crates use a mild wall-side offset. */
+static void PickDenseSideArea(float* x,float* y,int isHide){
+    static const int dx[4]={1,-1,0,0},dy[4]={0,0,1,-1};
+    float best=1e9f,bx=*x,by=*y;
+    short distance[MAP_HEIGHT][MAP_WIDTH];
+    DenseDistanceGrid(*x,*y,distance);
+    for(int cy=2;cy<MAP_HEIGHT-2;cy++)for(int cx=2;cx<MAP_WIDTH-2;cx++){
+        if(!NeutralTerrain(cx,cy)||worldMap[cy][cx]||PropBlocksAt(cx,cy))continue;
+        if(Dist2(cx+.5f,cy+.5f,*x,*y)>81.f||distance[cy][cx]<0||distance[cy][cx]>27)continue;
+        int wall=-1,n=0;
+        for(int k=0;k<4;k++){
+            if(worldMap[cy+dy[k]][cx+dx[k]]){if(wall<0)wall=k;}
+            else if(!PropBlocksAt(cx+dx[k],cy+dy[k]))n++;
+        }
+        /* Exactly three usable neighbours means a side wall along a wider
+           junction/hall; never shift an object onto a one-cell chokepoint. */
+        if(wall<0||n<3)continue;
+        float offset=isHide?0.f:.14f;
+        float tx=cx+.5f+offset*dx[wall],ty=cy+.5f+offset*dy[wall];
+        if(Dist2(tx,ty,posX,posY)<4.f||Dist2(tx,ty,exitX,exitY)<4.f ||
+           !SpotClear(tx,ty,1.15f,0,-1)||!DenseActorClear(tx,ty))continue;
+        float d=Dist2(tx,ty,*x,*y);
+        if(d<best){best=d;bx=tx;by=ty;}
+    }
+    *x=bx;*y=by;
+}
+
+static void DensePlaceHideSpots(void){
+    for(int i=0;i<hideSpotCount;i++){
+        HideSpot* h=&hideSpots[i];
+        if(!h->active)continue;
+        int bed=Env256HideArchetypeFor(ProtocolFloorMaterial(),i)==HIDE_ARCH_MED_BED;
+        h->active=0;
+        if(bed || !PickDensePocket(&h->x,&h->y,14.f))PickDenseSideArea(&h->x,&h->y,1);
+        h->active=1;
+    }
+}
+
+static void DensePlaceContainers(void){
+    /* Preserve content, lock, vault and mimic identities. Mandatory fuses
+       stay relatively close to their assigned regions; ordinary crates can
+       use a slightly larger radius to free more of the passage. */
+    for(int required=1;required>=0;required--)for(int j=0;j<containerCount;j++){
+        int i=(j+(int)((unsigned)roomSeedUsed%(unsigned)containerCount))%containerCount;
+        Container* c=&containers[i];
+        if(!c->active||c->mimicShell||c->mimicHost||c->content==EVENT_CACHE_CONTENT||
+           RoomThemeVaultChest(i)||((c->content==1)!=required))continue;
+        c->active=0;
+        if(!PickDensePocket(&c->x,&c->y,required?9.f:14.f))PickDenseSideArea(&c->x,&c->y,0);
+        c->active=1;
+    }
+}
+
+void SpatialLayoutPlaceAlcoves(void){
+    if(!CanityRules256Active() || dailyMode || campaignMode || trainingMode || protocolRun.story)return;
+    if(g_c256.mapGenVersion==CANITY_MAPGEN_256_ALCOVE){SpatialLayoutPlaceAlcoves257();return;}
+    if(g_c256.mapGenVersion!=CANITY_MAPGEN_256_DENSE)return;
+    /* Hide spots need a full cell, so reserve them before smaller fixtures.
+       A breaker is guaranteed before this pass; don't move vaults/hatches or
+       the theme's authored control/landmark geometry. */
+    DensePlaceHideSpots();
+    if(breaker.active){
+        breaker.active=0;
+        (void)PickDensePocket(&breaker.x,&breaker.y,9.f);
+        breaker.active=1;
+    }
+    DensePlaceContainers();
+}
+
+/* Endless topology modifiers open safe new geometry before object placement.
+ * They never erase the original path or touch an authored room boundary. */
+static int AnomalyCell(int x,int y){
+    return NeutralTerrain(x,y) && (x>4 || y>4);
+}
+
+static int AnomalyGridDistance(int sx,int sy,int tx,int ty){
+    short distance[MAP_HEIGHT][MAP_WIDTH];
+    DenseDistanceGrid(sx+.5f,sy+.5f,distance);
+    return distance[ty][tx];
+}
+
+static int OpenFractureShortcut(int x,int y){
+    if(!AnomalyCell(x,y)||!worldMap[y][x])return 0;
+    for(int k=0;k<2;k++){
+        int ax=x+alcoveDx[k],ay=y+alcoveDy[k],bx=x-alcoveDx[k],by=y-alcoveDy[k];
+        int fx=alcoveDx[k+1],fy=alcoveDy[k+1];
+        if(!AnomalyCell(ax,ay)||!AnomalyCell(bx,by)||
+           worldMap[ay][ax]||worldMap[by][bx]||PropBlocksAt(ax,ay)||PropBlocksAt(bx,by)||
+           !worldMap[y+fy][x+fx]||!worldMap[y-fy][x-fx])continue;
+        /* A real alternate path (not merely a widened room) must already
+           connect both ends before opening the cut. */
+        if(AnomalyGridDistance(ax,ay,bx,by)<8)continue;
+        int old=worldMap[y][x];worldMap[y][x]=0;
+        if(MapTopologyAccepts(MapTopologyMeasure(&worldMap[0][0],MAP_WIDTH,MAP_HEIGHT)))return 1;
+        worldMap[y][x]=old;
+    }
+    return 0;
+}
+
+static int OpenLivingBend(int x,int y){
+    if(!AnomalyCell(x,y)||!worldMap[y][x])return 0;
+    for(int k=0;k<4;k++){
+        if(!AlcoveMouth(x,y,k) || !AnomalyCell(x+alcoveDx[k],y+alcoveDy[k]))continue;
+        for(int side=1;side<=3;side+=2){
+            int d=(k+side)&3,tx=x+alcoveDx[d],ty=y+alcoveDy[d];
+            if(!AnomalyCell(tx,ty)||!worldMap[ty][tx])continue;
+            int valid=1;
+            for(int q=0;q<4;q++){
+                int nx=tx+alcoveDx[q],ny=ty+alcoveDy[q];
+                if(nx==x&&ny==y)continue;
+                if(!worldMap[ny][nx])valid=0;
+            }
+            if(!valid)continue;
+            int a=worldMap[y][x],b=worldMap[ty][tx];
+            worldMap[y][x]=worldMap[ty][tx]=0;
+            if(MapTopologyAccepts(MapTopologyMeasure(&worldMap[0][0],MAP_WIDTH,MAP_HEIGHT)))return 1;
+            worldMap[y][x]=a;worldMap[ty][tx]=b;
+        }
+    }
+    return 0;
+}
+
+/* The DFS lattice often has no pair of safely excavatable cells. A
+ * single deep recess still changes the actual living passage without
+ * sacrificing the only mandatory route or connecting rooms. */
+static int OpenLivingPocket(int x,int y){
+    if(!AnomalyCell(x,y)||!worldMap[y][x])return 0;
+    for(int k=0;k<4;k++){
+        if(!AlcoveMouth(x,y,k) || !AnomalyCell(x+alcoveDx[k],y+alcoveDy[k]))continue;
+        int old=worldMap[y][x];worldMap[y][x]=0;
+        if(MapTopologyAccepts(MapTopologyMeasure(&worldMap[0][0],MAP_WIDTH,MAP_HEIGHT)))return 1;
+        worldMap[y][x]=old;
+    }
+    return 0;
+}
+
+void SpatialLayoutApplyEndlessAnomalies(void){
+    if(!CanityRules256Active() || !isEndlessRun || g_c256.mapGenVersion!=CANITY_MAPGEN_256_DENSE)return;
+    int fracture=Sys256EndlessHasAnomaly(END_ANOM_FRACTURE_SPACE)?3:0;
+    int living=Sys256EndlessHasAnomaly(END_ANOM_LIVING_WALLS)?2:0;
+    if(!fracture&&!living)return;
+    /* Local deterministic scan, never consumes the loot/actor RNG. */
+    unsigned start=((unsigned)roomSeedUsed^(unsigned)currentLevel*2654435761u)%(MAP_WIDTH*MAP_HEIGHT);
+    for(unsigned i=0;i<MAP_WIDTH*MAP_HEIGHT&&fracture;i++){
+        unsigned id=(start+i)%(MAP_WIDTH*MAP_HEIGHT);
+        if(OpenFractureShortcut((int)(id%MAP_WIDTH),(int)(id/MAP_WIDTH)))fracture--;
+    }
+    for(unsigned i=0;i<MAP_WIDTH*MAP_HEIGHT&&living;i++){
+        unsigned id=(start+i)%(MAP_WIDTH*MAP_HEIGHT);
+        if(OpenLivingBend((int)(id%MAP_WIDTH),(int)(id/MAP_WIDTH)))living--;
+    }
+    for(unsigned i=0;i<MAP_WIDTH*MAP_HEIGHT&&living;i++){
+        unsigned id=(start+i)%(MAP_WIDTH*MAP_HEIGHT);
+        if(OpenLivingPocket((int)(id%MAP_WIDTH),(int)(id/MAP_WIDTH)))living--;
     }
 }
 
@@ -230,14 +490,15 @@ static void PushAnchor(int floorSeed, int level, int kind, int slot,
     a->yawDeg = yawDeg;
     a->approachX=x;
     a->approachY=y;
-    if(g_c256.mapGenVersion==CANITY_MAPGEN_256_ALCOVE &&
-       (kind==ANCHOR_CONTAINER || kind==ANCHOR_HIDESPOT)){
+    if(CanityMapGenUsesAlcoves(g_c256.mapGenVersion) &&
+       (kind==ANCHOR_CONTAINER || kind==ANCHOR_HIDESPOT ||
+       (g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE && kind==ANCHOR_BREAKER))){
         float fx,fy;
         if(SpatialAlcoveGeometryAt(x,y,&fx,&fy,&a->approachX,&a->approachY)){
             a->recess=1;
             a->supportKind=SUPPORT_WALL_INSET;
             a->mountLayer=MOUNT_WALL_INSET;
-            a->heightM=kind==ANCHOR_HIDESPOT?0.f:1.f;
+            a->heightM=kind==ANCHOR_HIDESPOT?0.f:kind==ANCHOR_BREAKER?1.25f:1.f;
             a->yawDeg=fx>0?0.f:fy>0?90.f:fx<0?180.f:270.f;
         }
     }

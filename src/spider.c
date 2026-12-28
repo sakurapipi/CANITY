@@ -118,7 +118,7 @@ static int SpawnCell(float* ox, float* oy) {
     for (int tries = 0; tries < 200; tries++) {
         int x = 2 + DailyCandidateSimRandom() % (MAP_WIDTH - 4);
         int y = 2 + DailyCandidateSimRandom() % (MAP_HEIGHT - 4);
-        if (worldMap[y][x] || (g_c256.mapGenVersion>=CANITY_MAPGEN_256_ALCOVE&&Blocked(x+.5f,y+.5f))) continue;
+        if (worldMap[y][x] || (CanityMapGenUsesAlcoves(g_c256.mapGenVersion)&&Blocked(x+.5f,y+.5f))) continue;
         float d2 = Dist2((float)x + 0.5f, (float)y + 0.5f, posX, posY);
         /* 距离 > 6 格才算"潜伏点"，避免一进门就贴脸 */
         if (d2 < 36.0f) continue;
@@ -156,7 +156,7 @@ static void PickWander(void) {
         int ny = cy + (DailyCandidateSimRandom() % 9) - 4;
         if (nx < 1 || ny < 1 || nx >= MAP_WIDTH - 1 || ny >= MAP_HEIGHT - 1) continue;
         if (worldMap[ny][nx]) continue;
-        if(g_c256.mapGenVersion>=CANITY_MAPGEN_256_ALCOVE&&!AiLaneClear(s_spider.x,s_spider.y,nx+.5f,ny+.5f))continue;
+        if(CanityMapGenUsesAlcoves(g_c256.mapGenVersion)&&!AiLaneClear(s_spider.x,s_spider.y,nx+.5f,ny+.5f))continue;
         s_spider.tx = (float)nx + 0.5f;
         s_spider.ty = (float)ny + 0.5f;
         return;
@@ -176,7 +176,7 @@ static void MoveToward(float dt, float tx, float ty, float speed) {
     /* 简单避墙：目标格是墙就不走 */
     int cx = (int)nx, cy = (int)ny;
     if (cx >= 0 && cy >= 0 && cx < MAP_WIDTH && cy < MAP_HEIGHT && !worldMap[cy][cx] &&
-        (g_c256.mapGenVersion<CANITY_MAPGEN_256_ALCOVE || AiMoveAllowed(s_spider.x,s_spider.y,nx,ny))) {
+        (!CanityMapGenUsesAlcoves(g_c256.mapGenVersion) || AiMoveAllowed(s_spider.x,s_spider.y,nx,ny))) {
         s_spider.x = nx;
         s_spider.y = ny;
     }
@@ -266,7 +266,7 @@ void SpiderTick(float dt) {
                               HasLOS(ceil->targetX, ceil->targetY, posX, posY);
                     /* A shutter may close during the windup. Resolve on the
                        current side instead of teleporting the lunging actor. */
-                    if(g_c256.mapGenVersion<CANITY_MAPGEN_256_ALCOVE||AiMoveAllowed(s_spider.x,s_spider.y,ceil->targetX,ceil->targetY)){
+                    if(!CanityMapGenUsesAlcoves(g_c256.mapGenVersion)||AiMoveAllowed(s_spider.x,s_spider.y,ceil->targetX,ceil->targetY)){
                         s_spider.x=ceil->targetX;s_spider.y=ceil->targetY;
                     }else hit=0;
                     ceil->phase = 2;

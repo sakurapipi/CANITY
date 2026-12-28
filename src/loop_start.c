@@ -430,7 +430,7 @@ void StartGame(void) {
         /* Map-generation policy belongs to the actual accepted entry, not
            the offline rules/config module or a resumed run. */
         if(startMode==START_NORMAL || startMode==START_ENDLESS)
-            g_c256.mapGenVersion=CANITY_MAPGEN_256_ALCOVE;
+            g_c256.mapGenVersion=CANITY_MAPGEN_256_DENSE;
         Env256ResetRun();
         Sys256ResetRun(lo);
         if(trainingMode)Sys256TrainingReset();

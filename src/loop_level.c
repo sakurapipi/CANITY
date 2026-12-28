@@ -1559,6 +1559,7 @@ static void GenerateLevelOnce(LevelBuildWorkspace* work, int rebuild) {
     memset(&roomTheme,0,sizeof(roomTheme));
     GenerateThemeTextures(ProtocolFloorMaterial());
     GenerateMazeTopology();
+    SpatialLayoutApplyEndlessAnomalies();
     if(campaignMode)CampaignBuildFloor();
     if(!MapTopologyAccepts(MapTopologyMeasure(&worldMap[0][0],MAP_WIDTH,MAP_HEIGHT))){
         for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++)worldMap[y][x]=(x==0 || y==0 || x>=MAP_WIDTH-1 || y>=MAP_HEIGHT-1)?1:0;
@@ -1676,11 +1677,11 @@ void GenerateLevel(void) {
                                                : (savedStreak == 0 || chk.directSupplyCount >= 1);
             if (routeOk && supplyOk && chk.exitOpenNeighbors >= 2) break;
         }
-        Env256BuildFloor(currentLevel, roomTheme.active ? roomTheme.theme : 0);
+        Env256BuildGeneratedFloor(currentLevel, roomTheme.active ? roomTheme.theme : 0);
         return;
     }
     GenerateLevelOnce(&work, rebuild);
     SpatialAnchorRebuildForFloor(roomSeedUsed, currentLevel);
-    if (CanityRules256Active()) Env256BuildFloor(currentLevel, roomTheme.active ? roomTheme.theme : 0);
+    if (CanityRules256Active()) Env256BuildGeneratedFloor(currentLevel, roomTheme.active ? roomTheme.theme : 0);
     else Env256ResetFloor();
 }

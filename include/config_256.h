@@ -13,7 +13,15 @@
 enum { CANITY_RULES_LEGACY = 0, CANITY_RULES_256_RC1 = 256 };
 /* Internal version of map/object placement. Keep gameplay rules and the
  * save envelope unchanged; a restored older run retains its own layout. */
-enum { CANITY_MAPGEN_256_ALCOVE = 257 };
+enum { CANITY_MAPGEN_256_ALCOVE = 257, CANITY_MAPGEN_256_DENSE = 258 };
+/* Treat only known versions as compatible. Never accept a future marker
+ * just because its numeric value is higher. */
+static inline int CanityMapGenUsesAlcoves(int version) {
+    return version==CANITY_MAPGEN_256_ALCOVE || version==CANITY_MAPGEN_256_DENSE;
+}
+static inline int CanityMapGenSupported(int version) {
+    return version==0 || version==CANITY_RULES_256_RC1 || CanityMapGenUsesAlcoves(version);
+}
 
 int  CanityRuleVersion(void);
 void CanitySetRuleVersion(int version);

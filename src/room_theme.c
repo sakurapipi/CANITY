@@ -47,7 +47,7 @@ int RoomThemeMaterialForFloor(int level) {
 int RoomThemeTemplateForFloor(int level) {static const int templates[7]={4,1,5,3,2,0,6};return templates[RoomThemeForFloor(level)];}
 const char* RoomThemeName(int theme,int chinese) {
     if(CanityRules256Active()&&theme==HATCH_BRICK&&
-       (!runInProgress || g_c256.mapGenVersion==CANITY_MAPGEN_256_ALCOVE || Env256SpatialGateState()->active))
+       (!runInProgress || CanityMapGenUsesAlcoves(g_c256.mapGenVersion) || Env256SpatialGateState()->active))
         return chinese?"双向空间门":"TWO-WAY SPATIAL GATE";
     static const char* en[7]={"RESONANCE WELL","DEBT VAULT","OVERLOAD BEACON","VITAL EXCHANGE","SWAP GATE","MADNESS COVENANT","BORROWED HEART"};
     static const char* zh[7]={"声源诱导井","债务密库","过载灯塔","生命转换舱","折返换位门","疯癫契约","借时心室"};

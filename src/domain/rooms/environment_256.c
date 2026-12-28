@@ -411,7 +411,7 @@ int Env256FindSafeExitSpot(int spotIndex, float *outX, float *outY) {
     float fx=0,fy=0,ax=0,ay=0;
     const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_HIDESPOT,spotIndex);
     int alcove=0;
-    if(g_c256.mapGenVersion==CANITY_MAPGEN_256_ALCOVE) {
+    if(CanityMapGenUsesAlcoves(g_c256.mapGenVersion)) {
         if(a && a->recess && Dist2(hx,hy,a->x,a->y)<.0001f){
             /* Persist the intended opening through temporary barriers. */
             ax=a->approachX;ay=a->approachY;
@@ -536,7 +536,7 @@ void Env256SyncMovedSupport(float oldX, float oldY, float newX, float newY) {
         if (!containers[i].active) continue;
         if (Dist2(containers[i].x, containers[i].y, oldX, oldY) < 0.81f) {
             const float cx=containers[i].x,cy=containers[i].y;
-            if(g_c256.mapGenVersion==CANITY_MAPGEN_256_ALCOVE &&
+            if(CanityMapGenUsesAlcoves(g_c256.mapGenVersion) &&
                SpatialAlcoveGeometryAt(cx,cy,NULL,NULL,NULL,NULL))continue; /* fixed wall mount */
             float nx = cx + dx, ny = cy + dy;
             if (!Blocked(nx, ny)) {
@@ -631,16 +631,102 @@ static int FixturePanelAxis(int x,int y,float* ax,float* ay) {
     return east&&west&&north&&south?1:0;
 }
 
+/* A fixed utility fits a blind service recess. Mobile equipment, floor
+ * hazards and transverse barriers need their original open-lane function. */
+static int FixtureCanInlay(EnvObjectKind kind){
+    return kind!=ENV_OBJ_MINE_CART && kind!=ENV_OBJ_MOVABLE_SHELF &&
+        kind!=ENV_OBJ_ROLL_SHUTTER && kind!=ENV_OBJ_ISO_CURTAIN &&
+        kind!=ENV_OBJ_BROKEN_GLASS && kind!=ENV_OBJ_PUDDLE;
+}
+
+static EnvObjectKind FixtureFloorKind(int theme,int index){
+    static const EnvObjectKind baseSet[5]={
+        ENV_OBJ_LIGHT_SWITCH,ENV_OBJ_STEAM_VALVE,ENV_OBJ_METAL_PIPE,
+        ENV_OBJ_MOVABLE_SHELF,ENV_OBJ_ISO_CURTAIN
+    };
+    static const EnvObjectKind themeExtras[7][2]={
+        {ENV_OBJ_MINE_CART,ENV_OBJ_VENT_FAN},
+        {ENV_OBJ_ROLL_SHUTTER,ENV_OBJ_FIRE_ALARM},
+        {ENV_OBJ_BREAKER_SUB,ENV_OBJ_EMERG_GEN},
+        {ENV_OBJ_PUDDLE,ENV_OBJ_SERVICE_CAB},
+        {ENV_OBJ_IRON_CHAIN,ENV_OBJ_ACCESS_DOOR},
+        {ENV_OBJ_BROKEN_GLASS,ENV_OBJ_MECH_CLOCK},
+        {ENV_OBJ_BIO_MEMBRANE,ENV_OBJ_PUDDLE}
+    };
+    return index<5?baseSet[index]:themeExtras[theme>=0&&theme<7?theme:0][index-5];
+}
+
+static int FixtureDefaultUses(EnvObjectKind kind){
+    return kind==ENV_OBJ_FIRE_ALARM||kind==ENV_OBJ_EMERG_GEN?2:99;
+}
+
+static float FixtureSpace(float x,float y){
+    float space=64.f;
+    for(int k=0;k<s_e.objCount;k++)
+        space=fminf(space,Dist2(x,y,s_e.objs[k].x,s_e.objs[k].y));
+    return space;
+}
+
+static int FixtureNearGate(float x,float y){
+    return s_e.gate.active && (Dist2(x,y,s_e.gate.ax,s_e.gate.ay)<4 ||
+                              Dist2(x,y,s_e.gate.bx,s_e.gate.by)<4);
+}
+
+typedef struct{float x,y,dx,dy,score;} DenseFixtureCandidate;
+static int s_buildGeneratedFloor;
+static int FixtureTryDensePocket(EnvObjectKind kind,unsigned seed,int i,float cx,float cy){
+    if(!FixtureCanInlay(kind)||g_c256.mapGenVersion!=CANITY_MAPGEN_256_DENSE)return 0;
+    DenseFixtureCandidate pick[2]={{.score=-1.f},{.score=-1.f}};
+    const int dx[4]={1,0,-1,0},dy[4]={0,1,0,-1};
+    for(int y=2;y<MAP_HEIGHT-2;y++)for(int x=2;x<MAP_WIDTH-2;x++)
+        for(int k=0;k<4;k++){
+            float wx,wy,ax,ay;
+            if(!SpatialLayoutDensePocket(x,y,k,s_buildGeneratedFloor,&wx,&wy,&ax,&ay) ||
+               !Pred256CellSafeForHazard(ax,ay))continue;
+            if(Dist2(wx,wy,cx,cy)<2.25f||FixtureNearGate(wx,wy)||FixtureNearGate(ax,ay))continue;
+            float space=FixtureSpace(wx,wy);
+            if(space<6.25f || FixtureSpace(ax,ay)<1.21f)continue;
+            unsigned h=seed^(unsigned)x*73856093u^(unsigned)y*19349663u^(unsigned)i*83492791u;
+            h=(h^(h>>16))*2246822519u;
+            float score=space*.4f+(float)(h>>24)*.04f;
+            if(i>=5)score+=32.f/(1.f+Dist2(wx,wy,cx,cy)*.055f);
+            int entry=!!worldMap[y][x];
+            if(score>pick[entry].score)pick[entry]=(DenseFixtureCandidate){wx,wy,(float)dx[k],(float)dy[k],score};
+        }
+    /* Use existing pockets first and reserve excavation for generation:
+       Continue reconstructs the saved positions, never cuts a new wall. */
+    for(int q=0;q<2;q++){
+        DenseFixtureCandidate c=pick[q];
+        if(c.score<0.f)continue;
+        if(q && (!s_buildGeneratedFloor||!SpatialLayoutCommitPocket(c.x,c.y)))continue;
+        if(!q&&!SpatialAlcoveGeometryAt(c.x,c.y,NULL,NULL,NULL,NULL))continue;
+        PushObj(kind,c.x,c.y,c.dx,c.dy,FixtureDefaultUses(kind));
+        return 1;
+    }
+    return 0;
+}
+
+static int FixtureWideSide(int x,int y){
+    int n=0;
+    const int dx[4]={1,-1,0,0},dy[4]={0,0,1,-1};
+    for(int k=0;k<4;k++)if(!worldMap[y+dy[k]][x+dx[k]]&&!PropBlocksAt(x+dx[k],y+dy[k]))n++;
+    return n==3;
+}
+
 static int FixtureWallMount(EnvObjectKind kind,int x,int y,float* px,float* py,float* dx,float* dy){
+    int dense=g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE;
+    int extra=dense && (kind==ENV_OBJ_IRON_CHAIN||kind==ENV_OBJ_ACCESS_DOOR||
+                        kind==ENV_OBJ_MECH_CLOCK||kind==ENV_OBJ_BIO_MEMBRANE);
     if(kind!=ENV_OBJ_LIGHT_SWITCH && kind!=ENV_OBJ_STEAM_VALVE &&
        kind!=ENV_OBJ_METAL_PIPE && kind!=ENV_OBJ_BREAKER_SUB &&
        kind!=ENV_OBJ_FIRE_ALARM && kind!=ENV_OBJ_SERVICE_CAB &&
-       kind!=ENV_OBJ_VENT_FAN)return 0;
+       kind!=ENV_OBJ_VENT_FAN && !extra)return 0;
     const int ox[4]={1,0,-1,0},oy[4]={0,1,0,-1};
     for(int k=0;k<4;k++)if(worldMap[y+oy[k]][x+ox[k]]){
         /* Keep the operating point accessible, with the bracket behind it
            attached to the actual wall. Facing points towards the passage. */
-        *px=x+.5f+.26f*ox[k];*py=y+.5f+.26f*oy[k];
+        float offset=dense?.20f:.26f;
+        *px=x+.5f+offset*ox[k];*py=y+.5f+offset*oy[k];
         *dx=-(float)ox[k];*dy=-(float)oy[k];
         return 1;
     }
@@ -662,32 +748,19 @@ void Env256BuildFloor(int level, int roomThemeId) {
         if(s_e.gate.active)s_e.gate.unlocked=1;
     }
 
-    /* Place priority ★ and theme-appropriate interactive objects on safe open tiles. */
-    static const EnvObjectKind baseSet[5] = {
-        ENV_OBJ_LIGHT_SWITCH, ENV_OBJ_STEAM_VALVE, ENV_OBJ_METAL_PIPE,
-        ENV_OBJ_MOVABLE_SHELF, ENV_OBJ_ISO_CURTAIN
-    };
-    static const EnvObjectKind themeExtras[7][2] = {
-        { ENV_OBJ_MINE_CART,    ENV_OBJ_VENT_FAN     }, /* F1 Mine */
-        { ENV_OBJ_ROLL_SHUTTER, ENV_OBJ_FIRE_ALARM   }, /* F2 Storage */
-        { ENV_OBJ_BREAKER_SUB,  ENV_OBJ_EMERG_GEN    }, /* F3 Power */
-        { ENV_OBJ_PUDDLE,       ENV_OBJ_SERVICE_CAB  }, /* F4 Ward */
-        { ENV_OBJ_IRON_CHAIN,   ENV_OBJ_ACCESS_DOOR  }, /* F5 Fortress */
-        { ENV_OBJ_BROKEN_GLASS, ENV_OBJ_MECH_CLOCK   }, /* F6 Madness */
-        { ENV_OBJ_BIO_MEMBRANE, ENV_OBJ_PUDDLE       }  /* F7 Flesh */
-    };
     /* Spread fixtures through the playable area. Use a local deterministic
        tie breaker so furniture never advances the loot or encounter RNG. */
     unsigned seed=(unsigned)roomSeedUsed ^ (unsigned)level*2654435761u;
     for(int i=0;i<7;i++){
-        EnvObjectKind kind=i<5?baseSet[i]:themeExtras[roomThemeId>=0&&roomThemeId<7?roomThemeId:0][i-5];
+        EnvObjectKind kind=FixtureFloorKind(roomThemeId,i);
+        if(FixtureTryDensePocket(kind,seed,i,cx,cy))continue;
         float best=-1.f,bx=0,by=0,dx=1,dy=0;
         for(int y=1;y<MAP_HEIGHT-1;y++)for(int x=1;x<MAP_WIDTH-1;x++){
             if(worldMap[y][x])continue;
             float wx=x+.5f,wy=y+.5f;
             float mountDx=1.f,mountDy=0.f;
             int wallMounted=0,panelQuality=0;
-            if(g_c256.mapGenVersion==CANITY_MAPGEN_256_ALCOVE){
+            if(CanityMapGenUsesAlcoves(g_c256.mapGenVersion)){
                 wallMounted=FixtureWallMount(kind,x,y,&wx,&wy,&mountDx,&mountDy);
                 if(kind==ENV_OBJ_ISO_CURTAIN || kind==ENV_OBJ_ROLL_SHUTTER)
                     panelQuality=FixturePanelAxis(x,y,&mountDx,&mountDy);
@@ -704,6 +777,9 @@ void Env256BuildFloor(int level, int roomThemeId) {
             float score=space*.4f+(float)(h>>24)*.04f;
             if(i>=5)score+=32.f/(1+Dist2(wx,wy,cx,cy)*.055f);
             score+=wallMounted*64.f+panelQuality*48.f;
+            if(g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE &&
+               kind!=ENV_OBJ_ISO_CURTAIN && kind!=ENV_OBJ_ROLL_SHUTTER)
+                score+=FixtureWideSide(x,y)?56.f:0.f;
             if(score<=best || !Pred256CellSafeForHazard(wx,wy) || !SpotClear(wx,wy,1.15f,0,-1))continue;
             if((kind==ENV_OBJ_MOVABLE_SHELF || kind==ENV_OBJ_ROLL_SHUTTER) &&
                !FixtureAllowsBypass(wx,wy))continue;
@@ -724,8 +800,16 @@ void Env256BuildFloor(int level, int roomThemeId) {
             }
             best=score;bx=wx;by=wy;dx=(float)ax;dy=(float)ay;
         }
-        if(best>=0)PushObj(kind,bx,by,dx,dy,(kind==ENV_OBJ_FIRE_ALARM||kind==ENV_OBJ_EMERG_GEN)?2:99);
+        if(best>=0)PushObj(kind,bx,by,dx,dy,FixtureDefaultUses(kind));
     }
+}
+
+void Env256BuildGeneratedFloor(int level,int roomThemeId){
+    s_buildGeneratedFloor=1;
+    Env256BuildFloor(level,roomThemeId);
+    s_buildGeneratedFloor=0;
+    if(g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE)
+        SpatialAnchorRebuildForFloor(g_c256.floorSeed256?g_c256.floorSeed256:roomSeedUsed,level);
 }
 
 int Env256WorldObjectCount(void) { return s_e.objCount; }
@@ -1157,11 +1241,26 @@ void Env256Capture(unsigned int *w){
     if(isEndlessRun)Sys256ExportBoons(w+ENV256_BASE_WORDS);
     for(int i=0;i<s_e.objCount;i++){
         const EnvWorldObject *o=&s_e.objs[i];
-        if((unsigned)o->kind>=18)continue;
+        if((unsigned)o->kind>=18 ||
+           (g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE && !o->active))continue;
         unsigned *q=w+16+6*o->kind;
         q[0]=EnvPoint(o->x,o->y);q[1]=o->state;q[2]=EnvMs(o->timer);
         q[3]=EnvMs(o->cooldown);q[4]=o->usesLeft;
         q[5]=o->dirX>0?1:o->dirX<0?2:o->dirY>0?3:4;
+    }
+}
+static void RestoreDenseObjectLayout(const unsigned int* w){
+    if(g_c256.mapGenVersion!=CANITY_MAPGEN_256_DENSE)return;
+    s_e.objCount=0;
+    int theme=roomTheme.active?roomTheme.theme:0;
+    for(int i=0;i<7;i++){
+        EnvObjectKind kind=FixtureFloorKind(theme,i);
+        const unsigned *q=w+16+6*kind;
+        float x,y;
+        if(q[1]>1 || q[5]<1 || q[5]>4 || !EnvReadPoint(q[0],&x,&y))continue;
+        float dx=q[5]==1?1.f:q[5]==2?-1.f:0.f;
+        float dy=q[5]==3?1.f:q[5]==4?-1.f:0.f;
+        PushObj(kind,x,y,dx,dy,FixtureDefaultUses(kind));
     }
 }
 void Env256Restore(const unsigned int *w){
@@ -1183,6 +1282,7 @@ void Env256Restore(const unsigned int *w){
         if(w[9]==F8_CTRL_LOCKDOWN && EnvReadPoint(w[12],&s_e.f8LockX,&s_e.f8LockY))
             s_e.f8LockActive=s_e.f8Timer>0 && Dist2(posX,posY,s_e.f8LockX,s_e.f8LockY)>.64f;
     }
+    RestoreDenseObjectLayout(w);
     for(int i=0;i<s_e.objCount;i++){
         EnvWorldObject *o=&s_e.objs[i];
         if((unsigned)o->kind>=18)continue;
@@ -1193,7 +1293,8 @@ void Env256Restore(const unsigned int *w){
            new solid underneath a saved player or across a required passage. */
         if(o->kind==ENV_OBJ_MOVABLE_SHELF &&
            (Dist2(posX,posY,x,y)<.36f || !FixtureAllowsBypass(x,y))){
-            if(Dist2(posX,posY,o->x,o->y)<.36f)o->active=0;
+            if(g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE ||
+               Dist2(posX,posY,o->x,o->y)<.36f)o->active=0;
             continue;
         }
         o->x=x;o->y=y;

@@ -55,6 +55,13 @@ typedef struct {
 void SpatialAnchorReset(void);
 void SpatialAnchorRebuildForFloor(int floorSeed, int level);
 void SpatialLayoutPlaceAlcoves(void); /* generation only, never on Continue */
+/* Dense layout uses the same 3-wall/one-mouth contract, with no room or
+ * mandatory-path wall removals. Candidate does not mutate the map.
+ * direction is 0=+X, 1=+Y, 2=-X, 3=-Y, facing the open approach. */
+int SpatialLayoutDensePocket(int cx,int cy,int direction,int allowCarve,
+                             float* x,float* y,float* approachX,float* approachY);
+int SpatialLayoutCommitPocket(float x,float y); /* generation only */
+void SpatialLayoutApplyEndlessAnomalies(void); /* before placing resources */
 int SpatialAlcoveGeometryAt(float x, float y, float* faceX, float* faceY,
                             float* approachX, float* approachY);
 int  SpatialAnchorCount(void);

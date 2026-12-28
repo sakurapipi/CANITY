@@ -32,7 +32,7 @@ static inline int AiLaneClear(float x,float y,float a,float b){
    though the tile centre is unavailable. Anchor to a reachable centre on
    its OWN side, never to a nearest centre across the shutter. */
 static inline int AiAnchorCell(float x,float y,int *cx,int *cy){
-    if(!CanityRules256Active()||g_c256.mapGenVersion<CANITY_MAPGEN_256_ALCOVE||!Blocked(*cx+.5f,*cy+.5f))return 1;
+    if(!CanityRules256Active()||!CanityMapGenUsesAlcoves(g_c256.mapGenVersion)||!Blocked(*cx+.5f,*cy+.5f))return 1;
     if(Blocked(x,y))return 0;
     float best=1e6f;int bx=*cx,by=*cy;
     for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++){
@@ -53,7 +53,7 @@ static inline int AiMoveAllowed(float x,float y,float a,float b){
 /* Only new layouts extend visual perception to the true curtain plane.
    Physical interactions and near-contact tests deliberately keep HasLOS. */
 static inline int AiVisualLOS(float x,float y,float a,float b){
-    return HasLOS(x,y,a,b)&&(!(CanityRules256Active()&&g_c256.mapGenVersion>=CANITY_MAPGEN_256_ALCOVE)||
+    return HasLOS(x,y,a,b)&&(!(CanityRules256Active()&&CanityMapGenUsesAlcoves(g_c256.mapGenVersion))||
             !Env256SightBlockedBySteamOrCurtain(x,y,a,b));
 }
 
