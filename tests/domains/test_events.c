@@ -5,6 +5,7 @@
 #include "threat_tier.h"
 #include "economy.h"
 #include "monster_evolution.h"
+#include "config_256.h"
 
 static void PutWord(unsigned char *bytes,int index,unsigned value) {
     for(int i=0;i<4;i++)bytes[4*index+i]=(unsigned char)(value>>(i*8));
@@ -40,12 +41,14 @@ static void CheckHunterHearing(void) {
        index is not evidence that the hunter pursued an audible source. */
     posX=5.5f;posY=5.5f;playerInSafe=0;hiddenIn=-1;
     roomPropCount=0;
-    int acquired=0,rejected=0;
+    int acquired=0,rejected=0,gained=0,blocked=0;
+    const int originalRules=CanityRuleVersion();
     levelEvent=-1;modNoiseMul=1;
-    for(int bend=0;bend<=1;bend++) {
+    for(int rules=0;rules<=1;rules++)for(int bend=0;bend<=2;bend++) {
+        CanitySetRuleVersion(rules?CANITY_RULES_256_RC1:CANITY_RULES_LEGACY);
         for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++)worldMap[y][x]=1;
         for(int x=5;x<=19;x++)worldMap[5][x]=worldMap[7][x]=0;
-        worldMap[6][5]=worldMap[6][19]=0;
+        if(bend<2)worldMap[6][5]=worldMap[6][19]=0;
         SoundPropReset();
         for(int tier=0;tier<4;tier++)for(int h=0;h<MON_HUNTER_MAX;h++) {
             ThreatTierRestore(currentLevel,tier,0);
@@ -55,17 +58,37 @@ static void CheckHunterHearing(void) {
                     EvolutionResetFloor();
                     carryGold=high?90000:0;
                     Monster *m=&monHunters[h];
-                    memset(m,0,sizeof *m);m->active=1;m->x=posX+distance;m->y=posY+2*bend;
+                    memset(m,0,sizeof *m);m->active=1;m->x=posX+distance;m->y=posY+2*(bend>0);
                     m->suspTarget=-1;
                     SuspicionReset();
                     MakeActionNoise(posX,posY,16,NOISE_SEARCH);
                     CHECK(m->state==0,"a sound publishes a clue without directly assigning a hunter state");
                     float effective=fminf(100,16*2.6f*EconomyHearMul());
                     CHECK(fabsf(SoundEventLastStrength()-effective)<.001f,"shared hearing gets one economy multiplier");
-                    float reach=SoundReach(m->x,m->y,posX,posY,EvolutionHearingRange(22));
+                    /* New rules increase the ordinary hunter's range and reduce its
+                       minimum audible strength; do not change the legacy rules or
+                       allow a muffled sound through a wall to create a destination.
+                       Keep an independent numerical comparison to the old contract. */
+                    float oldRange=EvolutionHearingRange(22);
+                    float range=oldRange*(rules?28.f/22.f:1.f);
+                    CHECK(fabsf(EvolutionHunterRange()-range)<.001f,"modern hearing range rises by 28/22 without altering legacy range");
+                    float oldReach=SoundReach(m->x,m->y,posX,posY,oldRange);
+                    float reach=SoundReach(m->x,m->y,posX,posY,range);
+                    int steps=SoundPropCostAt(posX,posY);
+                    int oldHeard=steps!=PROP_UNREACHABLE &&
+                        effective*oldReach>15/HunterHearMulAt(h) &&
+                        effective*oldReach-.9f*steps>0;
+                    int expectedHeard=steps!=PROP_UNREACHABLE &&
+                        effective*reach>(rules?12.f:15.f)/HunterHearMulAt(h) &&
+                        effective*reach-.9f*steps>0;
+                    if(rules && expectedHeard && !oldHeard)gained++;
+                    if(bend==2){
+                        CHECK(steps==PROP_UNREACHABLE && !expectedHeard,"separated parallel corridors may sound muffled but are not an AI route");
+                        blocked++;
+                    }
                     update[h](.01f);
                     heard[high]=m->state==1;
-                    CHECK(heard[high]==(effective*reach>15/HunterHearMulAt(h)),
+                    CHECK(heard[high]==expectedHeard,
                           "actual hunter update uses topology and the individual hearing threshold");
                     if(heard[high]){
                         acquired++;
@@ -84,7 +107,8 @@ static void CheckHunterHearing(void) {
             }
         }
     }
-    CHECK(acquired && rejected,"threshold fixtures exercise audible and inaudible routes");
+    CanitySetRuleVersion(originalRules);
+    CHECK(acquired && rejected && blocked && gained,"new hearing acquires extra reachable clues; old rejection, blocked corridors and wealth/per-hunter checks remain");
     playerInSafe=0;
 }
 

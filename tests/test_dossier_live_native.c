@@ -323,9 +323,9 @@ static void WriteSave(int legacy) {
         CHECK(!EventEntranceProtected(),"real generated event entrance protection elapses via EventTick");
         sprinting=1;
         MakeFootstepNoise(posX,posY,9.0f);
-        int cue=SuspicionFreshAudibleForHunter(0,m->x,m->y,EvolutionHearingRange(22),15.f/HunterHearMulAt(0),0,-1,0,0);
+        int cue=SuspicionFreshAudibleForHunter(0,m->x,m->y,EvolutionHunterRange(),(CanityRules256Active()?12.f:15.f)/HunterHearMulAt(0),0,-1,0,0);
         fprintf(stderr,"sprint actual event strength=%.2f route=%.3f sequence=%u cue=%d\n",
-                SoundEventLastStrength(),SoundReach(m->x,m->y,posX,posY,EvolutionHearingRange(22)),evolution.sequence,cue);
+                SoundEventLastStrength(),SoundReach(m->x,m->y,posX,posY,EvolutionHunterRange()),evolution.sequence,cue);
         CHECK(cue>=0,"actual sprint cue exceeds hearing threshold on traversable strip");
         for(int i=0;i<15;i++){SuspicionTick(dt);EvolutionTick(dt);UpdateMonster(dt);}
         fprintf(stderr,"actual chase state=%d active=%d x=%.2f y=%.2f tx=%.2f ty=%.2f chaseGate=%d\n",
