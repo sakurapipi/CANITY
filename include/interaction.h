@@ -10,5 +10,8 @@ void InteractionRefreshTargets(void);
    object coordinates (not the stand-off location) and current slot identity. */
 int InteractionCanFocus(int anchorKind,int slot,float x,float y,float maxRange,float minFacing);
 float HeldInteractionSeconds(int kind);
+/* Only an existing, explored, ordinary last fuse may receive a map hint.
+   No unknown cells are revealed and no loot/lock state is modified. */
+int InteractionKnownFinalFuse(void);
 
 #endif
