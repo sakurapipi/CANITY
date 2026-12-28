@@ -25,6 +25,10 @@
 #include "calibration.h"
 #include "music.h"
 #include "run_economy.h"
+#include "config_256.h"
+#include "system_256.h"
+#include "monster_rules.h"
+#include "threat_tier.h"
 
 static float restCooldown=0,refreshCooldown=0;
 static int serviceUses[3]={0};
@@ -185,6 +189,119 @@ int AttachPrice(int id) {
 /* 商店报价：3 个不重复的配件 */
 int ShopCanOpen(void) {return hiddenIn>=0;}
 
+static int ShopItemFits(int kind);
+
+/* RC stock is chosen by category, not by the size of a flat candidate
+   array. A hidden monster's live position/state is never a shop input:
+   use this floor's public spawn eligibility and announced anomalies. */
+enum { STOCK_BASIC, STOCK_THROW, STOCK_COUNTER, STOCK_RARE, STOCK_CATEGORY_COUNT };
+static int StockCounterEligible(int tool,int level){
+    static const int family[TOOL_COUNT]={SPAWN_HUNTER,SPAWN_LIGHT,SPAWN_SPIDER,
+        SPAWN_COLLECTOR,SPAWN_MIMIC,SPAWN_SCAVENGER,SPAWN_WARDEN};
+    if(tool<0 || tool>=TOOL_COUNT || !SaveEvolutionCanPersist())return 0;
+    if(tool==TOOL_TRACE && !MonsterTierAtLeast(1))return 0;
+    return MonsterEligible(family[tool],level) && MonsterFloorChance(family[tool],level)>0;
+}
+static int StockCategory(int kind,int level){
+    if(kind==6 || kind==7)return STOCK_BASIC;
+    if(kind>=0 && kind<6)return STOCK_THROW;
+    if(kind==8)return level>=3?STOCK_RARE:-1;
+    return StockCounterEligible(kind-TOOL_SHOP_FIRST,level)?STOCK_COUNTER:-1;
+}
+static int StockMemberWeight(int kind){
+    int w=1;
+    const int expanded=g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE;
+    if(expanded && kind==6 && Sys256EndlessHasAnomaly(END_ANOM_POWER_FAIL))w*=2;
+    if(kind==TOOL_SHOP_FIRST+TOOL_SOLVENT &&
+       ((expanded && Sys256EndlessHasAnomaly(END_ANOM_SPIDER_NEST)) || Sys256DailyActive(DAILY_TPL_SPIDER_WEEK)))w*=2;
+    /* Keep a noisy tool available as an option, but favor silence inside
+       each category when the announced pact is active. */
+    if(expanded && Sys256EndlessHasAnomaly(END_ANOM_SILENT_PACT) &&
+       kind!=0 && kind!=5 && kind!=TOOL_SHOP_FIRST+TOOL_JAMMER)w*=2;
+    return w;
+}
+static int StockAlreadyOffered(int kind,int n){
+    for(int j=0;j<n;j++)if(shopOffer[j]==kind)return 1;
+    return 0;
+}
+static int StockPick256(int level,int n,int fitting){
+    static const int categoryWeight[STOCK_CATEGORY_COUNT]={30,30,30,10};
+    int total[STOCK_CATEGORY_COUNT]={0},members[SHOP_ITEM_KINDS+TOOL_COUNT];
+    int categories[SHOP_ITEM_KINDS+TOOL_COUNT],weights[SHOP_ITEM_KINDS+TOOL_COUNT];
+    int count=0;
+    for(int i=0;i<SHOP_ITEM_KINDS+TOOL_COUNT;i++){
+        int kind=i<SHOP_ITEM_KINDS?i:TOOL_SHOP_FIRST+i-SHOP_ITEM_KINDS;
+        int cat=StockCategory(kind,level);
+        if(cat<0 || StockAlreadyOffered(kind,n) || (fitting && !ShopItemFits(kind)))continue;
+        members[count]=kind;categories[count]=cat;weights[count]=StockMemberWeight(kind);
+        total[cat]+=weights[count++];
+    }
+    int sum=0;for(int cat=0;cat<STOCK_CATEGORY_COUNT;cat++)if(total[cat])sum+=categoryWeight[cat];
+    if(!sum)return -1;
+    int roll=(int)(DailyCandidateLootRandom()%(unsigned)sum),category=-1;
+    for(int cat=0;cat<STOCK_CATEGORY_COUNT;cat++)if(total[cat]){
+        if(roll<categoryWeight[cat]){category=cat;break;}
+        roll-=categoryWeight[cat];
+    }
+    if(category<0)return -1;
+    roll=(int)(DailyCandidateLootRandom()%(unsigned)total[category]);
+    for(int i=0;i<count;i++)if(categories[i]==category){
+        if(roll<weights[i])return members[i];
+        roll-=weights[i];
+    }
+    return -1;
+}
+static int StockSurvivalKind(int kind){
+    return kind==1 || kind==2 || kind==3 || kind==6 || kind==7;
+}
+static void StockRoll256(int level){
+    for(int row=0;row<SHOP_OFFERS;row++){
+        int kind=StockPick256(level,row,1);
+        /* A fully stocked player still sees valid future purchases, never
+           duplicate rows or fictitious free items. The common buy guard
+           continues to refuse a full inventory until actual capacity opens. */
+        if(kind<0)kind=StockPick256(level,row,0);
+        shopOffer[row]=kind;
+    }
+    int survival=0;
+    for(int row=0;row<SHOP_OFFERS;row++)survival|=StockSurvivalKind(shopOffer[row])&&ShopItemFits(shopOffer[row]);
+    if(!survival){
+        int safe[5],n=0;
+        for(int kind=1;kind<=7;kind++)if(StockSurvivalKind(kind) &&
+            ShopItemFits(kind) && !StockAlreadyOffered(kind,SHOP_OFFERS))safe[n++]=kind;
+        if(n){
+            /* Exceptional survival floor. Preserve a drawn rare beacon;
+               replace a nonrare row only if all accepted draws lacked
+               a usable surviving item. */
+            int row=SHOP_OFFERS-1;
+            if(shopOffer[row]==8)row--;
+            shopOffer[row]=safe[DailyCandidateLootRandom()%(unsigned)n];
+        }
+    }
+    /* Guarantee one purchase within the current purse if any legal
+       candidate is actually affordable. The quotation is evaluated with
+       the very same row/discount function used by the purchase handler. */
+    int affordable=0;
+    for(int row=0;row<SHOP_OFFERS;row++)
+        affordable|=ShopItemFits(shopOffer[row]) && WalletCanPayRun(ShopPriceAt(row));
+    if(!affordable){
+        int row=SHOP_OFFERS-1,old=shopOffer[row];
+        if(old==8){row--;old=shopOffer[row];}
+        int feasible[SHOP_ITEM_KINDS+TOOL_COUNT],n=0;
+        for(int i=0;i<SHOP_ITEM_KINDS+TOOL_COUNT;i++){
+            int kind=i<SHOP_ITEM_KINDS?i:TOOL_SHOP_FIRST+i-SHOP_ITEM_KINDS;
+            if(StockCategory(kind,level)<0 || StockAlreadyOffered(kind,SHOP_OFFERS) || !ShopItemFits(kind))continue;
+            shopOffer[row]=kind;
+            if(WalletCanPayRun(ShopPriceAt(row)))feasible[n++]=kind;
+            shopOffer[row]=old;
+        }
+        if(n)shopOffer[row]=feasible[DailyCandidateLootRandom()%(unsigned)n];
+    }
+    if(shopDiscountRow>=0 && shopOffer[shopDiscountRow]==8){
+        for(int row=0;row<SHOP_OFFERS;row++)if(shopOffer[row]!=8){shopDiscountRow=row;break;}
+    }
+}
+
 void ShopOpen(int level) {
     if(!ShopCanOpen())return;
     shopOverlayOpen=0;
@@ -235,7 +352,14 @@ void ShopOpen(int level) {
        原来这里抽的是 attachDefs 的 id（武器配件，早废了），
        而购买逻辑用的是行号 —— 两套 id 完全不相干，
        等于抽了半天没用上，每层卖的永远是同样 8 样。 */
-    {
+    if(CanityRules256Active()){
+        StockRoll256(level);
+        for(int k=0;k<SHOP_COOLDOWN_ROWS;k++)shopCooldown[k]=0;
+        for(int k=0;k<SHOP_OFFERS;k++){
+            int kind=shopOffer[k];const ToolDef *t=ToolDefinition(kind-TOOL_SHOP_FIRST);
+            shopPrice[k]=t?t->price:(kind>=0 && kind<SHOP_ITEM_KINDS?kItemPrice[kind]:0);
+        }
+    }else{
         /* 2026-11-06：相位信标不进常规池（它太贵，每层都刷会让商店失去意义）。
            只在**第 3 层以后**、且 25% 概率时把它塞进候选池。 */
         int used[SHOP_ITEM_KINDS]={0};
@@ -281,20 +405,19 @@ const char* ShopPageTitle(void) {
 /* ==================================================================
  * 2026-11-06（v2.4.1 第 2 轮）：**这一格物品还装得下吗**
  * ------------------------------------------------------------------
- * 投掷物都受 BottleCap() 限制；电池（6）与理智（default）没有容量，
+ * 投掷物都受 RunItemCap() 限制；电池（6）与理智（default）没有容量，
  * 恒为"装得下"。判定与真正入包用的是**同一个上限**，避免"能买但进不去"。
  * ================================================================== */
 static int ShopItemFits(int kind) {
     if(kind>=TOOL_SHOP_FIRST && kind<TOOL_SHOP_FIRST+TOOL_COUNT)return tactical.inventory[kind-TOOL_SHOP_FIRST]<ToolCapacity(kind-TOOL_SHOP_FIRST);
-    int cap = BottleCap();
     switch (kind) {
-    case 0: return bottles    < cap;
-    case 1: return flares     < cap;
-    case 2: return smokeBombs < cap;
-    case 3: return gluePots   < cap;
-    case 4: return echoBolts  < cap;
-    case 5: return decoys     < cap;
-    case 8: {  return phaseBeacons < cap; }
+    case 0: return bottles    < RunItemCap(1);
+    case 1: return flares     < RunItemCap(0);
+    case 2: return smokeBombs < RunItemCap(2);
+    case 3: return gluePots   < RunItemCap(3);
+    case 4: return echoBolts  < RunItemCap(4);
+    case 5: return decoys     < RunItemCap(5);
+    case 8: { return phaseBeacons < RunItemCap(6); }
     case 6: return isfinite(battery) && battery < (float)BatteryMax() - 0.01f;
     case 7: return isfinite(sanity) && sanity < SanityMax() - 0.01f;
     default: return 0;
@@ -621,17 +744,17 @@ void ShopActivate(void) {
         /* 2026-11-06：kind 已经在上面的容量判定里算好了，这里不再重复声明 */
         if(kind>=TOOL_SHOP_FIRST){ToolReceive(kind-TOOL_SHOP_FIRST);pickupMsg=InventoryName(kind-TOOL_SHOP_FIRST+TOOL_FIRST_ITEM);}
         else switch (kind) {
-        case 0: if (bottles < BottleCap()) bottles++;
+        case 0: if (bottles < RunItemCap(1)) bottles++;
                 pickupMsg = Tr("+1 SLING", "+1 投石"); break;
-        case 1: if (flares < BottleCap()) flares++;
+        case 1: if (flares < RunItemCap(0)) flares++;
                 pickupMsg = Tr("+1 FLARE", "+1 光球"); break;
-        case 2: if (smokeBombs < BottleCap()) smokeBombs++;
+        case 2: if (smokeBombs < RunItemCap(2)) smokeBombs++;
                 pickupMsg = Tr("+1 SMOKE", "+1 烟雾"); break;
-        case 3: if (gluePots < BottleCap()) gluePots++;
+        case 3: if (gluePots < RunItemCap(3)) gluePots++;
                 pickupMsg = Tr("+1 GLUE", "+1 胶水"); break;
-        case 4: if (echoBolts < BottleCap()) echoBolts++;
+        case 4: if (echoBolts < RunItemCap(4)) echoBolts++;
                 pickupMsg = Tr("+1 ECHO", "+1 回声"); break;
-        case 5: if (decoys < BottleCap()) decoys++;
+        case 5: if (decoys < RunItemCap(5)) decoys++;
                 pickupMsg = Tr("+1 DECOY", "+1 诱饵"); break;
         case 6: case 7: {
                     float *value=kind==6?&battery:&sanity;
@@ -646,7 +769,7 @@ void ShopActivate(void) {
         case 8: {
                     /* 2026-11-06：改成投掷物，可以叠加数量 */
 
-                    if (phaseBeacons < BottleCap()) phaseBeacons++;
+                    if (phaseBeacons < RunItemCap(6)) phaseBeacons++;
                     pickupMsg = Tr("+1 PHASE BEACON", "+1 相位信标");
                 } break;
         }
@@ -764,6 +887,15 @@ int ShopBasePriceAt(int row) {
         int gold=WalletRun();
         return gold>0?(int)(((long long)gold*percent+99)/100):1;
     }
+    if (CanityRules256Active()) {
+        if (!tool && kind >= 0 && kind < 8)
+            return Config256ShopQuote(kind, currentLevel, runTime);
+        double depth = currentLevel > 1 ? currentLevel - 1 : 0;
+        double minutes = floor((double)(runTime > 0.f ? runTime : 0.f) / 120.0);
+        double timePart = 1.0 + fmin(.30, .015 * minutes);
+        double price = ceil((double)(tool ? tool->price : kItemPrice[kind]) * (1.0 + .06 * depth) * timePart - 1e-9);
+        return price >= INT_MAX ? INT_MAX : price < 1 ? 1 : (int)price;
+    }
     double depth=currentLevel>1?currentLevel-1:0;
     double multiplier=(1.0+depth*.08)*(1.0+floor(fmaxf(0,runTime)/120)*.025);
     double price=ceil((tool?tool->price:kItemPrice[kind])*multiplier);
@@ -781,6 +913,12 @@ const char* ShopProductDescription(int row) {
     static const char* en[SHOP_ITEM_KINDS]={"One stone for a distant distraction.","One throwable light source.","Break sight with a smoke cloud.","Slow pursuing creatures.","Reveal nearby routes and hidden threats.","Divert a hunter from your route.","Restore up to 35 battery charge.","Restore up to 25 sanity.","Rare: costs 5% of your current carried gold; place a return anchor."};
     static const char* zh[SHOP_ITEM_KINDS]={"增加一枚投石，用声音引开追捕者。","增加一个可投掷的光源。","利用烟雾遮断视线，争取脱身空间。","减速经过黏胶区域的追捕者。","利用回声揭示附近路径与可疑目标。","放置玩偶，将听声鬼引向别处。","立即恢复最多35点电量。","立即恢复最多25点理智。","稀有补给，价格为当前携带金币的5%，布置一次性返回锚点。"};
     int kind=row>=0 && row<SHOP_OFFERS?shopOffer[row]:-1;
+    if(CanityRules256Active() && kind==8){
+        static char beacon[160];
+        snprintf(beacon,sizeof beacon,Tr("Rare: %d%% of current carried gold. Two successful returns.",
+            "稀有补给：当前携金的%d%%。最多两次成功返回。"),ShopBeaconPercentAt(row));
+        return beacon;
+    }
     const ToolDef* t=ToolDefinition(kind-TOOL_SHOP_FIRST);
     if(t)return ToolDetail(kind-TOOL_SHOP_FIRST);
     return kind>=0 && kind<SHOP_ITEM_KINDS?Tr(en[kind],zh[kind]):"";
@@ -827,6 +965,7 @@ int ShopServiceCanUse(int row) {
 void ShopRestoreCooldowns(float rest,float refresh){restCooldown=isfinite(rest)?fmaxf(0,fminf(90,rest)):0;refreshCooldown=isfinite(refresh)?fmaxf(0,fminf(60,refresh)):0;}
 
 int ShopServicePrice(int row) {
+    if (CanityRules256Active()) return Config256ServicePrice(row, serviceUses[row], BenchRestPriceMul());
     static const int base[3]={12,10,8};if(row<0 || row>2)return 0;
     double quote=ceil(base[row]*BenchRestPriceMul())*pow(2.0,(double)serviceUses[row]);
     return quote>=INT_MAX?INT_MAX:(int)quote;

@@ -42,6 +42,7 @@ void DailyGenerateForDate(unsigned int seed);
 void DailyBeginRun(void);
 void DailyResetProfile(void);
 int DailyCanProgress(void);
+unsigned int DailyLastPrimaryReceipt(void);
 void DailyObserve(int goal, int value);
 float DailyBatteryCapMul(void);
 float DailyCrateCountMul(void);
@@ -79,6 +80,7 @@ int DailyForbidSprint(void);
 int DailyForbidLight(void);
 int DailyForbidHide(void);
 int DailyForbidWrench(void);
+int DailyPowerLostAt(float x,float y);
 int DailyForbidMonsterMap(void);
 
 /* 文案 */

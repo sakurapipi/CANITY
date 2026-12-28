@@ -14,20 +14,23 @@ class PreviewUi(unittest.TestCase):
     def test_release_identity(self):
         header = source("include/common.h")
         version = re.search(r'^#define CANITY_VERSION_STR "([^"]+)"', header, re.M)[1]
-        self.assertRegex(version, r"^\d+\.\d+\.\d+$")
+        identity = re.fullmatch(r"(\d+\.\d+\.\d+)(?:-rc([1-9]\d*))?", version)
+        self.assertIsNotNone(identity, version)
+        base, rc = identity.groups()
         display = re.search(r'^#define CANITY_DISPLAY_VERSION (.+)$', header, re.M)[1]
         if display == '"v" CANITY_VERSION_STR':
             title_prefix = 'CANITY | '
         else:
-            major, minor, patch = version.split(".")
-            self.assertEqual(display, f'"{major}.{minor}{patch} Final"')
+            major, minor, patch = base.split(".")
+            suffix = f"RC{rc}" if rc else "Final"
+            self.assertEqual(display, f'"{major}.{minor}{patch} {suffix}"')
             title_prefix = 'CANITY '
         self.assertIn(f'CreateWindowEx(0, CLASS_NAME, "{title_prefix}" CANITY_DISPLAY_VERSION',
                       source("src/main.c"))
         menu = source("src/domain/ui/ui_menu.c")
         self.assertGreaterEqual(menu.count("CANITY_DISPLAY_VERSION,UI_INK_DIM)"), 2)
         resource = source("res/canity.rc")
-        numeric_version = version.replace(".", ",") + ",0"
+        numeric_version = base.replace(".", ",") + "," + (rc or "0")
         self.assertRegex(resource, r'(?m)^\s*FILEFLAGS\s+0x0+L$')
         for name in ("FILEVERSION", "PRODUCTVERSION"):
             self.assertRegex(resource, rf'(?m)^\s*{name}\s+{numeric_version}$')

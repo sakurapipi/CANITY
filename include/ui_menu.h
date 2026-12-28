@@ -73,6 +73,7 @@ void DrawTextInRow(const char* text, RECT row, unsigned int color);
 
 int UiSkillPickPanelWidth(void);
 void UiDrawMenuPages(void);
+int UiMainMenuAmbientEnabled(void);
 
 /* 定义在 ui.c（RenderFrame 与改造树都用），拆出去后需要跨文件可见 */
 void DrawCalibBar(int bx, int by, int barW, int barH);

@@ -17,6 +17,9 @@
 #include "audio.h"
 #include "campaign.h"
 #include "daily.h"
+#include "config_256.h"
+#include "environment_256.h"
+#include "system_256.h"
 RoomThemeState roomTheme={0};
 static int eventKind=-1,runMadness=0;
 static float eventTime=0,noteTime=0;
@@ -34,6 +37,7 @@ int RoomThemeMaterialForFloor(int level) {
     int material;
     if(campaignMode)material=CampaignThemeNow();
     else if(dailyMode)material=DailyVisualThemeNow();
+    else if(Env256IsFinalContainmentFloor(level))material=1; /* F8 Final Containment Sector (no F1 mine wrap) */
     else {
         const RoomArchetype* identity=RoomArchetypeGet(((level>0?level:1)-1)%ROOM_ARCHETYPE_COUNT);
         material=identity?identity->materialId:5;
@@ -42,6 +46,9 @@ int RoomThemeMaterialForFloor(int level) {
 }
 int RoomThemeTemplateForFloor(int level) {static const int templates[7]={4,1,5,3,2,0,6};return templates[RoomThemeForFloor(level)];}
 const char* RoomThemeName(int theme,int chinese) {
+    if(CanityRules256Active()&&theme==HATCH_BRICK&&
+       (!runInProgress || CanityMapGenUsesAlcoves(g_c256.mapGenVersion) || Env256SpatialGateState()->active))
+        return chinese?"双向空间门":"TWO-WAY SPATIAL GATE";
     static const char* en[7]={"RESONANCE WELL","DEBT VAULT","OVERLOAD BEACON","VITAL EXCHANGE","SWAP GATE","MADNESS COVENANT","BORROWED HEART"};
     static const char* zh[7]={"声源诱导井","债务密库","过载灯塔","生命转换舱","折返换位门","疯癫契约","借时心室"};
     return theme>=0 && theme<7?(chinese?zh[theme]:en[theme]):"";
@@ -124,8 +131,17 @@ void RoomThemeBind(void) {
     RoomThemeRebuildControls();
 }
 const char* RoomThemeInstruction(void) {return hatchCount>0?HatchEffectLine(0):"";}
-float RoomThemeNoiseMul(void){return (runMadness?1.35f:1)*(eventKind==1 && eventTime>0?1.25f:1);}
-float RoomThemeLootMul(void){return runMadness?1.25f:1;}
+float RoomThemeNoiseMul(void){
+    float mad = (CanityRules256Active() && Env256Covenant() != COV_NONE)
+        ? Env256CovenantNoiseMul()
+        : (runMadness ? 1.35f : 1.0f);
+    return mad * (eventKind == 1 && eventTime > 0 ? 1.25f : 1.0f);
+}
+float RoomThemeLootMul(void){
+    if (CanityRules256Active() && Env256Covenant() != COV_NONE)
+        return Env256CovenantCrateGoldMul();
+    return runMadness ? 1.25f : 1.0f;
+}
 void RoomThemeSetMadness(int enabled) {runMadness=!!enabled;}
 int RoomThemeMadness(void) {return runMadness;}
 float RoomThemeSanityRatio(float actual) {return runMadness?fminf(.12f,actual):actual;}
@@ -140,7 +156,11 @@ int RoomThemeEventKind(void) {return eventKind;}
 float RoomThemeEventRemaining(void) {return eventTime;}
 /* Derived from the saved power-event clock: reload cannot restart the benefit. */
 int RoomThemeMapRevealed(void) {return eventKind==HATCH_POWER && eventTime>0;}
-float RoomThemeFreeMapRemaining(void) {return eventKind==HATCH_POWER ? fmaxf(0,eventTime-20.0f) : 0;}
+float RoomThemeFreeMapRemaining(void) {
+    if (eventKind != HATCH_POWER) return 0;
+    float freeTail = CanityRules256Active() ? 25.0f : 20.0f; /* 40s total -> first 15s free; 35s -> 10s free */
+    return fmaxf(0, eventTime - freeTail);
+}
 float RoomThemeControlPulse(void) {return fminf(1,fmaxf(0,roomTheme.timer/.8f));}
 int RoomThemeVisualStage(void) {
     if(roomTheme.spent || (hatchCount && hatches[0].state==HATCH_FIRED))
@@ -173,16 +193,21 @@ static void RoomThemeAmbience(float dt) {
     int sound=def->ambientSoundId;
     if(roomTheme.theme==0 && eventTime<=0)sound=SFX_STEP;
     float volume=.17f,period=def->ambientPeriod;
-    if(eventKind==HATCH_FLESH && eventTime>0){volume=.28f;period=.65f;}
+    if(eventKind==HATCH_FLESH && eventTime>0){volume=.28f;period=CanityRules256Active()?(60.0f/(float)Env256F7HeartBpm()):.65f;}
+    else if(CanityRules256Active() && roomTheme.theme==HATCH_FLESH) period=60.0f/(float)Env256F7HeartBpm();
     if(eventKind==HATCH_BOILER && eventTime>0) {
         sound=SFX_STEP;period=2.2f;volume=.25f;
         MakeNoise(roomTheme.landmarkX,roomTheme.landmarkY,28);
     }
-    AudioPlayWorld(sound,roomTheme.landmarkX,roomTheme.landmarkY,volume,14,1);
+    /* Mute only incidental environment ambience, not functional lure pulses,
+       heartbeat/expiry signals or any monster/interaction warning. */
+    if(!Sys256ExpandedAnomaly(END_ANOM_MUTE_ZONE) || eventTime>0)
+        AudioPlayWorld(sound,roomTheme.landmarkX,roomTheme.landmarkY,volume,14,1);
     roomTheme.ambientClock=period;
 }
 void RoomThemeTick(float dt) {
     if(!(dt>0) || !isfinite(dt))return;
+    if (CanityRules256Active()) Env256Tick(dt);
     roomTheme.timer=fmaxf(0,roomTheme.timer-dt);noteTime=fmaxf(0,noteTime-dt);
     if(eventTime>0) {
         eventTime=fmaxf(0,eventTime-dt);
@@ -212,6 +237,7 @@ void RoomThemeTick(float dt) {
 void RoomThemePlaceVault(int containerLimit){
     if(trainingMode)return;
     if(roomTheme.active && roomTheme.theme==HATCH_STORAGE && RoomThemeIsCurrent(0)){RoomThemePopulateVault(containerLimit);return;}
+    if(CanityRules256Active() && containerCount>=containerLimit)return;
     if(roomTheme.layoutVersion>=ROOM_LAYOUT_COMPACT)for(int i=0;i<containerCount;i++) {
         Container* c=&containers[i];int x=(int)c->x,y=(int)c->y;
         if(c->active && !c->searched && x>0 && y>0 && x<MAP_WIDTH-1 && y<MAP_HEIGHT-1 && cellMeta[y][x].roomId) {
@@ -224,7 +250,7 @@ void RoomThemePlaceVault(int containerLimit){
         int clash=0;for(int i=0;i<containerCount;i++)if(Dist2(x+.5f,y+.5f,containers[i].x,containers[i].y)<2)clash=1;
         if(clash)continue;
         int index=containerCount<containerLimit && containerCount<MAX_CONTAINERS?containerCount:-1;
-        if(index<0)for(int i=containerCount-1;i>=0;i--){
+        if(index<0 && !CanityRules256Active())for(int i=containerCount-1;i>=0;i--){
             const Container* existing=&containers[i];
             if(existing->active && existing->content!=1 && !existing->searched &&
                !existing->mimicHost && !existing->mimicShell){index=i;break;}

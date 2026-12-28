@@ -47,6 +47,8 @@ EM_JS(void, js_plat_init, (void), {
         }
         function setKey(e, down) {
             var c = e.keyCode | 0;
+            // Function-key codes are stable across native/web and user rebinds.
+            if (/^F(?:[1-9]|1[0-2])$/.test(e.code || '')) c = 111 + Number(e.code.slice(1));
             if (down && (e.defaultPrevented || browserControl(e))) return;
             // The title and pause menus leave Tab to the browser toolbar.
             // Active game surfaces still use it for the map or in-game tabs.
@@ -60,7 +62,9 @@ EM_JS(void, js_plat_init, (void), {
                 setVirtualKey(c, down);
             }
             /* 方向键/空格会滚动页面，游戏里必须吃掉 */
-            if (down && (c === 32 || c === 33 || c === 34 || (c >= 37 && c <= 40) || c === 9)) e.preventDefault();
+            if (down && (c === 32 || c === 33 || c === 34 || (c >= 37 && c <= 40) || c === 9 ||
+                         ((c === 117 || c === 118 || c === 120 || c === 121) &&
+                          Module._CanityUiFlags && (Module._CanityUiFlags() & 1)))) e.preventDefault();
         }
         window.addEventListener('keydown', function (e) { setKey(e, true); }, false);
         window.addEventListener('keyup', function (e) { setKey(e, false); }, false);

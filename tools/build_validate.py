@@ -20,6 +20,10 @@ import time
 
 root = Path(__file__).resolve().parents[1]
 os.chdir(root)
+sys.path.insert(0,str(root / "l10n"))
+from cjk_coverage import verify as verify_cjk_coverage
+if not verify_cjk_coverage(root):
+    raise SystemExit("CJK atlas coverage is incomplete; see l10n/bake_cjk_atlas.py")
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--build-only', action='store_true')
@@ -31,10 +35,15 @@ parser.add_argument('--embed-music', action='store_true',
 parser.add_argument('--local-horror2', action='store_true', help='Build the separately isolated second local candidate.')
 parser.add_argument('--local-horror3', action='store_true', help='Third independently isolated Windows candidate.')
 parser.add_argument('--local-horror4', action='store_true', help='Fourth independently isolated Windows candidate.')
+parser.add_argument('--local-256-rc1', action='store_true', help='CANITY 2.56 RC1 isolated local candidate.')
+parser.add_argument('--local-256-rc2', action='store_true', help='CANITY 2.56 RC2 isolated local candidate.')
+parser.add_argument('--local-256-rc3', action='store_true', help='CANITY 2.56 RC3 isolated local candidate.')
+parser.add_argument('--local-256-rc4', action='store_true', help='CANITY 2.56 RC4 isolated local candidate.')
+parser.add_argument('--local-256-rc5', action='store_true', help='CANITY 2.56 RC5 isolated local candidate.')
 args = parser.parse_args()
 if sum((args.local_horror2,args.local_horror3,args.local_horror4)) > 1:
     parser.error('Select exactly one local Horror candidate.')
-if args.local_horror2 or args.local_horror3 or args.local_horror4:
+if args.local_horror2 or args.local_horror3 or args.local_horror4 or args.local_256_rc1 or args.local_256_rc2 or args.local_256_rc3 or args.local_256_rc4 or args.local_256_rc5:
     args.local_renewal = True
 
 
@@ -60,6 +69,10 @@ sys.path.insert(0, str(root / 'tools'))
 from build_sources import game_sources, test_canity_sources  # noqa: E402
 from run_plan20_trials import ARMS as PLAN20_ARMS, has_arm_receipt, isolated_env as plan20_env
 from build_cache import file_digest, inputs_digest, include_digest, tool_identity, read_profile, write_profile, validation_digest, native_resource_digest  # noqa: E402
+from ensure_volume_shader import ensure_volume_shader  # noqa: E402
+
+# The generated include identity is part of the native compile profile.
+ensure_volume_shader(root)
 
 cache = root / 'work' / 'codex-build'
 cache.mkdir(parents=True, exist_ok=True)
@@ -73,6 +86,16 @@ if args.local_horror3:
     compile_flags.append('-DCANITY_LOCAL_HORROR3=1')
 if args.local_horror4:
     compile_flags.append('-DCANITY_LOCAL_HORROR4=1')
+if args.local_256_rc1:
+    compile_flags.append('-DCANITY_LOCAL_256_RC1=1')
+if args.local_256_rc2:
+    compile_flags.append('-DCANITY_LOCAL_256_RC2=1')
+if args.local_256_rc3:
+    compile_flags.append('-DCANITY_LOCAL_256_RC3=1')
+if args.local_256_rc4:
+    compile_flags.append('-DCANITY_LOCAL_256_RC4=1')
+if args.local_256_rc5:
+    compile_flags.append('-DCANITY_LOCAL_256_RC5=1')
 sources = game_sources(root)
 profile_path = cache / 'compile-profile.json'
 previous = read_profile(profile_path)
@@ -185,7 +208,7 @@ if run([GCC,*test_canity_sources(root),'-Iinclude','-std=c99','-Wall','-Wextra',
     run([smoke],label='offline contracts')
 
 rules=cache/'test_v5_rules.exe'
-rule_sources=['tests/test_v5_rules.c','src/perception.c','src/map_topology.c','src/room_material.c','src/monster_rules.c','src/room_template.c']
+rule_sources=['tests/test_v5_rules.c','src/perception.c','src/map_topology.c','src/room_material.c','src/monster_rules.c','src/room_template.c','src/config_256.c']
 if run([GCC,*rule_sources,'-Iinclude','-std=c99','-Wall','-Wextra','-o',rules,'-lm'],label='compile gameplay rules'):
     run([rules],label='gameplay rules')
 
@@ -413,6 +436,193 @@ if objects_ok and run([GCC,'tests/test_daily_extraction_native.c',*objects,*flag
         run([daily_extraction],env,label='native economy and daily extraction regression',cwd=directory,timeout=60,
             evidence_type='native economy and controls; isolated synthetic profile')
 
+rc1_verify=cache/'test_rc1_256_native.exe'
+if objects_ok and run([GCC,'tests/test_rc1_256_native.c',*objects,*flags,*libs,'-o',rc1_verify],
+                      label='compile native 2.56 RC1 verification'):
+    with tempfile.TemporaryDirectory(prefix='native-rc1-256-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        report_file=root/'work'/'rc1_1600_seed_comparison.md'
+        run([rc1_verify,str(report_file),str(directory)],env,label='native 2.56 RC1 1600-seed & rules verification',
+            cwd=root,timeout=180,
+            evidence_type='native 2.56 RC1 paired 1600-seed, same-seed repro, v48 migration and rules',
+            required_output=(b'0 failed',))
+
+rc2_verify=cache/'test_rc2_256_native.exe'
+if objects_ok and run([GCC,'tests/test_rc2_256_native.c',*objects,*flags,*libs,'-o',rc2_verify],
+                      label='compile native 2.56 RC2 verification'):
+    with tempfile.TemporaryDirectory(prefix='native-rc2-256-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        report_file=root/'work'/'rc2_7x4_verification.md'
+        run([rc2_verify,str(report_file)],env,label='native 2.56 RC2 7x4 & arbiter verification',
+            cwd=root,timeout=120,
+            evidence_type='native 2.56 RC2 7x4 monster tiers, arbiter, visual diffs and codex',
+            required_output=(b'0 failed',))
+
+rc3_verify=cache/'test_rc3_256_native.exe'
+if objects_ok and run([GCC,'tests/test_rc3_256_native.c',*objects,*flags,*libs,'-o',rc3_verify],
+                      label='compile native 2.56 RC3 verification'):
+    with tempfile.TemporaryDirectory(prefix='native-rc3-256-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        report_file=root/'work'/'rc3_tactical_wrench_verification.md'
+        run([rc3_verify,str(report_file)],env,label='native 2.56 RC3 tools, wrench & roles verification',
+            cwd=root,timeout=120,
+            evidence_type='native 2.56 RC3 14x7 matrix, 7 combos, 4-tier wrench, 10 env actions, 4 roles & wheel',
+            required_output=(b'0 failed',))
+
+rc4_verify=cache/'test_rc4_256_native.exe'
+if objects_ok and run([GCC,'tests/test_rc4_256_native.c',*objects,*flags,*libs,'-o',rc4_verify],
+                      label='compile native 2.56 RC4 verification'):
+    with tempfile.TemporaryDirectory(prefix='native-rc4-256-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        report_file=root/'work'/'rc4_environment_verification.md'
+        manifest_file=root/'work'/'rc4_asset_manifest.md'
+        run([rc4_verify,str(report_file),str(manifest_file)],env,label='native 2.56 RC4 environment, F1-F8 & 194-asset verification',
+            cwd=root,timeout=120,
+            evidence_type='native 2.56 RC4 F1-F8 facilities, 8 hides, 12 containers, 18 objects & 194-asset manifest',
+            required_output=(b'0 failed',))
+
+rc5_verify=cache/'test_rc5_256_native.exe'
+if objects_ok and run([GCC,'tests/test_rc5_256_native.c',*objects,*flags,*libs,'-o',rc5_verify],
+                      label='compile native 2.56 RC5 verification'):
+    with tempfile.TemporaryDirectory(prefix='native-rc5-256-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        report_file=root/'work'/'rc5_system_evolution_verification.md'
+        run([rc5_verify,str(report_file)],env,label='native 2.56 RC5 menus, modes, B-17, archive & skills verification',
+            cwd=root,timeout=120,
+            evidence_type='native 2.56 RC5 direct main menu, 6 modes, B-17, 8-index archive, training isolation & skills',
+            required_output=(b'0 failed',))
+
+rc5_route=cache/'test_rc5_modes_route_native.exe'
+if objects_ok and run([GCC,'tests/test_rc5_modes_route_native.c',*objects,*flags,*libs,'-o',rc5_route],
+                      label='compile native 2.56 RC5 extended modes route'):
+    with tempfile.TemporaryDirectory(prefix='native-rc5-route-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        run([rc5_route],env,label='native RC5 extended campaign, training, classic, endless and menu routes',
+            cwd=directory,timeout=150,evidence_type='gameplay input and persisted profile with scripted positions, not human play',
+            required_output=(b'failures=0',))
+
+rc5_receipts=cache/'test_rc5_receipts_native.exe'
+if objects_ok and run([GCC,'tests/test_rc5_receipts_native.c',*objects,*flags,*libs,'-o',rc5_receipts],
+                      label='compile native daily receipt fault and date rollback'):
+    with tempfile.TemporaryDirectory(prefix='native-rc5-receipts-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        run([rc5_receipts],env,label='native dated receipt atomic write and cross-date rollback',
+            cwd=directory,timeout=60,evidence_type='real Win32 sharing denial and simulated local calendar dates',
+            required_output=(b'0 failures',))
+
+rc5_preview=cache/'test_rc5_preview_native.exe'
+preview_wrappers=['-Wl,--wrap='+name for name in (
+    'UiFitSettingLine','PlatAcquireTarget','PlatShowCursor','PlatFocused','MakeFootstepNoise')]
+if objects_ok and run([GCC,'tests/test_rc5_preview_native.c',*objects,*flags,*preview_wrappers,*libs,'-o',rc5_preview],
+                      label='compile native skill synthesis production comparison'):
+    with tempfile.TemporaryDirectory(prefix='native-rc5-preview-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        run([rc5_preview],env,label='native skill preview production movement, resource ticks and bilingual rendering',
+            cwd=directory,timeout=80,evidence_type='4 actual roles x 3 difficulties, real frame logic, 3 sizes x 2 languages',
+            required_output=(b'0 failures',))
+
+rhythm_start=cache/'test_rhythm_startup_native.exe'
+rhythm_wrappers=['-Wl,--wrap='+name for name in (
+    'PlatFocused','PlatKeyDown','PlatShowCursor','MusicPrepareForCalibration',
+    'MusicSeekSeconds','MusicCurrentScene','AudioOutputLatencySeconds')]
+if objects_ok and run([GCC,'tests/test_rhythm_startup_native.c',*objects,*flags,*rhythm_wrappers,*libs,'-o',rhythm_start],
+                      label='compile native rhythm startup timing'):
+    with tempfile.TemporaryDirectory(prefix='native-rhythm-start-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        run([rhythm_start],env,label='native rhythm startup, score clock and acceleration invariants',
+            cwd=directory,timeout=60,evidence_type='actual UI input/score logic, modeled audio seek and host latency',
+            required_output=(b'0 failures',))
+
+# Remaining-plan completion contracts. Link the exact production objects;
+# preserve each native test's independent isolated profile and actual inputs.
+cover_wrappers=['PlatShowCursor','PlatSetCapture','PlatSetCursorPos','PlatFocused']
+completion_specs=[
+    ('alcove_interaction',cover_wrappers,90,b'0 failed','actual E interaction and markers 0/256/257/258/259'),
+    ('dense_layout',cover_wrappers+['SpatialLayoutApplyEndlessAnomalies'],300,b'failures=0','72 actual paired generated floors, physical walking and old/new save/continue'),
+    ('dense_endless',cover_wrappers+['SpatialLayoutApplyEndlessAnomalies'],300,b'48 probes, 0 failures','48 anomaly/boon cases; actual MUTE stems additionally covered by completion menu/MUTE'),
+    ('completion_modes',['DailySeedToday','PlatFocused','PlatMinimized','PlatKeyDown','PlatShowCursor'],95,b'failures=0','actual story/campaign/daily entry, input, save and actor ticks; date/positions controlled'),
+]
+for name,wrappers,deadline,receipt,evidence in completion_specs:
+    exe=cache/('test_'+name+'_native.exe')
+    if objects_ok and run([GCC,'tests/test_'+name+'_native.c',*objects,*flags,
+                           *['-Wl,--wrap='+key for key in wrappers],*libs,'-o',exe],
+                          label='compile completion '+name):
+        with tempfile.TemporaryDirectory(prefix='completion-'+name+'-',dir=cache) as parent:
+            directory,env=plan20_env(Path(parent),'off')
+            env.update(APPDATA=str(directory),LOCALAPPDATA=str(directory),TEMP=str(directory),TMP=str(directory))
+            run([exe],env,label='completion '+name,cwd=directory,timeout=deadline,evidence_type=evidence,
+                required_output=(receipt,))
+
+# Isolate all three independent save runs. The cold processes within each
+# pair must see exactly the same scratch files, never the owner's profile.
+dossier_live=cache/'test_dossier_live_native.exe'
+if objects_ok and run([GCC,'tests/test_dossier_live_native.c',*objects,*flags,*libs,'-o',dossier_live],
+                      label='compile completion dossier live/save'):
+    for phases in (('logic',),('write','read','future-file'),('legacy-write','legacy-read')):
+        with tempfile.TemporaryDirectory(prefix='completion-dossier-',dir=cache) as parent:
+            directory,env=plan20_env(Path(parent),'off')
+            env.update(CANITY_QA_DOSSIER='1',CANITY_DATA_DIR_AUTO='0',CANITY_PLAN20_PROFILE='0',
+                       APPDATA=str(directory),LOCALAPPDATA=str(directory),TEMP=str(directory),TMP=str(directory))
+            for phase in phases:
+                run([dossier_live,phase],env,label='completion dossier '+phase,cwd=directory,timeout=100,
+                    evidence_type='real actor observations/counters, cold durable sidecar, future schema refusal and legacy saves',
+                    required_output=(('actor focused '+phase+':').encode('ascii'),))
+
+# Actual authored sound routing with no audio device and six genuine isolated
+# save fixtures for the WebAudio follow-up. Publish a fresh manifest only when
+# the native run and all six saves succeed; do not reuse stale artifacts.
+menu_mute=cache/'test_completion_menu_mute_native.exe'
+mute_manifest=cache/'completion-mute-fixtures.json'
+mute_manifest.unlink(missing_ok=True)
+if objects_ok and run([GCC,'tests/test_completion_menu_mute_native.c',*objects,res_o,*flags,
+                       *['-Wl,--wrap='+key for key in ('MusicSetRoomAmbienceMuted','MusicMoodPublish','PlaySfx','AudioPlayWorld')],
+                       *libs,'-o',menu_mute],label='compile completion menu/MUTE'):
+    with tempfile.TemporaryDirectory(prefix='completion-menu-mute-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        fixture_dir=Path(tempfile.mkdtemp(prefix='completion-mute-fixtures-',dir=cache))
+        env.update(CANITY_QA_MUTE_SAVE_DIR=str(fixture_dir),APPDATA=str(directory),LOCALAPPDATA=str(directory),
+                   TEMP=str(directory),TMP=str(directory))
+        if run([menu_mute],env,label='completion menu/MUTE',cwd=directory,timeout=95,
+               evidence_type='actual MusicGameFrame, five distinct cue onsets, two-level MUTE route/stems, event warning and 6 genuine saves',
+               required_output=(b'Completion menu/MUTE',)):
+            required={f'{floor}-{mode}.sav' for floor in (11,36) for mode in ('open','mute','crisis')}
+            paths={f.name:f for f in fixture_dir.glob('*.sav') if f.is_file() and f.stat().st_size>0}
+            ok=set(paths)==required
+            results.append(dict(stage='completion WebAudio genuine save fixtures',returncode=0 if ok else 1,
+                                seconds=0,evidence_type='six synthetic SaveGame snapshots; native authored route state for Web'))
+            if ok:
+                mute_manifest.write_text(json.dumps(dict(directory=str(fixture_dir),source_inputs_sha256=inputs_digest(root,sources),
+                    validation_inputs_sha256=validation_digest(root),fixtures={n:file_digest(paths[n]) for n in sorted(paths)}),indent=2),encoding='utf-8')
+
+# Actual seven-theme fixture scenes + observed archive model/audio/glyph UI
+# under both real native renderer routes. CPU exports genuine isolated saves
+# for the Web input and calibration regressions; only this invocation's files
+# qualify for the linked browser gate.
+rooms_manifest=cache/'completion-rooms-fixtures.json'
+rooms_manifest.unlink(missing_ok=True)
+if objects_ok and resources_ok:
+    completion_sha=subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()
+    room_out=Path(tempfile.mkdtemp(prefix='completion-rooms-fixtures-',dir=cache))
+    room_results=[]
+    for gpu in (0,1):
+        room_results.append(run([sys.executable,'-X','utf8','tools/run_completion_rooms.py','--root',root,
+                                 '--out',room_out,'--sha',completion_sha,'--gpu',str(gpu)],
+                                label='completion actual rooms/archive '+('Combine' if gpu else 'CPU'),
+                                cwd=root,timeout=600,evidence_type='real generated 7 themes x 3 scene classes, EN/ZH archive mesh/rotation/voice/glyphs',
+                                required_output=(b'runs failures 0',)))
+    if all(room_results):
+        base=room_out/completion_sha[:12]
+        room_cases={f'dense-0/material{m}-kind{k}.sav' for m in range(7) for k in range(3)}
+        room_cases.update('archive-%d-0/archive-profile.sav'%z for z in (0,1))
+        room_paths={name:base/name for name in room_cases}
+        ok=all(f.is_file() and f.stat().st_size>0 for f in room_paths.values())
+        results.append(dict(stage='completion rooms Web genuine save fixtures',returncode=0 if ok else 1,
+                            seconds=0,evidence_type='21 actual generated scene saves and two observed archive profiles'))
+        if ok:
+            rooms_manifest.write_text(json.dumps(dict(root=str(room_out),commit=completion_sha,
+                source_inputs_sha256=inputs_digest(root,sources),validation_inputs_sha256=validation_digest(root),
+                fixtures={name:file_digest(room_paths[name]) for name in sorted(room_paths)}),indent=2),encoding='utf-8')
+
 trials=cache/'test_plan20_prototypes.exe'
 trial_ok=objects_ok and run([GCC,'tests/plan20_prototypes_native.c',*objects,*flags,*libs,'-o',trials],
                             label='compile Plan20 runtime harness')
@@ -427,7 +637,7 @@ for arm in PLAN20_ARMS:
             evidence_type='native full-game objects; controlled runtime; not a playthrough',arm_receipt=arm)
 
 fixture_specs={
-    'economy':(['src/economy.c','src/wallet.c','src/plan20_ledger.c','src/telemetry.c'],
+    'economy':(['src/economy.c','src/wallet.c','src/plan20_ledger.c','src/telemetry.c','src/config_256.c'],
                'native production accounting objects with synthetic gameplay inputs'),
     'ghost':(['src/domain/evolution/ghost_shift.c'],
              'native production ghost state machine; ownership and other-silence fixtures'),

@@ -14,6 +14,7 @@
  */
 
 #include "sprites.h"
+#include "config_256.h"
 #include "common.h"
 #include "render.h"
 #include "art.h"
@@ -930,12 +931,15 @@ void DrawSpriteFlip(int id,int x,int y,int w,int h,float light,float alpha,int z
     DrawSpriteSurface(id,x,y,w,h,light,alpha,zTest,zDist,0,0,NULL,1);
 }
 
+static int evolutionBakeRules = -1;
 void SpritesSetEvolutionTier(int tier) {
     if (tier < 0 || tier > 3)
         tier = 0;
-    if (tier == evolutionBakeTier)
+    int rules = CanityRules256Active();
+    if (tier == evolutionBakeTier && rules == evolutionBakeRules)
         return;
     evolutionBakeTier = tier;
+    evolutionBakeRules = rules;
     if (!g_ready)
         return;
     for (int p = 0; p < 4; p++) {
@@ -1004,7 +1008,7 @@ int SpritesEvolutionPortrait(int family,int variant,int tier) {
     if(!g_ready)SpritesInit();
     if(!g_ready)return -1;
     int slot=family==0 && variant>=0 && variant<3?variant:0;
-    int key=family*12+slot*4+tier,id=SPR_GUIDE_CACHE_BASE+slot;
+    int key=CanityRules256Active()*1000+family*12+slot*4+tier,id=SPR_GUIDE_CACHE_BASE+slot;
     if(keys[slot]!=key) {
         int previous=evolutionBakeTier;
         evolutionBakeTier=tier;

@@ -1,0 +1,2 @@
+layout cases=72 paired=72 actual excavations=254 hide recesses=184/330 (72 maps) crate recesses=86/667 (72 maps) north/south rail=41 checks=2311 failures=0
+eligible crate count=585 recess=86 target=86; hide target=187 actual=184

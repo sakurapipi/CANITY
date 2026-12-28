@@ -11,6 +11,7 @@ void RewardResetPending(void);
 int RewardTriggerUltimate(void);
 extern int exitChoiceConfirm,exitChoiceSelection,exitPointerVisible;
 void RunExitChoicePointer(void);
+int RunExitBoonChoice(void);
 void RunExitChoiceOpen(void);
 void RunExitChoiceTick(float dt);
 void RunExitChoiceKey(int key);

@@ -68,7 +68,7 @@ void TestSuite_delivery(void){
     }
     CHECK(memcmp(SpriteGet(SPR_MON_LEECH_W)->px,SpriteGet(SPR_MON_WARDEN_CHASE)->px,512*512*sizeof(unsigned))!=0,"collector walk and Warden chase remain separate");
     for(int i=0;i<renderW;i++)zBuffer[i]=100;
-    SpritePose pose={0,0,.6f,0};memset(pixels,0,renderW*renderH*sizeof(*pixels));
+    SpritePose pose={.activity=.6f};memset(pixels,0,renderW*renderH*sizeof(*pixels));
     DrawSpriteCreature(SPR_MON_HUNTER,200,60,400,500,1,1,1,2,0,0,&pose);unsigned first=checksum();
     const char* dir=getenv("CANITY_EVIDENCE_DIR");char path[1024];if(dir){snprintf(path,sizeof(path),"%s/hunter_native.ppm",dir);image(path);}
     pose.time=1;memset(pixels,0,renderW*renderH*sizeof(*pixels));DrawSpriteCreature(SPR_MON_HUNTER,200,60,400,500,1,1,1,2,0,0,&pose);

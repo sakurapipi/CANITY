@@ -53,6 +53,10 @@
 #include "ui_theme.h"
 
 #include "ui_tree_path.h"
+#include "system_256.h"
+#include "config_256.h"
+#include "difficulty.h"
+#include "protocol.h"
 #define SST_TEXT10 84
 #define SST_GAP10  30
 #define SST_WANT10 80
@@ -404,10 +408,35 @@ static void DrawSkillTreeCanvas(const SkillTreeDrawContext* context) {
     }
 }
 
+static int BuildPreviewHeight(void){
+    return CanityRules256Active()?2*(TextMediumLiteralHeight()+UIS(2)):0;
+}
 static int SkillFooterTop(SkillTreeLayout layout,int th) {
     /* Dossier glyphs are measured in window pixels, including at 25%. */
     int titleHeight=th*winH/(renderH>0?renderH:1);
-    return layout.panel.bottom-2*th-titleHeight-2*TextMediumLiteralHeight()-UIS(14);
+    return layout.panel.bottom-2*th-titleHeight-2*TextMediumLiteralHeight()-UIS(14)-BuildPreviewHeight();
+}
+static void DrawBuildPreview(RECT room){
+    if(!CanityRules256Active())return;
+    int role=(int)protocolProfile.selected;if(role<0||role>3)role=0;
+    SysBuildPreview p;Sys256ComputeBuildPreview(role,difficulty,&p);
+    int mid=(room.top+room.bottom)/2;char line[180];
+    snprintf(line,sizeof line,Tr("F1 LIT / %s / %s | SAN %.0f / BAT %.0f / STA %.0f",
+              "一层明区 / %s / %s | 理智 %.0f / 电量 %.0f / 体力 %.0f"),
+             ProtocolRoleName(role),g_lang==LANG_ZH?DiffNameZh(difficulty):DiffNameEn(difficulty),
+             (double)p.sanityCap,(double)p.batteryCap,(double)p.staminaCap);
+    if(TextSmallLiteralWidth(line)>((room.right-room.left)*renderW/winW))
+        snprintf(line,sizeof line,Tr("F1 / SAN%.0f BAT%.0f STA%.0f","一层 理%.0f 电%.0f 耐%.0f"),
+                 (double)p.sanityCap,(double)p.batteryCap,(double)p.staminaCap);
+    UiFitSettingLine((RECT){room.left,room.top,room.right,mid},line,UI_INFO,-1);
+    snprintf(line,sizeof line,Tr("MOVE %.2f | NOISE x%.2f | LIGHT %.2f/s | SAN -%.3f/s | PARRY %.2fs",
+              "移动 %.2f | 噪声 ×%.2f | 照明 %.2f/s | 理智 -%.3f/s | 反制 %.2fs"),
+             (double)p.moveSpeed,(double)p.noiseMul,(double)p.flashDrainMul,
+             (double)p.sanityDrainPerSec,(double)p.perfectWindowSec);
+    if(TextSmallLiteralWidth(line)>((room.right-room.left)*renderW/winW))
+        snprintf(line,sizeof line,Tr("N%.2f L%.2f S%.3f P%.2f","噪%.2f 灯%.2f 理%.3f 反%.2f"),
+                 (double)p.noiseMul,(double)p.flashDrainMul,(double)p.sanityDrainPerSec,(double)p.perfectWindowSec);
+    UiFitSettingLine((RECT){room.left,mid,room.right,room.bottom},line,UI_INFO,-1);
 }
 
 static void DrawSkillTreeDetails(const SkillTreeDrawContext* context) {
@@ -452,8 +481,11 @@ static void DrawSkillTreeDetails(const SkillTreeDrawContext* context) {
         snprintf(b,sizeof b,"%s",SkillDisplayName(sel));
         ClampRowText(b,titleWidth);
         DrawTextWin(innerL,dy,b,UI_INK_TITLE);
+        int previewEnd=L.panel.bottom-TH*2-UIS(3);
+        int previewTop=previewEnd-BuildPreviewHeight();
         UiDossierText(SkillDisplayDescription(sel),innerL,dy+TH*winH/renderH+UIS(3),innerR-innerL,
-                      L.panel.bottom-TH*2-UIS(3),UI_INK);
+                      previewTop,UI_INK);
+        DrawBuildPreview((RECT){innerL,previewTop,innerR,previewEnd});
 
         {
             const char* st; unsigned int sc;

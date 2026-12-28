@@ -165,7 +165,7 @@ SettingItem settings[] = {
     {"SFX Volume",      SET_SLIDER, NULL,        0, NULL, &volumeF,  0.0f, 1.0f, 0.05f, 6},
     {"Music Volume",    SET_SLIDER, NULL,        0, NULL, &musicVolumeF, 0.0f, 1.0f, 0.05f, 6},
     {"Language",        SET_LIST,   optLang, LANG_PREF_COUNT, &g_langPreference, NULL,    0,    0,    0, 6},
-    {"Sanity FX",       SET_LIST,   optOnOff,    2, &vignetteOn,        NULL,      0,    0,    0, 6},
+    {"Sanity / Motion FX", SET_LIST,   optOnOff,    2, &vignetteOn,        NULL,      0,    0,    0, 6},
     {"Show FPS",        SET_LIST,   optOnOff,    2, &showFps,           NULL,      0,    0,    0, 6},
     {"HUD Detail",      SET_LIST,   optHud,      3, &hudDetail,         NULL,      0,    0,    0, 6},
     {"QTE Hint",        SET_LIST,   optQte,      2, &qteHint,           NULL,      0,    0,    0, 6},

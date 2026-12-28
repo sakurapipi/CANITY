@@ -1,6 +1,11 @@
+#include "system_256.h"
 /* The meter is part of the hand rig. No inventory changes, map reveals
    or simulation RNG. The target stays latched until the lock opens. */
 #include "wrist_target.h"
+#include "room_theme.h"
+#include "map_rooms.h"
+#include "config_256.h"
+#include "state.h"
 
 /* A tapered band concentric with the sleeve. Use the arm's own axis and
    radii, including during a swing. Only the outward facet carries a dial. */
@@ -31,7 +36,15 @@ static void wristMeter3(V3 elbow,V3 grip){
     bar3(MP(0,0,-.31f),MP(0,0,-.13f),r*1.13f,r*1.13f,0x232629,VOL_HAND,18);
     bar3(MP(0,0,-.13f),MP(0,0,0),r*1.09f,r*1.035f,0xa68252,VOL_HAND,24);
     bar3(MP(0,0,0),MP(0,0,.03f),r*.973f,r*.942f,0x272622,VOL_HAND,24);
-    int id=WristChestTarget(containers,containerCount,currentLevel,posX,posY);
+    unsigned vaultMask=0;
+    int live=CanityRules256Active();
+    if(live && roomTheme.active)
+        for(int i=0;i<containerCount && i<MAX_CONTAINERS;i++)
+            if(RoomThemeVaultChest(i))vaultMask |= 1u<<i;
+    const unsigned needleKey=(unsigned)roomSeedUsed^g_c256.runUidLo^(unsigned)currentLevel*2654435761u;
+    const float response=Sys256BoonScale(END_BOON_MECH_INSTINCT,.15f);
+    int id=WristSelectResponsive(containers,containerCount,currentLevel,posX,posY,live,vaultMask,
+                       roomTheme.spent,floorTime,needleKey,.6f/response);
     bar3(MP(0,0,.03f),MP(0,0,.052f),r*.886f,r*.886f,0x938966,id>=0?VOL_HAND_LIT:VOL_HAND,24);
     for(int j=0;j<4;j++){
         float a=j*tau3/4+.7854f,x=.996f*cosf(a),y=.996f*sinf(a);
@@ -54,6 +67,9 @@ static void wristMeter3(V3 elbow,V3 grip){
         angle=.66f*fmaxf(-1,fminf(1,atan2f(side,front)/1.5707963f));
         pilot=front<0?0xd0661e:fabsf(angle)<.056f?0x48d8b7:0x594a30;
     }
+    static WristNeedleState needle;
+    if(live)angle=WristNeedleResponse(&needle,angle,floorTime,needleKey,response,id>=0);
+    else needle.valid=0; /* old wrist remains immediate and geometrically accurate */
     V3 pivot=MP(0,-.39f,.107f);
     if(id>=0)bar3(pivot,MP(1.12f*sinf(angle),1.12f*cosf(angle)-.39f,.108f),
          .046f*r,.019f*r,0xac1810,VOL_HAND_LIT,6);

@@ -1,0 +1,25 @@
+REPAIR after tap: active=0 kind=8 hover=0 hideNear=0 broken=1 wallet=600 repairCount=0 pos=10.500,21.500 st=1 msg=YOU LEAVE THE COVER
+REPAIR immediate next press active=0 kind=8 progress=0.000 hover=0 hideNear=0 state=1 msg=YOU LEAVE THE COVER
+REPAIR after hold: active=0 progress=0.000 broken=1 gold=600 count=0 hover=0 near=0 state=1 pos=10.500,21.500 msg=
+hide f1 slot0 axis90 entry / blocked exit / repaired, door(10.50 21.50), object(10.50 20.44)
+container f1 slot7 axis90 actual lock=0 probe/search/wrist, object(4.50 20.44)
+container f2 slot3 axis270 actual lock=0 probe/search/wrist, object(22.50 26.56)
+container f3 slot3 axis90 actual lock=1 probe/search/wrist, object(4.50 20.44)
+saved and cold restored marker=0 box=7 hide=6
+saved and cold restored marker=256 box=7 hide=6
+SAVE HIDE i=0 f=1 seed=8541 recess=1 broken=0 apblocked=0 pos=10.500,20.440 ap=10.500,21.500
+SAVE SELECT near=0 hover=0 index=-1 hid=-1 state=1 blockT=0.354 truefocus=1 msg=
+SAVE PULSE hid=-1 state=1 message=
+SAVE HIDE i=1 f=1 seed=8541 recess=1 broken=0 apblocked=0 pos=19.500,10.560 ap=19.500,9.500
+SAVE SELECT near=1 hover=0 index=-1 hid=-1 state=1 blockT=0.318 truefocus=1 msg=
+SAVE PULSE hid=-1 state=1 message=
+SAVE HIDE i=2 f=1 seed=8541 recess=1 broken=0 apblocked=0 pos=22.500,26.560 ap=22.500,25.500
+SAVE SELECT near=2 hover=0 index=-1 hid=-1 state=1 blockT=0.282 truefocus=1 msg=
+SAVE PULSE hid=-1 state=1 message=
+SAVE HIDE i=3 f=1 seed=8541 recess=0 broken=0 apblocked=0 pos=25.500,15.500 ap=25.500,15.500
+SAVE HIDE i=4 f=1 seed=8541 recess=0 broken=0 apblocked=0 pos=1.500,28.500 ap=1.500,28.500
+SAVE HIDDEN final=-1 floor=1 seed=8541 marker=257 actual map seed=8541
+saved and cold restored marker=257 box=8 hide=5
+Alcove interaction native: 110 passed / 2 failed
+FAIL line=115: recess repair charges normal 250 exactly once
+FAIL line=201: save new layout from inside a real alcove

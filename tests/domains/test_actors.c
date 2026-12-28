@@ -4,6 +4,7 @@
  * 入口：TestSuite_actors()
  */
 #include "../test_common.h"
+#include "predatory_256.h"
 #include "threat_tier.h"
 #include "difficulty.h"
 #include "monster_rules.h"
@@ -949,6 +950,7 @@ static void test_scavenger_quiet_timer_gates_the_trigger(void) {
     extern int  ScavengerActive(void);
 
     reset_scavenger_world();
+    CanitySetRuleVersion(CANITY_RULES_LEGACY);
     CHECK(!ScavengerActive(), "scavenger must start inactive");
 
     /* 安静 179 秒：不该来 */
@@ -973,6 +975,7 @@ static void test_scavenger_quiet_timer_gates_the_trigger(void) {
     CHECK(ScavengerActive(), "a full new 180 quiet seconds must summon it again");
 
     ScavengerForceLeaveTest();
+    CanitySetRuleVersion(CANITY_RULES_256_RC1);
 }
 
 static void test_contact_damage_markers(void) {
@@ -993,8 +996,11 @@ static void test_contact_damage_markers(void) {
     MimicReset(); mimicCount=1; containers[0].active=containers[0].mimicHost=1;
     mimics[0]=(Mimic){.state=MIM_DISGUISED,.x=posX,.y=posY,.containerIdx=0};
     sanity=90; tookDamage=floorTookDamage=0;
-    CHECK(MimicOnSearchStep(0,1.0f) && sanity==90-MIM_SCARE_SANITY && tookDamage && floorTookDamage,
-          "an actual mimic reveal bite clears both clean-hit flags");
+    {
+        float expectScare = CanityRules256Active() ? 22.0f : (float)MIM_SCARE_SANITY;
+        CHECK(MimicOnSearchStep(0,1.0f) && fabsf(sanity - (90.0f - expectScare)) < 0.01f && tookDamage && floorTookDamage,
+              "an actual mimic reveal bite clears both clean-hit flags");
+    }
     hiddenIn=0; sanity=90; tookDamage=floorTookDamage=0;
     MimicTick(.016f);
     CHECK(sanity==90 && !tookDamage && !floorTookDamage,
@@ -1065,6 +1071,15 @@ static float armor_contact_loss(enum ArmorContact contact, int armor, int stacke
         memset(monHunters, 0, sizeof(monHunters));
         monHunters[0] = (Monster){.active=1,.x=posX+.2f,.y=posY,.wanderTimer=10};
         UpdateMonster(.016f);
+        if (CanityRules256Active()) {
+            CHECK(Pred256GetAction(0)==PRED_ACT_WINDUP && !CatchCountThisFloor() && sanity==before,
+                  "hunter signals its attack before applying damage");
+            Pred256Tick(.34f);
+            UpdateMonster(.016f);
+            CHECK(!CatchCountThisFloor() && sanity==before, "hunter cannot damage during the tell");
+            Pred256Tick(.03f);
+            UpdateMonster(.016f);
+        }
         CHECK(CatchCountThisFloor() == 1, "fixture produced exactly one hunter catch");
         break;
     case ARMOR_SCAV_FIELD:
@@ -1170,8 +1185,11 @@ static void test_mimic_walls_block_contact_and_chase(void) {
               "mimic cannot take sanity or items through a corner at any tier");
         worldMap[12][12]=0;
         MimicTick(.016f);
-        CHECK(sanity==90-MIM_CATCH_SANITY && bottles==0 && tookDamage && floorTookDamage,
-              "unobstructed contact retains the normal penalty at every tier");
+        {
+            float expectCatch = (float)MIM_CATCH_SANITY * (CanityRules256Active() ? Pred256TierDamageMul(tier) : 1.0f);
+            CHECK(fabsf(sanity - (90.0f - expectCatch)) < 0.05f && bottles==0 && tookDamage && floorTookDamage,
+                  "unobstructed contact retains the normal penalty at every tier");
+        }
 
         worldMap[12][12]=1;
         MimicReset(); mimicCount=1; bottles=flares=1;
@@ -1199,6 +1217,8 @@ static void test_powered_exit_protects_captures_before_panel(void) {
     memset(worldMap,0,sizeof(worldMap)); memset(thrown,0,sizeof(thrown));
     posX=posY=12.5f; exitY=posY; roomPropCount=0;
     for(int scenario=0;scenario<4;scenario++) {
+        /* A real forced cover exit moves the player; isolate each distance case. */
+        posX=posY=12.5f; exitY=posY;
         /* No HUD or cached safety flag yet, including just inside the radius. */
         exitX=posX+(scenario==2?1.41f:scenario==3?1.39f:.50f);
         breakerOpen=scenario!=0; exitChoiceOpen=0;
@@ -1212,6 +1232,13 @@ static void test_powered_exit_protects_captures_before_panel(void) {
                 memset(monHunters,0,sizeof(monHunters));
                 monHunters[0]=(Monster){.active=1,.x=posX+.2f,.y=posY,.wanderTimer=10};
                 UpdateMonster(.016f);
+                if (CanityRules256Active()) {
+                    CHECK(sanity==90 && !tookDamage,"contact respects windup even before the exit is powered");
+                    for(int frame=0;frame<25;frame++){
+                        EvolutionTick(.016f);
+                        UpdateMonster(.016f);
+                    }
+                }
             } else if(actor==1) {
                 memset(lightBeasts,0,sizeof(lightBeasts));
                 lightBeasts[0]=(Monster){.active=1,.x=posX+.2f,.y=posY,.wanderTimer=10};
@@ -1237,6 +1264,30 @@ static void test_powered_exit_protects_captures_before_panel(void) {
                 "ordinary monster capture still deals damage beyond safety or before power");
         }
     }
+    if(CanityRules256Active()){
+        hiddenIn=-1; playerInSafe=0; breakerOpen=0; exitX=posX+.5f;
+        sanity=90; tookDamage=floorTookDamage=0;
+        memset(monHunters,0,sizeof(monHunters));
+        monHunters[0]=(Monster){.active=1,.x=posX+.2f,.y=posY,.wanderTimer=10};
+        UpdateMonster(.016f);
+        CHECK(Pred256GetAction(0)==PRED_ACT_WINDUP,"unpowered exit starts hunter warning");
+        breakerOpen=1;
+        for(int frame=0;frame<25;frame++){
+            EvolutionTick(.016f);
+            UpdateMonster(.016f);
+        }
+        CHECK(sanity==90 && !tookDamage && Pred256GetAction(0)!=PRED_ACT_WINDUP,
+              "powering the exit during a tell cancels hunter damage");
+        breakerOpen=0;EvolutionResetFloor();
+        monHunters[0]=(Monster){.active=1,.x=posX+.2f,.y=posY,.wanderTimer=10};
+        UpdateMonster(.016f);
+        CHECK(Pred256GetAction(0)==PRED_ACT_WINDUP,"hunter warns before a dodge");
+        float origX=posX;
+        posX+=4.f;
+        for(int frame=0;frame<25;frame++){EvolutionTick(.016f);UpdateMonster(.016f);}
+        CHECK(sanity==90 && !tookDamage,"dodging a telegraphed hit prevents stale contact damage");
+        posX=origX;
+    }
     hiddenIn=-1; breakerOpen=0;
 }
 
@@ -1260,9 +1311,12 @@ static void test_solid_corner_occludes_direct_monster_contacts(void) {
             sanity=90; tookDamage=floorTookDamage=0;
             lightBeasts[0]=(Monster){.active=1,.x=x,.y=y,.wanderTimer=10};
             UpdateLightBeast(.016f);
-            CHECK(wall?(sanity==90 && !tookDamage && !floorTookDamage):
-                       (sanity==76 && tookDamage && floorTookDamage),
-                  "light beast deals normal direct damage only when the catch ray is clear");
+            {
+                float expectLightLoss = 14.0f * (CanityRules256Active() ? Pred256TierDamageMul(tier) : 1.0f);
+                CHECK(wall?(sanity==90 && !tookDamage && !floorTookDamage):
+                           (fabsf(sanity - (90.0f - expectLightLoss)) < 0.05f && tookDamage && floorTookDamage),
+                      "light beast deals normal direct damage only when the catch ray is clear");
+            }
             sanity=90; tookDamage=floorTookDamage=0;
             ScavengerReset(); ScavengerForcePlace(x,y);
             UpdateScavenger(.016f);
@@ -1275,23 +1329,39 @@ static void test_solid_corner_occludes_direct_monster_contacts(void) {
 
 static void test_scavenger_locker_needs_clear_approach(void) {
     extern void ScavengerForcePlace(float,float);
+    extern int ScavengerRepositionActiveTest(float,float);
     clear_meta(); StartFreshTestRun(); ProtocolFloorReset();
     memset(&protocolRun,0,sizeof protocolRun);
     memset(worldMap,0,sizeof worldMap);
     currentState=STATE_PLAYING; currentLevel=4; levelEvent=-1;
     dailyMode=trainingMode=campaignMode=0; breakerOpen=exitChoiceOpen=playerInSafe=0;
     roomPropCount=0; hiddenIn=0; hideSpotCount=1; posX=11.5f; posY=12.5f;
-    hideSpots[0].active=1; hideSpots[0].x=posX; hideSpots[0].y=posY;
+    hideSpots[0].active=1; hideSpots[0].broken=0; hideSpots[0].x=posX; hideSpots[0].y=posY;
     ThreatTierRestore(currentLevel,0,0);
     const float x=12.38f,y=11.74f;
     for(int wall=1;wall>=0;wall--) {
         worldMap[12][12]=wall;
-        ScavengerReset(); ScavengerForcePlace(x,y);
+        ScavengerReset();
+        if(CanityRules256Active()) {
+            /* Real camper alert identifies the current occupied refuge.
+               A test-only coordinate placement must not grant clairvoyance. */
+            ScavengerTickTrigger(.016f); /* enter the fixture region first */
+            Pred256ScavSetAlertForTest(100);
+            ScavengerTickTrigger(.016f);
+            CHECK(ScavengerActive(),"occupied refuge trigger produces a real known hotspot");
+            CHECK(ScavengerRepositionActiveTest(x,y),"position existing hunt at the legal corner");
+        } else ScavengerForcePlace(x,y);
         CHECK(!Blocked(x,y) && !Blocked(posX,posY) && HasLOS(x,y,posX,posY)==!wall,
               "a legal locker and scavenger can sit on opposite sides of a solid corner");
         UpdateScavenger(.016f);
         CHECK(wall?ScavengerWarnT()==0.0f:ScavengerWarnT()>0.0f,
               "occupied locker grab starts only after the scavenger can reach it");
+        if(!wall) {
+            sanity=90;
+            for(int f=0;f<300 && ScavengerActive();f++){EvolutionTick(.016f);UpdateScavenger(.016f);}
+            CHECK(!ScavengerActive() && hiddenIn==-1 && sanity<90,
+                  "clear known refuge completes the original real warning and forced exit");
+        }
     }
     hiddenIn=-1;ScavengerReset();
 }
@@ -1558,7 +1628,7 @@ static void test_warden_jammer_resistance_feedback(void) {
     CHECK(actor->signal==0,"repeat jammer preserves existing resistance");
     CHECK(pickupMsgTimer>0 && pickupMsg && strstr(pickupMsg,"RESISTS"),
           "repeat hit gives visible resistance feedback");
-    CHECK(strstr(ToolDetail(TOOL_JAMMER),"12s")!=NULL,
+    CHECK(strstr(ToolDetail(TOOL_JAMMER), CanityRules256Active() ? "18s" : "12s")!=NULL,
           "the jammer tooltip describes the resistance window");
     g_lang=language;WardenReset();EvolutionResetFloor();protocolRun.story=breakerOpen=0;
 }

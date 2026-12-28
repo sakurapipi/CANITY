@@ -1,3 +1,4 @@
+#include "system_256.h"
 #include "ui_frame_stats.h"
 #include "protocol.h"
 #include "monster_evolution.h"
@@ -14,6 +15,8 @@
 #include "monster_rules.h"
 #include "hush.h"
 #include "room_theme.h"
+#include "environment_256.h"
+#include "config_256.h"
 #include "perception.h"
 #include "item_effects.h"
 #include "run_rewards.h"
@@ -1345,12 +1348,31 @@ static void RenderFrameOcclusion(void) {
            遮罩是帧末画的，优先级比商店和暂停页都高。
            现在只在 STATE_PLAYING 画，商店/暂停/其它状态一律不画。 */
         if (hiddenIn >= 0 && currentState == STATE_PLAYING) {
-            /* 躲进垃圾桶：只留中间一条很窄的缝，四周是桶壁。
-               旧版只是四条暗边，中间还留一大块，看起来不像“藏在里面”。 */
-            int ow = winW * 18 / 100;
-            int oh = winH * 38 / 100;
-            if (ow < 90) ow = 90;
-            if (oh < 110) oh = 110;
+            /* Match the cutout to the enclosure. Only the rim moves, never the camera. */
+            int ow=winW*18/100,oh=winH*38/100;
+            unsigned rim=0x506058;
+            int arch=-1;
+            float closure=1.f;
+            if(CanityRules256Active() && hiddenIn<hideSpotCount){
+                int tx=(int)hideSpots[hiddenIn].x,ty=(int)hideSpots[hiddenIn].y;
+                int mat=themeId;
+                if((unsigned)tx<MAP_WIDTH && (unsigned)ty<MAP_HEIGHT){
+                    const CellMeta *cell=&cellMeta[ty][tx];
+                    if((cell->roomId || (cell->flags&CELLFLAG_ROOMWALL)) && cell->themeId<THEME_COUNT)
+                        mat=cell->themeId;
+                }
+                arch=Env256HideArchetypeFor(mat,hiddenIn);
+                static const unsigned rims[]={0x927257,0x657069,0x887754,0x83a39d,0x819589,0x746b61,0x986b45,0x713c39};
+                static const int widths[]={21,16,27,24,49,18,17,23};
+                static const int heights[]={32,43,24,29,15,39,36,30};
+                rim=rims[arch];ow=winW*widths[arch]/100;oh=winH*heights[arch]/100;
+                float u=Env256HideAnimProgress();
+                closure=u*u*(3-2*u);
+                ow+=(int)((winW-ow)*.42f*(1-closure));
+                oh+=(int)((winH-oh)*.32f*(1-closure));
+            }
+            if(ow<90)ow=90;
+            if(oh<60)oh=60;
             int ox0 = (winW - ow) / 2;
             int oy0 = (winH - oh) / 2;
             int ox1 = ox0 + ow;
@@ -1364,7 +1386,32 @@ static void RenderFrameOcclusion(void) {
             /* 铁皮桶口：内圈阴影 + 外圈金属边 */
             FrameRectWin(ox0 - UIS(4), oy0 - UIS(4), ox1 + UIS(4), oy1 + UIS(4),
                          0x00182018u, 0.95f, UIS(5));
-            FrameRectWin(ox0, oy0, ox1, oy1, 0x00506058u, 0.9f, UIS(2));
+            FrameRectWin(ox0, oy0, ox1, oy1, rim, 0.9f, UIS(2));
+            if(arch>=0){
+                int lip=UIS(3)+(int)(UIS(5)*closure);
+                for(int j=0;j<2;j++){
+                    int edge=j?ox1-lip:ox0;
+                    BlendRectWin(edge,oy0,edge+lip,oy1,rim,.42f);
+                    for(int i=1;i<5;i++){
+                        int yy=oy0+i*oh/5;
+                        BlendRectWin(edge,yy,edge+lip,yy+UIS(3),0x100f0e,.77f);
+                    }
+                }
+                if(arch==HIDE_ARCH_POWER_BAY || arch==HIDE_ARCH_STORAGE_LOCKER){
+                    for(int j=1;j<=2;j++){
+                        int yy=oy0+j*oh/3;
+                        BlendRectWin(ox0,yy,ox1,yy+UIS(3),0x101615,.85f);
+                        BlendRectWin(ox0,yy,ox1,yy+1,rim,.72f);
+                    }
+                }else if(arch==HIDE_ARCH_FLESH_CAVITY){
+                    for(int j=0;j<18;j++){
+                        int left=ox0+ow*j/18,right=ox0+ow*(j+1)/18;
+                        int depth=UIS(5)+oh*((j*7)%11)/100;
+                        BlendRectWin(left,oy0,right,oy0+depth,0x481f24,.76f);
+                        BlendRectWin(left,oy1-depth/2,right,oy1,0x36191c,.8f);
+                    }
+                }
+            }
             BlendRectWin(ox0, oy0, ox1, oy0 + UIS(8), 0x00000000u, 0.55f);
             BlendRectWin(ox0, oy1 - UIS(10), ox1, oy1, 0x00000000u, 0.45f);
             /* ===== v3.3：**藏身信息面板（紧凑版）** =====
@@ -1386,7 +1433,7 @@ static void RenderFrameOcclusion(void) {
 
                 /* ---- 三条关键状态 ---- */
                 {
-                    int sp = (int)(sanity + 0.5f);
+                    int sp = (int)(sanity*100.f/fmaxf(1.f,SanityMax())+.5f);
                     if (sp < 0) sp = 0;
                     if (sp > 100) sp = 100;
                     sprintf(sSan, Tr("SANITY  %d%%", "理智  %d%%"), sp);
@@ -1532,6 +1579,13 @@ void RenderFrame(void) {
         return;
     }
     RenderFrameScene();
+    if(currentState==STATE_PLAYING && Sys256ClassicElevatorActive()){
+        char level[96];
+        snprintf(level,sizeof level,Tr("LIFT    %02d  >  %02d","升降梯    %02d  >  %02d"),currentLevel-1,currentLevel);
+        BlendRectWin(0,0,winW,winH,0,.90f);
+        DrawTextCenterWin(winW/2,winH/2-TextHeightWin(),level,UI_ACCENT);
+        DrawTextCenterWin(winW/2,winH/2+TextHeightWin(),Tr("ENTER / SPACE  SKIP","回车 / 空格  跳过"),UI_INK_DIM);
+    }
     if (currentState == STATE_PLAYING && exitChoiceOpen) {
         UiDrawExitChoice();
         PresentComposedFrame();
@@ -1555,198 +1609,6 @@ void RenderFrame(void) {
     DrawRunReplacement();
     TacticalDrawPanel();
     PresentComposedFrame();
-}
-
-
-/* ================================================================== */
-/* v2.2 UI 主题实现（合并进 ui.c，因为要用到本文件的 static 绘制原语）    */
-/* ================================================================== */
-#include "ui_theme.h"
-
-
-#include "field_hardware.h"
-#define UI_INSET 20
-
-/* A shared restrained chassis: a short left rule and a one-to-four notch
-   right badge. Both fit inside the frame and never participate in hit testing. */
-static void UiPanelSignature(int x0,int y0,int x1,int y1,int hot) {
-    const int width=x1-x0,height=y1-y0;
-    if(width<UIS(74) || height<UIS(32))return;
-    const int inset=UIS(4),th=1+UIS(24)/15,span=UIS(26),step=UIS(6);
-    const unsigned accent=UI_ACCENT;
-    BlendRectWin(x0+inset,y0+inset,x0+inset+span,y0+inset+th,accent,hot?.86f:.60f);
-    BlendRectWin(x0+inset,y0+inset+th,x0+inset+th,y0+inset+UIS(9),accent,hot?.72f:.44f);
-    if(width>=UIS(150) && height>=UIS(56)){
-        /* Wear the existing edge, not the quiet field behind words. */
-        const int x=x1-width/5;
-        BlendRectWin(x0+UIS(8),y1-2,x,y1-1,0xc6b59d,hot?.46f:.24f);
-        BlendRectWin(x,y1-2,x+UIS(3),y1-1,0x160f0b,.74f);
-        BlendRectWin(x+UIS(5),y1-2,x+UIS(12),y1-1,0xcac6b8,.50f);
-    }
-    const int marks=UiThemeTier()+1;
-    for(int i=0;i<marks;i++) {
-        const int x=x1-inset-step*i-UIS(3);
-        BlendRectWin(x,y0+inset,x+UIS(3),y0+inset+th,accent,hot?.90f:.67f);
-    }
-}
-static void UiSelectedRail(int x0,int y0,int x1,int y1,unsigned accent,float alpha) {
-    const int inset=UIS(2);
-    if(x1<=x0 || y1<=y0)return;
-    const int w=UIS(3)<x1-x0?UIS(3):x1-x0;
-    const int top=y0+inset,bottom=y1-inset;
-    if(top>=bottom)return;
-    BlendRectWin(x0,top,x0+w,bottom,accent,alpha);
-    const int x=x1-inset-UIS(8);
-    if(x>x0+w)BlendRectWin(x,bottom-UIS(1),x1-inset,bottom,accent,alpha*.60f);
-}
-
-void UiPanel9(int x0,int y0,int x1,int y1,int hot) {
-    if(UiFieldCombine()){UiFieldPlate(x0,y0,x1,y1,hot);UiCorrodeRect(x0,y0,x1,y1);UiPanelSignature(x0,y0,x1,y1,hot);return;}
-    if(x1<=x0 || y1<=y0)return;
-    BlendRectWin(x0,y0,x1,y1,UI_BG_PANEL,1.0f);
-    FrameRectWin(x0,y0,x1,y1,hot?UI_EDGE_HOT:UI_EDGE,.98f,UIS(1));
-    BlendRectWin(x0+1,y0+1,x1-1,y0+UIS(3),UI_BG_SEL,.95f);
-    UiCorrodeRect(x0,y0,x1,y1);
-    UiPanelSignature(x0,y0,x1,y1,hot);
-}
-
-
-void UiCursor(int x,int y,int size,float alpha) {
-    if(size<6)size=6;
-    if(size>48)size=48;
-    for(int line=0;line<size;line++) {
-        int distance=abs(line-size/2);
-        int span=size/2-distance;
-        BlendRectWin(x,y+line,x+span+1,y+line+1,UI_ACCENT,alpha);
-    }
-}
-
-
-void UiRowSel(int x0,int y0,int x1,int y1,float alpha) {
-    if(UiFieldCombine()){BlendRectWin(x0,y0,x1,y1,UI_BG_SEL,alpha);UiSelectedRail(x0,y0,x1,y1,UI_FIELD_ACCENT,alpha);return;}
-    BlendRectWin(x0,y0,x1,y1,UI_BG_SEL,alpha);
-    UiSelectedRail(x0,y0,x1,y1,UI_ACCENT,alpha);
-}
-
-
-/* v2.2：分组细线 —— 中间亮两头渐隐，用于把列表分成逻辑段 */
-
-/* ==================== v3.0 统一组件 ====================
- * 勘查报告指出：6 套手写面板、3 套选中态、7 条手写进度条。
- * 这三个函数把它们收编，新界面只允许调用这三个。
- * ==================================================== */
-
-void UiPanel(int x0, int y0, int x1, int y1, int kind) {
-    if (kind == UI_PANEL_BARE) return;
-    if(UiFieldCombine() && kind!=UI_PANEL_DANGER){UiFieldPlate(x0,y0,x1,y1,kind==UI_PANEL_HOT);UiCorrodeRect(x0,y0,x1,y1);UiPanelSignature(x0,y0,x1,y1,kind==UI_PANEL_HOT);return;}
-    unsigned int edge, fill;
-    switch (kind) {
-    case UI_PANEL_HOT:    edge = UI_EDGE_HOT;  fill = UI_BG_PANEL; break;
-    case UI_PANEL_DANGER: edge = UI_DANGER;    fill = 0x00240000u;  break;
-    default:              edge = UI_EDGE;      fill = UI_BG_PANEL;  break;
-    }
-    BlendRectWin(x0, y0, x1, y1, fill, 0.97f);
-    FrameRectWin(x0, y0, x1, y1, edge, 0.95f, 1);
-    if(kind!=UI_PANEL_DANGER){UiCorrodeRect(x0,y0,x1,y1);UiPanelSignature(x0,y0,x1,y1,kind==UI_PANEL_HOT);}
-}
-
-void UiRow(int x0, int y0, int x1, int y1, int state, float alpha) {
-    if(UiFieldCombine()){
-        if(state==UI_ROW_SEL){UiRowSel(x0,y0,x1,y1,alpha);return;}
-        int hover=state==UI_ROW_HOVER,disabled=state==UI_ROW_LOCKED||state==UI_ROW_DISABLED;
-        BlendRectWin(x0,y0,x1,y1,hover?UI_BG_HOVER:disabled?UI_BG_PANEL:UI_BG_ROW,.88f*alpha);
-        if(hover)FrameRectWin(x0,y0,x1,y1,UI_FIELD_ACCENT,.72f*alpha,1);
-        return;
-    }
-    switch (state) {
-    case UI_ROW_SEL:
-        BlendRectWin(x0, y0, x1, y1, UI_BG_SEL, 0.85f * alpha);
-        UiSelectedRail(x0,y0,x1,y1,UI_ACCENT,0.95f*alpha);
-        break;
-    case UI_ROW_HOVER:
-        BlendRectWin(x0, y0, x1, y1, UI_BG_HOVER, 0.55f * alpha);
-        FrameRectWin(x0, y0, x1, y1, UI_INFO, 0.7f, 1);
-        break;
-    case UI_ROW_DISABLED:
-        BlendRectWin(x0, y0, x1, y1, UI_BG_LOCKED, 0.60f * alpha);
-        break;
-    case UI_ROW_LOCKED:
-        BlendRectWin(x0, y0, x1, y1, UI_BG_LOCKED, 0.85f * alpha);
-        break;
-    default:
-        BlendRectWin(x0, y0, x1, y1, UI_BG_ROW, 0.45f * alpha);
-        break;
-    }
-    UiCorrodeRect(x0,y0,x1,y1);
-}
-
-void UiBar(int x, int y, int w, int h, float frac, int kind, unsigned int col) {
-    if (frac < 0.0f) frac = 0.0f;
-    if (frac > 1.0f) frac = 1.0f;
-    unsigned int c = col;
-    if (kind == UI_BAR_DANGER) c = UI_DANGER;
-    else if (kind == UI_BAR_WARN) c = UI_WARN;
-    BlendRectWin(x, y, x + w, y + h, 0x00202020u, 0.80f);
-    if (frac > 0.0f) BlendRectWin(x, y, x + (int)((float)w * frac), y + h, c, 0.95f);
-    FrameRectWin(x, y, x + w, y + h, UI_EDGE_DIM, 0.7f, 1);
-}
-
-void UiSectionRule(int cx, int y, int w) {
-    int th = TextHeightWin() / 10;
-    if (th < 2) th = 2;
-    int half = w / 2;
-    BlendRectWin(cx - half, y, cx + half, y + th, UI_ACCENT, 0.18f);
-    BlendRectWin(cx - half / 4, y, cx + half / 4, y + th, UI_ACCENT, 0.55f);
-}
-
-/* 2026-11-05：**按左右边界画的分组线**。
-   安全屋那几页左边有一列页签（sidebar），原来这条线是按整个面板居中的，
-   会横穿到页签列里 —— 用户截图「中间那两个白线过界了」。
-   现在给一个显式 x0..x1 的版本，安全屋用「内容列」的范围。 */
-void UiSectionRuleSpan(int x0, int x1, int y) {
-    int th = TextHeightWin() / 10;
-    if (th < 2) th = 2;
-    if (x1 <= x0) return;
-    int cx = (x0 + x1) / 2;
-    int half = (x1 - x0) / 2;
-    BlendRectWin(x0, y, x1, y + th, UI_ACCENT, 0.18f);
-    BlendRectWin(cx - half / 4, y, cx + half / 4, y + th, UI_ACCENT, 0.55f);
-}
-
-/* 页脚分隔线 —— 比分组线更暗，贴着面板底部 */
-void UiFooterRule(int x0, int x1, int y) {
-    int th = TextHeightWin() / 12;
-    if (th < 2) th = 2;
-    BlendRectWin(x0,y,x1,y+th,UI_EDGE,.72f);
-}
-
-/* 面板四角的 L 形角标（9-slice 的螺丝之外再补一层"仪表面板"感） */
-void UiCornerMarks(int x0, int y0, int x1, int y1) {
-    int arm = TextHeightWin();
-    int th = TextHeightWin() / 9;
-    if (th < 2) th = 2;
-    /* 只画内侧两个角，和 9-slice 的螺丝错开 */
-    BlendRectWin(x0 + arm, y0 + arm / 2, x0 + arm * 2, y0 + arm / 2 + th, UI_ACCENT, 0.35f);
-    BlendRectWin(x0 + arm, y0 + arm / 2, x0 + arm / 2 + th, y0 + arm, UI_ACCENT, 0.35f);
-    BlendRectWin(x1 - arm * 2, y1 - arm / 2, x1 - arm, y1 - arm / 2 + th, UI_ACCENT, 0.35f);
-    BlendRectWin(x1 - arm / 2 - th, y1 - arm, x1 - arm / 2, y1 - arm / 2, UI_ACCENT, 0.35f);
-}
-
-void UiTitle(int cx,int y,const char* text) {
-    DrawTextCenterWin(cx,y,text,UI_INK_TITLE);
-    if(currentState==STATE_MAIN_MENU || perception.contamination>.05f){
-        int width=TextWidthWin(text),bottom=y+TextHeightWin();
-        float amount=currentState==STATE_MAIN_MENU?.35f:perception.contamination*.45f;
-        for(int i=0;i<width;i+=17){unsigned h=(unsigned)(i*251+19);int length=2+(h%9);BlendRectWin(cx-width/2+i,bottom-2,cx-width/2+i+2,bottom+length,0x00802B48u,amount);}
-    }
-}
-
-void UiLabel(int x, int y, unsigned int col, const char* s) {
-    DrawTextWin(x, y, s, col);
-}
-
-void UiHint(int cx, int y, const char* s) {
-    DrawTextCenterWin(cx, y, s, UI_INK_DIM);
 }
 
 void HubPurchaseRect(RECT* rect) {

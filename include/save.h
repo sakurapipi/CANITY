@@ -16,6 +16,7 @@
 #include "daily_candidate.h"
 #include "balance_prototype_save.h"
 #include "plan20_ledger.h"
+#include "config_256.h"
 
 #define SAVE_MAGIC 0x43414E32u   /* "CAN2" */
 /* 存档**格式**版本。v5 在末尾追加了 HUD 详细度 / QTE 提示两个字段。
@@ -26,7 +27,7 @@
 /* v28: 末尾追加 Dynamic Res + 通关记录；v25/v26/v27 都按前缀迁移。
    v27 及更早的存档没有这两个字段，读档时按文件长度取默认值。 */
 /* v38 appends isolated mimic knowledge; all v37 field offsets stay unchanged. */
-#define SAVE_VERSION 47   /* v37: 末尾追加 ghostSkillRanks[4]（幽灵流派 4 个节点） */   /* v36（2026-11-08）：末尾追加 difficultyPlus1
+#define SAVE_VERSION 48   /* v48: 2.56 RC1 append-only tail (rule/map version, staged bonus, segmented timers, anonymous run UID).
                            *   （0 = 老档 → 按标准难度；1/2/3 = 轻松/标准/硬核）
                            * v35：末尾追加 rngVersion（v34 及更早按旧 rand 序列重放）
                            * v34：末尾追加投掷物/信标/爆脸怪计数（v33 短档仍然可读） */
@@ -38,6 +39,8 @@
 int SaveAwardTrainingGraduation(void);
 
 int SaveAwardDailyClear(void);
+int SaveHasDailyClear(unsigned date);
+unsigned int SaveLastDailyClearReceipt(void);
 int SaveCommitSettlement(int dailyClear);
 /* Commit only a completed-run bank achievement; negative means no committed award. */
 int SaveAwardSettlementBankAchievement(int idx);
@@ -363,7 +366,28 @@ typedef struct {
         P20LedgerState ledger;
         float ghost[4];
     } candidateRun;
+    /* v48 append-only trailer: strictly after the exact v47 SaveBlob layout. */
+    struct {
+        unsigned int tailMagic;
+        int ruleVersion;
+        int mapGenVersion;
+        int floorSeed256;
+        int noDirectSupplyStreak;
+        int repairUsesRun;
+        int stagedFloorBonus;
+        unsigned int stagedFloorMask;
+        float hideSegmentTime;
+        float hideOutsideTime;
+        float mapDrainElapsed;
+        float mapDrainCool;
+        int floorLightUsed;
+        unsigned int runUidLo;
+        unsigned int runUidHi;
+        int settleCommitted;
+    } v48;
 } SaveBlob;
+
+#define CANITY_256_TAIL_MAGIC 0x32353631u
 
 /* ==================================================================
  * 2026-11-06（v2.4-alpha R12）：**仅测试用的序列化钩子**
@@ -396,6 +420,7 @@ int SaveRecoveredFromBackup(void);
 int SavePendingFloor(void);
 int SavePendingThreatTier(void);
 int SavePendingStory(void);
+int SavePendingStorySurvival(void);
 int SaveRetiredStoryPending(void);
 const char* SaveRetiredStoryArchiveName(void);
 int SaveConfirmRetiredStory(void);

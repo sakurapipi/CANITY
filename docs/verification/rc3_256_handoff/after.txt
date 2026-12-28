@@ -1,0 +1,12 @@
+game sources = 173, fresh local object overlays = 6
+locker: state=1 hover=0 near=0 active=1 broken=1 balance=550 count=0
+software overlay pixels: web=113; mimic marker changed=170; real chest=126
+false prey rev=0 light=0 reach open 0.92 blocked 0.00
+jammer order=dampener first noise meter 0.26667 (single-pass reference 0.26667)
+false prey rev=1 light=0 reach open 0.92 blocked 0.00
+jammer order=jam first noise meter 1.00000 (single-pass reference 1.00000)
+fixture pipe with dampener: noise 0.30000 (single-pass reference 0.30000)
+fixture valve with dampener: noise 0.20000 (single-pass reference 0.20000)
+probe fake=0 active=0 lock=0 locked=1 searched=0 cd=0.000 state=0 msg=NO REACTION
+probe fake=1 active=0 lock=0 locked=1 searched=0 cd=0.000 state=3 msg=MIMIC REVEALED
+CANITY 2.56 RC3 native verification: 456 passed / 0 failed

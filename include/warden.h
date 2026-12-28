@@ -29,5 +29,6 @@ float WardenChaseSpeedNow(void);
 
 int WardenChasing(void);
 float WardenRenderHeading(void);
+void WardenWrenchImpact(float fromX, float fromY, float push, float stun, int isPerfect);
 
 #endif

@@ -1,3 +1,4 @@
+#include "system_256.h"
 #include "plan20_prototypes.h"
 #include "daily_candidate.h"
 #include "event_runtime.h"
@@ -26,6 +27,10 @@
 #include "monster_rules.h"
 #include "item_effects.h"
 #include "mimic.h"
+#include "ai_steering.h"
+#include "config_256.h"
+#include "predatory_256.h"
+#include "tactical_256.h"
 #include "bestiary.h"
 #include "loop_api.h"
 #include "player_api.h"
@@ -81,19 +86,32 @@ void MimicTrySpawn(int level, int containerTotal) {
     int pct = MonsterFloorChance(SPAWN_MIMIC,level);
     if ((DailyCandidateSimRandom() % 100) >= pct) return;
 
-    /* 挑一个普通空箱 */
+    /* 挑一个普通箱（2.56：在保险丝与直补保底之后选槽，严禁抢占保险丝、密库或唯一保底补给） */
+    int directSupplies = 0;
+    if (CanityRules256Active()) {
+        for (int i = 0; i < containerTotal && i < MAX_CONTAINERS; i++) {
+            if (!containers[i].active || containers[i].searched || containers[i].mimicHost) continue;
+            if (containers[i].content == 2 || containers[i].content == 3) directSupplies++;
+        }
+    }
     int cand[MAX_CONTAINERS];
     int n = 0;
     for (int i = 0; i < containerTotal && i < MAX_CONTAINERS; i++) {
         if (!containers[i].active) continue;
         if (containers[i].locked) continue;
-        if (containers[i].content != 0) continue;   /* 保险丝箱永不替换 */
         if (containers[i].searched || containers[i].mimicHost) continue;
+        if (CanityRules256Active()) {
+            if (containers[i].content == 1 || containers[i].content == 11) continue;
+            if (directSupplies <= 1 && (containers[i].content == 2 || containers[i].content == 3)) continue;
+        } else {
+            if (containers[i].content != 0) continue;   /* 保险丝箱永不替换 */
+        }
         cand[n++] = i;
     }
     if (n <= 0) return;
 
     int pick = cand[DailyCandidateSimRandom() % n];
+    if (CanityRules256Active()) containers[pick].content = 0;
     int slot = mimicCount++;
     Mimic* m = &mimics[slot];
     m->state        = MIM_DISGUISED;
@@ -122,24 +140,39 @@ void MimicTrySpawn(int level, int containerTotal) {
 static void MimicRecordCaught(Mimic* m) {
     if (!m->caughtRecorded) {
         m->caughtRecorded = 1;
+        Sys256DossierCaughtActor(EVO_MIMIC+(int)(m-mimics));
         BestiaryMarkCaught(BST_ID_MIMIC);
     }
 }
 
+static int MimicSlotIndex(const Mimic* m) {
+    int idx = (int)(m - mimics);
+    return (idx >= 0 && idx < MIM_MAX) ? idx : 0;
+}
+
 static void MimicReveal(Mimic* m, int bitten) {
     if (!m || m->state != MIM_DISGUISED) return;
+    int idx = MimicSlotIndex(m);
     BestiaryMarkSeen(BST_ID_MIMIC);
     BestiaryNoteFloor(BST_ID_MIMIC, currentLevel);
     m->state = MIM_ANGRY;
+    Sys256DossierEncounterActor(EVO_MIMIC+idx);
     if(m->containerIdx>=0 && m->containerIdx<containerCount)
         containers[m->containerIdx].active=0;
     m->timer = 0.0f;
     m->noiseT = MIM_NOISE_T;      /* 现形后 2 秒发第一声 */
+    if (CanityRules256Active()) {
+        PredMimicState* pm = Pred256MimicState(idx);
+        if (pm) { pm->moving = 0; pm->unseenTime = 0.0f; pm->lungeUsed = 0; }
+        Pred256SetAction(EVO_MIMIC + idx, PRED_ACT_ALERT, 0.5f);
+    }
     PlaySfx(SFX_GLASS, 0.85f);
     SpawnParticles(m->x, m->y, 2);
     if (bitten) {
         MimicRecordCaught(m);
-        ApplyMimicSanityLoss(MIM_SCARE_SANITY);
+        float scareLoss = CanityRules256Active() ? 22.0f : MIM_SCARE_SANITY;
+        ApplyMimicSanityLoss(scareLoss);
+        if (CanityRules256Active()) Pred256SetAction(EVO_MIMIC + idx, PRED_ACT_ATTACK, 0.5f);
         (void)0; /* Enemy encounter narration removed. */
         (void)0; /* No encounter-toast timer. */
     } else {
@@ -155,9 +188,14 @@ static void MimicReveal(Mimic* m, int bitten) {
 
 static void MimicVanish(Mimic* m, int escaped) {
     if (!m || m->state == MIM_GONE) return;
-    if (escaped) BestiaryMarkEscaped(BST_ID_MIMIC);
+    int idx = MimicSlotIndex(m);
+    if (escaped) { Sys256DossierEscapeActor(EVO_MIMIC+idx); BestiaryMarkEscaped(BST_ID_MIMIC); }
     else MimicRecordCaught(m);
     m->state = MIM_GONE;
+    if (CanityRules256Active()) {
+        Pred256ReleaseOwner(EVO_MIMIC + idx);
+        Pred256SetAction(EVO_MIMIC + idx, PRED_ACT_DISENGAGE, 0.6f);
+    }
     /* 2026-11-05：**在原地留下空壳** —— 这是全部奖励的载体。
        它生成时占着一个 container 槽并把它 active=0 掉，
        这里把那个槽原样激活即可，不需要新位置。 */
@@ -193,7 +231,8 @@ int MimicOnSearchStep(int containerIdx, float progress) {
         /* 只有"已经离场"的才不参与；DISGUISED / SEEN 都还能咬 */
         if (m->state == MIM_NONE || m->state == MIM_ANGRY || m->state == MIM_GONE) continue;
         if (m->containerIdx != containerIdx) continue;
-        if (EventEntranceProtected() || progress < MIM_REVEAL_PCT-(EventBloodMoon()?.08f:0)) return 0;
+        float revealPct = CanityRules256Active() ? 0.65f : MIM_REVEAL_PCT;
+        if (EventEntranceProtected() || progress < revealPct - (EventBloodMoon() ? .08f : 0)) return 0;
         MimicReveal(m, 1);
         return 1;
     }
@@ -208,6 +247,7 @@ void MimicOnEchoHit(int containerIdx) {
         if (m->state != MIM_DISGUISED && m->state != MIM_SEEN) continue;
         if (m->containerIdx != containerIdx) continue;
         m->marked = 1;
+        Sys256DossierCounterActor(EVO_MIMIC+i,BST_COUNTER_ECHO);
         BestiaryMarkSeen(BST_ID_MIMIC);
         BestiaryNoteFloor(BST_ID_MIMIC, currentLevel);
         PlaySfx(SFX_PICKUP, 0.5f);
@@ -221,8 +261,12 @@ void MimicOnEchoHit(int containerIdx) {
    ⚠ 它不在 monHunters[] 里，MonsterCollect 永远扫不到 ——
      所以扳手那边必须单独调用这个函数（铁律二十二 登记点 ⑫）。 */
 int MimicWrenchSweep(float px, float py, float facing, float range) {
+    return MimicWrenchArc(px,py,facing,range,-2.f,-1,MIM_WRENCH_KNOCK,MIM_WRENCH_STUN);
+}
+int MimicWrenchArc(float px,float py,float facing,float range,float minDot,int target,float impulse,float stagger){
     int hitAny = 0;
     for (int i = 0; i < mimicCount; i++) {
+        if(target>=0 && i!=target)continue;
         Mimic* m = &mimics[i];
         if (m->state != MIM_DISGUISED && m->state != MIM_SEEN && m->state != MIM_ANGRY) continue;
 
@@ -233,18 +277,20 @@ int MimicWrenchSweep(float px, float py, float facing, float range) {
         /* 朝向检查：只打身前半圆 */
         if (range > 0.01f) {
             float dot = dx * cosf(facing) + dy * sinf(facing);
-            if (dot < -0.15f * range) continue;
+            if (dot < (minDot < -1.f ? -0.15f*range : minDot*sqrtf(d2))) continue;
         }
 
+        Sys256DossierCounterActor(EVO_MIMIC+i,BST_COUNTER_WRENCH);
         if (m->state == MIM_DISGUISED) {
             MimicReveal(m, 0);             /* 不挨咬 */
         } else {
-            m->stun=fmaxf(m->stun,MIM_WRENCH_STUN+ProtocolWrenchStunBonus());
+            m->stun=fmaxf(m->stun,stagger+ProtocolWrenchStunBonus());
+            if (CanityRules256Active()) Pred256SetAction(EVO_MIMIC + i, PRED_ACT_STAGGER, m->stun);
             float len=fmaxf(.01f,sqrtf(d2));
             for(int step=4;step>=1;step--) {
-                float push=MIM_WRENCH_KNOCK*step/(4*len);
+                float push=impulse*step/(4*len);
                 float nx=m->x+dx*push,ny=m->y+dy*push;
-                if(!Blocked(nx,ny) && HasLOS(m->x,m->y,nx,ny)) {m->x=nx;m->y=ny;break;}
+                if(AiMoveAllowed(m->x,m->y,nx,ny) && HasLOS(m->x,m->y,nx,ny)) {m->x=nx;m->y=ny;break;}
             }
         }
         hitAny = 1;
@@ -261,6 +307,7 @@ void MimicOnGlue(float x, float y) {
         float dx = m->x - x, dy = m->y - y;
         if (dx*dx+dy*dy>2.2f*2.2f || !HasLOS(x,y,m->x,m->y))continue;
         m->stun=fmaxf(m->stun,2.0f);
+        Sys256DossierCounterActor(EVO_MIMIC+i,BST_COUNTER_GLUE);
         uiDirty = 1;
     }
 }
@@ -328,16 +375,33 @@ void MimicTick(float dt) {
         if (m->state == MIM_SEEN) continue;
 
         if (m->state == MIM_ANGRY) {
-            if(m->timer>=(MonsterTierAtLeast(2)?8.4f:MIM_CHASE_TIME)){MimicVanish(m,1);continue;}
+            float chaseLimit = CanityRules256Active()
+                ? (MonsterTierAtLeast(2) ? 9.0f : MIM_CHASE_TIME)
+                : (MonsterTierAtLeast(2) ? 8.4f : MIM_CHASE_TIME);
+            if(m->timer>=chaseLimit){MimicVanish(m,1);continue;}
             m->hideTime=hiddenIn>=0?m->hideTime+dt:0;
             if(m->hideTime>=3.0f){MimicVanish(m,1);continue;}
+            if (CanityRules256Active()) {
+                if (m->stun > 0.0f) {
+                    Pred256SetChasing(EVO_MIMIC + i, 0);
+                    Pred256SetAction(EVO_MIMIC + i, PRED_ACT_STAGGER, m->stun);
+                } else {
+                    Pred256SetChasing(EVO_MIMIC + i, 1);
+                }
+            }
             if(m->stun>0 || EvolutionMimicUpdate(i,dt))continue;
             /* 抓中判定 */
             float dx = posX - m->x, dy = posY - m->y;
             float d2 = dx * dx + dy * dy;
             if (d2 < MIM_CATCH_R * MIM_CATCH_R && hiddenIn < 0 && !PlayerInsidePoweredExitSafety() &&
                 HasLOS(m->x, m->y, posX, posY)) {
-                ApplyMimicSanityLoss(ProtocolContactLoss(MIM_CATCH_SANITY,MIM_CATCH_SANITY));
+                float catchDmg = ProtocolContactLoss(MIM_CATCH_SANITY, MIM_CATCH_SANITY) *
+                                 Pred256TierDamageMul(CurrentRunThreatTier());
+                ApplyMimicSanityLoss(catchDmg);
+                if (CanityRules256Active()) {
+                    Pred256NotePlayerCaught();
+                    Pred256SetAction(EVO_MIMIC + i, PRED_ACT_ATTACK, 0.5f);
+                }
                 MonsterContactCue();
                 /* 强制脱手全部投掷物 */
                 { 
@@ -355,20 +419,23 @@ void MimicTick(float dt) {
             if (d2 > MIM_LOSE_DIST * MIM_LOSE_DIST) { MimicVanish(m,1); continue; }
 
             /* 超时 */
-            if (m->timer >= (MonsterTierAtLeast(2)?8.4f:MIM_CHASE_TIME)) { MimicVanish(m,1); continue; }
+            if (m->timer >= chaseLimit) { MimicVanish(m,1); continue; }
 
             /* 追击移动（硬直时不走） */
             if (m->stun <= 0.0f && d2 > 0.01f) {
                 float sp = playerMoveSpeedNow;
                 if (sp < 1.6f) sp = 1.6f;              /* 走路基准 */
-                sp=fminf(MonsterMovementCap(),sp*MIM_SPEED_MUL*MonsterThreatScale(SPAWN_MIMIC)*modSpeedMul);
+                sp=fminf(MonsterMovementCap(),sp*MIM_SPEED_MUL*MonsterThreatScale(SPAWN_MIMIC)*
+                         Pred256TierSpeedMul(CurrentRunThreatTier())*modSpeedMul*
+                         Tact256GlueSpeedMulFor(6, m->x, m->y));
+                if (CanityRules256Active()) Pred256SetAction(EVO_MIMIC + i, PRED_ACT_CHASE, 0.5f);
                 float len = sqrtf(d2);
                 const float nx = m->x + dx / len * sp * dt;
                 const float ny = m->y + dy / len * sp * dt;
                 /* Stay on the walkable side of walls; slide along a clear axis. */
-                if (!Blocked(nx, ny)) { m->x = nx; m->y = ny; }
-                else if (nx != m->x && !Blocked(nx, m->y)) m->x = nx;
-                else if (ny != m->y && !Blocked(m->x, ny)) m->y = ny;
+                if (AiMoveAllowed(m->x,m->y,nx,ny)) { m->x = nx; m->y = ny; }
+                else if (nx != m->x && AiMoveAllowed(m->x,m->y,nx,m->y)) m->x = nx;
+                else if (ny != m->y && AiMoveAllowed(m->x,m->y,m->x,ny)) m->y = ny;
             }
 
             /* 噪音：它真正的危险性 */

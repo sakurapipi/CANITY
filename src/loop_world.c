@@ -16,6 +16,8 @@
 #include "world_api.h"
 #include "events.h"
 #include "player_api.h"
+#include "config_256.h"
+#include "environment_256.h"
 
 int worldMap[MAP_HEIGHT][MAP_WIDTH];
 int explored[MAP_HEIGHT][MAP_WIDTH];
@@ -85,7 +87,7 @@ int UpgradeCost(int kind) {
 
 
 int EndlessUnlocked(void) {
-    return (bestLevel >= 10) || gameCleared || (gameWon && !ProtocolPeacefulStory());
+    return (bestLevel >= 10) || gameCleared || (gameWon && !ProtocolStoryActive());
 }
 
 
@@ -139,6 +141,7 @@ int Blocked(float x, float y) {
             if (PropBlocksAt(cx, cy)) return 1;
 
         }
+    if (CanityRules256Active() && Env256CellBlockedByShutterOrShelf(x, y)) return 1;
     return 0;
 }
 

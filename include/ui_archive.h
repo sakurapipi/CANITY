@@ -1,11 +1,29 @@
 #ifndef CANITY_UI_ARCHIVE_H
 #define CANITY_UI_ARCHIVE_H
 #include "common.h"
-enum { ARCHIVE_MONSTERS=0, ARCHIVE_ROOMS=1, ARCHIVE_EVENTS=2, ARCHIVE_TAB_COUNT };
+enum {
+    ARCHIVE_MONSTERS = 0,
+    ARCHIVE_ROOMS = 1,
+    ARCHIVE_EVENTS = 2,
+    ARCHIVE_TOOLS = 3,
+    ARCHIVE_ROLES = 4,
+    ARCHIVE_SUPPLIES = 5,
+    ARCHIVE_STORY = 6,
+    ARCHIVE_ACHIEVEMENTS = 7,
+    ARCHIVE_TAB_COUNT = 8
+};
 int UiArchiveTab(void);
 void UiArchiveOpen(void);
+void UiArchiveClose(void);
+void UiArchiveTick(float dt);
+int UiArchivePreviewClick(int x,int y);
+int UiArchivePreviewMove(int x);
+int UiArchivePreviewDragBegin(int x,int y);
+void UiArchivePreviewRelease(void);
+int UiArchivePreviewWheel(int x,int y,int direction);
 void UiArchiveSetTab(int tab);
 int UiArchiveEntryCount(void);
+const char* UiArchiveEntryLabel(int index);
 int UiArchiveSelection(void);
 void UiArchiveSelect(int entry);
 MenuGeo UiArchiveGeometry(void);

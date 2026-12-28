@@ -14,6 +14,9 @@
 #include "skills.h"
 #include "relics.h"
 #include "upgrade_run.h"
+#include "config_256.h"
+#include "system_256.h"
+#include "tactical_256.h"
 
 int FlashlightUseAllowed(void) {
     /* ==================================================================
@@ -32,14 +35,18 @@ int FlashlightUseAllowed(void) {
 
 float BatteryDrainRate(void) {
     float eventMul=isfinite(modBatteryMul) && modBatteryMul>0?modBatteryMul:1;
-    float rate=BATTERY_DRAIN*SkillEcoMul()*RelicBatteryMul()*eventMul*BenchFlashDrainMul()*RunUpgFlashMul();
-    return isfinite(rate)?fmaxf(BATTERY_DRAIN*.05f,rate):BATTERY_DRAIN;
+    float base=CanityRules256Active()?Config256FlashlightDrainBase():BATTERY_DRAIN;
+    float endlessMul=(CanityRules256Active() && isEndlessRun)
+        ? (Sys256EndlessBatteryMul(currentLevel) * Sys256EndlessBatteryAnomalyMul()) : 1.0f;
+    float rate=base*SkillEcoMul()*RelicBatteryMul()*eventMul*BenchFlashDrainMul()*RunUpgFlashMul()*endlessMul;
+    return isfinite(rate)?fmaxf(base*.05f,rate):base;
 }   /* v2.7 省电 */
 
 int EnergyMax(void) { return (int)ENERGY_MAX; }
 
 float SanityMax(void) {
-    float m = (float)ProtocolBase(0) + RelicMaxSanAdd()+BenchSanityAdd();
+    float m = (float)ProtocolBase(0) + RelicMaxSanAdd()+BenchSanityAdd()
+              + (isEndlessRun && CanityRules256Active() ? 10.0f * (float)Sys256EndlessBoonRank(END_BOON_CALM_WILL) : 0.0f);
     if (m < 25.0f) m = 25.0f;
     return m;
 }
@@ -58,12 +65,15 @@ int BatteryMax(void) {
      * 原来的 100 电量撑不到图另一头 —— 手电变成"前一半能用"。
      * 同时保留所有加成/惩罚链（技能、遗物、每日、改造树）不变。
      * ================================================================ */
-    int m = (int)((ProtocolBase(1) + SkillBatteryAdd() + RunBatteryCapDelta() + 30*relicOwned[3]) * DailyBatteryCapMul() * BenchBatteryCapMul());
+    int endlessBat = (isEndlessRun && CanityRules256Active()) ? 20 * Sys256EndlessBoonRank(END_BOON_EMERG_POWER) : 0;
+    int m = (int)((ProtocolBase(1) + SkillBatteryAdd() + RunBatteryCapDelta() + 30*relicOwned[3] + endlessBat) * DailyBatteryCapMul() * BenchBatteryCapMul());
     if (m < 30) m = 30;
     return m;
 }
 
 float SanityDrainRate(void) {
+    if (CanityRules256Active() && isEndlessRun) return Sys256EndlessSanityDrain(currentLevel);
+    if (CanityRules256Active() && !isEndlessRun) return Config256ClassicSanityDrain(currentLevel);
     float base = isEndlessRun ? ENDLESS_SANITY_DRAIN : SANITY_DRAIN;
     int lv = currentLevel > 0 ? currentLevel - 1 : 0;
     float d = base + SANITY_DRAIN_STEP * (float)lv;
@@ -72,12 +82,21 @@ float SanityDrainRate(void) {
 }
 
 int BottleCap(void) {
-    int cap = 4 + RunUpgCarryBonus();
+    int cap = 4 + RunUpgCarryBonus() +
+              ((isEndlessRun && CanityRules256Active()) ? Sys256EndlessBoonRank(END_BOON_LIGHT_PACK) : 0);
     if (cap < 1) cap = 1;
     /* v6 **补上 return** —— 这里原来漏了，非 void 函数落空是未定义行为。
        25 个调用点（商店 6 个货位、箱子掉落、技能判定）都拿它当上限，
        返回垃圾值会造成「钱扣了但东西没给」或「上限形同虚设」。 */
     return cap;
+}
+
+/* Slots are inventory indices, not shop offer IDs. The beacon is unique. */
+int RunItemCap(int slot) {
+    if ((unsigned)slot >= 7u) return 0;
+    if (!CanityRules256Active()) return BottleCap();
+    if (slot == 6) return 1;
+    return Tact256ToolCap(slot) + (BottleCap() - 4);
 }
 
 float StaminaMax(void) {

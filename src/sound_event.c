@@ -32,7 +32,8 @@ static const SoundKindDef kKindDefs[SK_COUNT] = {
     /* SK_SEARCH  */ { SUSP_SEARCH,  8.0f, 6.0f, 52.0f, "search"  },
     /* SK_VOICE   */ { SUSP_DECOY,   4.0f, 8.0f, 80.0f, "voice"   },
     /* SK_MONSTER */ { SUSP_SEARCH,  8.0f, 5.0f, 40.0f, "monster" },
-    /* SK_SCAN    */ { SUSP_THROW,   6.0f, 6.0f, 45.0f, "scan"    }
+    /* SK_SCAN    */ { SUSP_THROW,   6.0f, 6.0f, 45.0f, "scan"    },
+    /* SK_LURE    */ { SUSP_THROW,   8.0f, 6.0f, 52.0f, "lure"    }
 };
 
 static const SoundKindDef* KindDef(SoundKind k) {

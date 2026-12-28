@@ -5,6 +5,8 @@
 /* Inventory is a modal with stable IDs. Editing never compacts four bindings. */
 #include "common.h"
 #include "tactical_tools.h"
+#include "config_256.h"
+#include "tactical_256.h"
 #include "threat_tier.h"
 #include "ui.h"
 #include "ui_theme.h"
@@ -122,6 +124,40 @@ int TacticalInputKey(int key, int repeat) {
             Close();
             return 1;
         }
+        uiDirty = 1;
+        return 1;
+    }
+    if (CanityRules256Active() && Tact256WheelOpen()) {
+        if (repeat) return 1;
+        if (key == VK_ESCAPE || key == 'H') {
+            Tact256WheelSetOpen(0);
+            uiDirty = 1;
+            return 1;
+        }
+        if (key == VK_LEFT || key == VK_UP) {
+            Tact256WheelSetCategory(Tact256WheelCategory() - 1);
+            uiDirty = 1;
+            return 1;
+        }
+        if (key == VK_RIGHT || key == VK_DOWN) {
+            Tact256WheelSetCategory(Tact256WheelCategory() + 1);
+            uiDirty = 1;
+            return 1;
+        }
+        if (key >= '1' && key <= '5') {
+            int item = Tact256WheelItemAt(Tact256WheelCategory(), key - '1');
+            if (item >= 0 && InventoryCount(item) > 0) {
+                throwSelected = item;
+                Tact256WheelSetOpen(0);
+                uiDirty = 1;
+            }
+            return 1;
+        }
+        return 1;
+    }
+    if (CanityRules256Active() && key == 'H' && !repeat && !opened && hiddenIn<0 && !isCharging && !Tact256PhaseCasting() &&
+        !ControlActive() && !exitChoiceOpen && !lockActive && !calibActive && !(isMapOpen && mapFullScreen)) {
+        Tact256WheelSetOpen(1);
         uiDirty = 1;
         return 1;
     }

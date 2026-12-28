@@ -1,3 +1,4 @@
+#include "campaign_ops.h"
 #include "event_runtime.h"
 #include "plan20_ledger.h"
 #include "plan20_prototypes.h"
@@ -10,6 +11,7 @@
 /* Orchestration ownership split; stage ordering remains in the entry point. */
 #include "daily_candidate.h"
 #include "common.h"
+#include "ui_archive.h"
 #include "echo_marks.h"
 #include "run_economy.h"
 #include "hush.h"
@@ -41,6 +43,7 @@
 #include "item_effects.h"
 #include "player_tick.h"
 #include "interaction.h"
+#include "spatial_anchor.h"
 #include "player_api.h"
 #include "world_api.h"
 #include "present_api.h"
@@ -78,6 +81,11 @@
 #include "save.h"
 #include "skills.h"
 #include "content_db.h"
+#include "config_256.h"
+#include "predatory_256.h"
+#include "tactical_256.h"
+#include "environment_256.h"
+#include "system_256.h"
 #include "bestiary.h"
 #include "score.h"
 #include "loop_private.h"
@@ -99,6 +107,9 @@ static float s_decoyKeyCd = 0.0f;
 
 /* 训练场每帧补货：无限道具、不掉理智、标本固定不动。
  * 第 4 轮从 Update() 抽出来 —— 它只用全局与 dt，不碰外层局部变量。 */
+static int PracticeFrozen(void){
+    return trainingMode && !guideMode && CanityRules256Active() && Sys256TrainingCfg()->aiPaused;
+}
 static void UpdateTrainingPad(float dt) {
         /* v3.3：投掷物重做后训练场要给全六种，方便逐个试手感。
            对应槽位：光球 / 投石 / 烟雾 / 胶水 / 回声 / 诱饵 */
@@ -123,6 +134,9 @@ static void UpdateTrainingPad(float dt) {
 /* 烟里的怪丢失目标 —— 这才是"遮蔽视线"该有的效果。
  * 第 4 轮从 Update() 抽出来 —— 只碰全局（monster / lightBeast / monHunters / smokes）。 */
 static void UpdateSmokeBlindness(void) {
+    /* New smoke interrupts optical sensors through SegmentInSmoke. Neither
+       acoustic pursuits nor an already earned last-light memory are erased. */
+    if(CanityRules256Active())return;
     /* v2.2：烟幕原来**只压暗玩家自己**（怪完全不看烟），等于自伤道具。
        现在：烟里的怪丢失目标 —— 这才是"遮蔽视线"该有的效果。 */
     for(int i=0;i<MON_HUNTER_MAX;i++){
@@ -178,6 +192,7 @@ static int UpdatePreflight(float dt) {
         if(hiddenIn<0) s_hidingEntireHunt=0;
         else if(chasing && !s_previousHuntMask) s_hidingEntireHunt=1;
         if(s_hidingEntireHunt && !chasing) { fullHideDone=1; s_hidingEntireHunt=0; }
+        if (CanityRules256Active() && s_previousHuntMask && !chasing) Pred256ScavNotifyEscape();
         s_previousHuntMask=chasing;
     }
     {   /* v7 B4：第一次携带超过 8000 时提一句 */
@@ -186,14 +201,18 @@ static int UpdatePreflight(float dt) {
     /* The full-screen route map pauses floor simulation just like the main
        playable stage below. Keep daily, UI and mini-map behavior unchanged. */
     if (!fullMapPaused) {
-        if(currentState==STATE_PLAYING && !exitChoiceOpen && !ProtocolPeacefulStory()) UpdateCollector(dt);
+        if(currentState==STATE_PLAYING && !exitChoiceOpen && !ProtocolStoryActive() && !PracticeFrozen()) UpdateCollector(dt);
         if(currentState==STATE_PLAYING) { floorTime += dt; if(!exitChoiceOpen)EventTick(dt); }
-        if(currentState==STATE_PLAYING && !exitChoiceOpen && !ProtocolPeacefulStory()) {
-            ScavengerTickTrigger(dt); UpdateScavenger(dt);
+        if(currentState==STATE_PLAYING && !exitChoiceOpen && !ProtocolStoryActive()) {
+            if(!PracticeFrozen()){ScavengerTickTrigger(dt); UpdateScavenger(dt);}
         }
         if(currentState==STATE_PLAYING && wrenchCd > 0.0f) {
             wrenchCd -= dt*SkillCounterCooldownRate();
             if(wrenchCd < 0.0f) wrenchCd = 0.0f;
+        }
+        if (CanityRules256Active() && currentState == STATE_PLAYING &&
+            Tact256WrenchReadyCueCheck(wrenchCd)) {
+            PlaySfx(SFX_PICKUP, 0.32f); /* 13.3: single mechanical ready click */
         }
     }
 
@@ -227,7 +246,24 @@ static int UpdatePreflight(float dt) {
     /* 2026-11-05 用户要求：
        · **大地图不耗电**（全屏规划路线是免费的）
        · 小地图耗电，且可以被局内强化「小地图省电」降低（10 → 4 /秒） */
-    if (isMapOpen && !mapFullScreen && currentState == STATE_PLAYING && !ProtocolPeacefulStory()) {
+    if (CanityRules256Active() && currentState == STATE_PLAYING && !ProtocolPeacefulStory()) {
+        float drain = Config256MapDrainStep(&g_c256.mapDrainElapsed, &g_c256.mapDrainCool,
+                                            isMapOpen && !mapFullScreen, dt,
+                                            RoomThemeFreeMapRemaining(),
+                                            RunUpgMapDrainPct() / MAP_BATTERY_DRAIN);
+        if (drain > 0.0f) {
+            battery -= drain;
+            if (battery <= 0.0f) {
+                battery = 0.0f;
+                isMapOpen = 0;
+                mapFullScreen = 0;
+                flashlightOn = CampaignFlashlightLocked() ? 1 : 0;
+                ForceCursor(0);
+                firstMouseMove = 1;
+                uiDirty = 1;
+            }
+        }
+    } else if (isMapOpen && !mapFullScreen && currentState == STATE_PLAYING && !ProtocolPeacefulStory()) {
         float billedTime=fmaxf(0,dt-RoomThemeFreeMapRemaining());
         battery -= RunUpgMapDrainPct()*billedTime;
         if (billedTime>0 && battery<=0.0f) {
@@ -258,7 +294,7 @@ static int UpdatePlayableTimers(float dt, int* safe) {
     if (PlatFocused()) ProtocolTick(dt);
     RoomThemeTick(dt);
     CalibTick(dt);   /* 校准小游戏计时（冷却与滑块） */
-    MimicTick(dt);   /* 宝箱怪状态机 */
+    if(!PracticeFrozen())MimicTick(dt);   /* 宝箱怪状态机 */
     {  EchoMarksTick(dt); }   /* 回声标记寿命 */
 
     runTime += dt;
@@ -317,6 +353,7 @@ static int UpdatePlayableTimers(float dt, int* safe) {
 
 static int UpdateSurvival(float dt, int inSafe) {
     if (!PlayerTickVitals(dt, inSafe)) return 0;
+    sanity += Sys256EmergencyBreath(currentLevel,sanity);
     if (sanity <= 0.0f) {
         sanity = 0.0f;
         runInProgress = 0;
@@ -358,6 +395,10 @@ static int UpdateSurvival(float dt, int inSafe) {
 }
 
 static int UpdateCoverInput(void) {
+    static int hideKeyLatch;
+    /* Clear the edge latch on release even when cancelling a service hold
+       returns before the ordinary hide/repair selection below. */
+    if(!ActionIsDown(ACT_INTERACT))hideKeyLatch=0;
     if(!ActionIsDown(ACT_INTERACT))roomTheme.awaitingRelease=0;
     if(calibActive){CalibHandleInput(0);return 0;}
     /* 先判断交互目标，决定这一帧能不能移动 */
@@ -374,9 +415,25 @@ static int UpdateCoverInput(void) {
          ② 未上锁的箱子 —— 翻一下就完事，无副作用
          ③ 上锁的箱子   —— 会把玩家拖进模态层，优先级最低
        这样「站在锁箱前也能给配电箱通电」，卡关消失。 */
-    static int storyDeviceHeld;
+    static int storyDeviceHeld, consumeServiceHold;
+    if(!ActionIsDown(ACT_INTERACT))consumeServiceHold=0;
     if (!ActionIsDown(ACT_INTERACT)) storyDeviceHeld=0;
     InteractionRefreshTargets();
+    if(Tact256EnvActive()){
+        holdingNow=0;holdTimer=0;
+        int probing=Tact256EnvCurrentKind()==ENV_WRENCH_PROBE_CRATE;
+        if(!ActionIsDown(ACT_INTERACT) || (hoverKind && !(probing && hoverKind==1)) ||
+           (probing && (!ActionIsDown(ACT_CANCEL_CHARGE) || hoverKind!=1)) || lockActive || isCharging)
+            Tact256EnvInterruptByHit();
+        return 1;
+    }
+    if(consumeServiceHold){holdingNow=0;holdTimer=0;return 1;}
+    if(CanityRules256Active() && hoverKind==1 && !lockActive && hiddenIn<0 && !isCharging &&
+       ActionIsDown(ACT_CANCEL_CHARGE) && IsActionPressed(ACT_INTERACT) &&
+       Tact256ServiceTargetStart(ENV_WRENCH_PROBE_CRATE,hoverIndex)){
+        consumeServiceHold=1;holdingNow=0;holdTimer=0;WrenchConsumeCancelPress();
+        keyPressed[g_bindings[ACT_INTERACT]]=0;return 1;
+    }
     if (hoverKind==INTERACT_STORY_DEVICE) {
         holdingNow=0;holdTimer=0;hideSpotNear=-1;
         if (!storyDeviceHeld && IsActionPressed(ACT_INTERACT)) {
@@ -385,6 +442,22 @@ static int UpdateCoverInput(void) {
             ProtocolInteract(hoverIndex);
         }
         return 1;
+    }
+
+    /* 2.56 RC2: interacting near a Collector stash recovers 80% remaining stolen gold once. */
+    if (CanityRules256Active() && hiddenIn < 0 && !lockActive && IsActionPressed(ACT_INTERACT)) {
+        int stashRec = 0;
+        if (Pred256CollectorTryClaimStash(posX, posY, &stashRec)) {
+            static char stashMsg[96];
+            snprintf(stashMsg, sizeof(stashMsg),
+                     Tr("RECOVERED STASH +%d GOLD (80%%)", "从藏点挖回 +%d 金币（80%%）"),
+                     stashRec);
+            pickupMsg = stashMsg;
+            pickupMsgTimer = 2.0f;
+            keyPressed[g_bindings[ACT_INTERACT]] = 0;
+            uiDirty = 1;
+            return 1;
+        }
     }
 
     /* v3.1：藏身提示范围从 2.6 格收到 1.2 格。
@@ -419,8 +492,7 @@ static int UpdateCoverInput(void) {
                ① 必须在视线前方（背后的桶不提示，避免走在空地上突然冒出 HIDE）
                ② 玩家到桶之间不能隔墙
                ③ 距离 1.2 格以内 */
-            if (dx*dirX+dy*dirY<.35f*sqrtf(d) ||
-                !HasLOS(posX,posY,hideSpots[i].x,hideSpots[i].y)) continue;
+            if (!InteractionCanFocus(ANCHOR_HIDESPOT,i,hideSpots[i].x,hideSpots[i].y,1.2f,.35f)) continue;
             bestHD = d;
             hideSpotNear = i;
         }
@@ -429,8 +501,6 @@ static int UpdateCoverInput(void) {
            于是「出来」刚执行完又被「进去」接上，净效果是 hiddenIn 恒为 0
            （验证报告 BUG2）。加一个锁存：只有键松开过才允许再次切换。 */
         {
-            static int hideKeyLatch = 0;
-            if (!ActionIsDown(ACT_INTERACT)) hideKeyLatch = 0;
             if (hiddenIn >= 0 && CalibOutroActive()) {
                 hideKeyLatch = 1;
                 keyPressed[g_bindings[ACT_INTERACT]] = 0;
@@ -444,7 +514,20 @@ static int UpdateCoverInput(void) {
         /* 在藏身点里再按 E → 出来 */
         if (hiddenIn >= 0) {
             if (IsActionPressed(ACT_INTERACT)) {
+                int prevSpot = hiddenIn;
                 hideKeyLatch = 1;
+                if (CanityRules256Active()) {
+                    float x=posX,y=posY;
+                    if(!Env256FindSafeExitSpot(prevSpot,&x,&y) &&
+                       CanityMapGenUsesAlcoves(g_c256.mapGenVersion)) {
+                        pickupMsg=Tr("EXIT BLOCKED","藏点出口受阻");
+                        pickupMsgTimer=1.3f;
+                        keyPressed[g_bindings[ACT_INTERACT]]=0;
+                        uiDirty=1;goto hide_done;
+                    }
+                    posX=x;posY=y;
+                    Env256HideBeginExit(0);
+                }
                 hiddenIn = -1;
                 pickupMsg = g_lang == LANG_ZH ? "出来了" : "YOU LEAVE THE COVER";
                 pickupMsgTimer = 1.0f;
@@ -458,20 +541,48 @@ static int UpdateCoverInput(void) {
             /* ===== v2.4.17 **修复藏身点** =====
                清道夫撬坏的点按 E 花钱修。每修一次更贵。 */
 
-            float cost = HIDESPOT_REPAIR_BASE;
-            for (int rc = 0; rc < hideRepairCount; rc++) cost *= HIDESPOT_REPAIR_STEP;
-            int price=(int)(fminf(cost,99999.0f)+.5f);
+            int price = 0;
+            int repairMaxed = 0;
+            if (CanityRules256Active()) {
+                price = Config256HideRepairPrice(hideRepairCount);
+                repairMaxed = (price < 0);
+            } else {
+                float cost = HIDESPOT_REPAIR_BASE;
+                for (int rc = 0; rc < hideRepairCount; rc++) cost *= HIDESPOT_REPAIR_STEP;
+                price = (int)(fminf(cost, 99999.0f) + .5f);
+                repairMaxed = (hideRepairCount >= HIDESPOT_REPAIR_MAX);
+            }
 
-            if (IsActionPressed(ACT_INTERACT)) {
+            if (CanityRules256Active() && !ActionIsDown(ACT_INTERACT)) {
+                /* A released key can still have its previous frame's pressed
+                   edge, e.g. a furniture search immediately before this.
+                   Do not start a hold (and latch it) on that release frame. */
+                keyPressed[g_bindings[ACT_INTERACT]]=0;
+            } else if (IsActionPressed(ACT_INTERACT)) {
                 hideKeyLatch = 1;
                 keyPressed[g_bindings[ACT_INTERACT]] = 0;
-                if (hideRepairCount<HIDESPOT_REPAIR_MAX && !DailyForbidHide() && WalletSpendRun(price)) {
+                float tempLeft = CanityRules256Active() ? Pred256CoverTempBrokenLeft(hideSpotNear) : 0.0f;
+                if (tempLeft > 0.0f) {
+                    static char tempMsg[96];
+                    snprintf(tempMsg, sizeof(tempMsg),
+                             Tr("TEMP BROKEN: AUTO-REPAIRS IN %ds (FREE)",
+                                "门板暂坏：%d 秒后自动恢复（免费）"),
+                             (int)ceilf(tempLeft));
+                    pickupMsg = tempMsg;
+                    pickupMsgTimer = 1.8f;
+                } else if (CanityRules256Active() && !repairMaxed && !DailyForbidHide() && WalletRun()>=price) {
+                    if(!Tact256CoverRepairStart(hideSpotNear)){
+                        pickupMsg=Tr("REPAIR UNAVAILABLE","暂时不能修理");
+                        pickupMsgTimer=1.f;
+                    }
+                } else if (!CanityRules256Active() && !repairMaxed && !DailyForbidHide() && WalletSpendRun(price)) {
                     hideSpots[hideSpotNear].broken = 0;
+                    if (CanityRules256Active()) Pred256CoverSetTempBroken(hideSpotNear, 0.0f);
                     hideRepairCount++;
                     pickupMsg = (g_lang == LANG_ZH) ? "藏身点修好了" : "HIDE SPOT REPAIRED";
                     pickupMsgTimer = 1.6f;
                     PlaySfx(SFX_GLASS, 0.6f);
-                } else if (hideRepairCount >= HIDESPOT_REPAIR_MAX) {
+                } else if (repairMaxed) {
                     pickupMsg = (g_lang == LANG_ZH) ? "修不了了（太破了）" : "TOO BROKEN TO REPAIR";
                     pickupMsgTimer = 1.6f;
                 } else {
@@ -490,6 +601,10 @@ static int UpdateCoverInput(void) {
             if (IsActionPressed(ACT_INTERACT)) {
                 hideKeyLatch = 1;
                 hiddenIn = hideSpotNear;
+                if (CanityRules256Active()) {
+                    Env256HideBeginEnter(hiddenIn);
+                    Pred256ScavNotifyHideEnter(hiddenIn);
+                }
         {  HintOnce(1); }   /* v7 B4 */
         {  hideStreak++; }   /* v7：清道夫触发条件 */
                 hideCount++;   /* v3.3：逃生向成就用 */
@@ -524,6 +639,46 @@ static int UpdateCoverInput(void) {
             }
         }
         hide_done: ;
+        }
+    }
+
+    /* 2.56 RC4: Spatial Gate (F5) and 18 interactive environment objects when no higher-priority target is hovered. */
+    if (CanityRules256Active() && hiddenIn < 0 && !lockActive && hoverKind == 0 && hideSpotNear < 0 &&
+        IsActionPressed(ACT_INTERACT)) {
+        static char envMsg[128];
+        envMsg[0] = 0;
+        const EnvSpatialGate *sg = Env256SpatialGateState();
+        if (sg && sg->active && sg->unlocked &&
+            (Dist2(posX, posY, sg->ax, sg->ay) <= 6.25f || Dist2(posX, posY, sg->bx, sg->by) <= 6.25f)) {
+            int ok = Env256SpatialGateTrigger(posX, posY, envMsg, (int)sizeof(envMsg));
+            pickupMsg = envMsg[0] ? envMsg : (ok ? Tr("SPATIAL GATE ACTIVATING (1.2s)...", "空间门启动中（1.2秒）...")
+                                                 : Tr("SPATIAL GATE UNAVAILABLE", "空间门暂不可用"));
+            pickupMsgTimer = 1.8f;
+            keyPressed[g_bindings[ACT_INTERACT]] = 0;
+            uiDirty = 1;
+            return 1;
+        }
+        int envIdx = Env256FindNearestObject(posX, posY, 1.8f);
+        if (envIdx >= 0) {
+            if(Tact256FixtureSpec(envIdx) && !DailyForbidWrench()){
+                if(!Tact256FixtureStart(envIdx)){
+                    pickupMsg=Tr("DEVICE UNAVAILABLE","装置暂不可用");pickupMsgTimer=1.f;
+                }
+                keyPressed[g_bindings[ACT_INTERACT]]=0;
+                uiDirty=1;
+                return 1;
+            }
+            if (Env256InteractObject(envIdx, posX, posY, envMsg, (int)sizeof(envMsg))) {
+                const EnvWorldObject *eo = Env256WorldObjectAt(envIdx);
+                pickupMsg = envMsg[0] ? envMsg : (eo ? Env256ObjectName(eo->kind) : Tr("ACTIVATED", "已交互"));
+                pickupMsgTimer = 1.8f;
+                keyPressed[g_bindings[ACT_INTERACT]] = 0;
+                uiDirty = 1;
+                return 1;
+            }
+        }
+        if(envIdx<0 && !DailyForbidWrench() && Tact256ServiceTargetStart(ENV_WRENCH_CLEAR_WEB,Tact256FindScrapeWeb())){
+            consumeServiceHold=1;holdingNow=0;holdTimer=0;keyPressed[g_bindings[ACT_INTERACT]]=0;return 1;
         }
     }
 
@@ -775,6 +930,22 @@ static void UpdatePhaseAndCrank(float dt) {
         } else if (!phasePlaced) {
             pickupMsg=Tr("THROW A PHASE BEACON FIRST","先装备并投掷相位信标");
             pickupMsgTimer = 1.4f;
+        } else if (CanityRules256Active() && ControlActive()) {
+            pickupMsg = Tr("CANNOT TELEPORT WHILE BOUND", "完全束缚中无法传送");
+            pickupMsgTimer = 1.4f;
+        } else if (CanityRules256Active() && Tact256PhaseCooldownLeft() > 0.0f) {
+            static char pcdMsg[64];
+            snprintf(pcdMsg, sizeof pcdMsg, Tr("PHASE COOLDOWN %.1fs", "相位冷却 %.1f秒"),
+                     (double)Tact256PhaseCooldownLeft());
+            pickupMsg = pcdMsg;
+            pickupMsgTimer = 1.4f;
+        } else if (CanityRules256Active()) {
+            if (Tact256PhaseStartCast()) {
+                pickupMsg = Tr("PHASE WARP CHARGING (0.8s)...", "相位启动中（0.8秒）...");
+                pickupMsgTimer = 0.9f;
+                PlaySfx(SFX_ECHO, 0.45f);
+                uiDirty = 1;
+            }
         } else if (PhaseTryTeleport()) {
             holdingNow=0;holdTimer=0;hoverKind=0;hoverIndex=-1;
             pickupMsg = (g_lang == LANG_ZH) ? "相位传送！" : "PHASE SHIFT!";
@@ -783,6 +954,20 @@ static void UpdatePhaseAndCrank(float dt) {
             uiDirty = 1;
         } else {
             /* 目标格被墙占了（期间塌过 / 被改过地形） */
+            pickupMsg = (g_lang == LANG_ZH) ? "信标位置已失效" : "BEACON OBSTRUCTED";
+            pickupMsgTimer = 1.4f;
+            phasePlaced = 0;
+        }
+    }
+    if (CanityRules256Active() && Tact256PhaseCasting() && Tact256PhaseCastProgress() >= 0.999f) {
+        Tact256PhaseCancelCast();
+        if (PhaseTryTeleport()) {
+            holdingNow=0;holdTimer=0;hoverKind=0;hoverIndex=-1;
+            pickupMsg = (g_lang == LANG_ZH) ? "相位传送！" : "PHASE SHIFT!";
+            pickupMsgTimer = 1.4f;
+            PlaySfx(SFX_POWER, 0.9f);
+            uiDirty = 1;
+        } else {
             pickupMsg = (g_lang == LANG_ZH) ? "信标位置已失效" : "BEACON OBSTRUCTED";
             pickupMsgTimer = 1.4f;
             phasePlaced = 0;
@@ -911,6 +1096,7 @@ static void CompleteHeldHatch(void) {
 }
 
 static void CompleteHeldFurniture(void) {
+    if(campaignMode && CampaignOpUse(hoverIndex))return;
     if(hoverIndex>=0 && hoverIndex<roomPropCount && RoomPropIsLandmark(roomProps[hoverIndex].kind))return;
     if(RoomThemeInteractFixture(hoverIndex)){hoverKind=0;uiDirty=1;return;}
 
@@ -966,6 +1152,25 @@ static void CompleteHeldFurniture(void) {
                 }
 }
 
+static void CompleteVaultChest(Container* c,int vaultReward) {
+    hideStreak=0;searchedCount++;runSearched++;
+    SpawnParticles(c->x,c->y,2);WalletAddRun(vaultReward);totalGoldEarned+=vaultReward;
+    PlaySfx(SFX_PICKUP,.55f);MakeActionNoise(posX,posY,8.0f*SkillSearchNoiseMul(),NOISE_SEARCH);
+    static char vaultMessage[128];
+    snprintf(vaultMessage,sizeof(vaultMessage),Tr("VAULT CHEST: +%d GOLD / EXCLUSIVE POOL", "密库宝箱：金币+%d / 独立奖池"),vaultReward);
+    int bonus=RoomThemeVaultBonus(hoverIndex),supply=0;
+    if((bonus&1) && flares<RunItemCap(0)){flares++;supply=1;}
+    if((bonus&2) && bottles<RunItemCap(1)){bottles++;supply=1;}
+    if((bonus&4) && smokeBombs<RunItemCap(2)){smokeBombs++;supply=1;}
+    if(bonus&8){battery=fminf((float)BatteryMax(),battery+8);supply=1;}
+    if(bonus&16){fusesHeld++;fusesCollectedRun++;supply=1;}
+    int stake=0,total=0;
+    if(RoomThemeVaultResult(&stake,&total))
+        snprintf(vaultMessage,sizeof(vaultMessage),Tr("VAULT SETTLED: %d RETURN / NET %+d GOLD", "密库结算：总回款%d / 净盈亏%+d金币"),total,total-stake);
+    if(supply){size_t used=strlen(vaultMessage);snprintf(vaultMessage+used,sizeof(vaultMessage)-used,"%s",Tr(" / +SUPPLIES"," / 获得物资"));}
+    RoomThemeNotify(vaultMessage);uiDirty=1;
+}
+
 static void CompleteHeldContainer(void) {
 
                 Container* c = &containers[hoverIndex];
@@ -987,28 +1192,18 @@ static void CompleteHeldContainer(void) {
                 c->searched = 1;
                 for(int ei=0;ei<ECHO_MARK_MAX;ei++)if(echoMarkActive[ei] && echoMarkKind[ei]!=0 && Dist2(echoMarkX[ei],echoMarkY[ei],c->x,c->y)<.1f)echoMarkActive[ei]=0;
                 if(vault) {
-                    hideStreak=0;searchedCount++;runSearched++;
-                    SpawnParticles(c->x,c->y,2);WalletAddRun(vaultReward);totalGoldEarned+=vaultReward;
-                    PlaySfx(SFX_PICKUP,.55f);MakeActionNoise(posX,posY,8.0f*SkillSearchNoiseMul(),NOISE_SEARCH);
-                    static char vaultMessage[128];
-                    snprintf(vaultMessage,sizeof(vaultMessage),Tr("VAULT CHEST: +%d GOLD / EXCLUSIVE POOL", "密库宝箱：金币+%d / 独立奖池"),vaultReward);
-                    int bonus=RoomThemeVaultBonus(hoverIndex),supply=0;
-                    if((bonus&1) && flares<BottleCap()){flares++;supply=1;}
-                    if((bonus&2) && bottles<BottleCap()){bottles++;supply=1;}
-                    if((bonus&4) && smokeBombs<BottleCap()){smokeBombs++;supply=1;}
-                    if(bonus&8){battery=fminf((float)BatteryMax(),battery+8);supply=1;}
-                    if(bonus&16){fusesHeld++;fusesCollectedRun++;supply=1;}
-                    int stake=0,total=0;
-                    if(RoomThemeVaultResult(&stake,&total))
-                        snprintf(vaultMessage,sizeof(vaultMessage),Tr("VAULT SETTLED: %d RETURN / NET %+d GOLD", "密库结算：总回款%d / 净盈亏%+d金币"),total,total-stake);
-                    if(supply){size_t used=strlen(vaultMessage);snprintf(vaultMessage+used,sizeof(vaultMessage)-used,"%s",Tr(" / +SUPPLIES"," / 获得物资"));}
-                    RoomThemeNotify(vaultMessage);uiDirty=1;return;
+                    CompleteVaultChest(c,vaultReward);
+                    return;
                 }
+                if(!c->mimicShell && Sys256BoonScale(END_BOON_DEEP_SEARCH,1)>1 &&
+                   ((unsigned)roomSeedUsed*2654435761u+(unsigned)(c-containers)*2246822519u)%100 <
+                   12u*(unsigned)Sys256EndlessBoonRank(END_BOON_DEEP_SEARCH))
+                    battery=fminf(BatteryMax(),battery+12.f);
                 /* A new search must not renew the previous pickup receipt. */
                 pickupMsg=NULL;pickupMsgTimer=0;
                 if(!trainingMode && !protocolRun.story && CellMetaAt((int)c->x,(int)c->y)->roomId) {
                     int roomGold=(int)((45+fminf(70,currentLevel*5))*EndlessDepthBonus(currentLevel));
-                    int reward=(int)(roomGold*RoomThemeLootMul()+.5f);
+                    int reward=(int)(roomGold*RoomThemeLootMul()*(Sys256DailyActive(DAILY_TPL_SUPPLY_CRISIS)?1.5f:1.f)+.5f);
                     WalletAddRun(reward);
                     totalGoldEarned+=reward;
                 }
@@ -1017,8 +1212,11 @@ static void CompleteHeldContainer(void) {
         SpawnParticles(c->x, c->y, 2);   /* v2.1：翻箱扬起灰尘 */
                 searchedCount++;
                 runSearched++;
+                if (CanityRules256Active()) Pred256ScavNotifyCrate();
+        float ordinaryCrateAnomaly=(g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE &&
+            !c->mimicShell && c->content!=1)?Sys256EndlessCrateGoldMul():1.f;
         int shardGain = (int)(GoldSearchAt(currentLevel) * SkillScavengerShardMul() * SkillCrateGoldMul() * BenchCrateGoldMul()
-                              * RelicShardMul() * modShardMul * RoomThemeLootMul() * (RunFuseLess()?.9f:1) + 0.5f);   /* v2.0：遗物+事件 */
+                              * RelicShardMul() * modShardMul * ordinaryCrateAnomaly * RoomThemeLootMul() * (RunFuseLess()?.9f:1) + 0.5f);   /* v2.0：遗物+事件 */
                 /* 第 8 轮「赌徒」：50% 双倍 / 50% 归零 —— 把开箱变成赌注 */
                 {
 
@@ -1049,7 +1247,10 @@ static void CompleteHeldContainer(void) {
                 totalGoldEarned += shardGain;
                 PlaySfx(SFX_PICKUP, 0.55f);
                 MakeActionNoise(posX,posY,8.0f*SkillSearchNoiseMul(),NOISE_SEARCH);
-                if (c->content == 1) { fusesHeld++; fusesCollectedRun++; pickupMsg = "+FUSE"; }
+                if (c->content == 1) {
+                    fusesHeld++; fusesCollectedRun++; pickupMsg = "+FUSE";
+                    if (CanityRules256Active()) Pred256ScavNotifyFuse();
+                }
                 else if (c->content == 4 || c->content == 5) {
                 /* v1.16：纯随机产出，酸瓶与烟雾明显稀有 */
                 /* v6 **删掉 BRICK / ACID 两行** ——
@@ -1058,15 +1259,15 @@ static void CompleteHeldContainer(void) {
                    玩家会看到 “+ACID” 却什么都没有（用户报告）。
                    权重重新分配给现有 6 种。 */
                 int roll = DailyCandidateLootRandom() % 100;
-                if (roll < 22) { if (flares < BottleCap()) { flares++; pickupMsg = "+FLARE"; } }
+                if (roll < 22) { if (flares < RunItemCap(0)) { flares++; pickupMsg = "+FLARE"; } }
                 else if (roll < 44) {
                     /* v2.7：走 BottleCap()，否则 RUST KNIFE 的 cap=1 代价能被箱子刷开 */
-                    if (bottles < BottleCap()) { bottles++; pickupMsg = "+BOTTLE"; }
+                    if (bottles < RunItemCap(1)) { bottles++; pickupMsg = "+BOTTLE"; }
                 }
-                else if (roll < 64) { if (smokeBombs < BottleCap()) { smokeBombs++; pickupMsg = "+SMOKE"; } }
-                else if (roll < 78) { if (echoBolts < BottleCap()) { echoBolts++; pickupMsg = "+ECHO"; } }
-                else if (roll < 90) { if (gluePots < BottleCap()) { gluePots++; pickupMsg = "+GLUE"; } }
-                else                { if (decoys < BottleCap()) { decoys++; pickupMsg = "+DECOY"; } }
+                else if (roll < 64) { if (smokeBombs < RunItemCap(2)) { smokeBombs++; pickupMsg = "+SMOKE"; } }
+                else if (roll < 78) { if (echoBolts < RunItemCap(4)) { echoBolts++; pickupMsg = "+ECHO"; } }
+                else if (roll < 90) { if (gluePots < RunItemCap(3)) { gluePots++; pickupMsg = "+GLUE"; } }
+                else                { if (decoys < RunItemCap(5)) { decoys++; pickupMsg = "+DECOY"; } }
             }
                 else if (c->content == 2) {
                     battery += BATTERY_PICKUP;
@@ -1082,14 +1283,14 @@ static void CompleteHeldContainer(void) {
                     pickupMsg = "+MEDKIT";
                 }
                 /* v3.3：新掉落表的四种投掷物 */
-                else if (c->content == 6) { if (smokeBombs < BottleCap()) { smokeBombs++; pickupMsg = "+SMOKE"; } }
-                else if (c->content == 7) { if (gluePots < BottleCap()) { gluePots++; pickupMsg = "+GLUE"; } }
-                else if (c->content == 8) { if (echoBolts < BottleCap()) { echoBolts++; pickupMsg = "+ECHO"; } }
-                else if (c->content == 9) { if (decoys < BottleCap()) { decoys++; pickupMsg = "+DECOY"; } }
+                else if (c->content == 6) { if (smokeBombs < RunItemCap(2)) { smokeBombs++; pickupMsg = "+SMOKE"; } }
+                else if (c->content == 7) { if (gluePots < RunItemCap(3)) { gluePots++; pickupMsg = "+GLUE"; } }
+                else if (c->content == 8) { if (echoBolts < RunItemCap(4)) { echoBolts++; pickupMsg = "+ECHO"; } }
+                else if (c->content == 9) { if (decoys < RunItemCap(5)) { decoys++; pickupMsg = "+DECOY"; } }
                 /* v3.4：箱子现在是主要金币来源（掉落表 35%） */
                 else if (c->content == 10) {
                     int gld = (int)(GoldSearchAt(currentLevel) * SkillScavengerShardMul() * SkillCrateGoldMul() * BenchCrateGoldMul()
-                                    * RelicShardMul() * modShardMul * RoomThemeLootMul() * (RunFuseLess()?.9f:1) + 0.5f);
+                                    * RelicShardMul() * modShardMul * ordinaryCrateAnomaly * RoomThemeLootMul() * (RunFuseLess()?.9f:1) + 0.5f);
                     gld+=EventGoldCredit(EVENT_CRATE,gld,hoverIndex);
                     WalletAddRun(gld);
                     totalGoldEarned += gld;
@@ -1103,12 +1304,12 @@ static void CompleteHeldContainer(void) {
         if (SkillScavenger()) {
             /* v3.3：6 选 1，对应新的六个槽位 */
             int r2 = DailyCandidateLootRandom() % 6;
-            if (r2 == 0) { if (flares < BottleCap()) { flares++; pickupMsg = "+FLARE"; } }
-            else if (r2 == 1) { if (bottles < BottleCap()) { bottles++; pickupMsg = "+SLING"; } }
-            else if (r2 == 2) { if (smokeBombs < BottleCap()) { smokeBombs++; pickupMsg = "+SMOKE"; } }
-            else if (r2 == 3) { if (gluePots < BottleCap()) { gluePots++; pickupMsg = "+GLUE"; } }
-            else if (r2 == 4) { if (echoBolts < BottleCap()) { echoBolts++; pickupMsg = "+ECHO"; } }
-            else { if (decoys < BottleCap()) { decoys++; pickupMsg = "+DECOY"; } }
+            if (r2 == 0) { if (flares < RunItemCap(0)) { flares++; pickupMsg = "+FLARE"; } }
+            else if (r2 == 1) { if (bottles < RunItemCap(1)) { bottles++; pickupMsg = "+SLING"; } }
+            else if (r2 == 2) { if (smokeBombs < RunItemCap(2)) { smokeBombs++; pickupMsg = "+SMOKE"; } }
+            else if (r2 == 3) { if (gluePots < RunItemCap(3)) { gluePots++; pickupMsg = "+GLUE"; } }
+            else if (r2 == 4) { if (echoBolts < RunItemCap(4)) { echoBolts++; pickupMsg = "+ECHO"; } }
+            else { if (decoys < RunItemCap(5)) { decoys++; pickupMsg = "+DECOY"; } }
             if(c->content==1)pickupMsg="+FUSE";
         }
         /* ============================================================
@@ -1121,23 +1322,27 @@ static void CompleteHeldContainer(void) {
          * 为了省这点钱去改一大段缩进，只会增加出错面（铁律四十九）。
          * ============================================================ */
         if (c->mimicShell) {
-            int bigGold = MIM_GOLD_BASE + MIM_GOLD_STEP * currentLevel;
+            int bigGold = CanityRules256Active()
+                ? Config256MimicShellGold(currentLevel)
+                : (MIM_GOLD_BASE + MIM_GOLD_STEP * currentLevel);
             bigGold = (int)((float)bigGold * RelicShardMul() * modShardMul * RoomThemeLootMul() * SkillGoldMul() + 0.5f);
             bigGold+=EventGoldCredit(EVENT_MIMIC,bigGold,hoverIndex);
             WalletAddRun(bigGold);
             totalGoldEarned += bigGold;
+            if (CanityRules256Active()) c->mimicShell = 0;
 
             fusesHeld++;                 /* 必给一根保险丝 */
             fusesCollectedRun++;
+            if (CanityRules256Active()) Pred256ScavNotifyFuse();
 
             {   /* 再给一件道具（沿用箱子那套权重） */
                 int r = DailyCandidateLootRandom() % 100;
-                if      (r < 20) { if (bottles   < BottleCap()) bottles++;   }
-                else if (r < 38) { if (flares    < BottleCap()) flares++;    }
-                else if (r < 54) { if (smokeBombs< BottleCap()) smokeBombs++; }
-                else if (r < 70) { if (gluePots  < BottleCap()) gluePots++;  }
-                else if (r < 85) { if (echoBolts < BottleCap()) echoBolts++; }
-                else             { if (decoys     < BottleCap()) decoys++;   }
+                if      (r < 20) { if (bottles   < RunItemCap(1)) bottles++;   }
+                else if (r < 38) { if (flares    < RunItemCap(0)) flares++;    }
+                else if (r < 54) { if (smokeBombs< RunItemCap(2)) smokeBombs++; }
+                else if (r < 70) { if (gluePots  < RunItemCap(3)) gluePots++;  }
+                else if (r < 85) { if (echoBolts < RunItemCap(4)) echoBolts++; }
+                else             { if (decoys     < RunItemCap(5)) decoys++;   }
             }
 
             PlaySfx(SFX_POWER, 1.0f);
@@ -1193,6 +1398,13 @@ static void CompleteHeldBreaker(void) {
 
 static void UpdateHeldInteraction(float dt) {
     static int previousKind, previousIndex;
+    if(holdingNow && CanityMapGenUsesAlcoves(g_c256.mapGenVersion)) {
+        const int kind=hoverKind,index=hoverIndex;
+        /* Movement and world fixtures have been updated after the initial
+           input selection. Recheck before giving even the last search tick. */
+        InteractionRefreshTargets();
+        if(kind!=hoverKind || index!=hoverIndex){holdingNow=0;holdTimer=0;}
+    }
     if (hoverKind!=previousKind || hoverIndex!=previousIndex) holdTimer=0;
     previousKind=hoverKind;previousIndex=hoverIndex;
     /* ---------------- 交互：长按 E 搜索容器 / 给配电箱上电 ---------------- */
@@ -1220,7 +1432,7 @@ static void UpdateHeldInteraction(float dt) {
                 mimicBit = 1;
             }
         }
-        holdTimer += dt;
+        holdTimer += dt * Sys256BoonScale(END_BOON_FAST_REPAIR,.15f);
         if (!mimicBit && holdTimer >= duration) {
             holdTimer = 0.0f;
             /* v3.0：翻完箱也上 0.4 秒封锁 ——
@@ -1249,7 +1461,7 @@ static int UpdateThrowInput(float dt) {
          按住 = 蓄力，松手 = 击退，低于死区 = 什么都不做。
          只有这一条路径，没有"敲"，没有和投掷抢键。 */
     WrenchKnockUpdate(dt);
-    { if (!ProtocolPeacefulStory()) TickSecondSpawn(dt); }   /* v2.4.94 第二只 */
+    { if (!ProtocolStoryActive()) TickSecondSpawn(dt); }   /* v2.4.94 第二只 */
     WrenchTick(dt);
 
     /* 投掷：数字键选槽位，鼠标左键蓄力投掷 */
@@ -1286,6 +1498,10 @@ static int UpdateThrowInput(float dt) {
     int mouseLeftNow = (!lockActive) && ActionIsDown(ACT_THROW);
     int mouseRightNow = (!lockActive) && ActionIsDown(ACT_CANCEL_CHARGE);   /* 左键：现在只用于取消 */
 
+    if(CanityRules256Active() && Tact256WheelOpen()){
+        isCharging=0;mouseCharge=0;mouseLeftPrev=mouseLeftNow;mouseRightPrev=mouseRightNow;
+        return 0;
+    }
     if (mouseLeftNow && !mouseLeftPrev && TacticalEmergencySolvent()) {
         /* One physical throw press can use one solvent, never also charge a throw. */
         isCharging = 0;
@@ -1339,15 +1555,24 @@ static int UpdateThrowInput(float dt) {
             if (mouseCharge >= 0.1f && counts[sel] > 0) {
                 /* v2.7：先投，真生成了才扣。原来先扣再投，
                    池子满时 ThrowItem 静默不生成，东西凭空消失。 */
+                if(sel==6 && CanityRules256Active()){
+                    int busy=Tact256PhaseCasting();
+                    for(int i=0;i<MAX_SHOTS;i++)if(shot[i].active && shot[i].kind==12)busy=1;
+                    if(busy){mouseCharge=0;mouseLeftPrev=mouseLeftNow;mouseRightPrev=mouseRightNow;return 0;}
+                }
                 ThrowItem(sel, mouseCharge);
                 
                 if (g_throwOk) {
-                    if (sel == 0) flares--;
+                    if ((sel==1 || sel==3) && Sys256Salvage(currentLevel)) {pickupMsg=Tr("SALVAGED","战术回收");pickupMsgTimer=1.0f;}
+                    else if (sel == 0) flares--;
                     else if (sel == 1) bottles--;
                     else if (sel == 2) smokeBombs--;
                     else if (sel == 3) gluePots--;
                     else if (sel == 5) decoys--;
-                    else if (sel == 6) phaseBeacons--;
+                    else if(sel==6){
+                        if(CanityRules256Active())PhaseResetPlacement();
+                        else phaseBeacons--;
+                    }
                     else if (sel == 4) echoBolts--;
                     totalThrown++;   /* v3.3：逃生向成就用（整条链之后加） */
                     throwCd = 0.45f;
@@ -1403,7 +1628,7 @@ static void UpdatePlayerAudio(float dt, const PlayerFrameInput* movement) {
                 {
 
                     int inSmoke = 0;
-                    if (SkillGhostStepOwned()) {
+                    if (!CanityRules256Active() && SkillGhostStepOwned()) {
 
                         inSmoke = PlayerInSmoke();
                     }
@@ -1467,15 +1692,15 @@ static void UpdateWorldThreats(float dt, const PlayerFrameInput* movement) {
 
     TickMark(TICK_SMOKES);
     UpdateSmokes(dt);
-    if (flashlightOn) runLightUse=1;
+    if (flashlightOn) { runLightUse = 1; g_c256.floorLightUsed = 1; }
     ShopTickCooldown(dt);
     MoneyTick(dt);
-    if (!ProtocolPeacefulStory()) UpdateWarden(dt);
+    if (!ProtocolPeacefulStory() && !PracticeFrozen()) UpdateWarden(dt);
     DecoyTick(dt);
     /* v1.18：站在烟里 → **只把光压暗**（用户要求，不再收窄视野） */
     /* v1.21: in smoke go nearly black (like the old 0.09 ambient build) */
     /* v2.1：0.10 等于把画面关掉。要的是「看不清」不是「看不见」。 */
-    smokeDim = PlayerInSmoke() ? .90f : 1.0f;
+    smokeDim = CanityRules256Active()?1.f-.10f*SmokeDensityAt(posX,posY):(PlayerInSmoke() ? .90f : 1.0f);
 
     UpdateSmokeBlindness();   /* 第 4 轮：抽成函数，位置不变 */
 
@@ -1485,11 +1710,13 @@ static void UpdateWorldThreats(float dt, const PlayerFrameInput* movement) {
     if (wrenchSwingFxT  > 0.0f) wrenchSwingFxT  -= dt;   /* 第 3 轮：挥空暗标记 */
     if (pawnCd > 0.0f) pawnCd -= dt;   /* 第 8 轮：典当冷却 */
     if (retaliateT > 0.0f) retaliateT -= dt;   /* 第 9 轮：以牙还牙 */
+    if(!PracticeFrozen()){
     UpdateMonster(dt);
     {  UpdateMonster2(dt); }
     {  UpdateMonster3(dt); }   /* v2.4.12 第二只 */
     UpdateLightBeast(dt);
-        {  UpdateLightBeast2(dt); }   /* 第二只 */
+        {  UpdateLightBeast2(dt); }
+    }   /* 第二只 */
     /* 2026-11-06：跳脸怪已删除，UpdateParasite 不再调用。
        （控制层的每帧推进在下面，与它无关。） */
     /* 2026-11-06（第 4 轮）：控制效果层每帧推进。
@@ -1687,19 +1914,26 @@ static void CompleteCampaignExit(void) {
                 for (int i = 0; i < MAX_SHOTS; i++) shot[i].active = 0;
                 flashTime = 0.15f;
                 UpdateExplored();
+                SaveGame();
                 return;
             }
-            WalletAddRun(CampaignReward(campaignStage));
+            int operationStars=CampaignOpsStarCount();
+            int payout=CampaignReward(campaignStage);
+            static char operationReceipt[128];
+            if(operationStars)snprintf(operationReceipt,sizeof operationReceipt,
+                Tr("OPERATION CLEARED  %d/3 STARS  +%d GOLD","特别行动完成  %d/3 星  +%d 金币"),operationStars,payout);
+            WalletAddRun(payout);
             if (campaignStage < CAMPAIGN_STAGE_COUNT - 1) {
                 campaignStage++;
                 currentLevel=CampaignStartFloor(campaignStage);
                 srand((unsigned)(9000+campaignStage*733));
                 GenerateLevel(); floorStartTime=runTime;
                 flashTime=0.15f; UpdateExplored(); SaveGame();
+                if(operationStars){pickupMsg=operationReceipt;pickupMsgTimer=5.f;}
                 return;
             }
             gameWon = 1;
-            gameCleared = 1;   /* v28：跨局记录，重启后 Endless 仍然解锁 */
+            if(!dailyMode)gameCleared = 1;   /* v28：跨局记录，重启后 Endless 仍然解锁 */
             runInProgress = 0;
             /* v2.2：战役通关原来**没有 ComputeScore**，结算页显示上一局残留，
                也不给核心。现在补上。 */
@@ -1710,6 +1944,7 @@ static void CompleteCampaignExit(void) {
                 lastScore.score += 5000;      /* 战役通关固定加成 */
             }
             BankSettle(1); hasSave=0;
+            if(operationStars){pickupMsg=operationReceipt;pickupMsgTimer=5.f;}
             campaignMode = 0;
             currentState = STATE_GAMEOVER;
             menuSelection = 0;
@@ -1760,6 +1995,33 @@ GenerateLevel();
         }
 }
 
+static void AdvanceStoryExit(void) {
+    if (!ProtocolExitReady() || WardenBlocking()) return;
+    int advance=ProtocolAdvance();
+    if (!advance) return;
+    if (advance==2) {
+        gameWon=1;runInProgress=0;
+        ScoreInput result={currentLevel,1,0,runSearched,bottlesKilled,runTime,modsSeenCount};
+        ComputeScore(&result,&lastScore);
+        lastRunGold=WalletRun();lastRunCaught=CatchCountThisRun();
+        lastRunKept=ProtocolStoryPayout();
+        WalletStealRun(WalletRun());
+        SaveGame();
+        AchCheckBankAfterSettlement();
+        hasSave=SaveHasPendingRun();
+        currentState=STATE_GAMEOVER;menuSelection=0;
+        if(!ProtocolStoryReplay() || protocolRun.story==3)ProtocolCinematicTransition(1);
+        ForceCursor(1);uiDirty=1;
+    } else {
+        GenerateLevel();floorStartTime=runTime;
+        ClearFx();ApplyFov();UpdateExplored();
+        exitChoiceOpen=0;exitGoDeeper=0;
+        resetInputState=1;firstMouseMove=1;
+        SaveStoryEntry();
+        ProtocolCinematicTransition(0);
+    }
+}
+
 static void UpdateExitProgression(float dt) {
     /* 拾取提示计时 */
     if (pickupMsgTimer > 0.0f) {
@@ -1773,37 +2035,19 @@ static void UpdateExitProgression(float dt) {
     /* v6 **最终层不弹二选一** ——
        第 WIN_LEVEL 层的出口是「逃出生天」，必须走通关结算（含成就）。
        原来弹窗会把它截成「撤离」，导致通关画面/成就永远不出现。 */
-    int isFinalFloor = campaignMode || (currentLevel >= WIN_LEVEL && !isEndlessRun);
+    int isFinalFloor = campaignMode || (currentLevel >= Sys256RunLastFloor() && !isEndlessRun);
     int atExit = (breakerOpen &&
                   Dist2(posX, posY, exitX, exitY) < EXIT_ENTER_R2 * EXIT_ENTER_R2);
 
     if (protocolRun.story && atExit) {
-        if (!ProtocolExitReady() || WardenBlocking()) return;
-        int advance=ProtocolAdvance();
-        if (!advance) return;
-        if (advance==2) {
-            gameWon=1;runInProgress=0;
-            ScoreInput result={currentLevel,1,0,runSearched,bottlesKilled,runTime,modsSeenCount};
-            ComputeScore(&result,&lastScore);
-            lastRunGold=WalletRun();lastRunCaught=CatchCountThisRun();
-            lastRunKept=ProtocolStoryPayout();
-            WalletStealRun(WalletRun());
-            SaveGame();
-            AchCheckBankAfterSettlement();
-            hasSave=SaveHasPendingRun();
-            currentState=STATE_GAMEOVER;menuSelection=0;
-            ProtocolCinematicTransition(1);
-            ForceCursor(1);uiDirty=1;
-        } else {
-            GenerateLevel();floorStartTime=runTime;
-            ClearFx();ApplyFov();UpdateExplored();
-            exitChoiceOpen=0;exitGoDeeper=0;
-            resetInputState=1;firstMouseMove=1;
-            SaveStoryEntry();
-            ProtocolCinematicTransition(0);
-        }
+        AdvanceStoryExit();
         return;
     }
+    if(atExit && WardenBlocking())return;
+    if(atExit && campaignMode && !CampaignOpsExitReady()){
+        pickupMsg=CampaignOpNext();pickupMsgTimer=1.2f;return;
+    }
+    if(atExit && !trainingMode && isEndlessRun && CanityRules256Active() && currentLevel%5)exitGoDeeper=1;
     if(!atExit && exitGoDeeper)exitGoDeeper=0;
     if(!trainingMode && atExit && !WardenBlocking())RunEconomyFloorGold();
 
@@ -1835,7 +2079,18 @@ static void UpdateExitProgression(float dt) {
         else floorsNoSanityLoss=0;
         if (!runLightUse) floorsNoLight++;
         if (WardenActive() && !WardenCaughtOnFloor()) wardenCleanFloors++; else wardenCleanFloors=0;
-        if (currentLevel<WIN_LEVEL || isEndlessRun) DailyObserve(DQ_NOHIT,floorsNoSanityLoss);
+        if (currentLevel<Sys256RunLastFloor() || isEndlessRun) DailyObserve(DQ_NOHIT,floorsNoSanityLoss);
+        if (CanityRules256Active() && !campaignMode && !(currentLevel >= Sys256RunLastFloor() && !isEndlessRun)) {
+            int addedBonus = Config256AccrueFloor(currentLevel, !floorTookDamage, !floorSpotted, !g_c256.floorLightUsed);
+            MapCheck mc;
+            MapValidateRequiredRoute256(&mc);
+            TelemetryFloorRecord256(g_c256.runUidLo, g_c256.runUidHi, currentLevel,
+                g_c256.floorSeed256 ? g_c256.floorSeed256 : roomSeedUsed,
+                1, 0, carryGold, addedBonus,
+                mc.ordinaryFuseCount, mc.unlockedFuseCount, mc.directSupplyCount, mc.minRouteSteps,
+                completedTime, sanity, battery,
+                !floorTookDamage, !floorSpotted, !g_c256.floorLightUsed);
+        }
         /* Floor gold already paid once on reaching the powered exit. */
         /* v6 **探索奖励** —— 按本层容器数折算，补上之前缺失的 GOLD_NEWROOM 渠道。
            原来 GOLD_NEWROOM 只定义不发放，「首次进新房间 +5」这条收入是空的。 */
@@ -1845,10 +2100,10 @@ static void UpdateExitProgression(float dt) {
         /* Achievement conditions are evaluated from LoopCheckAchievements. */
         /* 战役模式：每段连续 3 层；段内换层不重置资源，段间才切规则/重开资源。 */
         if (campaignMode) { CompleteCampaignExit(); return; }
-        if (currentLevel >= WIN_LEVEL && !isEndlessRun) {
+        if (currentLevel >= Sys256RunLastFloor() && !isEndlessRun) {
             /* 主线通关：走进第 10 层的出口就是结局，不再生成下一层 */
             gameWon = 1;
-            gameCleared = 1;   /* v28：跨局记录，重启后 Endless 仍然解锁 */
+            if(!dailyMode)gameCleared = 1;   /* v28：跨局记录，重启后 Endless 仍然解锁 */
             runInProgress = 0;
             /* Settle after all victory rewards and achievement checks. */
             currentState = STATE_GAMEOVER;
@@ -1927,6 +2182,9 @@ static void UpdateExitProgression(float dt) {
     /* v3.3：换层时清空胶水，否则上一层扔的会残留到下一层 */
     for (int gi = 0; gi < MAX_GLUE; gi++) { glues[gi].active = 0; glues[gi].life = 0.0f; }
         floorTookDamage = 0;
+        Config256ResetFloor();
+        g_c256.hideSegmentTime = 0.0f;
+        g_c256.hideOutsideTime = 0.0f;
         floorStartTime = runTime;
         LoopCheckAchievements();
 
@@ -1943,7 +2201,10 @@ static void UpdateExitProgression(float dt) {
         for (int i = 0; i < MAX_SHOTS; i++) shot[i].active = 0;
         flashTime = 0.15f;
         UpdateExplored();
-        if(currentState==STATE_SKILL_PICK || levelEvent>=0 || eventBonus>0) SaveGame();
+        if(!trainingMode && !campaignMode && !isEndlessRun && !dailyMode && !protocolRun.story &&
+           Sys256ClassicShouldPlayElevator(currentLevel-1))
+            Sys256ClassicElevatorBegin(currentLevel-1,currentLevel);
+        if(isEndlessRun || currentState==STATE_SKILL_PICK || levelEvent>=0 || eventBonus>0) SaveGame();
     }
 
     /* 新手教程：放在最后，保证所有交互/移动状态都已经更新完 */
@@ -1954,6 +2215,24 @@ static void UpdateExitProgression(float dt) {
 void Update(float dt) {
     int inSafe;
     TickFrameBegin();
+    UiArchiveTick(dt);
+    if (currentState==STATE_PLAYING && CanityRules256Active() && Sys256ClassicElevatorActive()) {
+        /* 11.3: Skippable elevator transition never drains sanity/battery/stamina. */
+        if (keyPressed[VK_RETURN] || keyPressed[VK_SPACE]) {
+            keyPressed[VK_RETURN] = 0;
+            keyPressed[VK_SPACE] = 0;
+            Sys256ClassicElevatorSkip();
+        } else {
+            Sys256ClassicElevatorTick(dt);
+        }
+        return;
+    }
+    if (CanityRules256Active()) {
+        Tact256WheelTickReal(dt);
+        if (currentState != STATE_PLAYING || hiddenIn>=0 || lockActive || calibActive || exitChoiceOpen || (isMapOpen&&mapFullScreen))
+            Tact256WheelSetOpen(0);
+        dt *= Tact256WheelTimeScale(difficulty);
+    }
     if(!ProtocolCinematicActive() && !calibActive)UpdateAutosave(dt);
     PlayerTickBatteryWarning(dt);
     if (ProtocolCinematicActive()) {
@@ -1962,12 +2241,14 @@ void Update(float dt) {
     }
     if (TacticalPanelOpen()) return;
     if (!UpdatePreflight(dt)) return;
+    float beforeThreats=sanity;
     if (!UpdatePlayableTimers(dt, &inSafe)) return;
     if (!UpdateSurvival(dt, inSafe)) return;
     if (PlatFocused()) ProtocolTickAbilityInput();
     if (!UpdateCoverInput()) return;
     if (!UpdateEarlyActions(dt)) return;
-    EvolutionTick(dt);TacticalTick(dt);
+    if(!PracticeFrozen())EvolutionTick(dt);
+    TacticalTick(dt);
     UpdateTimers(dt);   /* v8: 回声扫描 / 锁定窗口 / 周期自动存档（src/uptimers.c） */
     /* v3.0 改造树「消失」：脱离视线 3 秒后完全隐身。
        判据用「怪物是否在追捕状态」——它没在追（游荡/搜寻）就算脱离视线。 */
@@ -1979,6 +2260,12 @@ void Update(float dt) {
     UpdateHeldInteraction(dt);
     if (!UpdateThrowInput(dt)) return;
     UpdateThreatsAndAudio(dt, &movement);
+    if(currentState==STATE_PLAYING && campaignMode)CampaignOpsTick(dt);
+    if(Tact256EnvActive()){
+        if(currentState!=STATE_PLAYING || sanity<beforeThreats-.5f || !ActionIsDown(ACT_INTERACT))
+            Tact256EnvInterruptByHit();
+        else (void)Tact256EnvTick(dt);
+    }
     UpdateWorldParticles(dt);
     ProtocolCinematicTick(dt);
     TickMark(TICK_ECONOMY);

@@ -23,6 +23,7 @@
 #include "tactical_tools.h"
 #include "warden.h"
 #include "upgrade_run.h"
+#include "config_256.h"
 
 ProtocolRun protocolRun;
 ProtocolProfile protocolProfile;
@@ -45,10 +46,14 @@ static const char *const abilities[][2] = {
     {"Memory Double", "记忆替身"}, {"Tactical Brace", "战术防御"}
 };
 static const int bases[][3] = {{100,150,100},{100,165,95},{110,150,95},{95,140,110}};
+static const int bases256[][3] = {{100,150,100},{100,165,95},{110,145,95},{100,140,110}};
 
 const char *ProtocolRoleName(int role) { return LangTr(names[role][0],names[role][1]); }
 const char *ProtocolAbilityName(int role) { return LangTr(abilities[role][0],abilities[role][1]); }
-int ProtocolRoleBase(int role,int resource) { return bases[role][resource]; }
+int ProtocolRoleBase(int role,int resource) {
+    if (role < 0 || role > 3 || resource < 0 || resource > 2) return 0;
+    return CanityRules256Active() ? bases256[role][resource] : bases[role][resource];
+}
 int ProtocolBase(int resource) { return ProtocolRoleBase(protocolRun.role,resource); }
 const char *ProtocolRoleBio(int role) {
     static const char *const bio[][2]={
@@ -64,11 +69,41 @@ const char *ProtocolRoleBio(int role) {
     return LangTr(bio[role][0],bio[role][1]);
 }
 static float AbilityDuration(int role,unsigned nodes,int tuning) {
+    if (CanityRules256Active()) {
+        if (role == 2) return (7.0f + 2.0f * !!(nodes & 4u)) + 0.5f * tuning; /* 5.3: 7.5 -> 7.0s */
+        if (role == 3) return (4.0f + 1.0f * !!(nodes & 1u)) + 0.5f * tuning; /* 5.3: 3.0 -> 4.0s */
+    }
     float seconds=role==0?5+!!(nodes&2u):role==3?3+!!(nodes&1u):5+2*!!(nodes&4u);
     return (role==2?seconds*1.5f:seconds)+.5f*tuning;
 }
 
 const char *ProtocolRoleAbility(int role) {
+    if (CanityRules256Active()) {
+        static char detail256[4][240];
+        if (role == 0) {
+            snprintf(detail256[0], sizeof detail256[0], "%s", LangTr(
+                "Costs 4 sanity. Restores 20 stamina, +15% sprint speed & -20% sprint drain for 5s. Cooldown 42s.",
+                "消耗4点理智，恢复20点体力；5秒内冲刺速度+15%、体耗-20%。冷却42秒。"));
+            return detail256[0];
+        }
+        if (role == 1) {
+            snprintf(detail256[1], sizeof detail256[1], "%s", LangTr(
+                "Cranking +10%. Spend 15 battery for a 5s field; first entry slows hunters/light beasts 40% for 2s. Cooldown 38s.",
+                "手摇充电+10%。消耗15电量展开5秒力场；听声/追光首次进入减速40%持续2秒。冷却38秒。"));
+            return detail256[1];
+        }
+        if (role == 2) {
+            snprintf(detail256[2], sizeof detail256[2], LangTr(
+                "Spend 8 sanity for a %.1fs moving sound lure (up to 6 tiles). Cooldown 42s.",
+                "消耗8点理智，放出持续%.1f秒的移动声源（最远6格）。冷却42秒。"),
+                (double)AbilityDuration(role, 0, 0));
+            return detail256[2];
+        }
+        snprintf(detail256[3], sizeof detail256[3], "%s", LangTr(
+            "Spend 12 stamina. First eligible contact hit within 4s loses up to 50% damage. Cooldown 35s.",
+            "消耗12点体力。4秒内首次合格接触伤害最多减免50%。冷却35秒。"));
+        return detail256[3];
+    }
     if (role==2) {
         static char detail[224];
         snprintf(detail,sizeof detail,LangTr(
@@ -155,15 +190,19 @@ static void FadeDouble(void) {
 
 void ProtocolActivate(void) {
     static const float baseCooldown[]={45,36,40,38};
+    static const float baseCooldown256[]={42,38,42,35}; /* 5.3 */
     static const float baseCost[]={4,12,6,16};
+    static const float baseCost256[]={4,15,8,12};      /* 5.3 */
     static const float cheapCost[]={4,9,4,12};
+    static const float cheapCost256[]={4,12,6,9};
     int role=protocolRun.role;
     if (protocolRun.cooldown>0) return;
     if (hiddenIn>=0 || ControlActive()) {
         AbilityNotice(LangTr("Leave cover or break free before using the ability.","先离开藏身点或挣脱控制，再使用能力。"));
         return;
     }
-    float cost=Own(1)?cheapCost[role]:baseCost[role];
+    int r256 = CanityRules256Active();
+    float cost=Own(1)?(r256?cheapCost256[role]:cheapCost[role]):(r256?baseCost256[role]:baseCost[role]);
     float *resource=role==0 || role==2?&sanity:role==1?&battery:&stamina;
     if (*resource<cost || ((role==0 || role==2) && *resource<=cost)) {
         AbilityNotice(role==1?LangTr("Not enough battery","电量不足"):
@@ -178,7 +217,8 @@ void ProtocolActivate(void) {
     }
     if(role==3)PlayerSpendStamina(cost);
     else *resource-=cost;
-    float cooldown=baseCooldown[role]-(Own(2)?role==0?7:role==3?6:0:0);
+    float baseCd = r256 ? baseCooldown256[role] : baseCooldown[role];
+    float cooldown=baseCd-(Own(2)?role==0?7:role==3?6:0:0);
     int tuning=RunUpgLevel(RUN_UPG_ROLE);
     protocolRun.cooldown=cooldown-3.f*tuning;
     if (role==0) stamina=fminf(StaminaMax(),stamina+(Own(0)?30:20));
@@ -290,9 +330,10 @@ float ProtocolContactLoss(float loss,float raw) {
         once=1;stamina=fminf(StaminaMax(),stamina+15);
     }
     if (protocolRun.role!=3) return loss;
-    float rate=0,cap=.40f;
+    float baseRate = CanityRules256Active() ? .50f : .40f; /* 5.3: Guard max mitigation 40% -> 50% */
+    float rate=0,cap=baseRate;
     if (active>0 && !guarded) {
-        guarded=1;rate=Own(4)?.45f:.40f;cap=rate;
+        guarded=1;rate=Own(4)?(baseRate + .05f):baseRate;cap=rate;
         shieldImpact=.28f;
         PlaySfx(SFX_IMPACT,.75f);
         SpawnParticles(posX+dirX*.4f,posY+dirY*.4f,0);
@@ -319,9 +360,11 @@ void ProtocolAbilityEffect(char *out,int capacity) {
     case 2:
         snprintf(out,capacity,"%s",Own(5)?LangTr("Distracts with sound and light","以声音和光诱导"):LangTr("Moving sound lure","移动声源诱导"));
         break;
-    default:
-        snprintf(out,capacity,LangTr("Blocks up to %d%% of one hit","一次命中最多减免%d%%"),Own(4)?45:40);
+    default: {
+        int basePct = CanityRules256Active() ? 50 : 40;
+        snprintf(out,capacity,LangTr("Blocks up to %d%% of one hit","一次命中最多减免%d%%"),Own(4)?basePct+5:basePct);
         break;
+    }
     }
 }
 
@@ -358,6 +401,7 @@ int ProtocolAbilityMarker(float *x,float *y) {
     *x=markerX;*y=markerY;
     return protocolRun.role;
 }
+void ProtocolAbilityFacing(float *x,float *y) { *x=motionX; *y=motionY; }
 int ProtocolHearingTarget(int index,float dt,int chasing,int seesPlayer,float x,float y,float *tx,float *ty) {
     if (protocolRun.role!=2 || active<=0 || (unsigned)index>=MON_HUNTER_MAX) return 0;
     if (!chasing || seesPlayer) {lostSight[index]=0;return 0;}
@@ -464,7 +508,7 @@ void ProtocolRestore(void) {
     protocolRun.role = (protocolRun.role >= 0 && protocolRun.role <= 3) ? protocolRun.role : 0;
     if (protocolRun.story<1 || protocolRun.story>3 || !(protocolRun.flags&PROTOCOL_MISSIONS)) protocolRun.story=0;
     protocolRun.flags &= PROTOCOL_STORY_FLAG_MASK;
-    if (protocolRun.story<1 || protocolRun.story>3) protocolRun.flags &= ~(PROTOCOL_MISSIONS|PROTOCOL_MISSION_SOLVED|PROTOCOL_EVAC_LAYOUT|PROTOCOL_STORY_PAID);
+    if (protocolRun.story<1 || protocolRun.story>3) protocolRun.flags &= ~(PROTOCOL_MISSIONS|PROTOCOL_MISSION_SOLVED|PROTOCOL_EVAC_LAYOUT|PROTOCOL_STORY_PAID|PROTOCOL_STORY_SURVIVAL|PROTOCOL_STORY_REPLAY);
     if (protocolRun.flags&PROTOCOL_MISSIONS) protocolRun.role=protocolRun.story;
     else if (!ProtocolRoleUnlocked(protocolRun.role) || dailyMode) protocolRun.role=0;
     protocolRun.cooldown=isfinite(protocolRun.cooldown)?fmaxf(0,fminf(45,protocolRun.cooldown)):0;

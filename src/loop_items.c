@@ -1,6 +1,7 @@
 /* Transient item pools: smoke, glue and decoys. */
 #include "common.h"
 #include "item_effects.h"
+#include "config_256.h"
 #include "entity.h"
 #include "world_api.h"
 #include "player_api.h"
@@ -27,7 +28,7 @@ void SpawnSmoke(float x, float y) {
         if(smokes[i].life<smokes[slot].life)slot=i;
     }
     smokes[slot].x=x;smokes[slot].y=y;
-    smokes[slot].life=SMOKE_LIFE;
+    smokes[slot].life = SmokeLifetimeMax(); /* 0.65 spread + 8s active + 2s fade */
     smokes[slot].active=1;
 }
 
@@ -46,29 +47,59 @@ int MonsterInGlue(float x, float y) {
 }
 
 void SpawnGlue(float x, float y) {
+    int maxZones = CanityRules256Active() ? 2 : MAX_GLUE;
+    if (maxZones > MAX_GLUE) maxZones = MAX_GLUE;
     int best = -1;
     float bestLife = 1e9f;
-    for (int i = 0; i < MAX_GLUE; i++) {
+    for (int i = 0; i < maxZones; i++) {
         if (!glues[i].active) { best = i; bestLife = -1.0f; break; }
         if (glues[i].life < bestLife) { bestLife = glues[i].life; best = i; }
     }
     if (best < 0) return;
     glues[best].x = x;
     glues[best].y = y;
-    glues[best].life = GLUE_LIFE;
+    glues[best].life = CanityRules256Active() ? 12.0f : GLUE_LIFE;
     glues[best].active = 1;
     /* 2026-11-05：宝箱怪不是普通怪，胶水管线扫不到它 —— 单独通知一次。
        命中后它硬直 2 秒，玩家可以趁机搜空壳（铁律二十二 登记点）。 */
     MimicOnGlue(x, y);
 }
 
-int PointInSmoke(float x, float y) {
-    for (int i = 0; i < MAX_SMOKE; i++) {
-        if (!smokes[i].active) continue;
-        float dx = x - smokes[i].x, dy = y - smokes[i].y;
-        if (dx * dx + dy * dy < SMOKE_RADIUS * SMOKE_RADIUS) return 1;
+float SmokeLifetimeMax(void) {
+    return CanityRules256Active()?SMOKE256_LIFE:SMOKE_LIFE;
+}
+float SmokeCloudDensity(const SmokeCloud *cloud) {
+    if(!cloud || !cloud->active || !(cloud->life>0))return 0.f;
+    if(!CanityRules256Active())return 1.f;
+    const float age=fmaxf(0.f,SMOKE256_LIFE-cloud->life);
+    if(age<SMOKE256_SPREAD)return age/SMOKE256_SPREAD;
+    return fminf(1.f,cloud->life/SMOKE256_FADE);
+}
+float SmokeCloudRadius(const SmokeCloud *cloud) {
+    if(!cloud || !cloud->active || !(cloud->life>0))return 0.f;
+    if(!CanityRules256Active())return SMOKE_RADIUS;
+    /* Area expands continuously during the 0.65s release; never exceeds
+       the actual 3-cell radius. During fade it loses density, not range. */
+    float spread=fminf(1.f,fmaxf(0.f,(SMOKE256_LIFE-cloud->life)/SMOKE256_SPREAD));
+    return SMOKE256_RADIUS*sqrtf(spread);
+}
+float SmokeDensityAt(float x,float y) {
+    float density=0.f;
+    for(int i=0;i<MAX_SMOKE;i++){
+        const SmokeCloud *c=&smokes[i];
+        float r=SmokeCloudRadius(c), d2=Dist2(x,y,c->x,c->y);
+        if(!(r>0) || d2>=r*r)continue;
+        if(!CanityRules256Active())return 1.f;
+        /* The opacity is strongest inside, with a feathered outer edge.
+           Never bleed a cloud straight through a solid wall or shutter. */
+        if(!HasLOS(c->x,c->y,x,y))continue;
+        float edge=fminf(1.f,(r-sqrtf(d2))/fminf(.35f,r));
+        density=fmaxf(density,SmokeCloudDensity(c)*edge);
     }
-    return 0;
+    return density;
+}
+int PointInSmoke(float x, float y) {
+    return SmokeDensityAt(x,y)>=SMOKE256_VISION_THRESHOLD;
 }
 
 int SegmentInSmoke(float x0, float y0, float x1, float y1) {
@@ -76,18 +107,14 @@ int SegmentInSmoke(float x0, float y0, float x1, float y1) {
     float d = sqrtf(dx * dx + dy * dy);
     if (d < 0.001f) return PointInSmoke(x0, y0);
     dx /= d; dy /= d;
-    for (float t = 0.0f; t <= d; t += 0.35f)
+    const float step=CanityRules256Active()?.25f:.35f;
+    for (float t = 0.0f; t <= d; t += step)
         if (PointInSmoke(x0 + dx * t, y0 + dy * t)) return 1;
     return PointInSmoke(x1, y1);
 }
 
 int PlayerInSmoke(void) {
-    for (int i = 0; i < MAX_SMOKE; i++) {
-        if (!smokes[i].active) continue;
-        float dx = posX - smokes[i].x, dy = posY - smokes[i].y;
-        if (dx * dx + dy * dy < SMOKE_RADIUS * SMOKE_RADIUS) return 1;
-    }
-    return 0;
+    return PointInSmoke(posX,posY);
 }
 
 void UpdateSmokes(float dt) {

@@ -4,6 +4,9 @@
  * 入口：TestSuite_progress()
  */
 #include "../test_common.h"
+#include "config_256.h"
+#include "campaign_ops.h"
+#include "system_256.h"
 #include "player_api.h"
 #include "loop_private.h"
 #include "daily_candidate.h"
@@ -70,7 +73,7 @@ static void test_daily(void) {
     DailyResetProfile(); /* Independent synthetic calendar starts before the real date above. */
     int empty[15]={0};DailyLoadFrom(empty);bankGold=0;
     for(int i=0;i<7;++i) {dailySeed=(int)dates[i];DailyGenerateForDate(dates[i]);DailySetProgress(DailyGoalParam());}
-    CHECK(DailyStreak()==7 && bankGold==7*400+300+900,"three/seven day streak bonuses across month boundary");
+    CHECK(DailyStreak()==7 && bankGold==(CanityRules256Active()?7*250:7*400+300+900),"streak crosses month without breaking daily reward caps");
     DailyGenerateForDate(20260206);CHECK(DailyStreak()==0,"missing a day breaks streak");
     dailySeed=20261101;
     DailyGenerateForDate((unsigned)dailySeed);
@@ -203,8 +206,8 @@ static void test_shop_full_bag_no_charge(void) {
     shopRow = 0;
     shopOffer[0] = 6;            /* kind 6 = 电池 */
     shopPrice[0] = 40;
-    flares = cap; bottles = cap; smokeBombs = cap;
-    gluePots = cap; echoBolts = cap; decoys = cap;
+    flares=RunItemCap(0);bottles=RunItemCap(1);smokeBombs=RunItemCap(2);
+    gluePots=RunItemCap(3);echoBolts=RunItemCap(4);decoys=RunItemCap(5);
     /* 2026-11-09：电池用例原来只把背包塞满，没管电池本身 ——
        而 ShopItemFits(6) 会拒绝"电池已满"（提示"状态已满"），
        那是设计如此。要让这条用例验的是"背包满不挡电池"，
@@ -329,7 +332,9 @@ static void test_candidate_carto_fuses(void) {
     clear_meta();LoopQueueStart(START_NORMAL,0);StartFreshTestRun();
     skillRank[SK_CARTO]=1;runSkillMask=0;
     for(int mode=0;mode<2;mode++)for(int floor=1;floor<=9;floor+=4){
-        int expected=2+floor/3,baselineCount=0;
+        int expected=CanityRules256Active()
+            ?(mode?Sys256EndlessFuses(floor):Config256FloorQuota(floor)->fuses)
+            :(2+floor/3),baselineCount=0;
         for(int rank=0;rank<=1;rank++) {
             isEndlessRun=mode;currentLevel=floor;skillRank[SK_FUSE_LESS]=rank;
             GenerateLevel();
@@ -444,6 +449,11 @@ static void test_runs_and_layout(void) {
     for(int floor=1;floor<=8;++floor) {
         CHECK(currentLevel==floor && campaignStage==stages[floor-1],"campaign cumulative floor boundaries");
         CHECK(fusesNeeded==CampaignFusesNow(),"campaign preserves specified fuse counts including eight");
+        /* This suite checks transitions and payouts; the dedicated RC5 route drives all
+           operation props through held gameplay input and tests the negative exit gate. */
+        breakerOpen=1;
+        for(int p=0;p<roomPropCount;++p) if(CampaignOpAtProp(p)>=0) CampaignOpUse(p);
+        CHECK(CampaignOpsExitReady(),"campaign objective cleared before the payout check");
         int c=carryGold;finish_floor();CHECK(carryGold>=c || currentState==STATE_GAMEOVER,"campaign stage transition never loses carried money");
     }
     int rewards=0;for(int stage=0;stage<CAMPAIGN_STAGE_COUNT;stage++)rewards+=CampaignReward(stage);
@@ -1173,7 +1183,7 @@ static void test_coin_cards_match_their_wallet_copy(void) {
         int id=ids[i];
         currentState=STATE_PLAYING;currentLevel=6;
         RunSkillsReset();runSkillMask=((1u<<INRUN_COUNT)-1u) & ~(1u<<id);runSkillCount=INRUN_COUNT-1;
-        carryGold=100;bankGold=900;bottles=BottleCap()-1;
+        carryGold=100;bankGold=900;bottles=RunItemCap(1)-1;
         CHECK(RewardCandidateUsable(id) && RunSkillPickable(id,currentLevel),"coin card is eligible");
         OpenSkillPick();
         CHECK(currentState==STATE_SKILL_PICK && skillPickOptions[0]==id && skillPickOptions[1]==-1,
@@ -1187,7 +1197,7 @@ static void test_coin_cards_match_their_wallet_copy(void) {
         CloseSkillPick();
         CHECK(WalletRun()==100+amount[i] && WalletBank()==900 && RunSkillOwned(id),
               "draft grants the advertised carried coins, not bank funds");
-        CHECK(bottles==BottleCap()-1+i,"only Pack Rat grants bottles, capped at capacity");
+        CHECK(bottles==RunItemCap(1)-1+i,"only Pack Rat grants bottles, capped at capacity");
         CloseSkillPick();
         CHECK(WalletRun()==100+amount[i] && WalletBank()==900,"reconfirm cannot duplicate coins");
     }
@@ -1259,7 +1269,7 @@ static void test_settlement_bank_achievement(void) {
         tookDamage=floorTookDamage=0;
         if(daily){floorsNoSanityLoss=1;DailyObserve(DQ_NOHIT,1);}
         int quote=BankPreviewGain(1);
-        int before=20000-quote+(daily?-200:200),extra=daily?400:0;
+        int before=20000-quote+(daily?-200:200),extra=daily?(CanityRules256Active()?250:400):0;
         bankGold=before;
         CHECK(before<20000 && !g_achievements[index].unlocked,"bank begins below the threshold");
         RunExitChoiceOpen();exitChoiceT=.25f;RunExitChoiceKey('2');

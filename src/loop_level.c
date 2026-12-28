@@ -55,6 +55,10 @@
 #include "render.h"
 #include "bestiary.h"
 #include "lang.h"
+#include "config_256.h"
+#include "environment_256.h"
+#include "system_256.h"
+#include "spatial_anchor.h"
 
 typedef struct LevelBuildWorkspace {
     int cells[MAP_WIDTH * MAP_HEIGHT][2];
@@ -260,6 +264,162 @@ static void ApplyLockboxes(void) {
         lockedThisFloor++;
         containers[idx].locked = 1;
     }
+}
+
+static int IsClassic256Floor(void) {
+    return CanityRules256Active() && !trainingMode && !protocolRun.story &&
+           !campaignMode && !isEndlessRun && !dailyMode;
+}
+
+static int IsStorageVaultFloor256(void) {
+    return IsClassic256Floor() && roomTheme.active &&
+           roomTheme.theme == HATCH_STORAGE && RoomThemeIsCurrent(0);
+}
+
+static void DistributeFloorLoot256(void) {
+    MimicReset();
+    lockedThisFloor = 0;
+    for (int i = 0; i < containerCount; i++) {
+        containers[i].locked = 0;
+        containers[i].lockType = 0;
+        containers[i].lockCode = 0;
+        containers[i].content = 0;
+        containers[i].mimicHost = 0;
+        containers[i].mimicShell = 0;
+    }
+
+    int ord[MAX_CONTAINERS];
+    int nOrd = 0;
+    for (int i = 0; i < containerCount && i < MAX_CONTAINERS; i++) {
+        if (!containers[i].active) continue;
+        ord[nOrd++] = i;
+    }
+    if (nOrd <= 0) return;
+
+    for (int i = nOrd - 1; i > 0; i--) {
+        int j = rand() % (i + 1);
+        int t = ord[i]; ord[i] = ord[j]; ord[j] = t;
+    }
+
+    int need = fusesNeeded;
+    if (need > nOrd) need = nOrd;
+    if (need < 1) need = 1;
+
+    const FloorQuota256* q = Config256FloorQuota(currentLevel);
+    int wantLock = 0;
+    int minFuseLock = 0;
+    if (IsClassic256Floor()) {
+        int span = q->maxLock - q->minLock;
+        wantLock = q->minLock + (span > 0 ? (rand() % (span + 1)) : 0);
+        minFuseLock = q->minFuseLock;
+        if (minFuseLock > need - 1) minFuseLock = need - 1;
+        if (minFuseLock < 0) minFuseLock = 0;
+        if (wantLock < minFuseLock) wantLock = minFuseLock;
+        int maxLockAllowed = nOrd - 1;
+        if (wantLock > maxLockAllowed) wantLock = maxLockAllowed;
+    } else {
+        int pct = LockboxPctForFloor(currentLevel);
+        int scaled = nOrd * pct;
+        wantLock = scaled / 100 + ((rand() % 100) < (scaled % 100) ? 1 : 0);
+        int maxLockAllowed = nOrd - (nOrd >= 3 ? 2 : 1);
+        if (wantLock > maxLockAllowed) wantLock = maxLockAllowed;
+        if (wantLock < 0) wantLock = 0;
+        minFuseLock = need > 1 ? need - 1 : 0;
+        if (minFuseLock > wantLock) minFuseLock = wantLock;
+    }
+
+    int typeDeck[LOCK_TYPE_COUNT];
+    for (int i = 0; i < LOCK_TYPE_COUNT; i++) typeDeck[i] = i;
+    for (int i = LOCK_TYPE_COUNT - 1; i > 0; i--) {
+        int j = rand() % (i + 1);
+        int t = typeDeck[i]; typeDeck[i] = typeDeck[j]; typeDeck[j] = t;
+    }
+
+    for (int i = 0; i < nOrd && lockedThisFloor < wantLock; i++) {
+        int idx = ord[i];
+        containers[idx].locked = 1;
+        containers[idx].lockType = typeDeck[lockedThisFloor % LOCK_TYPE_COUNT];
+        containers[idx].lockCode = rand() & 0x7FF;
+        lockedThisFloor++;
+    }
+
+    for (int i = nOrd - 1; i > 0; i--) {
+        int j = rand() % (i + 1);
+        int t = ord[i]; ord[i] = ord[j]; ord[j] = t;
+    }
+
+    /* Pass 1: 1 guaranteed unlocked ordinary fuse. */
+    for (int i = 0; i < nOrd && need > 0; i++) {
+        int idx = ord[i];
+        if (!containers[idx].locked && containers[idx].content == 0) {
+            containers[idx].content = 1;
+            need--;
+            break;
+        }
+    }
+    /* Pass 2: minFuseLock locked fuses. */
+    int lockedFuses = 0;
+    for (int i = 0; i < nOrd && need > 0 && lockedFuses < minFuseLock; i++) {
+        int idx = ord[i];
+        if (containers[idx].locked && containers[idx].content == 0) {
+            containers[idx].content = 1;
+            need--;
+            lockedFuses++;
+        }
+    }
+    /* Pass 3: remaining fuses preferring unlocked first, then locked. */
+    for (int pass = 0; pass < 2 && need > 0; pass++) {
+        for (int i = 0; i < nOrd && need > 0; i++) {
+            int idx = ord[i];
+            if (containers[idx].content != 0) continue;
+            if (pass == 0 && containers[idx].locked) continue;
+            if (pass == 1 && !containers[idx].locked) continue;
+            containers[idx].content = 1;
+            need--;
+        }
+    }
+
+    int directCount = 0;
+    for (int i = 0; i < nOrd; i++) {
+        int idx = ord[i];
+        if (containers[idx].content == 1) continue;
+        int roll = rand() % 100;
+        int item = Config256RollOrdinaryLoot(roll);
+        if(Sys256ExpandedAnomaly(END_ANOM_POWER_FAIL) && roll<8)item=2; /* gold 32->24, battery 16->24 */
+        /* Silent Pact reduces future noisy lures, never confiscates tools the
+           player already owns. Reallocate 3/6 sling and 2/4 decoy outcomes
+           to quieter smoke/glue; exact rates still sum to 100. */
+        if(Sys256ExpandedAnomaly(END_ANOM_SILENT_PACT)){
+            if(item==5 && roll<64)item=6;
+            if(item==9 && roll<93)item=7;
+        }
+        containers[idx].content = item;
+        if (item == 2 || item == 3) directCount++;
+    }
+
+    int needDirect = (currentLevel <= 3) || (g_c256.noDirectSupplyStreak >= 1);
+    if (needDirect && directCount == 0) {
+        int target = -1;
+        for (int pass = 0; pass < 3 && target < 0; pass++) {
+            for (int i = 0; i < nOrd; i++) {
+                int idx = ord[i];
+                if (containers[idx].content == 1) continue;
+                if (pass == 0 && (containers[idx].locked || containers[idx].content != 0)) continue;
+                if (pass == 1 && containers[idx].locked) continue;
+                target = idx;
+                break;
+            }
+        }
+        if (target >= 0) {
+            int supplyRoll=rand() & 1;
+            containers[target].content = Sys256ExpandedAnomaly(END_ANOM_POWER_FAIL) ? 2 : (supplyRoll ? 2 : 3);
+            directCount++;
+        }
+    }
+    g_c256.noDirectSupplyStreak = (directCount > 0) ? 0 : (g_c256.noDirectSupplyStreak + 1);
+
+    /* Mimic spawns LAST and never claims fuses, vault chests or sole direct supply. */
+    MimicTrySpawn(currentLevel, containerCount);
 }
 
 /* ==================================================================
@@ -619,6 +779,9 @@ static void CollectFloorCandidates(LevelBuildWorkspace* work) {
      * 只在可能时才动（找不到就放弃），不会把地图挖乱。
      * ================================================================ */
     {
+        if(Sys256DailyActive(DAILY_TPL_REVERSE_RUN)){
+            float x=posX,y=posY;posX=exitX;posY=exitY;exitX=x;exitY=y;
+        }
         int ex = (int)exitX, ey = (int)exitY;
         if (ex >= 1 && ey >= 1 && ex < MAP_WIDTH - 1 && ey < MAP_HEIGHT - 1 && !worldMap[ey][ex]) {
             static const int dx4[4] = { 1, -1, 0, 0 };
@@ -644,6 +807,19 @@ static void CollectFloorCandidates(LevelBuildWorkspace* work) {
         }
     }
 
+}
+
+static int ApplyLivingWallsContainerBudget(int contCap) {
+    if (Sys256EndlessHasAnomaly(END_ANOM_LIVING_WALLS)) {
+        /* Add optional loot up to the physical budget, but preserve one
+         * observable slot per stronger modifier. Event caches and the vault
+         * use this same budget; neither can overflow the final cap. */
+        const int headroom = levelMod == 2 ? 2 : (levelMod == 4 ? 0 : 1);
+        contCap += 2;
+        if (contCap > MAX_CONTAINERS - headroom)
+            contCap = MAX_CONTAINERS - headroom;
+    }
+    return contCap;
 }
 
 static int ConfigureFloorResources(void) {
@@ -726,6 +902,25 @@ static int ConfigureFloorResources(void) {
      * 那个字段填好了（4/3/6/3·3·4/8）但全工程 0 个读取点，
      * 于是 5 关的保险丝全走普通曲线 —— 战役规模差异完全不成立。
      * ================================================================ */
+    if (IsClassic256Floor()) {
+        const FloorQuota256* q = Config256FloorQuota(currentLevel);
+        fusesNeeded = q->fuses - (HasKeystone(SK_FUSE_LESS) ? 1 : 0) - RunFuseLess();
+        if (fusesNeeded < 2) fusesNeeded = 2;
+        if (IsStorageVaultFloor256()) {
+            int ordTarget = 5;
+            if (ordTarget < fusesNeeded + 3) ordTarget = fusesNeeded + 3;
+            return ordTarget;
+        }
+        int span = q->maxBox - q->minBox;
+        int target = q->minBox + (span > 0 ? (rand() % (span + 1)) : 0);
+        target = ContainerTargetCount(levelMod, target);
+        if (target < q->minBox) target = q->minBox;
+        if (target > q->maxBox) target = q->maxBox;
+        if (target < fusesNeeded + 3) target = fusesNeeded + 3;
+        if (target > MAX_CONTAINERS) target = MAX_CONTAINERS;
+        return target;
+    }
+
     if (campaignMode) {
         int cf = CampaignFusesNow();
         if (cf >= 2 && cf <= MAX_CONTAINERS) {
@@ -737,8 +932,12 @@ static int ConfigureFloorResources(void) {
             if (fusesNeeded > 6) fusesNeeded = 6;
         }
     } else if (isEndlessRun) {
-        fusesNeeded = 2 + currentLevel / 3;   /* 见下方与箱子数联动的夹取 */
-        if(fusesNeeded>MAX_CONTAINERS-5)fusesNeeded=MAX_CONTAINERS-5;
+        if (CanityRules256Active()) {
+            fusesNeeded = Sys256EndlessFuses(currentLevel);
+        } else {
+            fusesNeeded = 2 + currentLevel / 3;   /* 见下方与箱子数联动的夹取 */
+            if(fusesNeeded>MAX_CONTAINERS-5)fusesNeeded=MAX_CONTAINERS-5;
+        }
         if(RunFuseLess() && fusesNeeded>2)fusesNeeded--;
     } else {
         /* v3.0 平衡：**不再封顶 4** ——
@@ -803,6 +1002,7 @@ static int ConfigureFloorResources(void) {
      * 保证至少有 3 个非保险丝箱子能出金币/道具。
      * 上限仍然是 MAX_CONTAINERS。
      * ================================================================ */
+    contCap = ApplyLivingWallsContainerBudget(contCap);
     if (contCap < fusesNeeded + 3) contCap = fusesNeeded + 3;
     if (contCap > MAX_CONTAINERS) contCap = MAX_CONTAINERS;
     if (contCap < fusesNeeded) contCap = fusesNeeded;
@@ -894,12 +1094,21 @@ static void PlaceFloorContainers(LevelBuildWorkspace* work) {
          * 上限 6 等于 HIDESPOT_MAX，不触碰存档布局。
          * ================================================================ */
         int want = 6 - (currentLevel - 1) / 5;
-        if (want > HIDESPOT_MAX) want = HIDESPOT_MAX;
-        if (want < 3) want = 3;
-        /* 抖 1 个，避免每层数量完全可预测 */
-        want += (rand() % 2) ? 0 : -1;
-        if (want < 3) want = 3;
-        if (want > HIDESPOT_MAX) want = HIDESPOT_MAX;
+        int minHide256 = 3;
+        if (IsClassic256Floor()) {
+            const FloorQuota256* q = Config256FloorQuota(currentLevel);
+            int span = q->maxHide - q->minHide;
+            want = q->minHide + (span > 0 ? (rand() % (span + 1)) : 0);
+            minHide256 = q->minHide;
+            if (want > HIDESPOT_MAX) want = HIDESPOT_MAX;
+        } else {
+            if (want > HIDESPOT_MAX) want = HIDESPOT_MAX;
+            if (want < 3) want = 3;
+            /* 抖 1 个，避免每层数量完全可预测 */
+            want += (rand() % 2) ? 0 : -1;
+            if (want < 3) want = 3;
+            if (want > HIDESPOT_MAX) want = HIDESPOT_MAX;
+        }
 
         /* ---- 第一轮：严格 ---- */
         for (int tries = 0; tries < 300 && hideSpotCount < want && work->emptyCount > 0; tries++) {
@@ -962,6 +1171,36 @@ static void PlaceFloorContainers(LevelBuildWorkspace* work) {
             hideSpots[hideSpotCount].active = 1;
             hideSpotCount++;
         }
+
+        if (IsClassic256Floor() && hideSpotCount < minHide256) {
+            for (int tries = 0; tries < 500 && hideSpotCount < minHide256 && work->emptyCount > 0; tries++) {
+                int idx = rand() % work->emptyCount;
+                float hx2 = work->cells[idx][0] + 0.5f, hy2 = work->cells[idx][1] + 0.5f;
+                if (RoomThemeContains(hx2, hy2) || Dist2(hx2, hy2, exitX, exitY) < 6.0f) continue;
+                int bad = 0;
+                for (int k = 0; k < hideSpotCount; k++)
+                    if (Dist2(hx2, hy2, hideSpots[k].x, hideSpots[k].y) < 16.0f) { bad = 1; break; }
+                if (bad || !SpotClear(hx2, hy2, 0.9f, 1, -1)) continue;
+                hideSpots[hideSpotCount].x = hx2;
+                hideSpots[hideSpotCount].y = hy2;
+                hideSpots[hideSpotCount].kind = rand() % 3;
+                hideSpots[hideSpotCount].active = 1;
+                hideSpotCount++;
+            }
+            for (int idx = 0; idx < work->emptyCount && hideSpotCount < minHide256; idx++) {
+                float hx2 = work->cells[idx][0] + 0.5f, hy2 = work->cells[idx][1] + 0.5f;
+                if (RoomThemeContains(hx2, hy2) || Dist2(hx2, hy2, exitX, exitY) < 4.0f) continue;
+                int bad = 0;
+                for (int k = 0; k < hideSpotCount; k++)
+                    if (Dist2(hx2, hy2, hideSpots[k].x, hideSpots[k].y) < 9.0f) { bad = 1; break; }
+                if (bad || !SpotClear(hx2, hy2, 0.9f, 1, -1)) continue;
+                hideSpots[hideSpotCount].x = hx2;
+                hideSpots[hideSpotCount].y = hy2;
+                hideSpots[hideSpotCount].kind = rand() % 3;
+                hideSpots[hideSpotCount].active = 1;
+                hideSpotCount++;
+            }
+        }
     }
 
 
@@ -976,6 +1215,7 @@ static void PlaceFloorContainers(LevelBuildWorkspace* work) {
         int idx = rand() % work->emptyCount;
         float cx = work->cells[idx][0] + 0.5f, cy = work->cells[idx][1] + 0.5f;
         if (Dist2(cx, cy, exitX, exitY) < 9.0f) continue;
+        if (IsClassic256Floor() && cellMeta[(int)cy][(int)cx].roomId != 0) continue;
         if (!SpotClear(cx, cy, 1.6f, 1, -1)) continue;
 
         int ok = 1;
@@ -1004,6 +1244,7 @@ static void PlaceFloorContainers(LevelBuildWorkspace* work) {
         int idx = rand() % work->emptyCount;
         float cx = work->cells[idx][0] + 0.5f, cy = work->cells[idx][1] + 0.5f;
         if (Dist2(cx, cy, exitX, exitY) < 9.0f) continue;
+        if (IsClassic256Floor() && cellMeta[(int)cy][(int)cx].roomId != 0) continue;
 
         int ok = 1;
         for (int k = 0; k < containerCount; k++)
@@ -1023,12 +1264,36 @@ static void PlaceFloorContainers(LevelBuildWorkspace* work) {
         containerCount++;
     }
 
+    if (CanityRules256Active() && containerCount < work->contCap && containerCount < MAX_CONTAINERS) {
+        for (int idx = 0; idx < work->emptyCount && containerCount < work->contCap && containerCount < MAX_CONTAINERS; idx++) {
+            float cx = work->cells[idx][0] + 0.5f, cy = work->cells[idx][1] + 0.5f;
+            if (Dist2(cx, cy, exitX, exitY) < 4.0f) continue;
+            if (IsClassic256Floor() && cellMeta[(int)cy][(int)cx].roomId != 0) continue;
+            int ok = 1;
+            for (int k = 0; k < containerCount; k++)
+                if (Dist2(cx, cy, containers[k].x, containers[k].y) < 1.21f) { ok = 0; break; }
+            for (int k = 0; ok && k < hideSpotCount; k++)
+                if (hideSpots[k].active && Dist2(cx, cy, hideSpots[k].x, hideSpots[k].y) < 0.81f) { ok = 0; break; }
+            if (!ok) continue;
+            containers[containerCount].x = cx;
+            containers[containerCount].y = cy;
+            containers[containerCount].searched = 0;
+            containers[containerCount].content = 0;
+            containers[containerCount].active = 1;
+            containerCount++;
+        }
+    }
+
         /* v28：容器数量已经确定，统一判定这一层有哪些箱子上了锁。 */
         /* 2026-11-05：宝箱怪必须在 ApplyLockboxes **之前**替换掉箱子 ——
        否则那个箱子会先被发一把锁，变成"上锁的宝箱怪"（铁律四十九）。 */
 }
 
 static void DistributeFloorLoot(void) {
+    if (CanityRules256Active() && !trainingMode && !protocolRun.story) {
+        DistributeFloorLoot256();
+        return;
+    }
     MimicReset();
     MimicTrySpawn(currentLevel, containerCount);
     ApplyLockboxes();
@@ -1155,6 +1420,9 @@ static void SpawnFloorPopulation(void) {
     /* 2026-11-06：用户要求追光怪 +1 只 */
     SpawnLightBeast();
     SpawnLightBeast2();
+    if(Sys256DailyActive(DAILY_TPL_LONE_CORRIDOR)){
+        lightBeasts[0].active=lightBeasts[1].active=0;
+    }
     /* ==================================================================
      * 2026-11-06（审计补）：**换层必须重置"场内系统"**
      * ------------------------------------------------------------------
@@ -1170,11 +1438,13 @@ static void SpawnFloorPopulation(void) {
 
     /* 2026-11-06（第 11 轮）：拾光虫 —— 第 2 层起、30%、每层最多 1 只 */
     {  
-      NeutralReset(); NeutralTrySpawn(currentLevel); }
+      NeutralReset(); NeutralTrySpawn(currentLevel);
+      if(Sys256DailyActive(DAILY_TPL_LONE_CORRIDOR))NeutralReset(); }
 
     /* 2026-11-06（第 5 轮）：缚丝蛛 —— 第 4 层起、30%、每层最多 1 只 */
     {  
-      SpiderBeginFloor(); SpiderTrySpawn(currentLevel); }
+      SpiderBeginFloor(); SpiderTrySpawn(currentLevel);
+      if(Sys256DailyActive(DAILY_TPL_LONE_CORRIDOR))SpiderReset(); }
 
     /* Battery leech is retired; clear any previous-floor transient state. */
     ResetLeeches();
@@ -1283,67 +1553,142 @@ static void RevealCartography(void) {
     }
 }
 
+static void GenerateLevelOnce(LevelBuildWorkspace* work, int rebuild) {
+    BalanceGhostReset();
+    ResetFloorSystems();
+    ProtocolFloorReset();
+    echoScanT = 0;
+    if(isEndlessRun && CanityRules256Active())Sys256EndlessBeginFloor(currentLevel);
+    CommitThreatTierForFloor(currentLevel);if(!SaveEvolutionCanPersist())ThreatTierRestore(currentLevel,0,0);EvolutionResetFloor();TacticalResetFloor();SpritesSetEvolutionTier(CurrentRunThreatTier());
+    memset(&roomTheme,0,sizeof(roomTheme));
+    GenerateThemeTextures(ProtocolFloorMaterial());
+    GenerateMazeTopology();
+    SpatialLayoutApplyEndlessAnomalies();
+    if(campaignMode)CampaignBuildFloor();
+    if(!MapTopologyAccepts(MapTopologyMeasure(&worldMap[0][0],MAP_WIDTH,MAP_HEIGHT))){
+        for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++)worldMap[y][x]=(x==0 || y==0 || x>=MAP_WIDTH-1 || y>=MAP_HEIGHT-1)?1:0;
+        CellMetaReset();RoomPropReset();roomCount=0;HatchReset();RoomThemeBind();
+    }
+    CollectFloorCandidates(work);
+    if(work->emptyCount==0){
+        CellMetaReset();RoomPropReset();HatchReset();roomCount=0;RoomThemeBind();
+        for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++)worldMap[y][x]=(x==0 || y==0 || x>=MAP_WIDTH-1 || y>=MAP_HEIGHT-1);
+        posX=3.5f;posY=18.5f;exitX=32.5f;exitY=18.5f;
+        CollectFloorCandidates(work);
+    }
+    work->contCap = ConfigureFloorResources();
+    EventPlanFloor(rebuild, CurrentRunThreatTier(), (unsigned)roomSeedUsed);
+    const int cacheReserve=levelEvent==EV_SUPPLY;
+    int roomContainerLimit=(isEndlessRun?work->contCap:MAX_CONTAINERS)-cacheReserve;
+    if (IsStorageVaultFloor256()) {
+        int cap256 = Config256FloorQuota(currentLevel)->maxBox;
+        if (cap256 > MAX_CONTAINERS - cacheReserve) cap256 = MAX_CONTAINERS - cacheReserve;
+        roomContainerLimit = cap256;
+    } else if (IsClassic256Floor()) {
+        roomContainerLimit = work->contCap;
+    }
+    if(work->contCap>roomContainerLimit)work->contCap=roomContainerLimit;
+    PlaceFloorContainers(work);
+    DistributeFloorLoot();
+    SpawnFloorPopulation();
+    if (isEndlessRun && CanityRules256Active()) {
+        /* 11.2: Replace old >F10 pressure curve cleanly (no double-counting). */
+        if(!rebuild){
+            if(Sys256EndlessHasAnomaly(END_ANOM_SPIDER_NEST) && tactical.inventory[TOOL_SOLVENT]==0)
+                tactical.inventory[TOOL_SOLVENT]=1;
+            if(Sys256EndlessHasAnomaly(END_ANOM_SILENT_PACT) && tactical.inventory[TOOL_ACOUSTIC]==0){
+                if(!Sys256ExpandedAnomaly(END_ANOM_SILENT_PACT) && bottles>1)bottles--;
+                tactical.inventory[TOOL_ACOUSTIC]=1;
+            }
+        }
+        /* Preserve the old RC endless economy/acoustics until that run
+           finishes. New layout 258 applies these to actual footstep events. */
+        if(g_c256.mapGenVersion!=CANITY_MAPGEN_256_DENSE)
+            modNoiseMul *= Sys256EndlessNoiseMul();
+        modShardMul *= Sys256EndlessBaseGoldMul();
+        /* New rules apply box-only bonuses at the ordinary payout, not every
+           exit/open-lock/mimic reward. Old serialized expedition keeps its prior multiplier. */
+        if(g_c256.mapGenVersion!=CANITY_MAPGEN_256_DENSE)modShardMul*=Sys256EndlessCrateGoldMul();
+    } else if(isEndlessRun && currentLevel>10){float pressure=fminf(.65f,(currentLevel-10)*.025f);modSanityMul*=1+pressure;modBatteryMul*=1+pressure*.6f;modNoiseMul*=1+pressure*.4f;}
+    PlaceFloorBreaker(work);
+    if(CampaignExitDistNow()>1.01f && breaker.active)
+        FindFarthestFromCell((int)breaker.x,(int)breaker.y,&exitX,&exitY);
+    RoomThemePlaceVault(roomContainerLimit);
+    EventPlaceFloor();
+    EventActivateFloor();
+    SpatialLayoutPlaceAlcoves();
+    RevealCartography();
+    CollectorSpawnIfEligible();
+}
+
 void GenerateLevel(void) {
     static LevelBuildWorkspace work;
     if (protocolRun.story) currentLevel=protocolRun.story;
     LoopResetHuntAchievements();
     int rebuild=s_collapseGen;
     DailyCandidateSeedFloor(currentLevel,rebuild);
-    BalanceGhostReset();
-    ResetFloorSystems();
-    ProtocolFloorReset();
-    echoScanT = 0;
-    CommitThreatTierForFloor(currentLevel);if(!SaveEvolutionCanPersist())ThreatTierRestore(currentLevel,0,0);EvolutionResetFloor();TacticalResetFloor();SpritesSetEvolutionTier(CurrentRunThreatTier());
-    memset(&roomTheme,0,sizeof(roomTheme));
     if (trainingMode) {
+        BalanceGhostReset();
+        ResetFloorSystems();
+        ProtocolFloorReset();
+        echoScanT = 0;
+        CommitThreatTierForFloor(currentLevel);if(!SaveEvolutionCanPersist())ThreatTierRestore(currentLevel,0,0);EvolutionResetFloor();TacticalResetFloor();SpritesSetEvolutionTier(CurrentRunThreatTier());
+        memset(&roomTheme,0,sizeof(roomTheme));
         EventResetRun();
         TrainingBuildArena();
+        SpatialAnchorReset();
+        Env256ResetFloor();
         return;
     }
-    GenerateThemeTextures(ProtocolFloorMaterial());
     if (protocolRun.story) {
+        BalanceGhostReset();
+        ResetFloorSystems();
+        ProtocolFloorReset();
+        echoScanT = 0;
+        CommitThreatTierForFloor(currentLevel);if(!SaveEvolutionCanPersist())ThreatTierRestore(currentLevel,0,0);EvolutionResetFloor();TacticalResetFloor();SpritesSetEvolutionTier(CurrentRunThreatTier());
+        memset(&roomTheme,0,sizeof(roomTheme));
+        GenerateThemeTextures(ProtocolFloorMaterial());
         EventResetRun();
         ProtocolBuildFloor();
-        ProtocolClearStoryActors();
+        ProtocolSpawnStoryThreats();
         ControlReset();
         PhaseResetPlacement();
         ResetLeeches();
+        SpatialAnchorReset();
+        Env256ResetFloor();
         return;
     }
-    GenerateMazeTopology();
-    if(campaignMode)CampaignBuildFloor();
-    /* Pure topology gate. An invalid random layout falls back to a connected
-       open maintenance floor, with no room/props/hatches to trap the player. */
-    if(!MapTopologyAccepts(MapTopologyMeasure(&worldMap[0][0],MAP_WIDTH,MAP_HEIGHT))){
-        for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++)worldMap[y][x]=(x==0 || y==0 || x>=MAP_WIDTH-1 || y>=MAP_HEIGHT-1)?1:0;
-        CellMetaReset();RoomPropReset();roomCount=0;HatchReset();RoomThemeBind();
+    if (IsClassic256Floor()) {
+        unsigned int baseSeed = 0u;
+        if (!Config256GetSeedOverride(&baseSeed) || baseSeed == 0u) {
+            baseSeed = (((unsigned int)rand() & 0xFFFFu) << 16) ^
+                       ((unsigned int)rand() & 0xFFFFu) ^
+                       ((unsigned int)currentLevel * 2654435761u);
+            if (baseSeed == 0u) baseSeed = 0x25600001u + (unsigned int)currentLevel;
+        }
+        int savedStreak = g_c256.noDirectSupplyStreak;
+        if(g_c256.mapGenVersion==0)g_c256.mapGenVersion = CANITY_RULES_256_RC1;
+        for (int attempt = 0; attempt < 6; attempt++) {
+            unsigned int trySeed = baseSeed + (unsigned int)attempt * 0x9E3779B9u;
+            if (trySeed == 0u) trySeed = 1u;
+            g_c256.noDirectSupplyStreak = savedStreak;
+            g_c256.floorSeed256 = (int)trySeed;
+            srand(trySeed);
+            rng_set_version(2);
+            rng_world_seed(trySeed);
+            GenerateLevelOnce(&work, rebuild);
+            SpatialAnchorRebuildForFloor((int)trySeed, currentLevel);
+            MapCheck chk;
+            int routeOk = MapValidateRequiredRoute256(&chk) && SpatialAnchorAllRequiredReachable();
+            int supplyOk = (currentLevel <= 3) ? (chk.directSupplyCount >= 1)
+                                               : (savedStreak == 0 || chk.directSupplyCount >= 1);
+            if (routeOk && supplyOk && chk.exitOpenNeighbors >= 2) break;
+        }
+        Env256BuildGeneratedFloor(currentLevel, roomTheme.active ? roomTheme.theme : 0);
+        return;
     }
-    CollectFloorCandidates(&work);
-    if(work.emptyCount==0){
-        /* A malformed authored/legacy room must not feed rand()%0. */
-        CellMetaReset();RoomPropReset();HatchReset();roomCount=0;RoomThemeBind();
-        for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++)worldMap[y][x]=(x==0 || y==0 || x==MAP_WIDTH-1 || y==MAP_HEIGHT-1);
-        posX=3.5f;posY=18.5f;exitX=32.5f;exitY=18.5f;
-        CollectFloorCandidates(&work);
-    }
-    work.contCap = ConfigureFloorResources();
-    EventPlanFloor(rebuild, CurrentRunThreatTier(), (unsigned)roomSeedUsed);
-    /* Mandatory fuses and the optional anomaly cache have reserved slots.
-       In Endless, themed chests must replace ordinary ones once this floor's
-       rolled crate budget is reached, rather than erasing CRAMPED/RICH. */
-    const int cacheReserve=levelEvent==EV_SUPPLY;
-    const int roomContainerLimit=(isEndlessRun?work.contCap:MAX_CONTAINERS)-cacheReserve;
-    if(work.contCap>roomContainerLimit)work.contCap=roomContainerLimit;
-    PlaceFloorContainers(&work);
-    DistributeFloorLoot();
-    SpawnFloorPopulation();
-    if(isEndlessRun && currentLevel>10){float pressure=fminf(.65f,(currentLevel-10)*.025f);modSanityMul*=1+pressure;modBatteryMul*=1+pressure*.6f;modNoiseMul*=1+pressure*.4f;}
-    PlaceFloorBreaker(&work);
-    if(CampaignExitDistNow()>1.01f && breaker.active)
-        FindFarthestFromCell((int)breaker.x,(int)breaker.y,&exitX,&exitY);
-    RoomThemePlaceVault(roomContainerLimit);
-    EventPlaceFloor();
-    EventActivateFloor();
-    RevealCartography(); /* Tiles must exist before we reveal them. */
-    CollectorSpawnIfEligible();
+    GenerateLevelOnce(&work, rebuild);
+    SpatialAnchorRebuildForFloor(roomSeedUsed, currentLevel);
+    if (CanityRules256Active()) Env256BuildGeneratedFloor(currentLevel, roomTheme.active ? roomTheme.theme : 0);
+    else Env256ResetFloor();
 }

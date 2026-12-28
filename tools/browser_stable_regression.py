@@ -21,9 +21,8 @@ def main():
             ctx=browser.new_context(viewport={'width':960,'height':540},has_touch=mobile,is_mobile=mobile);page=ctx.new_page();page.on('pageerror',lambda e:errors.append(str(e)));page.goto((address or url)+('/?touch=1' if mobile else '/'));page.wait_for_function('window.__canityReady',timeout=120000);page.wait_for_timeout(250);return ctx,page
         def key(page,k):page.keyboard.down(k);page.wait_for_timeout(100);page.keyboard.up(k);page.wait_for_timeout(160)
         def start(page,tree=False):
-            # A clean profile now starts on the B-17 prologue. Go to the
-            # main menu, then select Classic Exploration or Upgrades.
-            for k in ('ArrowDown','ArrowDown','Enter'): key(page,k)
+            # Fresh 2.56 profiles land on Story in the root menu.
+            check('fresh profile starts on root menu',page.evaluate('Module._CanityProbeMenu()')==0)
             for _ in range(4 if tree else 1): key(page,'ArrowDown')
             key(page,'Enter')
         def fps(page):
@@ -82,6 +81,11 @@ def main():
             page.wait_for_timeout(180);check('hidden lifecycle pauses gameplay',page.evaluate('Module._CanityProbeState()')==2)
             check('hidden lifecycle suspends audio',page.evaluate("!Module._actx || Module._actx.state==='suspended'"));ctx.close()
             ctx,page=fresh(mobile=True);start(page,tree=True);page.wait_for_function('Module._CanityProbeState()===5');page.wait_for_timeout(300)
+            check('skill controls clear the description and fit each label',page.evaluate("""() => {
+                const nav=document.getElementById('menuNav'), bounds=nav.getBoundingClientRect();
+                return bounds.width>0 && bounds.bottom<innerHeight*.66 && bounds.right<innerWidth &&
+                    Array.from(nav.children).every(b=>b.scrollWidth<=b.clientWidth);
+            }"""))
             zoom=state(page,3);page.locator('[data-tree-zoom="1"]').tap();page.wait_for_timeout(150);check('mobile plus zooms meta tree',state(page,3)>zoom)
             page.locator('[data-tree-zoom="-1"]').tap();page.wait_for_timeout(150);check('mobile minus zooms out',abs(state(page,3)-zoom)<=1)
             cd=ctx.new_cdp_session(page);cd.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':480,'y':260,'id':2}]});cd.send('Input.dispatchTouchEvent',{'type':'touchMove','touchPoints':[{'x':620,'y':300,'id':2}]});page.wait_for_timeout(150);check('mobile horizontal drag reaches shared tree',state(page,5)>0);cd.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]});page.wait_for_timeout(100);check('mobile drag release clears capture',state(page,5)==0);page.screenshot(path=str(out/'mobile-tree.png'));ctx.close()
@@ -95,7 +99,7 @@ def main():
         finally:
             browser.close()
             for server in servers:server.shutdown()
-    report={'passed':all(r['passed'] for r in results),'tests':results,'metrics':metrics,'page_errors':errors,'scope':'Headless Edge; desktop, mobile touch, hybrid media and lifecycle signal emulation; not physical-phone acceptance'}
+    report={'passed':all(r['passed'] for r in results),'tests':results,'metrics':metrics,'page_errors':errors,'scope':f'Headless {Path(args.browser).stem}; desktop, mobile touch, hybrid media and lifecycle signal emulation; not physical-phone acceptance'}
     (out/'browser-results.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),'utf-8');print(json.dumps(report,ensure_ascii=False),flush=True);return 0 if report['passed'] else 1
 
 if __name__=='__main__':raise SystemExit(main())

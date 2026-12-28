@@ -1,0 +1,8 @@
+hide f1 slot0 axis90 entry / blocked exit / repaired, door(10.50 21.50), object(10.50 20.44)
+container f1 slot7 axis90 actual lock=0 probe/search/wrist, object(4.50 20.44)
+container f2 slot3 axis270 actual lock=0 probe/search/wrist, object(22.50 26.56)
+container f3 slot3 axis90 actual lock=1 probe/search/wrist, object(4.50 20.44)
+saved and cold restored marker=0 box=7 hide=6
+saved and cold restored marker=256 box=7 hide=6
+saved and cold restored marker=257 box=8 hide=5
+Alcove interaction native: 116 passed / 0 failed

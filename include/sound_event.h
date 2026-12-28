@@ -37,6 +37,7 @@ typedef enum {
     SK_VOICE,       /* 诱饵鸣叫 —— 最强、寿命最长 */
     SK_MONSTER,     /* 怪物自己发出的声音 */
     SK_SCAN,        /* 回声弹的扫描脉冲 */
+    SK_LURE,         /* Stone landing: same acoustics, typed bait cue */
     SK_COUNT
 } SoundKind;
 

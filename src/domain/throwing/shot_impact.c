@@ -1,3 +1,4 @@
+#include "system_256.h"
 #include "throwing_runtime.h"
 #include "echo_marks.h"
 #include "phase.h"
@@ -13,6 +14,10 @@
 #include "tactical_tools.h"
 #include "weapons.h"
 #include "spider.h"
+#include "config_256.h"
+#include "predatory_256.h"
+#include "tactical_256.h"
+#include "environment_256.h"
 #include "warden.h"
 #include "mimic.h"
 #include "lang.h"
@@ -104,17 +109,15 @@ static void ShotImpact(int i, float x, float y) {
         return;
     }
     if (sp->effect == FX_ECHO_SCAN) {
-        /* 回声弹：声呐扫描 —— 揭地形 + 标记资源 + 暴露活物 */
-
-
-
+        /* 回声弹：2.56 为静音 7 格 3 波（间隔 0.8s）5 秒扫描，不透视普通箱内物资 */
         int cx0 = (int)x, cy0 = (int)y;
-        int rad = 14;
+        int rad = CanityRules256Active() ? 7 : 14;
         int gy, gx;
 
-        echoScanT = 6.0f;
+        echoScanT = CanityRules256Active() ? 5.0f : 6.0f;
         echoScanX = x;
         echoScanY = y;
+        if (CanityRules256Active()) Tact256StartEchoScan(x, y);
 
         for (gy = cy0 - rad; gy <= cy0 + rad; gy++) {
             if (gy < 0 || gy >= MAP_HEIGHT) continue;
@@ -127,12 +130,14 @@ static void ShotImpact(int i, float x, float y) {
             }
         }
         {
-          EchoMarksScan(x, y, ECHO_RADIUS); }
-        pickupMsg = (g_lang == LANG_ZH) ? "声呐扫描：资源已标出（有声）"
-                                        : "SONAR: RESOURCES MARKED (LOUD)";
+          EchoMarksScan(x, y, CanityRules256Active() ? 7.0f : ECHO_RADIUS); }
+        pickupMsg = CanityRules256Active()
+            ? ((g_lang == LANG_ZH) ? "回声叉：静音三波扫描（7格）" : "ECHO FORK: SILENT 3-WAVE SCAN (7M)")
+            : ((g_lang == LANG_ZH) ? "声呐扫描：资源已标出（有声）" : "SONAR: RESOURCES MARKED (LOUD)");
         pickupMsgTimer = 1.8f;
         {
-          AudioPlayWorld(SFX_ECHO, x, y, 0.85f, 22.0f, 2); }
+          AudioPlayWorld(SFX_ECHO, x, y, CanityRules256Active() ? 0.35f : 0.85f,
+                         CanityRules256Active() ? 7.0f : 22.0f, CanityRules256Active() ? 1 : 2); }
         return;
     }
     if (sp->effect == FX_DECOY) {
@@ -161,6 +166,7 @@ void StoneHitTargets(Shot *stone, float radius, int landed) {
             Dist2(stone->x, stone->y, actor->x, actor->y) >= radius*radius ||
             !HasLOS(stone->x, stone->y, actor->x, actor->y)) continue;
         stone->hitMask |= bit;
+        Sys256DossierCounterActor(slot,BST_COUNTER_SLING);
         if (landed) {
             actor->stun=fmaxf(actor->stun,.35f);
         } else {
@@ -174,11 +180,18 @@ static void EndStoneFlight(int index) {
     Shot *stone = &shot[index];
     float x = stone->x, y = stone->y;
     if (!StoneBreakLockAt(x, y)) {
-        MakeNoise(x, y, 8 + 12 * stone->charge);
-        AudioPlayWorld(SFX_IMPACT, x, y, .45f + .25f * stone->charge, 16, 2);
+        float noiseR = CanityRules256Active()
+            ? Tact256StoneNoiseRadius(Tact256SurfaceAt(x, y))
+            : (8.0f + 12.0f * stone->charge);
+        MakeActionNoise(x,y,noiseR,CanityRules256Active()?NOISE_LURE:NOISE_WORLD);
+        AudioPlayWorld(SFX_IMPACT, x, y, .45f + .25f * stone->charge, noiseR, 2);
         AddShake(.09f, .06f / (1 + .3f * sqrtf(Dist2(posX, posY, x, y))));
     }
     SpawnShards(x, y, stone->vx * .25f, stone->vy * .25f, stone->charge);
+    if (CanityRules256Active()) {
+        Pred256NotifyWebVibration(x, y);
+        (void)Env256StoneHitObject(x, y);
+    }
     if (CollectorActive() && Dist2(x,y,CollectorX(),CollectorY())<1.44f &&
         HasLOS(x,y,CollectorX(),CollectorY())) CollectorBurstBounty();
     if (!trainingMode) StoneHitTargets(stone,1.5f,1);

@@ -5,6 +5,7 @@
  * 入口：TestSuite_save()
  */
 #include "../test_common.h"
+#include "config_256.h"
 #include "plat.h"
 #include "threat_tier.h"
 #include "throwing.h"
@@ -384,7 +385,9 @@ static void test_wallet_save(void) {
     clear_meta();bankGold=1000;bankHistMax=1000;bankCarryPct=5;
     StartFreshTestRun();CHECK(bankGold==750 && carryGold==250 && carryAtRunStart==250,"opening withdrawal stays in the player's pocket");
     carryGold=350;WalletSettle(1,100);CHECK(bankGold==1125,"settlement returns principal plus multiplied profit once");
-    static const int refunds[]={35,28,21,15};
+    static const int refundsLegacy[]={35,28,21,15};
+    static const int refunds256[]={40,32,24,15};
+    const int* refunds=CanityRules256Active()?refunds256:refundsLegacy;
     for(int tier=0;tier<4;tier++) {
         ThreatTierRestore(currentLevel,tier,ThreatTierCommittedPlan());
         carryGold=101;
@@ -1084,26 +1087,39 @@ done:
     CHECK(SaveTestDeserialize(&blob,sizeof blob,&loaded)==1,"reset synthetic carry state");
 }
 
+#include "system_256.h"
 static void test_daily_clear_reward_persists(void) {
     ResetRunModeFlags();
     dailyMode=1; dailySeed=(int)DailySeedToday();
     DailyGenerateForDate((unsigned)dailySeed);
     currentState=STATE_GAMEOVER;gameWon=1;runInProgress=0;
-    currentLevel=WIN_LEVEL-1;bankGold=500;
+    currentLevel=Sys256RunLastFloor()-1;bankGold=500;
     CHECK(SaveAwardDailyClear()==0 && bankGold==500,"daily clear reward cannot be claimed before the final floor");
     currentLevel=WIN_LEVEL;
-    CHECK(SaveAwardDailyClear()==GOLD_PER_CORE && bankGold==500+GOLD_PER_CORE,
+    int amount=CanityRules256Active()?100:GOLD_PER_CORE;
+    CHECK(SaveAwardDailyClear()==amount && bankGold==500+amount,
           "first final daily clear deposits one fixed reward");
     bankGold=0;
     int resumable=LoadSettings();
-    CHECK(!resumable && bankGold==500+GOLD_PER_CORE,"final daily clear reloads the bank with no resumable run");
+    CHECK(!resumable && bankGold==500+amount,"final daily clear reloads the bank with no resumable run");
     dailyMode=1; dailySeed=(int)DailySeedToday();
     currentState=STATE_GAMEOVER;gameWon=1;runInProgress=0;currentLevel=WIN_LEVEL;
-    CHECK(SaveAwardDailyClear()==0 && bankGold==500+GOLD_PER_CORE,
+    CHECK(SaveAwardDailyClear()==0 && bankGold==500+amount,
           "reloading the same date cannot pay the bonus twice");
     dailySeed=20990101;DailyGenerateForDate((unsigned)dailySeed);
-    CHECK(SaveAwardDailyClear()==GOLD_PER_CORE && bankGold==500+2*GOLD_PER_CORE,
+    CHECK(SaveAwardDailyClear()==amount && bankGold==500+2*amount,
           "another date has an independent final clear reward");
+    if(CanityRules256Active()){
+        DailySetProgress(DailyGoalParam());
+        CHECK(bankGold==500+amount+500 && SaveAwardDailyClear()==0,
+              "goal after clear pays only the remaining 400 including completion");
+        dailySeed=20990102;DailyGenerateForDate((unsigned)dailySeed);
+        DailySetProgress(DailyGoalParam());
+        CHECK(bankGold==500+amount+750 && SaveAwardDailyClear()==250 && bankGold==500+amount+1000,
+              "clear after goal pays 100+150 once with total capped at 500");
+        DailySetProgress(DailyGoalParam());
+        CHECK(SaveAwardDailyClear()==0 && bankGold==500+amount+1000,"neither dated award repeats");
+    }
 }
 
 static void test_floor_rules_and_flare_roundtrip(void) {
@@ -1676,9 +1692,17 @@ static void test_backup_recovery_notice_is_not_a_write_error(void) {
 
 static void test_scavenger_quiet_history_survives_continue(void) {
     extern float ScavengerQuietTTest(void);
+    extern void Pred256ScavSetAlertForTest(float value);
     ResetRunModeFlags();
     clear_meta();
     StartFreshTestRun();
+    CanitySetRuleVersion(CANITY_RULES_LEGACY);
+    /* This regression is for an actual legacy rule/map pair, not a new
+       alcove map forcibly relabelled as legacy. The latter must not save. */
+    g_c256.mapGenVersion=0;
+    GenerateLevel();
+    CHECK(CanityRuleVersion()==CANITY_RULES_LEGACY && g_c256.mapGenVersion==0,
+          "Scavenger quiet-history fixture has an actual legacy layout");
     ScavengerReset();
     hideStreak=2;
     ScavengerTickTrigger(6.75f);
@@ -1690,6 +1714,8 @@ static void test_scavenger_quiet_history_survives_continue(void) {
     hideStreak=0;
     CHECK(LoadSettings(),"Scavenger history profile loads from disk");
     ContinueRun();
+    CHECK(CanityRuleVersion()==CANITY_RULES_LEGACY && g_c256.mapGenVersion==0,
+          "Continue preserves legacy rule/map pairing");
     CHECK(hideStreak==2,"Continue preserves the prior two hides");
     CHECK(fabsf(ScavengerQuietTTest()-6.75f)<0.001f,
           "Continue preserves elapsed quiet time for the Scavenger trigger");
@@ -1698,6 +1724,15 @@ static void test_scavenger_quiet_history_survives_continue(void) {
     CHECK(ScavengerActive(),"the next hide still summons a Scavenger");
     ScavengerReset();
     hideStreak=0;
+    /* 2.56 alert model also summons cleanly at alert == 100. */
+    CanitySetRuleVersion(CANITY_RULES_256_RC1);
+    g_c256.mapGenVersion=CANITY_RULES_256_RC1;
+    GenerateLevel();
+    ScavengerReset();
+    Pred256ScavSetAlertForTest(100.0f);
+    ScavengerTickTrigger(1.0f/60.0f);
+    CHECK(ScavengerActive(),"2.56 alert 100 summons a Scavenger");
+    ScavengerReset();
 }
 
 static void test_bank_intensity_preference_is_independent_of_pending_run(void) {

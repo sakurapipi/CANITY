@@ -89,6 +89,8 @@ enum {
     SC_INVENTORY_ORDER = 0x000D,
     SC_EVENT_V1 = 0x000F,
     SC_RUN_PROGRESS = 0x0010, /* Optional v47 run counters and timers, schema 1. */
+    SC_DOSSIER_256 = 0x0013, /* Optional observed archive profile + episode masks */
+    SC_ENVIRONMENT_256 = 0x0012, /* Optional floor devices, schema 1 */
     SC_BOUNTY_RECOVERY = 0x0011, /* Optional v47 collector encounter and bag provenance. */
     SC_FLOOR_RULES = 0x000E, /* Schema 1: retired event byte, then float flare budget. */
     SC_WORLD    = 0x0004,   /* worldMap + explored */

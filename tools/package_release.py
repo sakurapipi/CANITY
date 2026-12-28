@@ -130,6 +130,8 @@ def main() -> int:
     # build_validate / build_deploy 早就用 game_sources() 了，只有打包这步漏了。
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     from build_sources import game_sources
+    from ensure_volume_shader import ensure_volume_shader
+    ensure_volume_shader(ROOT)
     sources = [os.path.relpath(p, ROOT) for p in game_sources(ROOT, platform="win32")]
     sources.sort()
     exe = os.path.join(out_dir, "canity.exe")

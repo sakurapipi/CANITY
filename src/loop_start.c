@@ -7,6 +7,8 @@
 #include "common.h"
 #include "run_economy.h"
 #include "room_theme.h"
+#include "environment_256.h"
+#include "system_256.h"
 #include "lockbox.h"
 #include "mimic.h"
 #include "echo_marks.h"
@@ -74,6 +76,7 @@
 #include "bestiary.h"
 #include "score.h"
 #include "loop_private.h"
+#include "config_256.h"
 
 static int pendingStartMode = START_NORMAL;
 static int pendingCampaignStage = 0;
@@ -145,7 +148,7 @@ static void InitializeRunEconomy(void) {
     }
     /* v3.4 银行：按选择的档位从存款里取出本金 */
     {
-        int p = bankCarryPct;
+        int p = dailyMode && CanityRules256Active()?0:bankCarryPct;
         if (p < 0) p = 0;
         if (p >= BANK_CARRY_STEPS) p = BANK_CARRY_STEPS - 1;
         double withdrawal=(double)WalletBank()*(p*BANK_STEP_PCT)/100.0+.5;
@@ -153,7 +156,7 @@ static void InitializeRunEconomy(void) {
         {   /* v6：取款走 Wallet（银行 → 携带） */
             take = WalletWithdraw(take);
         }
-        carryGold = take;          /* 局内花的就是这笔 */
+        carryGold = Sys256DailyActive(DAILY_TPL_GOLD_HUNT)?1200:take;          /* 局内花的就是这笔 */
         carryAtRunStart = take;    /* v6：记录基线，用于算净赚 */
         /* v6：开局把今天的每日任务打出来 */
         {
@@ -183,6 +186,10 @@ static void InitializeRunEconomy(void) {
                 snprintf(db, sizeof(db), "%s%s%s%s%s%s",
                          Tr("DAILY: ", "每日挑战："), goal,
                          *mod ? " | " : "", mod, *res ? " | " : "", res);
+                if(CanityRules256Active()){
+                    size_t used=strlen(db);
+                    snprintf(db+used,sizeof db-used," | %s",Sys256DailyTemplateName(Sys256DailyTemplateForDate((unsigned)dailySeed)));
+                }
                 pickupMsg = db;
                 pickupMsgTimer = 4.5f;
             }
@@ -286,6 +293,9 @@ static void InitializeRunScene(void) {
     totalThrown = 0;
     sprintedAnyFloor = 0;
     runSpotted = 0; runLightUse = 0;   /* v3.4 新局清零 */
+    Config256ResetFloor();
+    g_c256.hideSegmentTime = 0.0f;
+    g_c256.hideOutsideTime = 0.0f;
     InitAchievements();  /* 初始化成就定义（仅首次） */
     ClearFx();
     for (int i = 0; i < MAX_SHOTS; i++) shot[i].active = 0;
@@ -349,6 +359,15 @@ void StartGame(void) {
 
     DailyCandidateBegin(dailyMode ? (uint32_t)dailySeed : 0u);
     ProtocolBegin(startMode==START_STORY, startMode==START_DAILY || startMode==START_GUIDE || (startMode==START_STORY && startStage==1));
+    /* The chosen experience belongs to the accepted run, not the hub or training. */
+    if(startMode==START_STORY){
+        if(startStage==2)protocolRun.flags|=PROTOCOL_STORY_SURVIVAL;
+        if(startStage>=3 && startStage<=8 && (protocolProfile.endings&PROTOCOL_STORY_COMPLETE)){
+            protocolRun.story=1+(startStage-3)%3;protocolRun.role=protocolRun.story;
+            protocolRun.flags|=PROTOCOL_STORY_REPLAY;
+            if(startStage>=6)protocolRun.flags|=PROTOCOL_STORY_SURVIVAL;
+        }
+    }
     Plan20PrototypeNewRun();
     if (startMode==START_TRAINING && startStage>=1 && startStage<=4)
         protocolRun.role=startStage-1;
@@ -411,7 +430,30 @@ void StartGame(void) {
     bricks = 0;
     acids = 0;
     firePots = 0; mirrors = 0;
+    CanitySetRuleVersion(CANITY_RULES_256_RC1);
+    {
+        unsigned int lo = RunRngNext() ^ (unsigned int)time(NULL) ^ 0x2561C0DEu;
+        unsigned int hi = RunRngNext() ^ ((unsigned int)clock() * 2654435761u) ^ 0x51A7F00Du;
+        if (!lo && !hi) lo = 1u;
+        Config256ResetRun(lo, hi);
+        /* Map-generation policy belongs to the actual accepted entry, not
+           the offline rules/config module or a resumed run. */
+        if(startMode==START_NORMAL || startMode==START_ENDLESS)
+            g_c256.mapGenVersion=CANITY_MAPGEN_256_DENSE;
+        Env256ResetRun();
+        Sys256ResetRun(lo);
+        if(trainingMode)Sys256TrainingReset();
+        if (!trainingMode && !protocolRun.story && !campaignMode && !dailyMode && !isEndlessRun)
+            Sys256ClassicRememberSetup(protocolRun.role, difficulty, bankRiskPlan);
+    }
     InitializeRunEconomy();
+    if(Sys256DailyActive(DAILY_TPL_NO_LIGHT))flares=3;
+    if(Sys256DailyActive(DAILY_TPL_SILENT_OPS))tactical.inventory[TOOL_ACOUSTIC]=1;
+    if(Sys256DailyActive(DAILY_TPL_MECH_FAULT)){
+        smokeBombs=1;gluePots=1;echoBolts=1;
+        tactical.inventory[TOOL_SOLVENT]=1;tactical.inventory[TOOL_JAMMER]=1;
+    }
+    if(Sys256DailyActive(DAILY_TPL_SPIDER_WEEK))tactical.inventory[TOOL_SOLVENT]=1;
     InitializeRunScene();
     if (protocolRun.story) {
         ProtocolCinematicStart();

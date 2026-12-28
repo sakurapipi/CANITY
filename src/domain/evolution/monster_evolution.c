@@ -9,6 +9,9 @@
 #include "audio.h"
 #include "monster_rules.h"
 #include "threat.h"
+#include "config_256.h"
+#include "predatory_256.h"
+#include "system_256.h"
 EvolutionState evolution;
 typedef struct {
     int owner;
@@ -21,11 +24,14 @@ void EvolutionResetFloor(void) {
     for (int i = 0; i < EVO_HIDE_MEMORIES; i++)
         evolution.hides[i].spot = -1;
     memset(permits, 0, sizeof(permits));
+    Pred256ResetFloor();
+    Sys256DossierResetLive();
 }
 void EvolutionRelease(int owner) {
     for (int i = 0; i < 4; i++)
         if (permits[i].owner == owner + 1)
             permits[i].ttl = 0;
+    Pred256ReleaseOwner(owner);
 }
 int EvolutionPermit(int owner, float x, float y, float duration) {
     int freeSlot = -1;
@@ -42,6 +48,8 @@ int EvolutionPermit(int owner, float x, float y, float duration) {
     }
     if (freeSlot < 0)
         return 0;
+    /* Refused local permits must not reserve the global attack channel. */
+    if(CanityRules256Active() && !Pred256AcquireSpecial(owner,PRED_SPEC_TIER4,duration))return 0;
     permits[freeSlot] = (Permit){owner + 1, x, y, fminf(5, fmaxf(.1f, duration))};
     return 1;
 }
@@ -58,6 +66,8 @@ void EvolutionSoundIssued(int slot) {
 void EvolutionTick(float dt) {
     if (!(dt > 0) || !isfinite(dt))
         return;
+    Sys256DossierObserveLive(dt);
+    Pred256Tick(dt);
     for (int i = 0; i < EVO_ACTORS; i++) {
         EvoActor *a = &evolution.actors[i];
         a->cooldown = fmaxf(0, a->cooldown - dt);
@@ -99,10 +109,16 @@ int EvolutionHideRemembered(int spot) {
     return 0;
 }
 float EvolutionHearingRange(float base) {
-    return fminf(22 * THREAT_HEAR_MAX, base * (MonsterTierAtLeast(2) ? 1.05f : 1));
+    float tierMul = CanityRules256Active()
+        ? Pred256TierSenseMul(CurrentRunThreatTier())
+        : (MonsterTierAtLeast(2) ? 1.05f : 1.0f);
+    return fminf(22 * THREAT_HEAR_MAX, base * tierMul);
 }
 float EvolutionLightRange(void) {
-    return fminf(20, 16 * MonsterThreatScale(SPAWN_LIGHT) * (MonsterTierAtLeast(2) ? 1.05f : 1));
+    float tierMul = CanityRules256Active()
+        ? Pred256TierSenseMul(CurrentRunThreatTier())
+        : (MonsterTierAtLeast(2) ? 1.05f : 1.0f);
+    return fminf(20, 16 * MonsterThreatScale(SPAWN_LIGHT) * tierMul);
 }
 void EvolutionWebMiss(float x, float y, int anchors) {
     if (!MonsterTierAtLeast(1))
@@ -125,6 +141,7 @@ float EvolutionWebSlow(float x, float y) {
         if (z->ttl > 0 && Dist2(x, y, z->x, z->y) < z->radius * z->radius)
             mul=fminf(mul,z->radius>.65f?.85f:.90f);
     }
+    if (CanityRules256Active()) mul = fminf(mul, Pred256WebSlowMul(x, y));
     return mul;
 }
 int EvolutionClearWeb(float x, float y, float r) {
@@ -136,5 +153,6 @@ int EvolutionClearWeb(float x, float y, float r) {
             evolution.zones[i].ttl = 0;
             n++;
         }
+    if (CanityRules256Active()) n += Pred256ClearWebs(x, y, r);
     return n;
 }

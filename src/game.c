@@ -1,3 +1,5 @@
+#include "campaign_ops.h"
+#include "system_256.h"
 #include "protocol.h"
 #include "tactical_tools.h"
 #include "threat_tier.h"
@@ -43,6 +45,7 @@
 #include "detect_alert.h"
 #include "core_tick.h"   /* 第 4 轮：每帧 tick 顺序守卫 */
 #include "control_effect.h"
+#include "config_256.h"
 #include "spider.h"
 #include "plat.h"
 #include "build_tags.h"
@@ -623,8 +626,18 @@ float energy = 120.0f;
 
 /* ==================== 进度 · 存档 ==================== */
 
+static int DailyMissionWallet(void){
+    /* Preserve pre-upgrade runs that actually withdrew a bank principal. */
+    return dailyMode && CanityRules256Active() && carryAtRunStart==0;
+}
 int BankPreviewGain(int survived) {
-    return WalletPreviewSettle(survived,EconomyRewardedProfit(survived,NULL));
+    if(DailyMissionWallet())return 0;
+    int base = WalletPreviewSettle(survived,EconomyRewardedProfit(survived,NULL));
+    if (survived && CanityRules256Active() && !trainingMode && !protocolRun.story) {
+        int bonus = Config256StagedPreview(currentLevel, !floorTookDamage, !floorSpotted, !g_c256.floorLightUsed);
+        if (bonus > 0) base = bonus > INT_MAX - base ? INT_MAX : base + bonus;
+    }
+    return base;
 }
 
 
@@ -647,8 +660,17 @@ int BankRetrySettlement(void) {
 void BankSettle(int survived) { BankSettleWithBonus(survived,0); }
 
 void BankSettleWithBonus(int survived,int endingBonus) {
+    if (CanityRules256Active() && g_c256.settleCommitted) return;
     lastRunGold=carryGold; lastRunCaught=CatchCountThisRun();
     int profit = EconomyRewardedProfit(survived,&lastPerfMul);
+    int staged256 = 0;
+    if (CanityRules256Active() && !trainingMode && !protocolRun.story) {
+        if (survived)
+            Config256AccrueFloor(currentLevel, !floorTookDamage, !floorSpotted, !g_c256.floorLightUsed);
+        staged256 = survived ? g_c256.stagedFloorBonus : 0;
+        g_c256.stagedFloorBonus = 0;
+        g_c256.settleCommitted = 1;
+    }
 
     /* v6：结算统一走 WalletSettle */
     {
@@ -657,6 +679,9 @@ void BankSettleWithBonus(int survived,int endingBonus) {
         EconomyStateExport(&runAccount);
         P20ShadowInput price={carryAtRunStart,WalletRun(),bankHistMax,WalletPreviewSettle(survived,profit),
                               lastPerfMul,ExtractDepthMul(currentLevel),ContractExitMul(),SkillExtractMul(),survived};
+        if(DailyMissionWallet()){
+            price.actualBaseGain=0;endingBonus=0;staged256=0;
+        }
         P20ShadowResult shadow=EconomyPriceShadows(price);
         /* Price the run before end-of-run awards can change the historical peak. */
         settlementStaging=1;
@@ -669,14 +694,26 @@ void BankSettleWithBonus(int survived,int endingBonus) {
         int afterAwards=WalletBank();
         WalletApplySettlement(survived,price.actualBaseGain);
         WalletAddBank(endingBonus);
+        if (staged256 > 0) WalletAddBank(staged256);
         /* Sealed funds, if explicitly entrusted in an isolated P1 run, never
          * counted as wallet/principal/profit. Consume them exactly once. */
         int sealed=EconomySealClose(survived && Plan20PrototypeEnabled(P20_SEALED));
         if(sealed>0)WalletAddBank(sealed);
-        if(!trainingMode)
+        if(!trainingMode) {
             TelemetryPlan20Settle(&runAccount,price,shadow,beforeBank,WalletBank(),endingBonus,sealed,
                 currentLevel,protocolRun.story?4:dailyMode?2:campaignMode?3:isEndlessRun?1:0,
                 protocolRun.role,CurrentRunThreatTier(),roomSeedUsed,runTime);
+            if (CanityRules256Active() && !protocolRun.story) {
+                MapCheck mc;
+                MapValidateRequiredRoute256(&mc);
+                TelemetryFloorRecord256(g_c256.runUidLo, g_c256.runUidHi, currentLevel,
+                    g_c256.floorSeed256 ? g_c256.floorSeed256 : roomSeedUsed,
+                    survived, survived, lastRunGold, staged256,
+                    mc.ordinaryFuseCount, mc.unlockedFuseCount, mc.directSupplyCount, mc.minRouteSteps,
+                    runTime - floorStartTime, sanity, battery,
+                    !floorTookDamage, !floorSpotted, !g_c256.floorLightUsed);
+            }
+        }
         EconomyStateImport(NULL);
         EconomyReceiptSet(runAccount.known && !trainingMode,runAccount.bankStart,price.actualBaseGain,sealed,
                           ThreatTierRefundPercent(CurrentRunThreatTier()));
@@ -695,7 +732,7 @@ float ExtractDepthMul(int level);
                             CatchCountThisRun());
         }
     }
-    settlementDailyClear=survived && dailyMode && currentLevel>=WIN_LEVEL && !isEndlessRun;
+    settlementDailyClear=survived && dailyMode && currentLevel>=Sys256RunLastFloor() && !isEndlessRun;
     settlementPending=1;
     BankRetrySettlement();
 }
@@ -1012,7 +1049,7 @@ void StartCampaign(int stage) {
 /* v2.0 SHORTCUT：跳过当前层，直接生成下一层。
    不给金币、不给遗物 —— 换的是时间，不是资源。 */
 void SkipOneLevel(void) {
-    if (shortcutUsed || protocolRun.story) return;
+    if (shortcutUsed || protocolRun.story || CampaignOpsPresent()) return;
     if (bossLevel) return;                     /* Boss 层不能跳 */
     shortcutUsed = 1;
     currentLevel++;
@@ -1168,12 +1205,21 @@ void ActivateMenuItem(void) {
     if (currentState == STATE_MAIN_MENU) {
         switch (MainMenuResolve()) {
         case MENU_CONTINUE: ContinueRun(); break;
-        case MENU_STORY: LoopQueueStart(START_STORY,0); StartGame(); break;
+        case MENU_STORY:
+        case MENU_STORY_NARRATIVE: LoopQueueStart(START_STORY,0); StartGame(); break;
+        case MENU_STORY_SURVIVAL: LoopQueueStart(START_STORY,2); StartGame(); break;
+        case MENU_STORY_REPLAY_1: LoopQueueStart(START_STORY,3); StartGame(); break;
+        case MENU_STORY_REPLAY_2: LoopQueueStart(START_STORY,4); StartGame(); break;
+        case MENU_STORY_REPLAY_3: LoopQueueStart(START_STORY,5); StartGame(); break;
+        case MENU_STORY_HARD_REPLAY_1: LoopQueueStart(START_STORY,6); StartGame(); break;
+        case MENU_STORY_HARD_REPLAY_2: LoopQueueStart(START_STORY,7); StartGame(); break;
+        case MENU_STORY_HARD_REPLAY_3: LoopQueueStart(START_STORY,8); StartGame(); break;
         case MENU_FIRST_STORY: LoopQueueStart(START_STORY,1); StartGame(); break;
         case MENU_CLASSIC: LoopQueueStart(START_NORMAL,0); StartGame(); break;
         case MENU_ENDLESS: LoopQueueStart(START_ENDLESS,0); StartGame(); break;
         case MENU_TRAINING: LoopQueueStart(START_GUIDE,0); StartGame(); break;
         case MENU_PRACTICE_ARENA: LoopQueueStart(START_TRAINING,0); StartGame(); break;
+        case MENU_CAMPAIGN: StartCampaign(0); break;
         case MENU_DAILY: StartDailyRun(); break;
         case MENU_UPGRADES:
             currentState=STATE_HUB;hubPage=1;hubSelection=1;
@@ -1268,7 +1314,7 @@ void ActivateMenuItem(void) {
     } else if (currentState == STATE_GAMEOVER) {
         if (BankSettlementPending()) { BankRetrySettlement();uiDirty=1;return; }
         if (protocolRun.story && !gameWon && menuSelection==0 && SaveRetryStory()) return;
-        int chooseRole=protocolRun.story && gameWon && ProtocolFreeRoleReward();
+        int chooseRole=protocolRun.story && !ProtocolStoryReplay() && gameWon && ProtocolFreeRoleReward();
         /* 结算已落盘：清掉本局模式标志，避免带进下一次开局/继续。 */
         ResetRunModeFlags();
         hasSave=SaveHasPendingRun();

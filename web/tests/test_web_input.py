@@ -51,7 +51,7 @@ def resolve_binding(page, name):
 
 
 def open_movement_settings(page):
-    for k in ("3","7","ArrowUp","ArrowUp","Enter"):
+    for k in ("ArrowUp","ArrowUp","Enter","ArrowUp","ArrowUp","Enter"):
         press(page,k)
     assert state(page)==3, (state(page),page.evaluate("Module._CanityProbeMenu()"))
     for k in ("ArrowDown","Enter","Enter","Enter"):
@@ -76,7 +76,7 @@ def keyboard_html_focus(ctx, page):
     game.goto(page.url)
     game.wait_for_function("window.__canityReady && Module._CanityProbeState()===0")
     game.wait_for_timeout(200)
-    press(game,"Enter");press(game,"Enter")
+    press(game,"ArrowDown");press(game,"Enter")
     assert state(game)==1,state(game)
     game.keyboard.down("Tab")
     game.wait_for_timeout(150)
@@ -95,8 +95,8 @@ def keyboard_html_focus(ctx, page):
 
 
 def horizontal_wheel_zoom(ctx, page):
-    press(page,"3")
-    press(page,"5")
+    for _ in range(4): press(page,"ArrowDown")
+    press(page,"Enter")
     page.wait_for_function("Module._CanityProbeState()===5", timeout=5000)
     page.mouse.move(475,280)
     for _ in range(3):
@@ -164,7 +164,7 @@ def drag_move(ctx,page):
 
 
 def touch_lift_stop(ctx, page):
-    press(page,"Enter")
+    press(page,"ArrowDown")
     press(page,"Enter")
     page.wait_for_function("Module._CanityProbeState()===1",timeout=5000)
     client = drag_move(ctx,page)
@@ -196,7 +196,7 @@ def touch_forward_binding(ctx, page):
 
 
 def live_save_export(ctx, page):
-    press(page, "Enter")
+    press(page, "ArrowDown")
     press(page, "Enter")
     assert state(page) == 1, "classic run started"
     press(page, "Escape")
@@ -223,7 +223,35 @@ def live_save_export(ctx, page):
     return {"pass": True}
 
 
-CASES=(keyboard_html_focus,horizontal_wheel_zoom,side_specific_modifiers,
+def practice_function_keys(ctx, page):
+    press(page, "b")
+    page.wait_for_function("Module._CanityWebInputState(7)===-1")
+    press(page, "F9")
+    page.wait_for_function("Module._CanityWebInputState(7)===0")
+    role = probe(page, 8)
+    # Simulate a standards-based DOM event where legacy keyCode is absent:
+    # preventDefault must win over browser menu-focus behavior.
+    blocked = page.evaluate("""() => {
+        const event = new KeyboardEvent("keydown", {key:"F10",code:"F10",bubbles:true,cancelable:true});
+        document.getElementById("canvas").dispatchEvent(event);
+        return event.defaultPrevented;
+    }""")
+    page.wait_for_function("(Module._CanityWebInputState(8))===%d" % ((role+1)%4))
+    page.evaluate("""() => document.getElementById("canvas").dispatchEvent(
+        new KeyboardEvent("keyup",{key:"F10",code:"F10",bubbles:true,cancelable:true}))""")
+    tier = probe(page, 9)
+    press(page, "F6")
+    press(page, "F7")
+    pause = probe(page, 10)
+    press(page, "F7")
+    assert blocked and probe(page, 9)==(tier+1)%4 and pause==1 and probe(page, 10)==0
+    for d in range(1,8):
+        press(page, "F9")
+        assert probe(page,7)==d
+    return {"pass": True, "drills": 8, "role_switch": True, "browser_default_prevented": blocked}
+
+
+CASES=(practice_function_keys, keyboard_html_focus,horizontal_wheel_zoom,side_specific_modifiers,
        empty_export_visible,live_save_export,touch_lift_stop,touch_forward_binding)
 
 

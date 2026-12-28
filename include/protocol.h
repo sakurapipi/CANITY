@@ -12,7 +12,9 @@
 #define PROTOCOL_MISSION_SOLVED 256u
 #define PROTOCOL_EVAC_LAYOUT 512u
 #define PROTOCOL_STORY_PAID 1024u
-#define PROTOCOL_STORY_FLAG_MASK 2047u
+#define PROTOCOL_STORY_SURVIVAL 2048u
+#define PROTOCOL_STORY_REPLAY 4096u
+#define PROTOCOL_STORY_FLAG_MASK 8191u
 #define PROTOCOL_ROLE_RANK_SHIFT 8
 #define SAVE_RUN_PLAY_DEAD_USED (1u<<4)
 #define SAVE_RUN_SHORTCUT_USED (1u<<5)
@@ -62,6 +64,8 @@ float ProtocolHunterMul(const void *actor, int optical);
 int ProtocolOpticalTarget(float *x, float *y);
 int ProtocolHearingTarget(int index,float dt,int chasing,int seesPlayer,float x,float y,float *tx,float *ty);
 int ProtocolAbilityMarker(float *x, float *y);
+/* Pose of the existing active marker; presentation only. */
+void ProtocolAbilityFacing(float *x, float *y);
 int ProtocolNodeCost(int id);
 int ProtocolNodeOwned(int id);
 int ProtocolNodeAvailable(int id);
@@ -83,7 +87,11 @@ const char *ProtocolFloorName(void);
 int ProtocolProp(int id,float *x,float *y);
 int ProtocolTarget(float *x,float *y);
 int ProtocolShowGuide(void);
+int ProtocolStoryActive(void);
+int ProtocolStorySurvival(void);
+int ProtocolStoryReplay(void);
 int ProtocolPeacefulStory(void);
+void ProtocolSpawnStoryThreats(void);
 void ProtocolClearStoryActors(void);
 void ProtocolBuildFloor(void);
 typedef struct {

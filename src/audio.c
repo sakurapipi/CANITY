@@ -47,6 +47,7 @@ typedef struct {
     float srcX, srcY;
     float maxDist;       /* 超过这个距离完全听不见 */
     float gainL, gainR;  /* 当前增益（含距离衰减），逐采样插值 */
+    int   archivePreview;
     int   priority;      /* 越大越重要；满员时低优先级被抢 */
 } Voice;
 
@@ -303,7 +304,7 @@ static DWORD WINAPI AudioThreadMain(LPVOID param) {
  * ================================================================ */
 static void AudioStartVoice(const short* data, int len, float vol,
                             int useWorld, float sx, float sy, float maxDist,
-                            int priority) {
+                            int priority, int preview) {
     if (!g_audioOn || !data || len <= 0 || vol <= 0.001f) return;
 
     EnterCriticalSection(&g_audioLock);
@@ -337,6 +338,7 @@ static void AudioStartVoice(const short* data, int len, float vol,
     g_voices[slot].srcY = sy;
     g_voices[slot].maxDist = (maxDist > 1.0f) ? maxDist : 16.0f;
     g_voices[slot].priority = (priority < 0) ? 0 : priority;
+    g_voices[slot].archivePreview=preview;
 
     if (g_voices[slot].useWorld) {
         /* 出生时直接给到目标增益，避免第一缓冲从 0 淡入 */
@@ -358,7 +360,7 @@ void AudioPlayWorld(int id, float x, float y, float vol, float maxDist, int prio
         if(id==SFX_HUNTER_VOICE || id==SFX_LIGHT_LAUGH)MusicDuck(1.18f,.24f);
         else MusicDuck(.9f,.35f);
     }
-    AudioStartVoice(data, len, vol, 1, x, y, maxDist, priority);
+    AudioStartVoice(data, len, vol, 1, x, y, maxDist, priority,0);
 }
 
 void PlaySfx(int id,float volume) {
@@ -366,10 +368,21 @@ void PlaySfx(int id,float volume) {
     if(id==SFX_SCREAM || id==SFX_WARDEN || id==SFX_GLASS || id==SFX_IMPACT)MusicDuck(.8f,.3f);
     const short* data=NULL;int length=0;
     if(!AudioBankLookup(id,&data,&length))return;
-    AudioStartVoice(data,length,volume,0,0,0,1,id==SFX_LOW_BATTERY?6:id==SFX_STEP?0:2);
+    AudioStartVoice(data,length,volume,0,0,0,1,id==SFX_LOW_BATTERY?6:id==SFX_STEP?0:2,0);
 }
 
 
+void AudioArchiveStop(void){
+    if(!g_audioLockReady)return;
+    EnterCriticalSection(&g_audioLock);
+    for(int i=0;i<MAX_VOICES;i++)if(g_voices[i].archivePreview)g_voices[i].active=0;
+    LeaveCriticalSection(&g_audioLock);
+}
+void AudioArchivePlay(int id){
+    AudioArchiveStop();if(volumeF<=0)return;
+    const short *pcm=NULL;int length=0;
+    if(AudioBankLookup(id,&pcm,&length))AudioStartVoice(pcm,length,.66f,0,0,0,1,2,1);
+}
 #ifdef CANITY_LOCAL_RENEWAL
 /* Local-only cold-start diagnostic sink. It uses the same mixer and SFX
    buffers as waveOutWrite, without opening a device or affecting a live mix. */

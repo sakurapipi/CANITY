@@ -19,6 +19,9 @@
 #include "present_api.h"
 #include "protocol.h"
 #include "run_rewards.h"
+#include "config_256.h"
+#include "tactical_256.h"
+#include "system_256.h"
 
 static void test_global_balance_invariants(void) {
     extern int BatteryMax(void);
@@ -1234,11 +1237,22 @@ static void test_collector_starts_inactive(void) {
 /* Regression cases for single-use room commits and scalable admission fees.
  * Written for the user's next validation run; not executed by this edit. */
 static void test_room_cost_and_single_commit(void) {
-    CHECK(RoomThemeGoldCost(HATCH_STORAGE,1000)==250,"debt admission scales with carried wealth");
+    int prevRule = CanityRuleVersion();
+    CanitySetRuleVersion(CANITY_RULES_LEGACY);
+    CHECK(RoomThemeGoldCost(HATCH_STORAGE,1000)==250,"legacy debt admission scales at 25 percent");
+    CHECK(RoomThemeGoldCost(HATCH_STORAGE,201)==51,"legacy percentage fees round up");
+    CanitySetRuleVersion(CANITY_RULES_256_RC1);
+    CHECK(RoomThemeGoldCost(HATCH_STORAGE,1000)==200,"2.56 debt admission scales at 20 percent");
+    CHECK(RoomThemeGoldCost(HATCH_STORAGE,201)==41,"2.56 percentage fees round up");
+    CHECK(RoomThemeGoldCost(HATCH_HELL,1000)==250,"2.56 Greed takes exactly a quarter");
+    CHECK(RoomThemeGoldCost(HATCH_HELL,201)==51 && RoomThemeGoldCost(HATCH_HELL,0)==0,
+          "Greed rounds up only for positive balances");
+    CHECK(RoomThemeGoldCost(HATCH_HELL,2147483647)==536870912,"Greed cannot overflow large wallets");
+    CanitySetRuleVersion(CANITY_RULES_LEGACY);
     CHECK(RoomThemeGoldCost(HATCH_HELL,1000)==350,"irreversible covenant charges a greater share");
-    CHECK(RoomThemeGoldCost(HATCH_STORAGE,201)==51,"percentage fees round up");
     CHECK(RoomThemeGoldCost(HATCH_STORAGE,0)==40,"empty wallets do not get a free investment");
     CHECK(RoomThemeGoldCost(HATCH_HELL,2147483647)==751619277,"large wallets cannot overflow percentage fees");
+    CanitySetRuleVersion(prevRule);
     StartFreshTestRun();roomPropCount=0;HatchReset();
     int index=HatchAdd(5.5f,5.5f,HATCH_WARD,3);
     RoomThemeBind();hiddenIn=-1;battery=80;sanity=10;
@@ -1258,24 +1272,47 @@ static void test_room_cost_and_single_commit(void) {
 /* Themed-room and anomaly placement must not silently refill the slots that
  * CRAMPED intentionally removes, or consume the headroom promised by RICH. */
 static void test_endless_crate_modifiers_survive_room_generation(void) {
-    const int depths[]={18,36,54,72};
+    /* Real seed pairs, not synthetic mutations of event or anomaly state.
+     * Seed 31 naturally gives Supply at 54; every depth has both event arms. */
+    const struct { int depth; unsigned wallsSeed, noSupplySeed, supplySeed; } cases[] = {
+        {18,11,31,33}, {36,9,31,84}, {54,9,33,31}, {72,9,31,57}
+    };
     const int mods[]={-2,2,4}; /* neutral, CRAMPED, RICH */
     const int oldForce=g_forceMod;
-    for(unsigned f=0;f<sizeof depths/sizeof *depths;f++){
-        int counts[3];
-        for(unsigned m=0;m<sizeof mods/sizeof *mods;m++){
-            StartFreshTestRun();EventResetRun();
-            isEndlessRun=1;dailyMode=campaignMode=trainingMode=0;
-            g_forceMod=mods[m];currentLevel=depths[f];srand(31);rng_world_seed(31);
-            GenerateLevel();
-            int fuses=0;
-            for(int i=0;i<containerCount;i++)if(containers[i].active && containers[i].content==1)fuses++;
-            counts[m]=containerCount;
-            CHECK(fuses==fusesNeeded && containerCount>=fuses+3 && containerCount<=MAX_CONTAINERS,
-                  "deep Endless preserves all mandatory fuses and space for ordinary loot");
+    for (unsigned f=0; f<sizeof cases/sizeof *cases; f++) {
+        for (int walls=0; walls<=1; walls++) for (int supply=0; supply<=1; supply++) {
+            int counts[3];
+            unsigned run=walls?cases[f].wallsSeed:1u;
+            unsigned map=supply?cases[f].supplySeed:cases[f].noSupplySeed;
+            for (unsigned m=0; m<sizeof mods/sizeof *mods; m++) {
+                StartFreshTestRun(); EventResetRun();
+                isEndlessRun=1; dailyMode=campaignMode=trainingMode=protocolRun.story=0;
+                currentLevel=cases[f].depth; g_forceMod=mods[m];
+                Config256ResetRun(run,1u); Sys256ResetRun(run);
+                srand(map); rng_set_version(2); rng_world_seed(map);
+                GenerateLevel();
+                int fuses=0, active=0;
+                for(int i=0;i<containerCount;i++) if(containers[i].active) {
+                    active++;
+                    if(containers[i].content==1) fuses++;
+                }
+                counts[m]=active;
+                CHECK(Sys256EndlessHasAnomaly(END_ANOM_LIVING_WALLS)==walls &&
+                      (levelEvent==EV_SUPPLY)==supply, "natural fixture hits requested anomaly and supply state");
+                CHECK(active==containerCount && fuses==fusesNeeded &&
+                      active>=fuses+3 && active<=MAX_CONTAINERS,
+                      "deep Endless preserves all mandatory fuses and space for ordinary loot");
+                MapCheck route;
+                MapValidateRequiredRoute256(&route);
+                CHECK(route.breakerReachable && route.exitReachable && route.allFusesReachable &&
+                      route.minRouteSteps>=0, "all fuses, the breaker and the exit remain reachable");
+            }
+            if (!(counts[1]<counts[0] && counts[0]<counts[2]))
+                fprintf(stderr,"depth=%d run=%u map=%u walls=%d supply=%d C/N/R=%d/%d/%d\n",
+                        cases[f].depth,run,map,walls,supply,counts[1],counts[0],counts[2]);
+            CHECK(counts[1]<counts[0] && counts[0]<counts[2],
+                  "CRAMPED and RICH change final crate counts after themed rooms are placed");
         }
-        CHECK(counts[1]<counts[0] && counts[0]<counts[2],
-              "CRAMPED and RICH change final crate counts after themed rooms are placed");
     }
     g_forceMod=oldForce;
     StartFreshTestRun();
@@ -1330,8 +1367,9 @@ static void test_full_supply_search_does_not_replay_old_pickup(void) {
     prepare_ordinary_search_fixture();
     containerCount=1;
     containers[0]=(Container){.active=1,.content=4,.x=11.3f,.y=10.5f};
-    const int cap=BottleCap(),interact=g_bindings[ACT_INTERACT];
-    flares=bottles=smokeBombs=echoBolts=gluePots=decoys=cap;
+    const int cap=RunItemCap(1),interact=g_bindings[ACT_INTERACT];
+    flares=RunItemCap(0);bottles=RunItemCap(1);smokeBombs=RunItemCap(2);
+    gluePots=RunItemCap(3);echoBolts=RunItemCap(4);decoys=RunItemCap(5);
     CanityKeyDown(interact,0);
     const float complete=HeldInteractionSeconds(1);
     for(int i=0;i<240 && holdTimer<complete-.04f&&!containers[0].searched;i++)Update(.008f);
@@ -1348,6 +1386,9 @@ static void test_full_supply_search_does_not_replay_old_pickup(void) {
 
 static void test_broken_cover_cannot_override_furniture(void) {
     prepare_ordinary_search_fixture();
+    memset(lightBeasts,0,sizeof lightBeasts);
+    SpiderReset();WardenReset();
+    hideRepairCount=0;
     hideSpotCount=1;
     hideSpots[0]=(HideSpot){.active=1,.broken=1,.x=11.1f,.y=10.5f};
     CHECK(RoomPropAdd(11.3f,10.5f,ROOMPROP_SHELF),"competing ordinary furniture exists");
@@ -1359,22 +1400,70 @@ static void test_broken_cover_cannot_override_furniture(void) {
     CHECK(hiddenIn<0 && hideSpots[0].broken && WalletRun()==600,
           "ordinary furniture neither enters the broken locker nor spends gold to repair it");
     RoomPropReset();Update(.008f);
-    CanityKeyDown(interact,0);Update(.008f);CanityKeyUp(interact);
-    CHECK(hiddenIn<0 && !hideSpots[0].broken && WalletRun()==200,
-          "the same input can still repair the locker at its normal price when unobstructed");
+    if (CanityRules256Active()) {
+        /* 2.56 plan §13.3: repair holds are independent and interruptible.
+           Removing competing furniture restores the action, not an instant repair. */
+        CanityKeyDown(interact,0);Update(.008f);
+        CHECK(Tact256EnvActive() && Tact256EnvCurrentKind()==ENV_WRENCH_REPAIR_COVER &&
+              hiddenIn<0 && hideSpots[0].broken && WalletRun()==600 && hideRepairCount==0,
+              "unobstructed interact starts a repair hold without prepaying");
+        CanityKeyUp(interact);Update(.008f);
+        CHECK(!Tact256EnvActive() && hideSpots[0].broken && WalletRun()==600 && hideRepairCount==0,
+              "releasing the repair key early cancels without payment");
+
+        CanityKeyDown(interact,0);Update(.008f);
+        CHECK(Tact256EnvActive(),"repair can be attempted again after releasing interact");
+        const float oldX=posX;
+        posX-=2.0f;Update(.008f);
+        CHECK(!Tact256EnvActive() && hideSpots[0].broken && WalletRun()==600 && hideRepairCount==0,
+              "moving out of repair range cancels without payment");
+        posX=oldX;
+        CanityKeyUp(interact);Update(.008f);
+
+        CanityKeyDown(interact,0);
+        for(int i=0;i<300;i++)Update(.008f); /* 2.4s: still below the service duration. */
+        CHECK(Tact256EnvActive() && hiddenIn<0 && hideSpots[0].broken &&
+              WalletRun()==600 && hideRepairCount==0,"repair cannot complete early");
+        for(int i=0;i<14;i++)Update(.008f); /* 2.512s: the 2.5s hold has completed. */
+        CHECK(!Tact256EnvActive() && hiddenIn<0 && !hideSpots[0].broken &&
+              WalletRun()==350 && hideRepairCount==1,
+              "unobstructed full repair hold restores the locker at the normal price");
+        for(int i=0;i<30;i++)Update(.008f);
+        CanityKeyUp(interact);Update(.008f);
+        CHECK(hiddenIn<0 && !hideSpots[0].broken && WalletRun()==350 && hideRepairCount==1,
+              "keeping or releasing the completed key does not enter the locker or charge twice");
+    } else {
+        CanityKeyDown(interact,0);Update(.008f);CanityKeyUp(interact);
+        CHECK(hiddenIn<0 && !hideSpots[0].broken && WalletRun()==200,
+              "legacy unobstructed interact still repairs immediately at its normal price");
+    }
     StartFreshTestRun();
 }
 
 /* Vault economics are a separate pool, not a multiplier on ordinary crates. */
 static void test_vault_pool_is_bounded_and_persistent(void) {
+    int prevRule = CanityRuleVersion();
+    CanitySetRuleVersion(CANITY_RULES_LEGACY);
     int loss=0,even=0,profit=0;
     for(int roll=0;roll<5;roll++) {
         int amount=RoomThemeVaultReturn(1000,roll);
-        CHECK(amount>=800 && amount<=1200,"completed vault pool stays inside the promised risk range");
+        CHECK(amount>=800 && amount<=1200,"legacy vault pool stays inside 80-120%");
         loss+=amount<1000;even+=amount==1000;profit+=amount>1000;
     }
-    CHECK(loss==2 && even==1 && profit==2,"five equal pool outcomes include loss, break-even and profit");
-    CHECK(RoomThemeVaultReturn(101,0)==81 && RoomThemeVaultReturn(101,4)==121,"integer rounding never increases the promised loss or gain cap");
+    CHECK(loss==2 && even==1 && profit==2,"legacy five outcomes include loss, break-even and profit");
+    CHECK(RoomThemeVaultReturn(101,0)==81 && RoomThemeVaultReturn(101,4)==121,"legacy integer rounding stays bounded");
+
+    CanitySetRuleVersion(CANITY_RULES_256_RC1);
+    loss=0;profit=0;
+    for(int roll=0;roll<5;roll++) {
+        int amount=RoomThemeVaultReturn(1000,roll);
+        CHECK(amount>=850 && amount<=1350,"2.56 vault pool stays inside 85-135%");
+        loss+=amount<1000;profit+=amount>1000;
+    }
+    CHECK(loss==2 && profit==3,"2.56 five outcomes have 2 loss tiers and 3 profit tiers");
+    CHECK(RoomThemeVaultReturn(101,0)==86 && RoomThemeVaultReturn(101,4)==136,"2.56 integer rounding stays bounded");
+    CanitySetRuleVersion(prevRule);
+
     StartFreshTestRun();RoomPropReset();HatchReset();
     CHECK(RoomPropAdd(5.5f,5.5f,ROOMPROP_LANDMARK_FIRST+HATCH_STORAGE),"vault ledger landmark exists");
     int hatch=HatchAdd(3.5f,3.5f,HATCH_STORAGE,1);RoomThemeBind();
@@ -1392,9 +1481,10 @@ static void test_vault_pool_is_bounded_and_persistent(void) {
         int amount=RoomThemeVaultReward(i);CHECK(amount>=0,"each allocated receipt is available after investment");
         total+=amount;containers[i].searched=1;RoomThemeBind();
     }
-    CHECK(total==201,"search order and rebinding preserve the originally rolled total");
+    int expectedTotal = CanityRules256Active() ? 213 : 201;
+    CHECK(total==expectedTotal,"search order and rebinding preserve the originally rolled total");
     int stake=0,paid=0;
-    CHECK(RoomThemeVaultResult(&stake,&paid) && stake==251 && paid==201,"final ledger reports the actual net loss");
+    CHECK(RoomThemeVaultResult(&stake,&paid) && stake==251 && paid==expectedTotal,"final ledger reports the actual net loss");
     CHECK(RoomThemeLootMul()<=1.25f,"vault pool does not retain the obsolete ordinary-loot multiplier");
     StartFreshTestRun();
 }

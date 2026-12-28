@@ -149,10 +149,10 @@ void TestSuite_events(void) {
     EventTick(6);CHECK(EventCrankScale()==1,"grid cycle repeats without extending the boost");
 
     SetTestFloorEvent(EV_SUPPLY);
-    flares=bottles=smokeBombs=BottleCap();battery=(float)BatteryMax();
+    flares=RunItemCap(0);bottles=RunItemCap(1);smokeBombs=RunItemCap(2);battery=(float)BatteryMax();
     CHECK(!EventClaimCache(),"full inventory leaves the supply crate unclaimed");
     smokeBombs--;
-    CHECK(EventClaimCache() && smokeBombs==BottleCap() && !EventClaimCache(),"supply fits available stock and cannot be claimed twice");
+    CHECK(EventClaimCache() && smokeBombs==RunItemCap(2) && !EventClaimCache(),"supply fits available stock and cannot be claimed twice");
 
     SetTestFloorEvent(EV_GOLD_RESONANCE);
     CHECK(EventGoldCredit(EVENT_SEARCH,20,2)==4 && !EventGoldCredit(EVENT_SEARCH,20,2),

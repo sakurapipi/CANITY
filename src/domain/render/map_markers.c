@@ -31,7 +31,7 @@ unsigned MapLegendIconMask(void) {
           (1u<<MAP_ICON_TERMINAL)|(1u<<MAP_ICON_RECORD));
     if(protocolRun.story) mask|=1u<<MAP_ICON_TERMINAL;
     if(protocolRun.flags&PROTOCOL_MISSIONS) mask|=1u<<StoryObjectiveIcon(protocolRun.story);
-    if(ProtocolPeacefulStory()) mask|=1u<<MAP_ICON_RECORD;
+    if(ProtocolStoryActive()) mask|=1u<<MAP_ICON_RECORD;
     return mask;
 }
 void MapStatusTextMode(char* out,unsigned capacity,int fullScreen,int compact) {

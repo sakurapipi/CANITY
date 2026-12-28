@@ -1,0 +1,8 @@
+axis=0 direction=-1 hunter distance=0.664 lateral=0.825 overlap=0 time=2.192 timer=5.808 state=1 position=(16.94,17.50) goal=(16.50,18.00)
+axis=0 direction=1 hunter distance=0.670 lateral=0.841 overlap=0 time=2.240 timer=5.760 state=1 position=(16.66,15.65) goal=(16.50,15.00)
+axis=0 collector near-panel target closest=0.836 lateral=0.935 overlap=0
+axis=1 direction=-1 hunter distance=0.670 lateral=0.841 overlap=0 time=2.240 timer=5.760 state=1 position=(15.65,16.66) goal=(15.00,16.50)
+axis=1 direction=1 hunter distance=0.664 lateral=0.825 overlap=0 time=2.192 timer=5.808 state=1 position=(17.50,16.94) goal=(18.00,16.50)
+axis=1 collector near-panel target closest=0.840 lateral=0.938 overlap=0
+actual generation: storage floors=25 shutters=25 operated=25 axis-mask=3 curtain-axis-mask=3
+CANITY layout barrier regression: 194 pass / 0 fail

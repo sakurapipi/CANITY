@@ -1,3 +1,5 @@
+#include "config_256.h"
+#include "system_256.h"
 /*
  * Canity — 每日任务（2026-11-05 保合约重写）
  *
@@ -240,6 +242,9 @@ void DailyGenerateForDate(unsigned int seed) {
 
     const DailyScenario* scenario=&scenarios[ScenarioIndex(seed)];
     s_daily.goalId=scenario->goal;s_daily.goalParam=scenario->target;s_daily.modId=scenario->mod;s_daily.restrictId=scenario->restriction;
+    if(CanityRules256Active() && s_daily.goalId==DQ_KNOCK && Sys256DailyForbidsWrenchForDate(seed)){
+        s_daily.goalId=DQ_THROW;s_daily.goalParam=4;
+    }
     s_daily.progress = 0;
     s_daily.done = 0;
     s_ready = 1;
@@ -291,6 +296,7 @@ void DailyLoadFrom(const int* a) {
 
     if ((unsigned)a[5] != s_daily.seed) return;          /* 不是今天的档 → 保持新生成 */
     if (a[0] < 0 || a[0] >= DQ_COUNT) return;
+    if(CanityRules256Active() && Sys256DailyForbidsWrenchForDate(s_daily.seed) && a[0]==DQ_KNOCK)return;
     if (a[1] < 1 || a[1] > kGoals[a[0]].hi) return;
 
     s_daily.goalId    = a[0];
@@ -341,6 +347,8 @@ void DailyObserve(int goal, int value) {
     }
 }
 
+unsigned int DailyLastPrimaryReceipt(void){return s_daily.lastCompleted;}
+
 static float s_dailyRewardRetryAt;
 void DailyMarkDone(void) {
     /* ==================================================================
@@ -364,16 +372,17 @@ void DailyMarkDone(void) {
          · lastCompleted = 今天已经领过 800
        分开之后，「读旧档把 done 顶回 0」只能让任务重新显示为未完成，
        但**领不到第二份钱**。 */
-    if (s_daily.seed <= s_daily.lastCompleted) return; /* A local calendar rollback cannot reopen a paid day. */
+    if (s_daily.seed <= s_daily.lastCompleted ||
+        (CanityRules256Active() && s_daily.seed<SaveLastDailyClearReceipt())) return; /* A local calendar rollback cannot reopen a paid day. */
 
     int previousStreak=s_daily.streak;
     unsigned int previousDate=s_daily.lastCompleted;
     if(s_daily.streak<INT_MAX)s_daily.streak++;
     s_daily.lastCompleted = s_daily.seed;
 
-    int reward = 400;
-    if (s_daily.streak == 3) reward += 300;
-    if (s_daily.streak == 7) reward += 900;
+    int reward = CanityRules256Active()
+        ? 250 + (SaveHasDailyClear(s_daily.seed)?150:0)
+        : 400 + (s_daily.streak==3?300:s_daily.streak==7?900:0);
 
     /* A failed award must not count as spending or change the historic peak. */
     {
@@ -463,6 +472,7 @@ static int DailyRunRestriction(void) { return DailyRunScenario()->restriction; }
 
 float DailyMonsterSpeedMul(void) {
     if (!dailyMode) return 1.0f;
+    if(Sys256DailyActive(DAILY_TPL_LONE_CORRIDOR))return 1.18f;
     return (DailyRunMod() == DM_FAST) ? 1.15f : 1.00f;
 }
 float DailyBatteryDrainMul(void) {
@@ -477,9 +487,11 @@ float DailyGoldMul(void) {
     return DailyCrateOnlyGoldMul();
 }
 int DailyGoldTierBonus(void) {
+    if(Sys256DailyActive(DAILY_TPL_GOLD_HUNT))return 2;
     return (dailyMode && DailyRunMod() == DM_GREED) ? 2 : 0;
 }
 float DailyNoiseMul(void) {
+    if(Sys256DailyActive(DAILY_TPL_SILENT_OPS))return 1.25f;
     return (dailyMode && DailyRunMod() == DM_SILENT) ? 0.60f : 1.00f;
 }
 float DailySecondSpawnOffset(void) {
@@ -489,6 +501,7 @@ float DailyBatteryCapMul(void) {
     return (dailyMode && DailyRunMod() == DM_THIN) ? 0.75f : 1.00f;
 }
 float DailyCrateCountMul(void) {
+    if(Sys256DailyActive(DAILY_TPL_SUPPLY_CRISIS))return .72f;
     return (dailyMode && DailyRunMod() == DM_RICH) ? 0.70f : 1.00f;
 }
 
@@ -497,9 +510,15 @@ float DailyCrateCountMul(void) {
 /* ================================================================== */
 
 int DailyForbidSprint(void)     { return dailyMode && DailyRunRestriction() == DR_NOSPRINT; }
-int DailyForbidLight(void)      { return dailyMode && DailyRunRestriction() == DR_NOLIGHT; }
+int DailyForbidLight(void)      { return Sys256DailyActive(DAILY_TPL_NO_LIGHT) || (dailyMode && DailyRunRestriction() == DR_NOLIGHT); }
 int DailyForbidHide(void)       { return dailyMode && DailyRunRestriction() == DR_NOHIDE; }
-int DailyForbidWrench(void)     { return dailyMode && DailyRunRestriction() == DR_NOWRENCH; }
+int DailyForbidWrench(void)     { return Sys256DailyActive(DAILY_TPL_MECH_FAULT) || (dailyMode && DailyRunRestriction() == DR_NOWRENCH); }
+/* The existing six-cell blackout districts depend only on position and the
+   run's pinned daily template. No extra RNG draw or change to old box/lock seeds. */
+int DailyPowerLostAt(float x,float y){
+    return Sys256DailyActive(DAILY_TPL_DEEP_DARK) && x>=0 && x<MAP_WIDTH && y>=0 && y<MAP_HEIGHT &&
+           (((int)x/6+(int)y/6)&1);
+}
 int DailyForbidMonsterMap(void) { return dailyMode && DailyRunRestriction() == DR_NOMAP; }
 
 /* ================================================================== */

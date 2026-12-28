@@ -1,0 +1,71 @@
+{
+  "artifact": "46a12b5a3825855e4421f0b6e5365ab4ca51b6e0b894b4e915215b908bf43b83",
+  "checks": {
+    "menu-unlocked": true,
+    "classic-entry": true,
+    "resumed": true,
+    "paused_rms_lt_0.1_percent": true,
+    "page_error_free": true,
+    "media_no_404": true
+  },
+  "rows": [
+    {
+      "stage": "menu-unlocked",
+      "game": 0,
+      "mood": 0,
+      "logical_scene": 1,
+      "decoded": [
+        "1"
+      ],
+      "music_source": true,
+      "ctx": "running",
+      "rms": 0.09645911603265159,
+      "peak": 0.2506963312625885,
+      "paused": false
+    },
+    {
+      "stage": "classic-entry",
+      "game": 1,
+      "mood": 0,
+      "logical_scene": 1,
+      "decoded": [
+        "1"
+      ],
+      "music_source": true,
+      "ctx": "running",
+      "rms": 0.06494330732217324,
+      "peak": 0.21768730878829956,
+      "paused": false
+    },
+    {
+      "stage": "paused",
+      "game": 2,
+      "mood": 0,
+      "logical_scene": 1,
+      "decoded": [
+        "1"
+      ],
+      "music_source": false,
+      "ctx": "running",
+      "rms": 0,
+      "peak": 0,
+      "paused": true
+    },
+    {
+      "stage": "resumed",
+      "game": 1,
+      "mood": 0,
+      "logical_scene": 1,
+      "decoded": [
+        "1"
+      ],
+      "music_source": true,
+      "ctx": "running",
+      "rms": 0.07756686328067203,
+      "peak": 0.2333754450082779,
+      "paused": false
+    }
+  ],
+  "errors": [],
+  "failed_requests": []
+}

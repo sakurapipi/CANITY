@@ -49,6 +49,7 @@ extern int lastHitBackstab;
 extern float leechHintTimer;
 float SanityDrainRate(void);
 int BottleCap(void);
+int RunItemCap(int slot);
 float SanityMax(void);
 float StaminaMax(void);
 extern float energy;

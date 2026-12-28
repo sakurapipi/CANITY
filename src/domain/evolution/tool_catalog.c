@@ -4,6 +4,8 @@
 #include "entity.h"
 #include "common.h"
 #include "tactical_tools.h"
+#include "config_256.h"
+#include "tactical_256.h"
 #include "player_api.h"
 #include "state.h"
 #include "world_api.h"
@@ -36,8 +38,31 @@ static const ToolDef definitions[TOOL_COUNT] = {
     {"CIRCUIT JAMMER", "断路脉冲弹",
      "Lantern disruption / 1s / cancel windup; never cancel a blockade.",
      "提灯失调1秒，取消脉冲前摇；不结束堵门、不改变供电。", 90, 2}};
+static const ToolDef definitions256[TOOL_COUNT] = {
+    {"DAMPENER", "吸声胶囊",
+     "Ground / 12s / radius 3 / footsteps -90%, other new sounds -75%; walls block field.",
+     "地面12秒，半径3格，脚步降噪90%、其他新声降噪75%；隔墙阻断，压制局部协作呼叫。", 50, 2},
+    {"LIGHT BREAKER", "断光棱镜",
+     "Forward mirror shard / radius 1.8 / blind 3.5/3.5/3.0/2.5s by tier / 10s resistance.",
+     "镜面冰刺，半径1.8格，按档位致盲3.5/3.5/3.0/2.5秒并断食光/日蚀蓄力；10秒抗性。", 75, 2},
+    {"WEB SOLVENT", "解丝溶剂",
+     "Clear webs in 2.5 cells + 6s web-ban; emergency throw while webbed (-2.0s, floor 0.6s).",
+     "清2.5格蛛网并禁结网6秒；受控时按投掷减时2.0秒，保底0.6秒（不延长短余时）。", 55, 2},
+    {"MAGNETIC TETHER", "磁索钩弹",
+     "Direct / reach 5 / once per theft: split 50% real loot + 1.2s stagger; disrupts fake coins.",
+     "直用，5格内每次盗窃一次分离50%真实赃款并踉跄1.2秒；可干扰假金币。", 70, 2},
+    {"REVEAL DUST", "显形粉尘",
+     "Radius 1.8 visible field for 15s: exposes mimic breathing/trails & webs; no free reward.",
+     "半径1.8格可见区域显形15秒：暴露拟态呼吸、迁移痕与蛛丝；不送免费奖励。", 45, 3},
+    {"TRACE ERASER", "抹迹粉",
+     "Direct / 2.5 cells: erase old hide mark, alert -25 (<100), -60% new traces for 8s.",
+     "直用，2.5格清旧藏痕，未满100时清道夫警戒-25，8秒内新痕减60%；不消目击。", 55, 2},
+    {"CIRCUIT JAMMER", "断路脉冲弹",
+     "Radius 3 / lantern disruption 2.5s / 18s resistance / cancels scan windup; loud burst.",
+     "半径3格，提灯干扰2.5秒、18秒抗性，打断守门人扫描前摇；产生爆裂声，不取消堵门。", 100, 2}};
 const ToolDef *ToolDefinition(int tool) {
-    return tool >= 0 && tool < TOOL_COUNT ? &definitions[tool] : NULL;
+    if (tool < 0 || tool >= TOOL_COUNT) return NULL;
+    return CanityRules256Active() ? &definitions256[tool] : &definitions[tool];
 }
 const char *ToolDetail(int tool) {
     const ToolDef *def = ToolDefinition(tool);
@@ -49,8 +74,11 @@ const char *ToolDetail(int tool) {
     case TOOL_ACOUSTIC:
         snprintf(
             text, 360,
-            Tr("Radius %.1f / %.0fs / footsteps -80%% / new noise -70%%. Walls block the field.",
-               "半径%.1f格 / 持续%.0f秒 / 脚步降噪80%% / 新噪声降70%%；不穿墙。"),
+            CanityRules256Active()
+                ? Tr("Radius %.1f / %.0fs / footsteps -90%% / new noise -75%%. Walls block the field.",
+                     "半径%.1f格 / 持续%.0f秒 / 脚步降噪90%% / 新噪声降75%%；不穿墙。")
+                : Tr("Radius %.1f / %.0fs / footsteps -80%% / new noise -70%%. Walls block the field.",
+                     "半径%.1f格 / 持续%.0f秒 / 脚步降噪80%% / 新噪声降70%%；不穿墙。"),
             (double)ProgressionToolValue(PG_DAMP_RADIUS),
             (double)ProgressionToolValue(PG_DAMP_TIME));
         break;
@@ -72,28 +100,38 @@ const char *ToolDetail(int tool) {
         break;
     case TOOL_TETHER:
         snprintf(text, 360,
-                 Tr("Reach %.1f / split 25%% of real stolen loot once per theft; no new money.",
-                    "射程%.1f格；每次盗窃最多分离25%%真实赃款，不凭空造钱。"),
+                 CanityRules256Active()
+                     ? Tr("Reach %.1f / split 50%% of real stolen loot once per theft + 1.2s stagger.",
+                          "射程%.1f格；每次盗窃分离50%%真实赃款并踉跄1.2秒，不凭空造钱。")
+                     : Tr("Reach %.1f / split 25%% of real stolen loot once per theft; no new money.",
+                          "射程%.1f格；每次盗窃最多分离25%%真实赃款，不凭空造钱。"),
                  (double)ProgressionToolValue(PG_TETHER_RANGE));
         break;
     case TOOL_REVEAL:
         snprintf(text, 360,
-                 Tr("One crate: dust remains %.0fs; no pacification or free reward.",
-                    "一个箱体附尘%.0f秒；不安全化宝箱怪，不额外产出奖励。"),
+                 CanityRules256Active()
+                     ? Tr("1.8-cell field / %.0fs: reveals mimic breathing, trails & webs; no free reward.",
+                          "1.8格区域显形%.0f秒：暴露拟态、迁移痕与蛛丝；不送额外奖励。")
+                     : Tr("One crate: dust remains %.0fs; no pacification or free reward.",
+                          "一个箱体附尘%.0f秒；不安全化宝箱怪，不额外产出奖励。"),
                  (double)ProgressionToolValue(PG_DUST_TIME));
         break;
     case TOOL_TRACE:
         snprintf(
             text, 360,
-            Tr("Erase one old hide trace within %.1f cells; witnessed hiding remains dangerous.",
-               "清除%.1f格内一处旧藏点痕迹；不取消目击或拉柜预警。"),
+            CanityRules256Active()
+                ? Tr("Erase old hide mark within %.1f cells; alert -25 (<100); -60%% new traces 8s.",
+                     "清除%.1f格旧藏痕，未满100警戒-25，8秒新痕减60%%；不消目击。")
+                : Tr("Erase one old hide trace within %.1f cells; witnessed hiding remains dangerous.",
+                     "清除%.1f格内一处旧藏点痕迹；不取消目击或拉柜预警。"),
             (double)ProgressionToolValue(PG_TRACE_RANGE));
         break;
     default:
         snprintf(text, 360,
                  Tr("Lantern disruption %.1fs / resistance %ds / cancels windup, not blockade or power.",
                     "提灯失灵%.1f秒，随后抵抗%d秒；取消前摇，不取消封门，不改变供电。"),
-                 (double)ProgressionToolValue(PG_JAM_TIME),JAMMER_RESIST_SECONDS);
+                 (double)ProgressionToolValue(PG_JAM_TIME),
+                 CanityRules256Active() ? 18 : JAMMER_RESIST_SECONDS);
         break;
     }
     return text;
@@ -218,11 +256,18 @@ int TacticalQuickKeyConflicts(int key) {
 
 void TacticalResetRun(void) {
     TacticalResetJammer();
+    Tact256ResetRun();
     memset(&tactical, 0, sizeof(tactical));
-    tactical.quick[0] = 0;
-    tactical.quick[1] = 1;
-    tactical.quick[2] = 2;
-    tactical.quick[3] = 6;
+    tactical.quick[0] = 1; /* 8.5 default quick slots: Sling, Smoke, Decoy, Dampener */
+    tactical.quick[1] = 2;
+    tactical.quick[2] = 5;
+    tactical.quick[3] = 7;
+    if (!CanityRules256Active()) {
+        tactical.quick[0] = 0;
+        tactical.quick[1] = 1;
+        tactical.quick[2] = 2;
+        tactical.quick[3] = 6;
+    }
     static const int defaultKeys[] = {0, 'U', 'O', 0};
     for (int slot = 0; slot < 4; slot++) {
         int key=defaultKeys[slot];
@@ -231,6 +276,7 @@ void TacticalResetRun(void) {
 }
 void TacticalResetFloor(void) {
     TacticalResetJammer();
+    Tact256ResetFloor();
     memset(tactical.acoustic, 0, sizeof(tactical.acoustic));
     memset(tactical.dust, 0, sizeof(tactical.dust));
     memset(&tactical.solvent, 0, sizeof(tactical.solvent));

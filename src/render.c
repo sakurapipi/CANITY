@@ -1,9 +1,16 @@
+#include "system_256.h"
+#include "daily.h"
+#include "campaign_ops.h"
 #include "event_runtime.h"
 #include "render_story.h"
 #include "tactical_tools.h"
 #include "skills.h"
 #include "threat_tier.h"
 #include "monster_evolution.h"
+#include "config_256.h"
+#include "predatory_256.h"
+#include "environment_256.h"
+#include "domain/render/fixture_visual_geometry.h"
 /*
  * Canity — 渲染层实现：像素缓冲 / 贴图与查表 / 多线程光栅 / 3D / 精灵 / 地图
  *
@@ -50,6 +57,8 @@
 #endif
 
 static float FlareLightAt(float wx,float wy);
+static float s_frameAmbient256 = 1.0f;
+static float s_frameDim256 = 1.0f;
 void DrawCreatureActor(int spr,float wx,float wy,float halfH,float lightK,
                               int zTest,float facing,float stride,unsigned int tint,float tintMix,float activity);
 
@@ -167,7 +176,7 @@ void GenerateThemeTextures(int id) {
     if (id < 0 || id >= THEME_COUNT) id = 0;
     SetThemeLight(id);      /* Material, fog and flashlight share one validated identity. */
     themeId = id;
-    storyMaterialActive=ProtocolPeacefulStory();
+    storyMaterialActive=ProtocolStoryActive();
     if (storyMaterialActive) SetStoryLight(protocolRun.story);
 
     floorBaseA=ArtDollGrade(storyMaterialActive?
@@ -270,11 +279,21 @@ void ApplyFov(void) {
    审计发现同一件事有 4 份拷贝（箱子 / 怪 / 偷电怪 / 光敏怪），
    衰减曲线和下限（0.10 / 0.12 / 0.14）都不一样 —— 调一处另三处不动。
    现在全部走这一个函数。 */
+/* Keep the old binary lamp/shadow policy for legacy games. RC smoke
+   continuously attenuates the source and its silhouettes instead. */
+static float SmokeTorchMul(void) {
+    if(!CanityRules256Active())return 1.f;
+    return 1.f-.78f*fminf(1.f,fmaxf(0.f,(1.f-smokeDim)*10.f));
+}
+static int SmokeTorchOn(void) {
+    return flashlightOn && battery>0.f && (CanityRules256Active() || smokeDim>=1.f);
+}
 static float SpriteShade(float ty, float minK) {
     float k = 1.0f - ty / 16.0f;
     if (k < minK) k = minK;
     if (k > 1.0f) k = 1.0f;
-    if(!flashlightOn || battery<=0 || smokeDim<1)k*=.22f;
+    if(!SmokeTorchOn())k*=.22f;
+    else k*=SmokeTorchMul();
     return k;
 }
 
@@ -510,12 +529,15 @@ void DrawTrackedCreature(int slot,int spr,float wx,float wy,float halfH,float he
     DrawCreatureActor(spr,wx,wy,halfH,1,1,heading,phase,tint,tintMix,activity);
 }
 
+#include "domain/render/classic_fixture_geometry.inc"
+
 static void DrawCrateSprite(int i) {
     if (i < 0 || i >= containerCount) return;
     Container* c = &containers[i];
     /* 2026-11-05：这个槽被宝箱怪占着 —— 它由 DrawMimicSprite 自己画。
        这里再画一次就会出现「箱子上叠一个箱子」。 */
     if (c->mimicHost) return;
+    if(CanityRules256Active()){DrawClassicContainer(c,i);return;}
     int material=SceneMaterialAt((int)c->x,(int)c->y);
     int state=c->searched?1:c->locked?2:0;
     int sprite=storyMaterialActive?SPR_MISSION_CASE+2*(protocolRun.story-1)+!!c->searched:
@@ -538,6 +560,10 @@ static void DrawMimicSprite(int i) {
     if (m->state == MIM_ANGRY) {
         DrawTrackedCreature(EVO_MIMIC+i,SPR_MON_MIMIC,m->x,m->y,.52f,atan2f(posY-m->y,posX-m->x),m->breathPh,0,0,m->stun>0?0:1);
     } else {
+        if(CanityRules256Active()&&m->containerIdx>=0&&m->containerIdx<containerCount){
+            Container c=containers[m->containerIdx];c.x=m->x;c.y=m->y;c.searched=0;
+            DrawClassicContainer(&c,m->containerIdx);return;
+        }
         int material=SceneMaterialAt((int)m->x,(int)m->y);
         int locked=m->containerIdx>=0 && m->containerIdx<containerCount && containers[m->containerIdx].locked;
         float breath=.34f+.008f*sinf(m->breathPh);
@@ -554,6 +580,10 @@ static void DrawHideSpotSprite(int i) {
     if (i < 0 || i >= hideSpotCount) return;
     HideSpot* h = &hideSpots[i];
     if (!h->active) return;
+    if(CanityRules256Active()){
+        const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_HIDESPOT,i);
+        if(a&&a->recess){if(hiddenIn!=i)DrawClassicHide(h,i);return;}
+    }
     float k = (h->kind == 0) ? 1.00f : (h->kind == 1 ? 0.90f : 0.82f);
     int material=SceneMaterialAt((int)h->x,(int)h->y);
     int sprite=storyMaterialActive?SPR_MISSION_COVER+2*(protocolRun.story-1):SPR_THEME_HIDE_BASE+material;
@@ -657,7 +687,8 @@ void DrawBakedPropArt(int spr, float wx, float wy, float baseZ, float halfH, flo
         if(spr==SPR_PROP_SPIDER || spr==SPR_PROP_CRATE_MIMIC){
             float scale=(float)h/bh;
             int fullW=(int)(sp->w*scale+.5f),fullH=(int)(sp->h*scale+.5f);
-            SpritePose pose={(float)g_timeSec+(spr==SPR_PROP_SPIDER?.8f:2.1f),(float)g_timeSec*1.8f,spr==SPR_PROP_SPIDER?.3f:0,0,EvolutionPoseSignal(spr)};
+            SpritePose pose={(float)g_timeSec+(spr==SPR_PROP_SPIDER?.8f:2.1f),(float)g_timeSec*1.8f,spr==SPR_PROP_SPIDER?.3f:0,0,EvolutionPoseSignal(spr),0,0.0f};
+            EvolutionPoseAction(spr, &pose.actionPhase, &pose.actionProgress);
             float localLight=light*lightK+FlareLightAt(wx,wy)*.8f;
             int px=dx-(int)(sp->bx0*scale),py=dy-(int)(sp->by0*scale);
             if(spr==SPR_PROP_SPIDER && CreatureReliefEnabled()){
@@ -756,11 +787,19 @@ void DrawCreatureActor(int spr,float wx,float wy,float halfH,float lightK,
     if(levelEvent==EV_FOG && box.ty>4) light*=fmaxf(.16f,1-(box.ty-4)*.12f);
     DrawGroundShadow(box.centerX,box.baseY,w/3,box.ty);
     float signal=EvolutionPoseSignal(spr);
+    int actPhase = 0; float actProg = 0.0f;
+    EvolutionPoseAction(spr, &actPhase, &actProg);
     if(spr==SPR_MON_LIGHT && lightBeasts[1].active &&
        Dist2(wx,wy,lightBeasts[1].x,lightBeasts[1].y)<.0001f){
         signal=fminf(1,evolution.actors[EVO_LIGHT+1].signal);
+        if (CanityRules256Active()) {
+            float ps = Pred256ActionSignal(EVO_LIGHT + 1);
+            if (ps > signal) signal = ps;
+            actPhase = (int)Pred256GetAction(EVO_LIGHT + 1);
+            actProg = Pred256ActionProgress(EVO_LIGHT + 1);
+        }
     }
-    SpritePose pose={(float)g_timeSec+spr*.27f,stride,CreatureReliefMode()>=2?activity:fminf(1,activity+signal*.4f),mirror,signal};
+    SpritePose pose={(float)g_timeSec+spr*.27f,stride,CreatureReliefMode()>=2?activity:fminf(1,activity+signal*.4f),mirror,signal,actPhase,actProg};
     if(relief)
         DrawSpriteRelief(use,box.centerX-size/2,box.baseY-size,size,size,light,zTest,box.ty,tint,tintMix,&pose,yaw,front);
     else DrawSpriteCreature(use,box.centerX-size/2,box.baseY-size,size,size,light,1,zTest,box.ty,tint,tintMix,&pose);
@@ -1076,7 +1115,7 @@ static void DrawSmokePuff(float x, float y, float height, float scale, float opa
 
 static void DrawSmokeCloud(void) {
     spriteLight=1;
-    if (smokeDim < 1) return; /* Inside: use the same world shading as an unlit flashlight. */
+    if (!CanityRules256Active() && smokeDim < 1) return; /* Legacy inside shading. */
     static const float offsets[][3]={
         {-1.24f,0,.00f},{.95f,.48f,.10f},{0,-1.2f,.05f},
         {.28f,.85f,.35f},{-.55f,-.50f,.47f},{0,.05f,.7f}
@@ -1087,6 +1126,14 @@ static void DrawSmokeCloud(void) {
         float age=SMOKE_LIFE-smokes[i].life;
         float growth=.68f+.32f*fminf(1,age*2.5f);
         float opacity=.84f*fminf(1,remaining*3);
+        if(CanityRules256Active()){
+            age=fmaxf(0,SMOKE256_LIFE-smokes[i].life);
+            growth=1.24f*SmokeCloudRadius(&smokes[i])/SMOKE256_RADIUS;
+            /* Continuous spread/fade, dense below the beam but keep nearby
+               figures visible. Do not paint a full black screen at close range. */
+            opacity=.78f*SmokeCloudDensity(&smokes[i])*(.55f+.45f*SmokeTorchMul());
+            if(growth<.025f || opacity<.01f)continue;
+        }
         for (int part=0;part<6;part++) {
             float x=smokes[i].x+growth*offsets[part][0]+.16f*sinf(age*1.9f+part);
             float y=smokes[i].y+growth*offsets[part][1]+.14f*cosf(age*1.6f+part);
@@ -1381,7 +1428,8 @@ static void DrawSpriteEntries(const SpriteDrawEntry* list,int n,const StoryDecor
     for (int i = 0; i < n; i++) {
         switch (list[i].kind) {
             case 0: DrawCrateSprite(list[i].idx); break;
-            case 1: DrawBreakerSprite(); break;
+            case FIXTURE_DRAW_ENTRY: DrawClassicEnvironment(list[i].idx);break;
+            case 1: if(!DrawClassicRecessBreaker())DrawBreakerSprite(); break;
             case 2: DrawMonsterSprite(); break;
             case 13: DrawMonster2Sprite(); break;   /* v2.4.12 第二只听声怪 */
             case 14: DrawMonster3Sprite(); break;   /* 第三只听声鬼 */
@@ -1468,12 +1516,17 @@ static void DrawSpriteOverlays(void) {
 }
 
 void RenderSprites(void) {
-    SpriteDrawEntry list[MAX_SPRITES];
+    SpriteDrawEntry list[MAX_SPRITES+ENV_WORLD_OBJ_MAX];
     StoryDecoration story[STORY_DRAW_COUNT];
     int n=CollectStoryVisuals(list,0,story);
     n = CollectSpriteScenery(list, n);
     n = CollectSpriteActorsAndMarkers(list, n);
     n = CollectSpriteEffectsAndExit(list, n);
+    if(CanityRules256Active())for(int j=0;j<Env256WorldObjectCount()&&n<MAX_SPRITES+ENV_WORLD_OBJ_MAX;j++){
+        const EnvWorldObject *o=Env256WorldObjectAt(j);EnvBarrierGeometry geometry;
+        if(o&&o->active&&(g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE||Env256BarrierGeometry(o,&geometry))&&Dist2(posX,posY,o->x,o->y)<196)
+            list[n++]=(SpriteDrawEntry){Dist2(posX,posY,o->x,o->y),FIXTURE_DRAW_ENTRY,j};
+    }
     SortSpriteEntries(list, n);
     DrawSpriteEntries(list,n,story);
     DrawSpriteOverlays();
@@ -1630,7 +1683,7 @@ static void RenderFloorBand(int y0, int y1) {
 }
 static void RenderFloorRows(int y0, int y1) {
     if(!pitchLookEnabled) { RenderFloorBandLegacy246(y0,y1); return; }
-    int lightOnF = (flashlightOn && battery > 0.0f && smokeDim >= 1);
+    int lightOnF = SmokeTorchOn();
     /* Fade in spatial filtering while looking down, instead of snapping between
        2-texel blocks as the horizon moves. OFF/level retains the original texture. */
     unsigned int floorFilter=pitchLookEnabled ? (unsigned int)(fmaxf(0,fminf(1,-pitchRatio))*256) : 0;
@@ -1669,9 +1722,10 @@ static void RenderFloorRows(int y0, int y1) {
         if (reachF < 0.0f) reachF = 0.0f;
         reachF *= reachF;
 
-        float ambientMul=levelEvent==EV_BLACKOUT?.60f:1;
+        float ambientMul=(levelEvent==EV_BLACKOUT?.60f:1) * s_frameAmbient256;
+        float dimF = s_frameDim256;
         unsigned eventFog=EventFogAmount(rowDistance);
-        float shadow = (ambF * (lightOnF?.28f:.055f)*ambientMul + (lightOnF ? reachF * 0.95f : 0.0f)) * smokeDim;
+        float shadow = (ambF * (lightOnF?.055f+.225f*SmokeTorchMul():.055f)*ambientMul + (lightOnF ? reachF * 0.95f * dimF*SmokeTorchMul() : 0.0f)) * smokeDim;
         int shadowI = (int)(shadow * 256.0f);
         if (shadowI < 0) shadowI = 0;
         if (shadowI > 1023) shadowI = 1023;
@@ -1945,7 +1999,7 @@ static void RenderWallSurface(int x, const WallRay* ray) {
          环境光 amb：永远很暗（开灯 0.42 倍，关灯更暗）
          手电项   ：有效距离 8 格，按 (1-d/8)² 衰减，超出即 0
        所以光照范围由"手电照到哪"决定，不再是"整条走廊"。 */
-    int lightOnW = (flashlightOn && battery > 0.0f && smokeDim >= 1);
+    int lightOnW = SmokeTorchOn();
     float amb = 1.0f / (1.0f + perpWallDist * (lightOnW ? 0.70f : 0.50f));
     /* v1.12：手电换成和荧光棒同一套光效 ——
        锥形（横向 flashTab）× 平方距离衰减，再叠一层暖色加色。
@@ -1954,11 +2008,12 @@ static void RenderWallSurface(int x, const WallRay* ray) {
     if (reach < 0.0f) reach = 0.0f;
     reach *= reach;
     float flash = flashTab[x];
-    float torch = lightOnW ? (flash * reach * 0.62f) : 0.0f;
+    float dimW = s_frameDim256;
+    float torch = lightOnW ? (flash * reach * 0.62f * dimW) : 0.0f;
 
-    float ambientMul=levelEvent==EV_BLACKOUT?.60f:1;
+    float ambientMul=(levelEvent==EV_BLACKOUT?.60f:1) * s_frameAmbient256;
     unsigned eventFog=EventFogAmount(perpWallDist);
-    float lit = (amb * (lightOnW?.26f:.045f)*ambientMul + torch) * smokeDim;
+    float lit = (amb * (lightOnW?.045f+.215f*SmokeTorchMul():.045f)*ambientMul + torch) * smokeDim;
     if (side == 1) lit *= 0.62f;
 
     float cone = flash - 0.35f;
@@ -2316,6 +2371,12 @@ static void DrawGroundShadow(int cx, int cyFloor, int halfW, float ty) {
 
 void Render3D(void) {
     SpritesSetEvolutionTier(CurrentRunThreatTier());
+    s_frameDim256 = Pred256LightDimFactor();
+    s_frameAmbient256 = Sys256BoonScale(END_BOON_DARK_ADAPT,.1f) * Pred256EclipseAmbientMul(posX, posY) *
+                        (CanityRules256Active() ? Env256LightSwitchAmbientMul(posX, posY) : 1.0f);
+    if(Sys256EndlessHasAnomaly(END_ANOM_PERMA_DARK))s_frameAmbient256*=.65f;
+    if(DailyPowerLostAt(posX,posY))s_frameAmbient256*=.48f;
+    s_frameAmbient256*=CampaignAmbientMulAt(posX,posY);
     PerceptionUpdate(vignetteOn?RoomThemeSanityRatio(sanity/fmaxf(1,SanityMax())):1.0f,g_timeSec);
     /* Do not fade out the accessibility override: the previous low-sanity
        frame must not leave the vision blur running after Settings is closed. */
@@ -2326,8 +2387,8 @@ void Render3D(void) {
     memset(pixels, 0, (size_t)(halfH + 1) * renderW * sizeof(unsigned int));
 
     /* Stable illumination: no periodic low-charge or enemy-proximity strobe. */
-    const float flick=perception.flicker;
-    int lightOn=(flashlightOn && battery>0.0f && smokeDim >= 1);
+    const float flick=perception.flicker * s_frameDim256;
+    int lightOn=SmokeTorchOn();
     for (int x = 0; x < renderW; x++) {
         float f;
         if (lightOn) {
@@ -2336,7 +2397,7 @@ void Render3D(void) {
             if (t > 1.0f) t = 1.0f;
             float core = 1.0f - t * t * 0.75f;
             f = 0.40f + core * 0.75f;      /* 0.40 .. 1.15 */
-            f *= flick;
+            f *= flick*SmokeTorchMul();
         } else {
             /* v1.9：手电熄了就该「几乎看不见」。
                原来 0.32 太亮 —— 关灯还能看清走廊，手电就没意义了。 */

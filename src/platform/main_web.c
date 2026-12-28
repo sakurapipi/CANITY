@@ -1,4 +1,5 @@
 #include "room_theme.h"
+#include "system_256.h"
 #include "protocol.h"
 #include "tactical_tools.h"
 /*
@@ -582,6 +583,10 @@ EMSCRIPTEN_KEEPALIVE int CanityWebInputState(int field){
     case 4:return (int)(treeVK*1000);
     case 5:return SkillIsDragging() || treeDragging;
     case 6:return (int)(pitchRatio*1000);
+    case 7:return trainingMode && !guideMode ? Sys256TrainingCfg()->activeDrill : -2;
+    case 8:return trainingMode && !guideMode ? protocolRun.role : -1;
+    case 9:return trainingMode && !guideMode ? Sys256TrainingCfg()->tierOverride : -1;
+    case 10:return trainingMode && !guideMode ? Sys256TrainingCfg()->aiPaused : -1;
     default:return -1;
     }
 }

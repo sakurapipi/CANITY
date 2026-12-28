@@ -195,7 +195,7 @@ GOLD RESONANCE	黄金回响	event-title
 GOLD HUNTER	金币猎手	table
 GOLD TYCOON	金币大亨	table
 GOLD UPGRADE	金币强化	tr
-CYAN FRAME = RIGHT DIGIT	亮青框 = 数字正确	table
+CYAN FRAME = RIGHT DIGIT	青色边框 = 数字正确	table
 Gamma	伽马	localization-247
 HANDS EMPTY	空手而归	table
 HEAVY HAND	重手	table
@@ -460,7 +460,7 @@ TELEPORT	闪现	table
 THE EXIT IS OPEN	出口已开	tr
 THE HUB	大厅	table
 THE ONE THAT WAS WAITING. EIGHT TIMES THE BODY, NO MERCY.	一直在等的那个。八倍的身躯，不留情面。	table
-THE THING MOVES FASTER	它变快了	table
+THE THING MOVES FASTER	怪物移动加快	hud modifier
 THROW	投掷	tr
 THROWABLES	投掷物	tr
 THUD = WRONG	闷响 = 错误	table
@@ -509,7 +509,7 @@ kinds	种	tr
 Mouse Sens.	鼠标灵敏度	table
 SFX Volume	音效音量	table
 Music Volume	音乐音量	table
-Sanity FX	理智特效	localization-247
+Sanity / Motion FX	理智与动态特效	localization-247
 Show FPS	显示帧率	table
 Display	显示	table
 Key Bindings	按键绑定	table
@@ -985,3 +985,8 @@ Gold is taken at departure.	出发时扣除携带金币。	inline-ui_menu.c
 The contract minimum still applies at 0 gold.	不携带金币也受契约最低档约束。	inline-ui_menu.c
 Spending cannot lower your starting tier.	开局后花钱不会降低初始档位。	inline-ui_menu.c
 The contract minimum applies at 0 gold.	不携带金币也受契约最低档约束。	inline-ui_menu.c
+FLASHLIGHT STARTS LOW	初始手电电量较低	hud modifier
+FEWER CONTAINERS	容器减少	hud modifier
+SANITY DRAINS FASTER	理智值消耗加快	hud modifier
+MORE CONTAINERS	容器增加	hud modifier
+SANITY DRAINS SLOWER	理智值消耗减缓	hud modifier

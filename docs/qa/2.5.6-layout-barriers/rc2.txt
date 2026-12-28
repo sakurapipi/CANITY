@@ -1,0 +1,29 @@
+light route tier=0 fixture=0 active=0 pos=13.5,17.5 state=1 target=13.22,17.78 phase=0
+light route tier=0 fixture=0 active=1 pos=13.5,17.5 state=0 target=0,0 phase=0
+light route tier=0 fixture=1 active=0 pos=21.5,9.5 state=1 target=21.22,9.78 phase=0
+light route tier=0 fixture=1 active=1 pos=21.5,9.5 state=0 target=0,0 phase=0
+heard tier=0 cue=0 point=(11.50,8.50) target=(11.50,8.50) state=1
+heard tier=0 cue=1 point=(12.50,8.50) target=(12.50,8.50) state=1
+light route tier=1 fixture=0 active=0 pos=13.5,17.5 state=1 target=13.22,17.78 phase=0
+light route tier=1 fixture=0 active=1 pos=13.5,17.5 state=0 target=0,0 phase=0
+light route tier=1 fixture=1 active=0 pos=21.5,9.5 state=1 target=21.22,9.78 phase=0
+light route tier=1 fixture=1 active=1 pos=21.5,9.5 state=0 target=0,0 phase=0
+heard tier=1 cue=0 point=(11.50,8.50) target=(11.50,8.50) state=1
+heard tier=1 cue=1 point=(12.50,8.50) target=(12.50,8.50) state=1
+light route tier=2 fixture=0 active=0 pos=13.5,17.5 state=1 target=13.22,17.78 phase=0
+light route tier=2 fixture=0 active=1 pos=13.5,17.5 state=0 target=0,0 phase=0
+light route tier=2 fixture=1 active=0 pos=21.5,9.5 state=1 target=21.22,9.78 phase=0
+light route tier=2 fixture=1 active=1 pos=21.5,9.5 state=0 target=0,0 phase=0
+heard tier=2 cue=0 point=(11.50,8.50) target=(11.50,8.50) state=1
+heard tier=2 cue=1 point=(12.50,8.50) target=(14.50,8.50) state=1
+light route tier=3 fixture=0 active=0 pos=13.5,17.5 state=0 target=0,0 phase=5
+light route tier=3 fixture=0 active=1 pos=13.5,17.5 state=0 target=0,0 phase=0
+light route tier=3 fixture=1 active=0 pos=21.5,9.5 state=0 target=0,0 phase=5
+light route tier=3 fixture=1 active=1 pos=21.5,9.5 state=0 target=0,0 phase=0
+heard tier=3 cue=0 point=(11.50,8.50) target=(11.50,8.50) state=1
+heard tier=3 cue=1 point=(12.50,8.50) target=(14.50,8.50) state=1
+real corner tier=0 requested_seed=25622231 floor_seed=25622231 wall=(6,2) sanity=100.0
+real corner tier=1 requested_seed=25622332 floor_seed=25622332 wall=(8,2) sanity=100.0
+real corner tier=2 requested_seed=25622433 floor_seed=25622433 wall=(4,2) sanity=100.0
+real corner tier=3 requested_seed=25622534 floor_seed=25622534 wall=(4,2) sanity=100.0
+CANITY 2.56 RC2 native verification: 349 passed / 0 failed

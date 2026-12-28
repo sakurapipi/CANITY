@@ -1,3 +1,4 @@
+#include "config_256.h"
 #include "game.h"
 #include "world_api.h"
 #include "loop_api.h"
@@ -21,6 +22,8 @@
 #include "economy.h"
 #include "present_api.h"
 #include "shop.h"
+#include "item_effects.h"
+#include "tactical_tools.h"
 #include "upgrade_run.h"
 #include <stdio.h>
 #include <string.h>
@@ -59,7 +62,7 @@ static void check_extract(int damaged){
     exitChoiceT=.60f;RunExitChoiceKey('2');
     CHECK(currentState==STATE_GAMEOVER && !runInProgress && !SaveHasPendingRun());
     CHECK(DailyCurrent()==(damaged?1:2) && DailyDone()==!damaged);
-    CHECK(WalletBank()==850+quote+(damaged?0:400));
+    CHECK(WalletBank()==850+quote+(damaged?0:CanityRules256Active()?250:400));
     int balance=WalletBank();
     RunExitChoiceKey('2');
     CHECK(WalletBank()==balance);
@@ -190,18 +193,57 @@ static void check_bank_consent_and_bar_gain(void){
     RunUpgSetLevel(RUN_UPG_MINIMAP,0);
 }
 static void check_beacon_shop_discount(void){
-    ResetRunModeFlags();
-    hiddenIn=0;playerInSafe=1;hideSpots[0].active=1;hideSpots[0].kind=1;
-    int beacons=0;
-    for(int floor=3;floor<350;floor++){
-        currentLevel=floor;ShopOpen(floor);
+    /* A training session intentionally grants 99 of each item. Merely
+       clearing mode flags is not a normal start and leaves the bag full.
+       Enter an actual new classic run before sampling RC stock. */
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;
+    LoopQueueStart(START_NORMAL,0);StartGame();
+    if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
+    CHECK(currentState==STATE_PLAYING && !trainingMode && !dailyMode && CanityRules256Active());
+    CHECK(phaseBeacons==0 && hideSpotCount>0 && hideSpots[0].active && !hideSpots[0].broken);
+    if(currentState!=STATE_PLAYING || !hideSpotCount)return;
+    /* Controlled stance at a real generated hide spot; all stock rolls
+       and debits below use the game's normal shop API, not injected rows. */
+    posX=hideSpots[0].x;posY=hideSpots[0].y;hiddenIn=0;playerInSafe=1;
+    CHECK(ShopCanOpen());
+    int beacons=0,rows[SHOP_OFFERS]={0},paid=0;
+    unsigned seed=0x8b9a23c1u;
+    for(int draw=0;draw<379;draw++){
+        int floor=draw<32?2:3+(draw-32)%6;
+        currentLevel=floor;seed=seed*1664525u+1013904223u;srand(seed);
+        carryGold=1200;phaseBeacons=0;
+        flares=bottles=smokeBombs=gluePots=echoBolts=decoys=0;
+        memset(tactical.inventory,0,sizeof tactical.inventory);
+        battery=(float)BatteryMax()-10;sanity=SanityMax()-10;
+        SafeLevelReset();ShopOpen(floor);
         ShopStockSnapshot stock;ShopCaptureStock(&stock);
         CHECK(stock.floor==floor);
-        if(stock.offers[3]!=8)continue;
-        beacons++;
-        CHECK(stock.discountRow>=0 && stock.discountRow<3 && stock.discount>0);
+        int rare=0;
+        for(int row=0;row<SHOP_OFFERS;row++){
+            if(stock.offers[row]!=8)continue;
+            rare++;beacons++;rows[row]++;
+            CHECK(floor>=3 && stock.discountRow>=0 && stock.discountRow<SHOP_OFFERS &&
+                  stock.discountRow!=row && stock.discount>0 && !ShopIsDiscounted(row));
+            int gold=WalletRun(),percent=ShopBeaconPercentAt(row),quote=ShopPriceAt(row);
+            CHECK(percent==5+floor-1 && quote==(gold*percent+99)/100 &&
+                  quote==ShopBasePriceAt(row) && ShopCanBuyProduct(row));
+            if(!paid){
+                shopPage=SHP_SHOP;shopRow=row;ShopActivate();
+                CHECK(phaseBeacons==1 && WalletRun()==gold-quote);
+                /* Complete restocking naturally, then demonstrate full
+                   one-beacon capacity refuses a second debit/grant. */
+                ShopTickCooldown(60.f);int balance=WalletRun();
+                CHECK(!ShopCanBuyProduct(row));ShopActivate();
+                CHECK(phaseBeacons==1 && WalletRun()==balance);paid=1;
+            }
+        }
+        CHECK(floor>=3?rare<=1:rare==0);
     }
     CHECK(beacons>0);
+    for(int row=0;row<SHOP_OFFERS;row++)CHECK(rows[row]>0);
+    CHECK(paid);
+    printf("Legal beacon stock: F2 negative (32 draws), F3-8 (%d draws), %d rare offers by row %d/%d/%d/%d; real debit/cap verified=%d\n",
+           347,beacons,rows[0],rows[1],rows[2],rows[3],paid);
 }
 
 static void check_classic_result_click(void){

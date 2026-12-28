@@ -238,6 +238,22 @@ static int DrawCreatureOrbit(int id,int x,int y,int w,int h,int light,int zTest,
     const Sprite* s=&g_sprites[id];
     const float energy=OrbitClamp(pose->activity),signal=OrbitClamp(pose->signal);
     const float breath=sinf(pose->time*1.65f)*.003f;
+    /* 2.56 RC2 7.9 row-level skeletal action deformation synced with Pred256GetAction. */
+    float actDip = 0.0f, actScale = 1.0f, actLean = 0.0f;
+    {
+        float ap = OrbitClamp(pose->actionProgress);
+        float aw = sinf(ap * 3.14159265f);
+        switch (pose->actionPhase) {
+        case 6:  actDip =  0.026f * ap; actScale = 1.0f + 0.045f * ap; actLean = -0.020f * ap; break;
+        case 7:  actDip = -0.024f * aw; actScale = 1.0f + 0.065f * aw; actLean =  0.040f * aw; break;
+        case 8:  actDip =  0.018f * aw; actScale = 1.0f - 0.025f * aw; actLean =  0.045f * aw; break;
+        case 9:  actDip =  0.030f * aw; actScale = 1.0f - 0.040f * aw; actLean = -0.048f * aw; break;
+        case 12: actDip = -0.018f * aw; actScale = 1.0f + 0.055f * (0.4f + 0.6f * aw); break;
+        case 3:
+        case 4:  actDip = -0.012f * aw; break;
+        default: break;
+        }
+    }
     float q=pose->stride*(3.f/6.2831853f);q-=floorf(q);
     float q2=q<.5f?q+.5f:q-.5f;
     const float reach[2]={GaitStride(q)*energy,GaitStride(q2)*energy};
@@ -252,7 +268,7 @@ static int DrawCreatureOrbit(int id,int x,int y,int w,int h,int light,int zTest,
         float v=((float)dy+.5f)/h;
         float chest=OrbitBump(v,spider?.72f:.47f,spider?.24f:.31f);
         float foot=OrbitClamp((v-(spider?.74f:.70f))/(spider?.26f:.30f));
-        float poseY=(v+(breath-signal*.0075f)*chest)*s->h-.5f;
+        float poseY=(v+(breath-signal*.0075f+actDip)*chest)*s->h-.5f;
         OrbitProjected part[ORBIT_PARTS];
         int used=0,start=renderW,end=0;
         for(int j=0;j<ORBIT_PARTS;j++){
@@ -284,8 +300,8 @@ static int DrawCreatureOrbit(int id,int x,int y,int w,int h,int light,int zTest,
                            (outer?.3f*chest:foot+.3f*chest);
             if(a->rigid)stride=0;
             float advance=(stride*.078f+foreRest)*s->w+bend;
-            float midX=centre+sx*(mid*front+advance*yaw);
-            float U=front*r*xScale,V=yaw*rz,ext=sqrtf(U*U+V*V), sw=sx*ext;
+            float midX=centre+sx*(mid*front+advance*yaw+actLean*chest*s->w);
+            float U=front*r*xScale*(1.0f+(actScale-1.0f)*chest),V=yaw*rz,ext=sqrtf(U*U+V*V), sw=sx*ext;
             if(sw<.26f)continue;
             int l=(int)floorf(midX-sw),u=(int)ceilf(midX+sw);
             if(l<0)l=0;

@@ -1,0 +1,33 @@
+项目,状态,测法与边界,观测,证据（相对本目录）
+NATIVE,通过,完整原生测试,135/135 阶段退出 0。,native-gates.json / native-stages.json
+WEB-Chrome,通过,真实桌面浏览器，临时档,42/42；页面异常 0,web-and-static.json
+WEB-Edge,通过,真实桌面浏览器，临时档,42/42；页面异常 0,web-and-static.json
+PERF-main_lobby/CPU,通过,同机、暖机后 CPU 或 GPU Combine 固定工作负载,平均 FPS 下降 0.09%，1% low 下降 8.95%，峰值 RSS 差 +0.15 MiB。‘无尽’是同输入的版本自有生成，不是相同几何；是可重复脚本而非真人自由游戏。,performance.csv / memory-by-floor.json
+PERF-main_lobby/GPU Combine,通过,同机、暖机后 CPU 或 GPU Combine 固定工作负载,平均 FPS 下降 -0.29%，1% low 下降 -7.09%，峰值 RSS 差 +0.17 MiB。‘无尽’是同输入的版本自有生成，不是相同几何；是可重复脚本而非真人自由游戏。,performance.csv / memory-by-floor.json
+PERF-typical_facility/CPU,通过,同机、暖机后 CPU 或 GPU Combine 固定工作负载,平均 FPS 下降 -0.50%，1% low 下降 -10.38%，峰值 RSS 差 +0.22 MiB。‘无尽’是同输入的版本自有生成，不是相同几何；是可重复脚本而非真人自由游戏。,performance.csv / memory-by-floor.json
+PERF-typical_facility/GPU Combine,通过,同机、暖机后 CPU 或 GPU Combine 固定工作负载,平均 FPS 下降 -1.52%，1% low 下降 -1.38%，峰值 RSS 差 +0.37 MiB。‘无尽’是同输入的版本自有生成，不是相同几何；是可重复脚本而非真人自由游戏。,performance.csv / memory-by-floor.json
+PERF-three_hunters/CPU,通过,同机、暖机后 CPU 或 GPU Combine 固定工作负载,平均 FPS 下降 0.22%，1% low 下降 8.69%，峰值 RSS 差 +0.14 MiB。‘无尽’是同输入的版本自有生成，不是相同几何；是可重复脚本而非真人自由游戏。,performance.csv / memory-by-floor.json
+PERF-three_hunters/GPU Combine,通过,同机、暖机后 CPU 或 GPU Combine 固定工作负载,平均 FPS 下降 -3.98%，1% low 下降 -14.38%，峰值 RSS 差 +0.34 MiB。‘无尽’是同输入的版本自有生成，不是相同几何；是可重复脚本而非真人自由游戏。,performance.csv / memory-by-floor.json
+PERF-overlap_low_sanity/CPU,通过,同机、暖机后 CPU 或 GPU Combine 固定工作负载,平均 FPS 下降 0.24%，1% low 下降 -9.14%，峰值 RSS 差 +0.17 MiB。‘无尽’是同输入的版本自有生成，不是相同几何；是可重复脚本而非真人自由游戏。,performance.csv / memory-by-floor.json
+PERF-overlap_low_sanity/GPU Combine,通过,同机、暖机后 CPU 或 GPU Combine 固定工作负载,平均 FPS 下降 -0.36%，1% low 下降 -0.25%，峰值 RSS 差 -0.08 MiB。‘无尽’是同输入的版本自有生成，不是相同几何；是可重复脚本而非真人自由游戏。,performance.csv / memory-by-floor.json
+PERF-floor_eight/CPU,通过,同机、暖机后 CPU 或 GPU Combine 固定工作负载,平均 FPS 下降 -0.92%，1% low 下降 -16.80%，峰值 RSS 差 +0.19 MiB。‘无尽’是同输入的版本自有生成，不是相同几何；是可重复脚本而非真人自由游戏。,performance.csv / memory-by-floor.json
+PERF-floor_eight/GPU Combine,失败,同机、暖机后 CPU 或 GPU Combine 固定工作负载,平均 FPS 下降 9.47%，1% low 下降 7.66%，峰值 RSS 差 +0.39 MiB。‘无尽’是同输入的版本自有生成，不是相同几何；是可重复脚本而非真人自由游戏。,performance.csv / memory-by-floor.json
+PERF-endless_transition/CPU,通过,同机、暖机后 CPU 或 GPU Combine 固定工作负载,平均 FPS 下降 0.55%，1% low 下降 -2.45%，峰值 RSS 差 +0.10 MiB。‘无尽’是同输入的版本自有生成，不是相同几何；是可重复脚本而非真人自由游戏。,performance.csv / memory-by-floor.json
+PERF-endless_transition/GPU Combine,失败,同机、暖机后 CPU 或 GPU Combine 固定工作负载,平均 FPS 下降 11.01%，1% low 下降 12.08%，峰值 RSS 差 +0.30 MiB。‘无尽’是同输入的版本自有生成，不是相同几何；是可重复脚本而非真人自由游戏。,performance.csv / memory-by-floor.json
+PERF-codex_roundtrips/CPU,通过,同机、暖机后 CPU 或 GPU Combine 固定工作负载,平均 FPS 下降 0.82%，1% low 下降 -1.78%，峰值 RSS 差 +0.20 MiB。‘无尽’是同输入的版本自有生成，不是相同几何；是可重复脚本而非真人自由游戏。,performance.csv / memory-by-floor.json
+PERF-codex_roundtrips/GPU Combine,通过,同机、暖机后 CPU 或 GPU Combine 固定工作负载,平均 FPS 下降 -0.46%，1% low 下降 -2.75%，峰值 RSS 差 +0.15 MiB。‘无尽’是同输入的版本自有生成，不是相同几何；是可重复脚本而非真人自由游戏。,performance.csv / memory-by-floor.json
+WORLD-实际腕表,通过,生成箱、实际游戏循环和磁盘重载,箱搜完时不再被当做未搜索目标；控制验证也覆盖重载后的同一箱。,../v2.5.6-world/frame-and-wrist.txt
+SAVE-容量,通过,历史/新环境块单独读盘,124 字块 150/150、新 140 字块精确恢复为169/170；这些是当前量/容量，不是断言计数。,../v2.5.6-world/native-receipts.txt
+RC4-固定种子通行,通过,地图碰撞与连通性实算,168/168 采样楼层出生到出口通行；不是对任意种子的数学证明。,../../qa/RC4_2_5_6_facilities.md
+RC4-视觉全量,未测,逐物件人工审阅,观察到各类别和可见设施，不代表每件模型及每条遮挡边缘、两种语言和三端已经逐个审阅。,../../qa/RC4_2_5_6_facilities.md
+ENDLESS-副效果,未测,专项与设计对账,F11/F36 场景主效完整性参见逐条明细。若设计说灯关闭，主光变暗不能作同一行为通过；电池权重、环境静音、脱险奖金缺少末端证明。,../v2.5.6-world/ENDLESS.md
+ENDLESS-机械直觉,未测,效果鉴别,缩短响应时间仍未被行为测试证明。,../v2.5.6-world/ENDLESS.md
+HUMAN-真人通关与体验,未测,需真人参与,无入门/熟练/资深三组真实玩家对照，不给出撤离率差≤8pp、投掷比例≥70%、闪烁舒适度或听感通过结论。,bot-runs.csv（与真人分表）
+模拟器路径,通过,48 组生产循环脚本,通过只指采样设施有结果；路径策略知道地图和解锁目标，不会凭脚本停滞断言玩家被卡死。,bot-runs.csv
+PERF-复核-floor_eight,通过,8次追加配对+首次2次全部原始样本合池,初批平均下降9.467%，low下降7.663%；追加平均下降0.788%，low下降-3.081%；合池平均下降2.647%，low下降-1.633%。下降负值=改善。,performance-all-samples.json
+PERF-复核-endless_transition,通过,8次追加配对+首次2次全部原始样本合池,初批平均下降11.014%，low下降12.080%；追加平均下降2.737%，low下降-5.499%；合池平均下降4.432%，low下降-2.917%。下降负值=改善。,performance-all-samples.json
+KNOWN-最终真实前台,未测,最终源码未重新申请真实前台,历史 7885 的用户授权 9 项真实输入绿，不复制为最终源码的结果。新原生测试覆盖程序性输入与布局。,foreground-and-layout.json
+新布局入口及方向屏障,通过,同源175对象、实际StartGame，真实运行生成,60/60入口、2311/2311布局、194/194方向屏障，隔墙测试保持，角色真实GPU截图。,supplemental-evidence.zip
+维修及257保存,通过,实际E键输入并磁盘保存冷重启,116/116，测试真实旧0/256/新257恢复以及258拒写，保留旧瞬修语义。,supplemental-evidence.zip
+全局字库及场景双语,通过,CJK gate+实际原生图形/浏览器输入,1305/1305覆盖；CPU中文107/英文102，实际18种E反馈、12种箱、8种盖体；Web18上下文。,supplemental-evidence.zip
+旧式普通可搜家具局内出现时的实际绘制,未测,40张新生成地图的实际观察,旧式可搜家具未出现，不能推断其实际UI；新设施/箱体/藏点/主题专项另通过。,supplemental-evidence.zip:rooms/furniture-count-receipt.txt

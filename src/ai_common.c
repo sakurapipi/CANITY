@@ -20,6 +20,7 @@
 #include "present_api.h"
 #include "state.h"
 #include "ai_common.h"
+#include "ai_steering.h"
 
 /*
  * 在玩家周围 [minD, maxD] 格找一个可站立的空地。
@@ -53,13 +54,13 @@ void AIMoveToward(float* x, float* y, float tx, float ty, float sp, float dt) {
 
     float nx = *x + (dx / d) * sp * dt;
     float ny = *y + (dy / d) * sp * dt;
-    if (!Blocked(nx, ny)) { *x = nx; *y = ny; return; }
+    if (AiMoveAllowed(*x,*y,nx,ny)) { *x = nx; *y = ny; return; }
 
-    if (!Blocked(nx, *y)) { *x = nx; return; }      /* 只走 X */
-    if (!Blocked(*x, ny)) { *y = ny; return; }      /* 只走 Y */
+    if (AiMoveAllowed(*x,*y,nx,*y)) { *x = nx; return; }      /* 只走 X */
+    if (AiMoveAllowed(*x,*y,*x,ny)) { *y = ny; return; }      /* 只走 Y */
 
     /* 两侧都堵 —— 沿墙侧向滑一小步 */
     float sx = *x + (dy / d) * sp * dt;
     float sy = *y - (dx / d) * sp * dt;
-    if (!Blocked(sx, sy)) { *x = sx; *y = sy; }
+    if (AiMoveAllowed(*x,*y,sx,sy)) { *x = sx; *y = sy; }
 }

@@ -6,6 +6,8 @@
 #include "monster_rules.h"
 #include "hush.h"
 #include "room_theme.h"
+#include "environment_256.h"
+#include "tactical_256.h"
 #include "perception.h"
 #include "item_effects.h"
 #include "run_rewards.h"
@@ -104,7 +106,7 @@ void DrawTutorialPanel(void) {
     guidedLessonBottom=0;
     if (!trainingMode && currentState==STATE_PLAYING && !calibActive && !lockActive &&
         !isMapOpen && !ProtocolCinematicActive() && ProtocolShowGuide()) {
-        if (ProtocolPeacefulStory()) {
+        if (ProtocolStoryActive()) {
             int boxW=winW*48/100, top=UIS(13),pad=UIS(7);
             const char *objective=ProtocolObjective();
             const char *title=Tr("CURRENT OBJECTIVE","当前目标");
@@ -475,7 +477,7 @@ void DrawPickupToast(void) {
 }
 
 void UiDrawRoomHint(void) {
-    if (currentState!=STATE_PLAYING || !RoomThemeGuideVisible() || calibActive ||
+    if (currentState!=STATE_PLAYING || !RoomThemeGuideVisible() || Tact256WheelOpen() || calibActive ||
         lockActive || exitChoiceOpen || (isMapOpen && mapFullScreen) || TacticalPanelOpen()) return;
     int pad=UIS(8),x=UIS(20),y=0;
     int width=winW*48/100;
@@ -483,6 +485,8 @@ void UiDrawRoomHint(void) {
     int font=TextMediumLiteralHeight(),rowH=font+UIS(8);
     int top=UIS(18)+3*(TextHeightWin()+UIS(4)),bottom=winH-UIS(80);
     int compact=!roomTheme.guideExpanded;
+    int atCenter=hoverKind==4 && hoverIndex==0;
+    if(atCenter)compact=0;
     int height=font+3*rowH+4*(FONT_H+pad)+pad;
     if (!compact && !UiFindFreeBand(x,top,width,height,bottom,&y)) compact=1;
     if (compact) {
@@ -492,14 +496,14 @@ void UiDrawRoomHint(void) {
     BlendRectWin(x,y,x+width,y+height,UI_BG_PANEL,.65f);
     FrameRectWin(x,y,x+width,y+height,UI_EDGE,.8f,1);
     char line[384];
-    const char *name=RoomThemeName(roomTheme.theme,g_lang==LANG_ZH);
+    const char *name=Env256IsFinalContainmentFloor(currentLevel)?Tr("FINAL CONTAINMENT","最终收容区"):RoomThemeName(roomTheme.theme,g_lang==LANG_ZH);
     const char *key=VkName(g_bindings[ACT_INTERACT]);
     const char *notice=RoomThemeNotification();
     if (compact) {
-        const char *hint=roomTheme.guideExpanded?Tr("X  COLLAPSE GUIDE","按 X 收起引导"):
+        const char *hint=atCenter?RoomThemeNextStep():roomTheme.guideExpanded?Tr("X  COLLAPSE GUIDE","按 X 收起引导"):
             Tr("X  EXPAND GUIDE","按 X 展开引导");
         UiDossierText(hint,x+pad,y+pad,width-2*pad,y+height,UI_ACCENT);
-        snprintf(line,sizeof line,"%s / %s",name,notice[0]?notice:RoomThemeNextStep());
+        snprintf(line,sizeof line,"%s / %s",name,atCenter?RoomThemeInstruction():notice[0]?notice:RoomThemeNextStep());
         UiTrimSmallText(line,width-2*pad);
         DrawTextSmallLiteralWin(x+pad,y+2*pad+FONT_H,line,UI_INK);
         return;
@@ -520,7 +524,7 @@ void UiDrawRoomHint(void) {
     if (roomTheme.spent) snprintf(line,sizeof line,"%s",Tr("ACTIVATED / ONCE PER FLOOR","装置已启动，本层不可重复使用"));
     else snprintf(line,sizeof line,Tr("NEXT: %s / HOLD %s","下一步：%s / 长按 %s"),RoomThemeNextStep(),key);
     yy=UiDossierText(line,x+pad,yy,width-2*pad,y+height-pad,UI_ACCENT)+pad;
-    UiDossierText(notice[0]?notice:RoomThemeInstruction(),x+pad,yy,width-2*pad,y+height-pad,UI_INK);
+    UiDossierText(atCenter?RoomThemeInstruction():notice[0]?notice:RoomThemeInstruction(),x+pad,yy,width-2*pad,y+height-pad,UI_INK);
 }
 /* Important short HUD alerts should use the native readable glyph atlas, not
  * a scaled-up 12px render or the window-size-independent Small default. */

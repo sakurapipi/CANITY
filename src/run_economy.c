@@ -14,6 +14,9 @@
 #include "relics.h"
 #include "room_theme.h"
 #include "daily.h"
+#include "config_256.h"
+#include "environment_256.h"
+#include "system_256.h"
 static PursuitCredit credit[MON_HUNTER_MAX+LIGHTBEAST_MAX];
 static int ledgerFloor=0,rhythmPaid=0;
 static unsigned paidMask=0;
@@ -36,8 +39,11 @@ void RunEconomyTick(float dt){
         if(c->armed){
             if(m->state==0 && (hiddenIn>=0 || !sight) && distance>=36)c->quiet+=dt;else c->quiet=0;
             if(c->quiet>=6){
-                int reward=(int)((35+fminf(65,currentLevel*4))*BenchEscapeGoldMul());
+                int reward=(int)((35+fminf(65,currentLevel*4))*BenchEscapeGoldMul()*
+                                 (CanityRules256Active() ? Env256CovenantRewardMul() : 1.0f)*
+                                 (Sys256ExpandedAnomaly(END_ANOM_HUNT_NIGHT)?1.25f:1.0f));
                 BestiaryMarkEscaped(i<MON_HUNTER_MAX?BST_ID_HUNTER:BST_ID_LIGHT);
+                Sys256DossierEscapeActor(i);
                 WalletAddRun(reward);totalGoldEarned+=reward;paidMask|=1u<<i;memset(c,0,sizeof(*c));
             }
         }

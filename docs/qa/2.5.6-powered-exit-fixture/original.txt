@@ -1,0 +1,10 @@
+spider EASY    : no taps 3.75s (either build); 4 taps/s 2.00s, Break Free 1.75s
+spider NORMAL  : no taps 5.00s (either build); 4 taps/s 2.50s, Break Free 2.00s
+spider HARDCORE: no taps 6.00s (either build); 4 taps/s 2.75s, Break Free 2.25s
+Thick Hide hunter          : 10.000 -> 6.500 sanity lost
+Thick Hide scavenger field : 23.000 -> 14.950 sanity lost
+Thick Hide scavenger locker: 18.000 -> 11.700 sanity lost
+Thick Hide light chaser    : 14.000 -> 14.000 sanity lost
+Thick Hide mimic bite      : 22.000 -> 22.000 sanity lost
+Thick Hide mimic chase     : 35.000 -> 35.000 sanity lost
+FAIL: powered-exit safety requires power and remains exactly 1.4 cells (line 1224)

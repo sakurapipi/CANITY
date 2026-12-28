@@ -1,0 +1,8 @@
+role=1 active raised world vertices=754
+role=2 active raised world vertices=1848
+ordinary folded/armed decoy expires; Lumen moves then fades on direct hunter contact
+CPU role=1 front/side/rear differs from expired; wall equals expired.
+CPU role=2 front/side/rear differs from expired; wall equals expired.
+Combine role=1 front/side/rear differs from expired; wall equals expired.
+Combine role=2 front/side/rear differs from expired; wall equals expired.
+PASS four role activation/hand lifetimes, world markers, classic sprites, decoy and native CPU/Combine frames when requested

@@ -1,3 +1,4 @@
+#include "system_256.h"
 #include "common.h"
 #include "economy.h"
 #include "state.h"
@@ -213,6 +214,27 @@ void UiDrawExitChoice(void) {
     if(UiFieldCombine())UiFieldPlate(x,top,right,last.bottom+row*2+row/2,1);
     else {BlendRectWin(x,top,right,last.bottom+row*2+row/2,UI_BG_PANEL,.99f);
         FrameRectWin(x,top,right,last.bottom+row*2+row/2,UI_EDGE_HOT,1,2);}
+    int pick=RunExitBoonChoice(),ids[3],preview=-1;
+    int count=pick<0?0:Sys256EndlessOffer(currentLevel,ids,&preview);
+    if(pick>=0 && pick<count){
+        char line[192];
+        snprintf(line,sizeof line,Tr("NEXT SECTOR / %s","下一区域 · %s"),
+            preview<0?Tr("Stable","稳定"):Sys256EndlessAnomalyName(preview));
+        RECT title={first.left,top,first.right,first.top};
+        UiFitSettingLine(title,line,UI_WARN,-1);
+        for(int i=0;i<2;i++){
+            RECT r=i?last:first;
+            UiRow(r.left,r.top,r.right,r.bottom,i==exitChoiceSelection?UI_ROW_SEL:UI_ROW_NORMAL,1);
+            if(i)snprintf(line,sizeof line,Tr("2  Cycle upgrades  %d / %d","2  切换强化  %d / %d"),pick+1,count);
+            else snprintf(line,sizeof line,Tr("1  Take %s  Lv.%d","1  取得%s  Lv.%d"),
+                Sys256EndlessBoonName(ids[pick]),Sys256EndlessBoonRank(ids[pick])+1);
+            r.left+=UIS(12);r.right-=UIS(12);
+            UiFitSettingLine(r,line,i?UI_INK:UI_ACCENT,-1);
+        }
+        RECT foot={first.left,last.bottom,first.right,last.bottom+row};
+        UiFitSettingLine(foot,Tr("Space to descend   /   Esc to go back","空格确认下潜   /   Esc 返回撤离选项"),UI_INK_DIM,-1);
+        return;
+    }
     DrawTextSmallLiteralWin(first.left,top+UIS(12),exitChoiceConfirm?Tr("CONFIRM EXTRACTION / THIS RUN WILL END","确认撤离：将结算并结束本局"):Tr("FLOOR COMPLETE / CHOOSE YOUR NEXT STEP","本层已完成，选择下一步"),UiFieldCombine()?UI_FIELD_ACCENT:UI_ACCENT);
     for(int i=0;i<2;i++) {
         RECT r;ExitChoiceButtonRect(i,&r);

@@ -2,6 +2,9 @@
 #define CANITY_AI_STEERING_H
 #include "world_api.h"
 #include "map_rooms.h"
+#include "environment_256.h"
+#include "config_256.h"
+#include "entity.h"
 
 /* Sweep the same square footprint as Blocked(), rather than a sight ray.
    The expanded obstacle intervals must overlap on BOTH axes to collide. */
@@ -23,7 +26,35 @@ static inline int AiLaneClear(float x,float y,float a,float b){
         }
         if(lo<=hi)return 0;
     }
-    return 1;
+    return !Env256MovementSegmentBlocked(x,y,a,b);
+}
+/* A valid actor can stand between the panel and its tile boundary even
+   though the tile centre is unavailable. Anchor to a reachable centre on
+   its OWN side, never to a nearest centre across the shutter. */
+static inline int AiAnchorCell(float x,float y,int *cx,int *cy){
+    if(!CanityRules256Active()||!CanityMapGenUsesAlcoves(g_c256.mapGenVersion)||!Blocked(*cx+.5f,*cy+.5f))return 1;
+    if(Blocked(x,y))return 0;
+    float best=1e6f;int bx=*cx,by=*cy;
+    for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++){
+        int a=*cx+dx,b=*cy+dy;
+        if(a<=0||b<=0||a>=MAP_WIDTH-1||b>=MAP_HEIGHT-1||Blocked(a+.5f,b+.5f))continue;
+        float dd=Dist2(x,y,a+.5f,b+.5f);
+        if(dd<best&&AiLaneClear(x,y,a+.5f,b+.5f)){best=dd;bx=a;by=b;}
+    }
+    if(best>=1e6f)return 0;
+    *cx=bx;*cy=by;return 1;
+}
+/* Preserve pre-layout movement numerics. New thin barriers are swept even
+   where the legacy movement loop only checked the destination. */
+static inline int AiMoveAllowed(float x,float y,float a,float b){
+    return !Blocked(a,b)&&!Env256MovementSegmentBlocked(x,y,a,b);
+}
+
+/* Only new layouts extend visual perception to the true curtain plane.
+   Physical interactions and near-contact tests deliberately keep HasLOS. */
+static inline int AiVisualLOS(float x,float y,float a,float b){
+    return HasLOS(x,y,a,b)&&(!(CanityRules256Active()&&CanityMapGenUsesAlcoves(g_c256.mapGenVersion))||
+            !Env256SightBlockedBySteamOrCurtain(x,y,a,b));
 }
 
 /* Follow the existing field without changing its source, hearing policy or

@@ -1,3 +1,20 @@
+/* The exact same fixture descriptions are rasterized by the native shared
+   volume scene and the classic Web depth path. */
+static void EmitVolumeFixture(void *ctx,float x,float y,float z,float w,float d,float h,unsigned color,int lit){
+    (void)ctx;
+    if(h<=0||w<=0||d<=0)return;
+    slab3(v3(x,y,z),w,d,h,color,lit?VOL_LAMP:VOL_SOLID);
+}
+static void container3_visual(const Container *c,int idx,unsigned tint){
+    const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_CONTAINER,idx);
+    int theme=SceneMaterialAt((int)c->x,(int)c->y);
+    float range=levelEvent==EV_FOG?1.9f:levelEvent==EV_BLACKOUT?1.7f:3.6f;
+    int lit=!c->searched&&Dist2(posX,posY,c->x,c->y)<range*range&&HasLOS(posX,posY,c->x,c->y);
+    FixtureContainerGeometry(EmitVolumeFixture,NULL,c,a,Env256ContainerArchetypeFor(theme,c->content,idx),
+        g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE?theme:-1,
+        Dist2(posX,posY,c->x,c->y)<30.25f,lit,tint);
+}
+
 static void case3(float x,float y,float z,int open,int locked,unsigned accent){
     const int theme=SceneMaterialAt((int)x,(int)y);
     /* Fall off to an unlit metal insert. No emissive pixels beyond reach. */
@@ -279,6 +296,236 @@ static void shelter3(float x,float y,int theme){
         slab3(v3(x+.151f,y+s*.247f,.549f),.025f,.018f,.028f,lamps3[theme],VOL_LAMP);
     }
 }
+static void shelter3_visual(float x,float y,int theme,int spotIdx){
+    if(CanityRules256Active()){
+        const SpatialAnchor *anchor=SpatialAnchorFind(ANCHOR_HIDESPOT,spotIdx);
+        if(anchor&&anchor->recess){
+            FixtureHideGeometry(EmitVolumeFixture,NULL,x,y,anchor,Env256HideArchetypeFor(theme,spotIdx),
+                Env256HideVisualStateAt(spotIdx),g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE,
+                Dist2(posX,posY,x,y)<30.25f);
+            return;
+        }
+        /* Standalone and shallow fallback covers retain their established
+           family silhouettes; no artificial wall cavity or displaced object. */
+        EnvHideArchetype arch=Env256HideArchetypeFor(theme,spotIdx);
+        EnvHideVisualState vis=Env256HideVisualStateAt(spotIdx);
+        if(arch==HIDE_ARCH_MED_BED){
+            /* 10.1 Under-hospital-bed low horizontal frame + curtain skirt. */
+            for(int s=-1;s<=1;s+=2)for(int t=-1;t<=1;t+=2)
+                block3(x+s*.27f,y+t*.18f,.18f,.032f,.032f,.36f,0x8c9aa0);
+            block3(x,y,.38f,.62f,.42f,.075f,vis==HIDE_VIS_BROKEN?0x584042:0x667d78);
+            block3(x,y,.45f,.58f,.38f,.06f,0xb8c2ba);
+            if(vis==HIDE_VIS_PATCHED)block3(x,y+.20f,.26f,.24f,.022f,.045f,0x988868);
+            return;
+        }
+        shelter3(x,y,theme);
+        if(vis==HIDE_VIS_BROKEN){
+            block3(x+.18f,y+.22f,.38f,.14f,.035f,.42f,0x362422);
+            slab3(v3(x+.15f,y+.255f,.55f),.032f,.02f,.032f,0xd84c3e,VOL_LAMP);
+        }else if(vis==HIDE_VIS_PATCHED){
+            block3(x,y+.225f,.48f,.32f,.026f,.06f,0x948a72);
+        }else if(vis==HIDE_VIS_INSPECTED){
+            block3(x-.16f,y+.225f,.46f,.08f,.04f,.62f,0x1d2022);
+        }
+        return;
+    }
+    shelter3(x,y,theme);
+}
+static void envObject3(const EnvWorldObject *o){
+    float x=o->x,y=o->y;
+    int close=near3(x,y,5.5f);
+    if(g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE&&(FixtureWallDevice(o->kind)||o->kind==ENV_OBJ_MOVABLE_SHELF||o->kind==ENV_OBJ_MINE_CART)){FixtureEnvGeometry(EmitVolumeFixture,NULL,o,close,clock3,SceneMaterialAt((int)x,(int)y));return;}
+    switch(o->kind){
+    case ENV_OBJ_LIGHT_SWITCH:
+    case ENV_OBJ_BREAKER_SUB:
+        block3(x,y,.62f,.14f,.08f,.24f,0x484d52);
+        slab3(v3(x,y+.05f,.68f),.04f,.02f,.04f,o->state?0x7ee69a:0xc85242,VOL_LAMP);
+        break;
+    case ENV_OBJ_STEAM_VALVE:{
+        bar3(v3(x,y,.02f),v3(x,y,.76f),.055f,.055f,0x786452,VOL_SOLID,8);
+        for(int i=0;i<2;i++) block3(x,y,.20f+.47f*i,.16f,.16f,.04f,0x534838);
+        bar3(v3(x,y,.54f),v3(x,y+.13f,.54f),.042f,.035f,0xb49a68,VOL_SOLID,8);
+        for(int i=0;i<8;i++){
+            float a=i*.78539816f+(o->state?.43f:0),b=a+.78539816f;
+            V3 pt=v3(x+.133f*cosf(a),y+.13f,.54f+.133f*sinf(a));
+            V3 next=v3(x+.133f*cosf(b),y+.13f,.54f+.133f*sinf(b));
+            if(close)bar3(pt,next,.016f,.016f,0xa64b39,VOL_SOLID,4);
+            if(!(i%2))bar3(v3(x,y+.13f,.54f),pt,.012f,.012f,0x923f32,VOL_SOLID,4);
+        }
+        if(o->state&&o->timer>0)for(int i=0;i<3;i++){
+            float u=fmodf(clock3*.8f+i/3.f,1.f),r=.035f+.083f*u;
+            bulb3(v3(x+.13f*u*sinf(i+clock3*3),y,.76f+.39f*u),r,r,r*1.24f,0xa0b1b4,VOL_WET);
+        }
+        break;}
+    case ENV_OBJ_METAL_PIPE:
+        bar3(v3(x-.24f,y,.72f),v3(x+.24f,y,.72f),.048f,.048f,0x8f8270,VOL_SOLID,8);
+        bar3(v3(x,y,.10f),v3(x,y,.72f),.042f,.042f,0x766c5e,VOL_SOLID,8);
+        break;
+    case ENV_OBJ_MOVABLE_SHELF:
+        for(int s=-1;s<=1;s+=2)block3(x+s*.24f,y,.46f,.04f,.24f,.92f,0x645448);
+        for(int j=0;j<3;j++)block3(x,y,.16f+j*.32f,.52f,.26f,.04f,0x7a6856);
+        break;
+    case ENV_OBJ_ROLL_SHUTTER:
+    case ENV_OBJ_ISO_CURTAIN:
+        FixtureBarrierGeometry(EmitVolumeFixture,NULL,o);
+        break;
+    case ENV_OBJ_MINE_CART:
+        block3(x,y,.26f,.52f,.36f,.30f,0x5c534c);
+        block3(x,y,.413f,.56f,.39f,.035f,0x8d7660);
+        block3(x,y,.434f,.50f,.33f,.018f,0x292420);
+        for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2)
+            bar3(v3(x+i*.17f,y+j*.11f,.086f),v3(x+i*.17f,y+j*.19f,.086f),.085f,.085f,0x343638,VOL_SOLID,8);
+        break;
+    case ENV_OBJ_FIRE_ALARM:
+        block3(x,y,.74f,.14f,.08f,.18f,0x942e28);
+        slab3(v3(x,y+.05f,.76f),.045f,.02f,.045f,o->state?0xff6a4a:0xd89460,VOL_LAMP);
+        break;
+    case ENV_OBJ_EMERG_GEN:
+        block3(x,y,.28f,.46f,.32f,.42f,0x566454);
+        slab3(v3(x,y+.17f,.36f),.10f,.02f,.04f,o->usesLeft>0?0x80dc9c:0x525858,VOL_LAMP);
+        break;
+    case ENV_OBJ_MECH_CLOCK:
+        block3(x,y,.48f,.24f,.18f,.84f,0x5a4636);
+        slab3(v3(x,y+.10f,.72f),.14f,.02f,.14f,o->state?0xf2c868:0xb4aa96,VOL_LAMP);
+        break;
+    case ENV_OBJ_SERVICE_CAB:
+    case ENV_OBJ_ACCESS_DOOR:{
+        float w=o->kind==ENV_OBJ_ACCESS_DOOR?.63f:.39f;
+        block3(x,y,.48f,w,.17f,.94f,0x383e3c);
+        for(int side=-1;side<=1;side+=2){
+            float face=y+side*.10f;
+            block3(x,face,.47f,w-.06f,.025f,.81f,0x62685e);
+            if(close)for(int j=0;j<4;j++)block3(x,face+side*.016f,.68f+j*.042f,w*.54f,.012f,.016f,0x252b2b);
+            block3(x+w*.29f,face+side*.025f,.44f,o->state?.13f:.034f,.045f,o->state?.034f:.13f,0xb69460);
+            block3(x-w*.27f,face+side*.021f,.55f,.054f,.02f,.035f,o->state?0x81a993:0xad5536);
+        }
+        break;}
+    case ENV_OBJ_VENT_FAN:
+        block3(x,y,.33f,.54f,.14f,.54f,0x4c524e);
+        for(int side=-1;side<=1;side+=2){
+            float face=y+side*.09f;
+            bar3(v3(x,y,.33f),v3(x,face,.33f),.238f,.238f,0x22292b,VOL_SOLID,12);
+            for(int j=0;j<5;j++){
+                float a=j*1.256637f+(o->state?clock3*3.f:0);
+                bar3(v3(x,face,.33f),v3(x+.18f*cosf(a),face,.33f+.18f*sinf(a)),.019f,.049f,0x778079,VOL_SOLID,4);
+            }
+            if(close)for(int j=-2;j<=2;j++)block3(x+j*.083f,face+side*.052f,.33f,.012f,.012f,.48f,0x4c4740);
+        }
+        break;
+    case ENV_OBJ_IRON_CHAIN:{
+        float swing=.14f*o->sway*sinf(clock3*6);
+        block3(x,y,1.12f,.17f,.16f,.07f,0x534739);
+        for(int j=0;j<10;j++){
+            float z=1.045f-.083f*j,ox=x+swing*j*.1f;
+            if(!close){block3(ox,y,z,j%2?.024f:.064f,.04f,.095f,0x77685a);continue;}
+            for(int k=-1;k<=1;k+=2){
+                block3(ox+(j%2?0:k*.03f),y+(j%2?k*.03f:0),z,.016f,.016f,.089f,0x76685a);
+                block3(ox,y,z+k*.045f,j%2?.017f:.075f,j%2?.075f:.017f,.017f,0x99866e);
+            }
+        }
+        break;}
+    case ENV_OBJ_BROKEN_GLASS:
+        for(int j=0;j<(close?13:5);j++){
+            float a=2.4f*j,r=.08f+.023f*j,ox=x+cosf(a)*r,oy=y+sinf(a)*r;
+            cap3(v3(ox,oy,.009f),v3(ox+.064f,oy+.033f,.012f),
+                 v3(ox+.098f*sinf(a),oy+.086f*cosf(a),.021f),j%3?0x79928f:0xc3d2c7,VOL_WET);
+        }
+        break;
+    case ENV_OBJ_PUDDLE:
+        for(int j=0;j<4;j++)
+            bulb3(v3(x+.13f*cosf(j*2.f),y+.11f*sinf(j*2.f),.004f),.22f,.16f,.008f+j*.002f,0x364445,VOL_WET);
+        break;
+    case ENV_OBJ_BIO_MEMBRANE:{
+        float pulse=.012f*sinf(clock3*3.8f)+o->sway*.034f;
+        bulb3(v3(x,y,.036f),.29f,.23f,.085f+pulse,0x723a40,VOL_WET);
+        for(int j=0;j<7;j++){
+            float a=j*.8976f;
+            bar3(v3(x,y,.119f+pulse),v3(x+.34f*cosf(a),y+.29f*sinf(a),.012f),
+                 .024f,.005f,j%2?0x9f6054:0x522e34,VOL_WET,4);
+        }
+        break;}
+    default:break;
+    }
+}
+static void spatialGatePad3(float x,float y,int usesLeft,float cooldown){
+    unsigned col=usesLeft<=0?0x4c545a:(cooldown>0.0f?0xc89a52:0x60d8f2);
+    for(int s=-1;s<=1;s+=2)block3(x+s*.32f,y,.56f,.07f,.10f,1.12f,0x3c444c);
+    block3(x,y,1.12f,.72f,.12f,.09f,0x2c343c);
+    slab3(v3(x,y,1.10f),.48f,.05f,.04f,col,VOL_LAMP);
+    if(usesLeft>0&&cooldown<=0.0f)glow3(v3(x,y,.58f),.09f,col);
+}
+/* Restore the existing BakeBarrier / BakeDouble world silhouettes in the
+   shared volumetric scene. No collision, light-source or gameplay state:
+   these are render-only counterparts of SPR_ABILITY_FIELD / DOUBLE. */
+typedef struct { V3 p,forward,side; } RoleMarker3;
+static V3 rolePoint3(RoleMarker3 t,float s,float f,float z){
+    return plus3(t.p,plus3(times3(t.side,s),plus3(times3(t.forward,f),v3(0,0,z))));
+}
+static RoleMarker3 roleMarker3(float x,float y){
+    float dx,dy;ProtocolAbilityFacing(&dx,&dy);
+    V3 f=unit3(v3(dx,dy,0));
+    if(dot3(f,f)<.5f)f=v3(1,0,0);
+    return (RoleMarker3){v3(x,y,0),f,v3(-f.y,f.x,0)};
+}
+static void abilityField3(float x,float y){
+    RoleMarker3 t=roleMarker3(x,y);
+    /* Twin steel posts and an open luminous grille, matching the old baked
+       barrier: the ring remains a floor cue rather than the entire model. */
+    for(int s=-1;s<=1;s+=2){
+        V3 foot=rolePoint3(t,s*.39f,0,.055f);
+        bar3(rolePoint3(t,s*.39f,0,.025f),foot,.078f,.067f,0x354652,VOL_SOLID,8);
+        bar3(foot,rolePoint3(t,s*.39f,0,.55f),.055f,.048f,0x62717d,VOL_SOLID,8);
+        bar3(rolePoint3(t,s*.39f,0,.55f),rolePoint3(t,s*.39f,0,.576f),.053f,.044f,0x82d0dc,VOL_LAMP,8);
+        for(int k=-1;k<=1;k+=2)
+            bar3(rolePoint3(t,s*.39f,k*.048f,.12f),rolePoint3(t,s*.39f,k*.048f,.49f),
+                 .008f,.008f,0x78bfc9,VOL_LAMP,5);
+    }
+    for(int i=0;i<6;i++){
+        float v=-.32f+.128f*i;
+        bar3(rolePoint3(t,v,0,.105f),rolePoint3(t,v,0,.53f),.0055f,.0055f,0x427b90,VOL_LAMP,4);
+    }
+    for(int i=0;i<5;i++){
+        float z=.12f+i*.095f;
+        bar3(rolePoint3(t,-.36f,0,z),rolePoint3(t,.36f,0,z),.006f,.006f,
+             i==0?0x81d3e5:0x407891,VOL_LAMP,4);
+    }
+}
+static void abilityDouble3(float x,float y){
+    RoleMarker3 t=roleMarker3(x,y);
+    /* Volumetric copy of the blue-violet human-shaped memory imprint:
+       recognisable head/shoulders/torso/hands/legs from every approach.
+       Use modest self-lit colors and scan bands, not a second real lamp. */
+    unsigned torso=0x617e96,legs=0x424e79,edges=0x7fa1bb;
+    float scan=.09f*sinf(clock3*4.f);
+    float pulse=.5f+.5f*sinf(clock3*4.f);
+    unsigned band=mixPaint3(0x718aa9,0xa2b9db,(int)(28.f*pulse));
+    V3 hip=rolePoint3(t,0,0,.43f),chest=rolePoint3(t,0,0,.68f);
+    bar3(hip,chest,.098f,.13f,torso,VOL_LAMP,8);
+    bar3(rolePoint3(t,-.137f,0,.66f),rolePoint3(t,.137f,0,.66f),.058f,.058f,edges,VOL_LAMP,8);
+    bar3(chest,rolePoint3(t,0,0,.73f),.051f,.049f,torso,VOL_LAMP,6);
+    bulb3(rolePoint3(t,0,0,.82f),.076f,.075f,.105f,0x819eb1,VOL_LAMP);
+    bar3(rolePoint3(t,-.054f,.055f,.842f),rolePoint3(t,.054f,.055f,.842f),.008f,.008f,0xb1c5ce,VOL_LAMP,5);
+    for(int s=-1;s<=1;s+=2){
+        V3 shoulder=rolePoint3(t,s*.13f,0,.64f);
+        V3 elbow=rolePoint3(t,s*.18f,.012f,.49f),wrist=rolePoint3(t,s*.208f,.035f,.34f);
+        bar3(shoulder,elbow,.043f,.035f,torso,VOL_LAMP,7);
+        bar3(elbow,wrist,.035f,.022f,0x556a8b,VOL_LAMP,7);
+        bulb3(wrist,.025f,.025f,.037f,edges,VOL_LAMP);
+        V3 thigh=rolePoint3(t,s*.057f,0,.455f);
+        V3 knee=rolePoint3(t,s*.075f,.007f,.238f),ankle=rolePoint3(t,s*.093f,0,.057f);
+        bar3(thigh,knee,.059f,.047f,legs,VOL_LAMP,8);
+        bar3(knee,ankle,.042f,.031f,legs,VOL_LAMP,7);
+        bar3(rolePoint3(t,s*.093f,-.025f,.047f),rolePoint3(t,s*.093f,.076f,.047f),
+             .035f,.031f,0x637493,VOL_LAMP,7);
+    }
+    /* Horizontal scan bands around the body echo the baked sprite's
+       interference marks. They remain attached to the model as it moves. */
+    for(int i=0;i<5;i++){
+        float z=.465f+.041f*i+scan*.13f;
+        float radius=.104f+.021f*i*.25f;
+        bar3(rolePoint3(t,0,0,z),rolePoint3(t,0,0,z+.005f),radius,radius,band,VOL_LAMP,8);
+    }
+}
 static void scenery3(void){
     SpriteDrawEntry list[MAX_SPRITES];
     StoryDecoration story[STORY_DRAW_COUNT];
@@ -292,24 +539,36 @@ static void scenery3(void){
             Container *c=&containers[k];
             if(c->mimicHost)break;
             unsigned tint=levelEvent==EV_SUPPLY&&c->content==EVENT_CACHE_CONTENT?0x68efaf:lamps3[SceneMaterialAt((int)c->x,(int)c->y)];
-            case3(c->x,c->y,0,c->searched,c->locked&&!c->searched,tint);
+            if(CanityRules256Active())container3_visual(c,k,tint);
+            else case3(c->x,c->y,0,c->searched,c->locked&&!c->searched,tint);
             break;}
         case 12:{
             if(hiddenIn==k)break;
             float x=hideSpots[k].x,y=hideSpots[k].y;
-            shelter3(x,y,SceneMaterialAt((int)x,(int)y));
+            shelter3_visual(x,y,SceneMaterialAt((int)x,(int)y),k);
             break;}
         case 15:{
             Mimic *m=&mimics[k];
-            if(m->state!=MIM_ANGRY)case3(m->x,m->y,.006f*(1+sinf(m->breathPh)),0,m->containerIdx>=0&&m->containerIdx<containerCount&&containers[m->containerIdx].locked,lamps3[SceneMaterialAt((int)m->x,(int)m->y)]);
+            if(m->state!=MIM_ANGRY){
+                int host=m->containerIdx;
+                unsigned tint=lamps3[SceneMaterialAt((int)m->x,(int)m->y)];
+                if(CanityRules256Active()&&host>=0&&host<containerCount){
+                    Container disguise=containers[host];disguise.x=m->x;disguise.y=m->y;disguise.searched=0;
+                    container3_visual(&disguise,host,tint);
+                }else case3(m->x,m->y,.006f*(1+sinf(m->breathPh)),0,
+                           host>=0&&host<containerCount&&containers[host].locked,tint);
+            }
             break;}
         case 16:room3(&roomProps[k]);break;
         case 17:gate3(hatches[k].x,hatches[k].y,HatchOpen01(k),0,HatchLampRGB(hatches[k].themeId));break;
         case STORY_DRAW_ENTRY:story3(story[k]);break;
         }
     }
-    if(breaker.active&&near3(breaker.x,breaker.y,16))
-        switchboard3(breaker.x,breaker.y,breakerOpen);
+    if(breaker.active&&near3(breaker.x,breaker.y,16)){
+        const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_BREAKER,0);
+        if(a&&a->recess)FixtureBreakerGeometry(EmitVolumeFixture,NULL,breaker.x,breaker.y,a,breakerOpen,SceneMaterialAt((int)breaker.x,(int)breaker.y));
+        else switchboard3(breaker.x,breaker.y,breakerOpen);
+    }
     if(near3(exitX,exitY,16)&&Dist2(posX,posY,exitX,exitY)>.20f){
         int open=breakerOpen&&ProtocolExitReady();
         gate3(exitX,exitY,open,1,open?0x65ffac:0xdf5040);
@@ -325,7 +584,11 @@ static void scenery3(void){
         float x,y;
         int state=k==3?ProtocolAbilityMarker(&x,&y):ProtocolProp(k,&x,&y);
         if(!state||!near3(x,y,15))continue;
-        if(k==PROTOCOL_TRACE)VolumeGround(x,y,.54f,0x65cdee,0);
+        if(k==PROTOCOL_TRACE){
+            VolumeGround(x,y,.54f,0x65cdee,0);
+            if(state==1)abilityField3(x,y);
+            else if(state==2)abilityDouble3(x,y);
+        }
         else device3(x,y,.89f,protocolRun.story+k,state==2?0x75deb2:0xf3a24f);
     }
     float x,y,value;
@@ -333,5 +596,29 @@ static void scenery3(void){
     if(trial)device3(x,y,.92f,trial,0x75bbed);
     if(TacticalJammerEffect(&x,&y)>0)VolumeGround(x,y,.64f,0x98beef,1);
     if(phasePlaced)VolumeBeacon(phaseX,phaseY);
+    if(CanityRules256Active()){
+        const EnvSpatialGate *sg=Env256SpatialGateState();
+        if(sg&&sg->active){
+            if(near3(sg->ax,sg->ay,15))spatialGatePad3(sg->ax,sg->ay,sg->usesLeft,sg->cooldown);
+            if(near3(sg->bx,sg->by,15))spatialGatePad3(sg->bx,sg->by,sg->usesLeft,sg->cooldown);
+        }
+        float sealX,sealY;
+        if(Env256SealPosition(&sealX,&sealY)&&near3(sealX,sealY,14)){
+            for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2){
+                float a=sealX+i*.42f,b=sealY+j*.42f;
+                block3(a,b,.42f,.082f,.082f,.84f,0x42484a);
+                slab3(v3(a,b,.8f),.09f,.09f,.065f,0xd6974b,VOL_LAMP);
+                for(int k=0;i==j && k<2;k++){
+                    block3(sealX,b,.32f+k*.32f,.85f,.045f,.084f,0x977348);
+                    block3(a,sealY,.32f+k*.32f,.045f,.85f,.084f,0x977348);
+                }
+            }
+        }
+        int envN=Env256WorldObjectCount();
+        for(int i=0;i<envN;i++){
+            const EnvWorldObject *eo=Env256WorldObjectAt(i);
+            if(eo&&eo->active&&near3(eo->x,eo->y,14))envObject3(eo);
+        }
+    }
     EvolutionDrawWorld();TacticalDrawWorld();
 }

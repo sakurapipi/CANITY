@@ -1,0 +1,67 @@
+{
+  "timestamp": 1798414409.332912,
+  "ended": 1798414612.5100467,
+  "cmd": [
+    "C:\\Program Files\\Python314\\python.exe",
+    "-X",
+    "utf8",
+    "tools/build_validate.py",
+    "--local-256-rc5"
+  ],
+  "commit": "f1eb6f37d3188f22bc23df882960a5f1f57d5178",
+  "gates": {
+    "source_unchanged": true,
+    "summary_fresh": true,
+    "native_exit_zero": true,
+    "summary_passed": true,
+    "not_build_only": true,
+    "tests_run": true,
+    "all_stage_rc_zero": true,
+    "fresh:canity_verify.exe": true,
+    "fresh:work/rc1_1600_seed_comparison.md": true,
+    "fresh:work/rc2_7x4_verification.md": true,
+    "fresh:work/rc3_tactical_wrench_verification.md": true,
+    "fresh:work/rc4_environment_verification.md": true,
+    "fresh:work/rc4_asset_manifest.md": true,
+    "fresh:work/rc5_system_evolution_verification.md": true
+  },
+  "stages": 135,
+  "failed": [],
+  "artifacts": [
+    {
+      "file": "canity_verify.exe",
+      "bytes": 11667399,
+      "sha256": "a562dc48700d1aa45088590128914acf6268a6b529d75c990d0c8404f70aa036"
+    },
+    {
+      "file": "work/rc1_1600_seed_comparison.md",
+      "bytes": 1892,
+      "sha256": "564b978db2f1a9124ce75e72a482dcbee0acf73de50cf9f24fe8f143f56d9fe7"
+    },
+    {
+      "file": "work/rc2_7x4_verification.md",
+      "bytes": 2143,
+      "sha256": "bc313b4cf6f368c5f4a6592544b6f91777a444afa382a112f59708b749cc9fd6"
+    },
+    {
+      "file": "work/rc3_tactical_wrench_verification.md",
+      "bytes": 1282,
+      "sha256": "be66bd11b49ccac27a2843dec2714e809f614fecd98b213859caf2aef690d83d"
+    },
+    {
+      "file": "work/rc4_environment_verification.md",
+      "bytes": 727,
+      "sha256": "3166ab775ad307159b098362173519b9e39593c754c67732fa3fabd49b0a9ec6"
+    },
+    {
+      "file": "work/rc4_asset_manifest.md",
+      "bytes": 1187,
+      "sha256": "31235f20e85a588d55a03599426527cce5d91a51e5064e297217716157585cad"
+    },
+    {
+      "file": "work/rc5_system_evolution_verification.md",
+      "bytes": 858,
+      "sha256": "d998baaf5bed2b0d8357550c998bcfab75d9cb7ddf60ecfe878e4567abd75926"
+    }
+  ]
+}

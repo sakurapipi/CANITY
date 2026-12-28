@@ -79,7 +79,7 @@ int Plan20WardenGap(float remaining){
     return Plan20PrototypeEnabled(P20_WARDEN_GAP) && remaining>4 && remaining<=7;
 }
 static int RescueInputAvailable(void){
-    return currentState==STATE_PLAYING && !dailyMode && !trainingMode && !ProtocolPeacefulStory() &&
+    return currentState==STATE_PLAYING && !dailyMode && !trainingMode && !ProtocolStoryActive() &&
         SkillRaiderPawnOwned() && runInProgress && currentLevel>0 && currentLevel<=INT_MAX/200 &&
         !lockActive && !calibActive && !exitChoiceOpen && !ProtocolCinematicActive() && !TacticalPanelOpen() &&
         !(isMapOpen && mapFullScreen) && !ControlActive();

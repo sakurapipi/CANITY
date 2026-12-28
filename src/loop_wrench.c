@@ -1,3 +1,5 @@
+#include "bestiary.h"
+#include "system_256.h"
 #include "progression.h"
 /* Wrench charge -> swing -> contact; private per-swing and key state. */
 #include "common.h"
@@ -6,6 +8,12 @@
 #include "tutorial.h"
 #include "lockbox.h"
 #include "wrench.h"
+#include "config_256.h"
+#include "predatory_256.h"
+#include "tactical_256.h"
+#include "monster_evolution.h"
+#include "threat_tier.h"
+#include "player_tick.h"
 #include "entity.h"
 #include "state.h"
 #include "player_api.h"
@@ -20,6 +28,7 @@
 #include "skills.h"
 #include "audio.h"
 #include "spider.h"
+#include "warden.h"
 #include "mimic.h"
 #include "hints.h"
 #include "lang.h"
@@ -30,6 +39,9 @@
 float wrenchSwingT = 0.0f;      /* 剩余时间 */
 static float wrenchSwingPower = 1.0f;  /* 这次挥击的力度 */
 static int wrenchSwingHit = 0;       /* 已经判定过了吗 */
+static WrenchActionKind wrenchSwingKind = WRENCH_ACT_LIGHT;
+static float wrenchSwingScale = 1.0f;  /* 1.0 normal, <1.0 low-stamina weak push */
+static int wrenchPerfectTarget = -1;   /* locked evoId for WRENCH_ACT_PERFECT */
 
 static float WrenchSwingProgress(void) {
     if (wrenchSwingT <= 0.0f) return 1.0f;
@@ -45,20 +57,238 @@ static int WrenchSwingFrame(void) {
     return f;
 }
 
+static int WrenchActorPos(int evoId, float *x, float *y) {
+    if (evoId >= 0 && evoId < MON_HUNTER_MAX) {
+        if (!monHunters[evoId].active) return 0;
+        *x = monHunters[evoId].x; *y = monHunters[evoId].y; return 1;
+    }
+    if (evoId >= EVO_LIGHT && evoId < EVO_LIGHT + LIGHTBEAST_MAX) {
+        int idx = evoId - EVO_LIGHT;
+        if (!lightBeasts[idx].active) return 0;
+        *x = lightBeasts[idx].x; *y = lightBeasts[idx].y; return 1;
+    }
+    if (evoId == EVO_SPIDER) {
+        if (!SpiderActive()) return 0;
+        *x = SpiderX(); *y = SpiderY(); return 1;
+    }
+    if (evoId == EVO_COLLECTOR) {
+        if (!CollectorActive()) return 0;
+        *x = CollectorX(); *y = CollectorY(); return 1;
+    }
+    if (evoId == EVO_SCAV) {
+        if (!ScavengerActive()) return 0;
+        *x = ScavengerX(); *y = ScavengerY(); return 1;
+    }
+    if (evoId == EVO_WARDEN) {
+        if (!WardenActive()) return 0;
+        *x = WardenX(); *y = WardenY(); return 1;
+    }
+    if (evoId == EVO_MIMIC || evoId == EVO_MIMIC + 1) {
+        int idx = evoId - EVO_MIMIC;
+        if (mimics[idx].state != MIM_ANGRY) return 0;
+        *x = mimics[idx].x; *y = mimics[idx].y; return 1;
+    }
+    return 0;
+}
+
+/* 13.3 Perfect Counter candidate selection:
+ * Earliest imminent impact -> closest facing alignment -> shortest distance -> lowest stable evoId. */
+static int WrenchPickPerfectTarget(void) {
+    WrenchActionSpec spec;
+    Tact256WrenchSpec(WRENCH_ACT_PERFECT, RunUpgWrenchLevel(), &spec);
+    float maxWin = Tact256PerfectCounterWindow(difficulty);
+    int bestId = -1;
+    float bestTime = 1e9f, bestDot = -2.0f, bestDist2 = 1e9f;
+    for (int id = 0; id < EVO_ACTORS; id++) {
+        float timeLeft = 0.0f;
+        if (!Tact256ActorTelegraphTimeLeft(id, &timeLeft)) continue;
+        if (timeLeft > maxWin) continue;
+        float ax = 0.0f, ay = 0.0f;
+        if (!WrenchActorPos(id, &ax, &ay)) continue;
+        float dx = ax - posX, dy = ay - posY;
+        float d2 = dx * dx + dy * dy;
+        if (d2 > spec.range * spec.range) continue;
+        float d = sqrtf(fmaxf(0.0001f, d2));
+        float dot = (dx * dirX + dy * dirY) / d;
+        if (dot < spec.halfArcCos) continue;
+        if (!HasLOS(posX, posY, ax, ay)) continue;
+
+        int better = 0;
+        if (bestId < 0) better = 1;
+        else if (timeLeft < bestTime - 0.005f) better = 1;
+        else if (fabsf(timeLeft - bestTime) <= 0.005f && dot > bestDot + 0.005f) better = 1;
+        else if (fabsf(timeLeft - bestTime) <= 0.005f && fabsf(dot - bestDot) <= 0.005f && d2 < bestDist2 - 0.01f) better = 1;
+        if (better) {
+            bestId = id;
+            bestTime = timeLeft;
+            bestDot = dot;
+            bestDist2 = d2;
+        }
+    }
+    return bestId;
+}
+
+static void PushMonsterSafely(Monster *target, float ux, float uy, float push) {
+    if (!target || push <= 0.0f) return;
+    int steps=(int)ceilf(push/.12f);
+    float ox=target->x,oy=target->y;
+    for(int step=1;step<=steps;step++){
+        float travel=push*step/steps,nx=ox+ux*travel,ny=oy+uy*travel;
+        if(Blocked(nx,ny)||!HasLOS(target->x,target->y,nx,ny))break;
+        target->x=nx;target->y=ny;
+    }
+}
+
+static void WrenchApplyHit256(void) {
+    WrenchActionSpec spec;
+    Tact256WrenchSpec(wrenchSwingKind, RunUpgWrenchLevel(), &spec);
+    float push = spec.knockback * wrenchSwingScale * (sanity<30 ? Sys256BoonScale(END_BOON_DESP_COUNTER,.15f) : 1.f);
+    float stun = spec.stun * wrenchSwingScale;
+    int isHeavy = (wrenchSwingKind == WRENCH_ACT_HEAVY);
+    int isPerfect = (wrenchSwingKind == WRENCH_ACT_PERFECT);
+    int hitAny = 0;
+
+    /* 1. Hunters (0..2) & Light Beasts (3..4) */
+    Monster *targets[5] = { Hunter0(), Hunter1(), Hunter2(), &lightBeast, &lightBeast2 };
+    int evoIds[5] = { EVO_HUNTER, EVO_HUNTER + 1, EVO_HUNTER + 2, EVO_LIGHT, EVO_LIGHT + 1 };
+    for (int i = 0; i < 5; i++) {
+        Monster *m = targets[i];
+        int evoId = evoIds[i];
+        if (!m->active) continue;
+        if (isPerfect && evoId != wrenchPerfectTarget) continue;
+        float dx = m->x - posX, dy = m->y - posY;
+        float d2 = dx * dx + dy * dy;
+        if (d2 > spec.range * spec.range) continue;
+        float d = sqrtf(fmaxf(0.0001f, d2));
+        float ux = dx / d, uy = dy / d;
+        if (ux * dirX + uy * dirY < spec.halfArcCos) continue;
+        if (!HasLOS(posX, posY, m->x, m->y)) continue;
+
+        PushMonsterSafely(m, ux, uy, push);
+        float finalStun = (stun + ProtocolWrenchStunBonus()) * Tact256GenericCcTierMul(CurrentRunThreatTier());
+        m->stun = fmaxf(m->stun, finalStun);
+        ProgressionWrenchContact(m);
+        if (evoId >= EVO_LIGHT) {
+            /* Light Beast: Heavy causes brief light loss; Perfect cancels charge/dim/eclipse. */
+            if (isHeavy || isPerfect) {
+                evolution.actors[evoId].phase = 0;
+                evolution.actors[evoId].timer = 0.0f;
+                evolution.actors[evoId].aux=0;
+                EvolutionRelease(evoId);
+                Pred256CancelLightDim();
+                Pred256ReleaseSpecial(evoId);
+            }
+        } else if (isHeavy) {
+            /* Hunter Heavy: keeps realistic impact sound. */
+            MakeNoise(m->x, m->y, 10.0f);
+        }
+        Sys256DossierCounterActor(evoId,BST_COUNTER_WRENCH);
+        Pred256SetAction(evoId, PRED_ACT_STAGGER, m->stun);
+        m->state = 0; m->pathLen = 0; m->pathIdx = 0; m->repath = 0.0f;
+        if (i == 0) TutorialRecordAction(TUTOR_WRENCH);
+        SpawnParticles(m->x, m->y, 1);
+        knockCountRun++;
+        hitAny = 1;
+    }
+
+    /* 2. Spider: Light clears nearby webs; Heavy/Perfect dispels & interrupts web/ceiling attack. */
+    if (!isPerfect || wrenchPerfectTarget == EVO_SPIDER) {
+        if(EvolutionClearWeb(posX + dirX * 0.9f, posY + dirY * 0.9f, spec.range)>0)
+            Sys256DossierCounterType(BST_ID_SPIDER,BST_COUNTER_WRENCH);
+        if (SpiderActive()) {
+            float dx = SpiderX() - posX, dy = SpiderY() - posY;
+            float d2 = dx * dx + dy * dy;
+            float d = sqrtf(fmaxf(0.0001f, d2));
+            if (d2 <= spec.range * spec.range && (dx * dirX + dy * dirY) / d >= spec.halfArcCos &&
+                HasLOS(posX, posY, SpiderX(), SpiderY())) {
+                SpawnParticles(SpiderX(), SpiderY(), 1);
+                Sys256DossierCounterActor(EVO_SPIDER,BST_COUNTER_WRENCH);
+                if (isHeavy || isPerfect) SpiderDispel();
+                else EvolutionClearWeb(SpiderX(), SpiderY(), 2.0f);
+                knockCountRun++;
+                hitAny = 1;
+            }
+        }
+    }
+
+    /* 3. Collector: Light interrupts theft; Heavy/Perfect recovers remaining loot & pushes back. */
+    if (CollectorActive() && (!isPerfect || wrenchPerfectTarget == EVO_COLLECTOR)) {
+        float dx = CollectorX() - posX, dy = CollectorY() - posY;
+        float d2 = dx * dx + dy * dy;
+        float d = sqrtf(fmaxf(0.0001f, d2));
+        if (d2 <= spec.range * spec.range && (dx * dirX + dy * dirY) / d >= spec.halfArcCos &&
+            HasLOS(posX, posY, CollectorX(), CollectorY())) {
+            Sys256DossierCounterActor(EVO_COLLECTOR,BST_COUNTER_WRENCH);
+            if (isHeavy || isPerfect) CollectorBurstBounty();
+            else CollectorHitByWrench(posX, posY);
+            knockCountRun++;
+            hitAny = 1;
+        }
+    }
+
+    /* 4. Scavenger: Light short-check; Heavy delays breach; Perfect cancels un-resolved grab. */
+    if (ScavengerActive() && (!isPerfect || wrenchPerfectTarget == EVO_SCAV)) {
+        float dx = ScavengerX() - posX, dy = ScavengerY() - posY;
+        float d2 = dx * dx + dy * dy;
+        float d = sqrtf(fmaxf(0.0001f, d2));
+        if (d2 <= spec.range * spec.range && (dx * dirX + dy * dirY) / d >= spec.halfArcCos &&
+            HasLOS(posX, posY, ScavengerX(), ScavengerY())) {
+            Sys256DossierCounterActor(EVO_SCAV,BST_COUNTER_WRENCH);
+            ScavengerWrenchImpact(posX, posY, push, stun, isPerfect);
+            SpawnParticles(ScavengerX(), ScavengerY(), 1);
+            knockCountRun++;
+            hitAny = 1;
+        }
+    }
+
+    /* 5. Warden: Light slight push; Heavy disrupts patrol/chase; Perfect neutralises contact without removing blockade. */
+    if (WardenActive() && (!isPerfect || wrenchPerfectTarget == EVO_WARDEN)) {
+        float dx = WardenX() - posX, dy = WardenY() - posY;
+        float d2 = dx * dx + dy * dy;
+        float d = sqrtf(fmaxf(0.0001f, d2));
+        if (d2 <= spec.range * spec.range && (dx * dirX + dy * dirY) / d >= spec.halfArcCos &&
+            HasLOS(posX, posY, WardenX(), WardenY())) {
+            Sys256DossierCounterActor(EVO_WARDEN,BST_COUNTER_WRENCH);
+            WardenWrenchImpact(posX, posY, push, stun, isPerfect);
+            SpawnParticles(WardenX(), WardenY(), 1);
+            knockCountRun++;
+            hitAny = 1;
+        }
+    }
+
+    /* 6. Mimic: Light safely exposes disguise; Heavy knocks back; Perfect interrupts lunge. */
+    if (!isPerfect || wrenchPerfectTarget == EVO_MIMIC || wrenchPerfectTarget == EVO_MIMIC + 1) {
+        int target=isPerfect?wrenchPerfectTarget-EVO_MIMIC:-1;
+        if(MimicWrenchArc(posX,posY,atan2f(dirY,dirX),spec.range,spec.halfArcCos,target,push,stun)){
+            if(isPerfect){
+                evolution.actors[wrenchPerfectTarget].phase=0;
+                evolution.actors[wrenchPerfectTarget].timer=0;
+                EvolutionRelease(wrenchPerfectTarget);
+                Pred256ReleaseSpecial(wrenchPerfectTarget);
+            }
+            hitAny=1;
+        }
+    }
+
+    if (hitAny) {
+        if(isPerfect)Tact256SetLastWrenchAction(WRENCH_ACT_PERFECT,.55f);
+        wrenchHitFlashT = isPerfect ? 0.35f : 0.22f;
+        if (SkillOwned(SK_COUNTER_REPOSITION) && retaliateT < 1.0f) retaliateT = 1.0f;
+        PlaySfx(isPerfect ? SFX_METAL_SCRAPE : SFX_POWER, isPerfect ? 0.90f : 0.65f);
+        AddShake(isPerfect ? 0.22f : 0.16f, isPerfect ? 0.16f : 0.12f);
+    }
+}
+
 /* ---- 真正结算击退（在命中帧调用一次）---- */
 static unsigned int wrenchHitMask=0;
 static void WrenchApplyHit(float power) {
+    if (CanityRules256Active()) {
+        if (wrenchSwingHit) return;
+        wrenchSwingHit = 1;
+        WrenchApplyHit256();
+        return;
+    }
 
-    /* ============================================================
-     * 修：**扳手打不到第 2、3 只听声鬼**
-     * ------------------------------------------------------------
-     * 原来这里是写死的两只：{&monster, &lightBeast}。
-     * 听声鬼扩到三只之后，第 2、3 只根本不在列表里 ——
-     * 玩家砸到它们身上毫无反应，也击退不了。
-     *
-     * 位掩码：1=第1只 2=追光鬼 8=第2只 16=第3只
-     * （4 留给清道夫，别动）
-     * ============================================================ */
     /* 2026-11-06：追光怪 +1 只，击退目标从 4 个扩到 5 个 */
     Monster* targets[5] = { Hunter0(), &lightBeast, Hunter1(), Hunter2(), &lightBeast2 };
     static const unsigned int tbits[5] = { 1u, 2u, 8u, 16u, 64u };
@@ -81,11 +311,10 @@ static void WrenchApplyHit(float power) {
                 if(!Blocked(nx,ny) && HasLOS(target->x,target->y,nx,ny)) {target->x=nx;target->y=ny;break;}
             }
             wrenchHitMask|=tbits[ti];
-            /* 第 1 轮：命中闪光 —— 让玩家**看得见**自己打中了 */
             {  wrenchHitFlashT = 0.22f; }
             target->stun=fmaxf(target->stun,RunUpgWrenchStun()*BenchKnockStunMul()+ProtocolWrenchStunBonus());
             ProgressionWrenchContact(target);
-            SpawnParticles(target->x, target->y, 1);   /* v3.6：受击血/墨粒子 */
+            SpawnParticles(target->x, target->y, 1);
             knockCountRun++;
             if (ti == 0 && (d <= .01f || ux*dirX + uy*dirY > .65f))
                 TutorialRecordAction(TUTOR_WRENCH);
@@ -102,15 +331,6 @@ static void WrenchApplyHit(float power) {
 
     }
 
-    /* ==================================================================
-     * 2026-11-06（用户要求）：**扳手砸中缚丝蛛 → 它当场消失，30 秒不刷新**
-     * ------------------------------------------------------------------
-     * 用户原话：「也要出一个克制蜘蛛的方法，就是用那个扳手砸中蜘蛛的话，
-     *           蜘蛛会消失，然后 30 秒之内都不会刷新在场上」。
-     *
-     * 蜘蛛不是 Monster（它不在这套猎手数组里），所以单独判一次。
-     * 5 号位留给它，和清道夫的 4 号位并列。
-     * ================================================================ */
     {
         if (SpiderActive() && !(wrenchHitMask & 32u)) {
             float sdx = SpiderX() - posX, sdy = SpiderY() - posY;
@@ -135,52 +355,86 @@ static void WrenchApplyHit(float power) {
 
 /* ---- 开始一次挥击（只扣资源，不判定）---- */
 void WrenchStartSwing(float charge) {
-    /* v6 每日限制：今天不能使用扳手 */
     { 
       if (DailyForbidWrench()) {
-
-
           pickupMsg = g_lang == LANG_ZH ? "今天不能用扳手" : "TODAY: NO WRENCH";
           pickupMsgTimer = 1.6f;
           return;
       } }
-
-
-
-    float cdMax = RunUpgWrenchCooldown();
 
     if (wrenchCd > 0.0f) {
         pickupMsg = Tr("WRENCH ON COOLDOWN", "扳手冷却中");
         pickupMsgTimer = 1.0f;
         return;
     }
+
+    if (CanityRules256Active()) {
+        int lv = RunUpgWrenchLevel();
+        WrenchActionSpec spec;
+        wrenchPerfectTarget = WrenchPickPerfectTarget();
+        if (wrenchPerfectTarget >= 0) {
+            wrenchSwingKind = WRENCH_ACT_PERFECT;
+            wrenchSwingScale = 1.0f;
+            Tact256WrenchSpec(WRENCH_ACT_PERFECT, lv, &spec);
+            wrenchCd = spec.cooldown; /* 5.0s shared cooldown, 0 stamina */
+
+        } else {
+            wrenchSwingKind = (charge >= 1.f) ? WRENCH_ACT_HEAVY : WRENCH_ACT_LIGHT;
+            Tact256WrenchSpec(wrenchSwingKind, lv, &spec);
+            if (stamina >= spec.staminaCost) {
+                PlayerSpendStamina(spec.staminaCost);
+                wrenchSwingScale = 1.0f;
+            } else {
+                /* 13.3: low stamina still grants weak defensive push & enters cooldown. */
+                if (stamina > 0.0f) PlayerSpendStamina(stamina);
+                wrenchSwingScale = 0.55f;
+            }
+            wrenchCd = fmaxf(4.5f, spec.cooldown * BenchWrenchCooldownMul() * RunWrenchCooldownMul());
+            Tact256SetLastWrenchAction(wrenchSwingKind, 0.35f);
+        }
+        wrenchSwingT     = WRENCH_SWING_TIME * DiffWrenchWindowMul();
+        wrenchSwingPower = (wrenchSwingKind == WRENCH_ACT_HEAVY) ? 1.0f : 0.75f;
+        wrenchSwingHit   = 0;
+        wrenchHitMask    = 0;
+        PlaySfx(SFX_THROW, wrenchSwingKind == WRENCH_ACT_HEAVY ? 0.72f : 0.52f);
+        AddShake(0.12f, wrenchSwingKind == WRENCH_ACT_HEAVY ? 0.10f : 0.06f);
+        wrenchSwingFxT = WRENCH_SWING_TIME * 1.6f;
+        /* Resolve a legal parry on release. The normal impact frame is guarded. */
+        if(wrenchSwingKind==WRENCH_ACT_PERFECT)WrenchApplyHit(wrenchSwingPower);
+        return;
+    }
+
+    float cdMax = RunUpgWrenchCooldown();
     wrenchCd = cdMax;
 
-    /* 第 2 轮：难度决定判定窗口宽度（轻松 ×1.45 / 硬核 ×0.85） */
     wrenchSwingT     = WRENCH_SWING_TIME * DiffWrenchWindowMul();
     wrenchSwingPower = 0.70f + 0.30f * charge;
     wrenchSwingHit   = 0;
     wrenchHitMask = 0;
-    /* 2026-11-06：**挥击要有看得见/听得见的结果**。
-       手持模型早就删了，原来只有一声 SFX_STEP（脚步），
-       玩家根本分不清"挥了"还是"没挥"。
-       现在换成挥空的风声 + 一下轻微屏幕冲击。 */
     PlaySfx(SFX_THROW, 0.55f);
     AddShake(0.12f, 0.07f);
-    /* 第 3 轮：挥空也要有准星反馈（命中时会被更亮的标记覆盖） */
     {  wrenchSwingFxT = WRENCH_SWING_TIME * 1.6f; }
 }
 
-/* ==================================================================
- * 2026-11-08（第 3 轮）：**测试钩子** —— 直接触发一次挥击
- * ------------------------------------------------------------------
- * 挥击平时由"按住左键 → 松开"驱动，测试里没有输入系统。
- * 这个钩子只做状态机那几步（和真实按键后做的事一样），
- * 生产路径不调用。先例：ScavengerGrabTest / RunUpgSetLevel。
- * ================================================================== */
 void WrenchSwingStartForTest(float charge) {
     if (charge < 0.0f) charge = 0.0f;
     if (charge > 1.0f) charge = 1.0f;
+    if (CanityRules256Active()) {
+        int lv = RunUpgWrenchLevel();
+        WrenchActionSpec spec;
+        wrenchPerfectTarget = WrenchPickPerfectTarget();
+        if (wrenchPerfectTarget >= 0) {
+            wrenchSwingKind = WRENCH_ACT_PERFECT;
+            wrenchSwingScale = 1.0f;
+            Tact256WrenchSpec(WRENCH_ACT_PERFECT, lv, &spec);
+            Tact256SetLastWrenchAction(WRENCH_ACT_PERFECT, 0.55f);
+        } else {
+            wrenchSwingKind = (charge >= 1.f) ? WRENCH_ACT_HEAVY : WRENCH_ACT_LIGHT;
+            Tact256WrenchSpec(wrenchSwingKind, lv, &spec);
+            wrenchSwingScale = (stamina >= spec.staminaCost) ? 1.0f : 0.55f;
+            Tact256SetLastWrenchAction(wrenchSwingKind, 0.35f);
+        }
+    }
     wrenchSwingT     = WRENCH_SWING_TIME * DiffWrenchWindowMul();
     wrenchSwingPower = 0.70f + 0.30f * charge;
     wrenchSwingHit   = 0;
@@ -190,7 +444,6 @@ void WrenchSwingStartForTest(float charge) {
 
 /* ---- 每帧推进挥击动画，在命中帧结算 ---- */
 void WrenchTick(float dt) {
-
     if (wrenchSwingT <= 0.0f) return;
 
     wrenchSwingT -= dt;
@@ -200,8 +453,6 @@ void WrenchTick(float dt) {
         WrenchApplyHit(wrenchSwingPower);
         if(wrenchSwingHit)return;
         wrenchSwingHit=1;
-        /* 2026-11-05：宝箱怪**不在 monHunters[] 里**，MonsterCollect 永远扫不到。
-           这里单独扫一遍：伪装态被敲 → 直接现形且**不挨咬**。 */
         { 
           MimicWrenchSweep(posX, posY, atan2f(dirY,dirX),
                            RunUpgWrenchRange()); }
@@ -209,25 +460,10 @@ void WrenchTick(float dt) {
 }
 
 float wrenchCharge = 0.0f;    /* 0..1 */
-/* 第 1 轮：扳手命中闪光剩余秒数（HUD 画准星命中标记用） */
 float wrenchHitFlashT = 0.0f;
-/* 第 3 轮：**挥空**的暗标记（与挥击同长）—— 让"挥了但没打中"也看得见 */
 float wrenchSwingFxT  = 0.0f;
-/* 第 7 轮：连续静止秒数（幽灵流派用） */
-/* 第 8 轮：典当的冷却（秒） */
-/* 第 9 轮：以牙还牙的加速剩余秒数 / 反杀是否已用（每局一次） */
 static int wrenchPrev = 0;
 static int wrenchInit = 0;
-/* ===== v2.5.00 **装填闩** =====
-   用户报告：「每次进游戏老是误触消耗一次扳手次数。」
-
-   根因：在主菜单用**鼠标左键**点"新游戏"，进入游戏时左键往往还按着。
-   旧代码在 resetInputState 那一帧只是把 wrenchPrev 同步成"已按下"，
-   但**接下来它仍然在累积蓄力**，等你松手就判定成一次挥击 ——
-   于是每局开场都白扣一次。
-
-   现在加一个闩：reset 之后必须**先松开过一次**，才允许开始蓄力。
-   拿鼠标点进游戏 → 松开 → 之后才是真正的一挥。 */
 static int wrenchArmed = 1;
 
 void WrenchConsumeCancelPress(void) {
@@ -237,12 +473,9 @@ void WrenchConsumeCancelPress(void) {
 }
 
 void WrenchKnockUpdate(float dt) {
-
-
-
     int down = ActionIsDown(ACT_CANCEL_CHARGE);
 
-    if (lockActive || isCharging) {
+    if (lockActive || isCharging || Tact256EnvActive()) {
         WrenchConsumeCancelPress();
         wrenchPrev=down;
         wrenchInit=1;
@@ -257,17 +490,14 @@ void WrenchKnockUpdate(float dt) {
         if(!fresh)return;
     }
 
-    /* 只要处于"没按住"，就把闩打开 */
     if (!down) wrenchArmed = 1;
 
-
     if (down && !wrenchPrev) {
-        /* 只有上过膛才允许开始蓄力 */
-        wrenchCharge = wrenchArmed ? (dt / 0.45f) : 0.0f;
+        wrenchCharge = wrenchArmed ? (dt / (0.45f*Sys256BoonScale(END_BOON_MECH_WRIST,-.15f))) : 0.0f;
         if (wrenchCharge > 1.0f) wrenchCharge = 1.0f;
     } else if (down) {
         if (wrenchArmed) {
-            wrenchCharge += dt / 0.45f;
+            wrenchCharge += dt / (0.45f*Sys256BoonScale(END_BOON_MECH_WRIST,-.15f));
             if (wrenchCharge > 1.0f) wrenchCharge = 1.0f;
         }
     } else if (!down && wrenchPrev) {

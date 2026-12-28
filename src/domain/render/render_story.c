@@ -17,7 +17,7 @@ int PrepareStoryFloorTrail(unsigned char *tiles) {
 }
 
 int CollectStoryVisuals(SpriteDrawEntry *entries,int n,StoryDecoration *visuals) {
-    if (!ProtocolPeacefulStory()) return n;
+    if (!ProtocolStoryActive()) return n;
     int count=0;
     for (int i=0;i<STORY_DECOR_PER_CHAPTER && n<MAX_SPRITES;i++) {
         StoryDecoration visual;

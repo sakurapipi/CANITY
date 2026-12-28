@@ -13,6 +13,7 @@
 #include "lang.h"
 #include "skills.h"
 #include "campaign.h"
+#include "campaign_ops.h"
 #include "daily.h"
 #include "state.h"
 #include "economy.h"
@@ -21,6 +22,7 @@
 #include "loop_api.h"
 #include "player_api.h"
 #include "world_api.h"
+#include "config_256.h"
 
 /* Carry pressure bands are independent of bank balance. A normal expedition can
  * cross several early bands; later bands remain reachable through deeper play.
@@ -46,6 +48,13 @@ static const GoldTierDef kGoldTiers[16] = {
     { 32000, 1.75f },
 };
 
+/* Virtual mission assets are priced independently of real wallet balance.
+ * Campaign operations own their read-only, persisted state query. */
+int CampaignTaskPressureGold(void) {
+    CampaignPressureContext c=CampaignTaskPressureContext();
+    return c.active ? 1200+450*c.sealedAssets-(c.counterfeitExposed?300:0) : 0;
+}
+
 /* 当前档位 0~15 */
 int GoldTier(void) {
     /* v6：每日任务的 GREED 修正把强度档 +2（钱更值钱，但更危险） */
@@ -53,7 +62,8 @@ int GoldTier(void) {
     /* v6 战役第 4 关「贪婪深渊」：每枚金币按 2 枚算强度 */
     double tm = CampaignTierMul();
     if (!isfinite(tm) || tm < 0.0) tm = 1.0;
-    double effective = (double)(carryGold > 0 ? carryGold : 0) * tm;
+    /* Sealed mission assets increase detection pressure without ever entering the wallet. */
+    double effective = ((double)(carryGold > 0 ? carryGold : 0)+CampaignTaskPressureGold()) * tm;
     int g = effective >= INT_MAX ? INT_MAX : (int)(effective + 0.5);
     int t = 0;
     for (int i = 0; i < 16; i++)
@@ -73,7 +83,7 @@ float GoldTierMul(void) {
     int t = GoldTier();
     if (t < 0) t = 0;
     if (t > 15) t = 15;
-    return kGoldTiers[t].mul;
+    return CanityRules256Active() ? Config256GoldTierMul(t) : kGoldTiers[t].mul;
 }
 
 
@@ -132,7 +142,8 @@ int GoldNextThreshold(void) {
     int next = GoldTier() + 1 - bonus;
     if (GoldTier() >= 15 || next >= 16) return -1;
     if (next < 1) next = 1;
-    double required = ceil((double)kGoldTiers[next].minGold / mul);
+    double required = ceil((double)kGoldTiers[next].minGold / mul)-CampaignTaskPressureGold();
+    if(required<0)required=0;
     return required >= INT_MAX ? INT_MAX : (int)required;
 }
 float EconomyHearMul(void) {
@@ -147,10 +158,17 @@ float EconomyPressureRatio(void) {
 int EconomyRewardedProfit(int survived, float* performance) {
     float pm=1.0f;
     if(survived) {
-        if(!tookDamage)pm*=1.5f;
-        if(!runSpotted)pm*=1.3f;
-        if(!runLightUse)pm*=1.2f;
-        if(pm>2.34f)pm=2.34f;
+        if(CanityRules256Active()) {
+            if(!tookDamage)pm*=CONFIG256_PERF_NO_DAMAGE;
+            if(!runSpotted)pm*=CONFIG256_PERF_UNSEEN;
+            if(!runLightUse)pm*=CONFIG256_PERF_NO_LIGHT;
+            if(pm>1.940625f)pm=1.940625f;
+        } else {
+            if(!tookDamage)pm*=1.5f;
+            if(!runSpotted)pm*=1.3f;
+            if(!runLightUse)pm*=1.2f;
+            if(pm>2.34f)pm=2.34f;
+        }
     }
     if(performance)*performance=pm;
     double profit=(double)WalletRun()-(carryAtRunStart>0?carryAtRunStart:0);
@@ -180,7 +198,9 @@ int BankPreviewTier(void) {
 }
 float BankPreviewHearing(void) {
     float skill=(float)SkillClampRank(SK_GREEDHAND,skillRank[SK_GREEDHAND]);
-    return kGoldTiers[BankPreviewTier()].mul+skill*THREAT_HEAR_PER_POINT;
+    int t=BankPreviewTier();
+    float base=CanityRules256Active()?Config256GoldTierMul(t):kGoldTiers[t].mul;
+    return base+skill*THREAT_HEAR_PER_POINT;
 }
 float BankRiskExitMul(int plan) {
     static const float value[4]={.8f,1.0f,1.2f,1.5f};

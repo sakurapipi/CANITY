@@ -21,6 +21,8 @@
 #include "audio.h"
 #include "lang.h"
 #include "wallet.h"
+#include "config_256.h"
+#include "system_256.h"
 #include "save.h"
 #include "ui.h"
 #include "ui_theme.h"
@@ -44,9 +46,12 @@ static const FloorDef missions[]={
     {{"B-17: The Uncut Tape","B-17：未剪辑的录音"},{"LUMEN: The B-17 tape is outside. Ward, I heard the manual release instructions. Face the shutter on the second tone.","林岑：B-17录音已传到外面。沈砚，我听到了手动解锁方法。第二声警报响时，面向闸门。"},85,1,2,9,1.1f},
     {{"B-17: The Last Name","B-17：最后一个名字"},{"WARD: Mason gave us light. Lumen told us when to move. Everyone else is across. Mark B-17 complete as soon as I clear the gate.","沈砚：程默接通了灯，林岑报准了时机。其他人都过去了。我一过闸，就把B-17标成完成。"},110,2,3,15,1.2f}
 };
-int ProtocolPeacefulStory(void) {
+int ProtocolStoryActive(void) {
     return protocolRun.story>=1 && protocolRun.story<=3 && (protocolRun.flags&PROTOCOL_MISSIONS);
 }
+int ProtocolStorySurvival(void){return ProtocolStoryActive() && !!(protocolRun.flags&PROTOCOL_STORY_SURVIVAL);}
+int ProtocolStoryReplay(void){return ProtocolStoryActive() && !!(protocolRun.flags&PROTOCOL_STORY_REPLAY);}
+int ProtocolPeacefulStory(void){return ProtocolStoryActive() && !ProtocolStorySurvival();}
 void ProtocolClearStoryActors(void) {
     memset(monHunters,0,sizeof monHunters);
     memset(lightBeasts,0,sizeof lightBeasts);
@@ -63,19 +68,29 @@ static int LayoutFloor(void) {
     return protocolRun.story+((protocolRun.flags&PROTOCOL_EVAC_LAYOUT)?3:0);
 }
 int ProtocolDecoration(int index,StoryDecoration *out) {
-    return ProtocolPeacefulStory() && StoryDecorationAt(LayoutFloor(),protocolRun.story,index,out);
+    return ProtocolStoryActive() && StoryDecorationAt(LayoutFloor(),protocolRun.story,index,out);
 }
 
 static StoryTrial trial;
 
 void ProtocolResetTrial(void) { memset(&trial,0,sizeof trial); }
 static int MissionEvidence(void) { return (protocolRun.flags&RELAY)!=0; }
+void ProtocolSpawnStoryThreats(void){
+    ProtocolClearStoryActors();
+    if(!ProtocolStorySurvival())return;
+    if(protocolRun.story==1){
+        if(MissionEvidence())SpawnLightBeast();
+    }else{
+        SpawnMonster();
+        if(protocolRun.story==3 && breakerOpen)WardenSpawnIfPowered();
+    }
+}
 
 StoryTrial ProtocolCaptureTrial(void) {return trial;}
 
 void ProtocolRestoreTrial(const StoryTrial *saved) {
     ProtocolResetTrial();
-    if(!ProtocolPeacefulStory() || !MissionEvidence() ||
+    if(!ProtocolStoryActive() || !MissionEvidence() ||
        !(saved->time>0 && saved->time<=9 && saved->contact>=0 && saved->contact<=1 &&
          saved->x>=0 && saved->x<MAP_WIDTH && saved->y>=0 && saved->y<MAP_HEIGHT))
         return;
@@ -151,7 +166,7 @@ void ProtocolBuildFloor(void) {
     modShardMul=f->gold;
     memset(thrown,0,sizeof thrown);
     memset(smokes,0,sizeof smokes);
-    protocolRun.flags &= PROTOCOL_MISSIONS|PROTOCOL_EVAC_LAYOUT;
+    protocolRun.flags &= PROTOCOL_MISSIONS|PROTOCOL_EVAC_LAYOUT|PROTOCOL_STORY_SURVIVAL|PROTOCOL_STORY_REPLAY;
     static const char *const brief[][2]={
         {"MASON: Dispatch says B-17 is clear. On the floor plan that lamp is red. I'll pull the switching log.","程默：调度说B-17安全，面板上的指示灯却是红的。我去查切换记录。"},
         {"LUMEN: Mason got B-17 back on the line. The live warning is still on the uncut witness reel.","林岑：程默接回了B-17的线路。真正的警报还在那盘未剪辑的录音里。"},
@@ -160,6 +175,14 @@ void ProtocolBuildFloor(void) {
     const char *const *intro=brief[floor-1];
     message=LangTr(intro[0],intro[1]);messageTime=8;
     holdTimer=0;holdingNow=0;hoverKind=0;hoverIndex=-1;
+    if(ProtocolStorySurvival()){
+        /* A fresh landing has a finite reserve and a real battery in the return bay.
+           Re-entering a loaded floor does not regenerate this stock. */
+        sanity=SanityMax()*(floor==1?.90f:.82f);
+        battery=BatteryMax()*(floor==1?.74f:.65f);
+        stamina=StaminaMax();
+        modSanityMul=floor==1?.68f:.78f;
+    }
 }
 
 int ProtocolTier(int tier) {
@@ -203,20 +226,21 @@ static void FinishMissionTrial(float x,float y) {
     ProtocolResetTrial();
     protocolRun.flags|=PROTOCOL_MISSION_SOLVED;
     breakerOpen=1;
+    if(ProtocolStorySurvival() && protocolRun.story==3)WardenSpawnIfPowered();
     SpawnParticles(x,y,0);
     Notify(LangTr("Station ready. Follow the terminal marker.","装置就绪。沿标记前往终端。"));
     SaveGame();
 }
 
 int ProtocolTrialVisual(float *x,float *y,float *signal) {
-    if (!ProtocolPeacefulStory() || trial.time<=0) return 0;
+    if (!ProtocolStoryActive() || trial.time<=0) return 0;
     *x=trial.x;*y=trial.y;
     *signal=trial.contact>0?1.f:.57f+.23f*sinf(trial.time*12);
     return protocolRun.story;
 }
 
 static void TickMissionTrial(float dt) {
-    if (!ProtocolPeacefulStory() || trial.time<=0 || MissionSolved()) return;
+    if (!ProtocolStoryActive() || trial.time<=0 || MissionSolved()) return;
     float x,y;
     if (!ProtocolProp(PROTOCOL_EVIDENCE,&x,&y)) return;
     trial.time=fmaxf(0,trial.time-dt);
@@ -273,7 +297,9 @@ static int InteractMission(int id) {
             {"B-17 REEL: The pressure operator recorded two alarm tones. Draw the pickup away so the receiver can copy both.", "B-17录音盘：操作员录下了两声警报。用替身引开巡检拾音器，让接收器完整转录。"},
             {"B-17 ROSTER: The gate stalls on the second tone. Use your shield at the shutter until the pressure falls.", "B-17疏散名册：第二声警报时闸门会卡住。在闸前举盾，撑到压力回落。"}
         };
+        int firstRead=!MissionEvidence();
         protocolRun.flags|=RELAY;
+        if(firstRead && ProtocolStorySurvival() && protocolRun.story==1)SpawnLightBeast();
         const char *const *line=lines[protocolRun.story-1];
         Notify(LangTr(line[0],line[1]));
         SaveGame();
@@ -291,8 +317,8 @@ static int InteractMission(int id) {
             return 1;
         }
         protocolRun.cooldown=0;
-        if (protocolRun.role==1) battery=fmaxf(battery,12);
-        if (protocolRun.role==2) sanity=fmaxf(sanity,7);
+        if (protocolRun.role==1) battery=fmaxf(battery,CanityRules256Active()?15:12);
+        if (protocolRun.role==2) sanity=fmaxf(sanity,CanityRules256Active()?9:7);
         if (protocolRun.role==3) stamina=fmaxf(stamina,16);
         ProtocolResetTrial();
         ProtocolProp(PROTOCOL_EVIDENCE,&trial.x,&trial.y);
@@ -304,19 +330,20 @@ static int InteractMission(int id) {
     return 1;
 }
 int ProtocolInteract(int id) {
-    if (!ProtocolPeacefulStory() || id<0 || id!=ProtocolNearestDevice()) return 0;
+    if (!ProtocolStoryActive() || id<0 || id!=ProtocolNearestDevice()) return 0;
     return InteractMission(id);
 }
 const char *ProtocolExitHint(void) {
     if (!protocolRun.story || Dist2(posX,posY,exitX,exitY)>2.5f*2.5f) return NULL;
-    if (ProtocolPeacefulStory() && !ProtocolExitReady()) return ProtocolObjective();
+    if (ProtocolStoryActive() && !ProtocolExitReady()) return ProtocolObjective();
     if (!breakerOpen) return LangTr("Exit sealed · Restore main power","出口封闭 · 恢复主电源");
     if (!ProtocolExitReady()) return ProtocolObjective();
     if (WardenBlocking()) return LangTr("Exit blocked · Wait for the Warden to leave","出口被封锁 · 等守门人离开");
     return LangTr("Exit unlocked","出口已解锁");
 }
 int ProtocolAdvance(void) {
-    if (!ProtocolPeacefulStory() || !ProtocolExitReady()) return 0;
+    if (!ProtocolStoryActive() || !ProtocolExitReady()) return 0;
+    if(ProtocolStoryReplay()) {ProtocolReleaseStoryNodes();return 2;}
     const FloorDef *f=Def();
     if (protocolRun.story!=3) WalletAddRun(f->reward);
     ProtocolReleaseStoryNodes();
@@ -331,11 +358,14 @@ int ProtocolAdvance(void) {
 }
 
 int ProtocolStoryPayout(void) {
-    if (!ProtocolPeacefulStory() || protocolRun.story!=3 || !ProtocolExitReady() ||
+    if (!ProtocolStoryActive() || ProtocolStoryReplay() || protocolRun.story!=3 || !ProtocolExitReady() ||
         (protocolRun.flags&PROTOCOL_STORY_PAID)) return 0;
     protocolRun.flags|=PROTOCOL_STORY_PAID;
     int bankBefore=WalletBank();
-    int bonus=(protocolProfile.endings&PROTOCOL_STORY_COMPLETE)?0:500;
+    /* Both experiences share a single story completion grant. Replay and
+       chapter retry never mint another completion reward. */
+    if(protocolProfile.endings&PROTOCOL_STORY_COMPLETE)return 0;
+    int bonus=500;
     int completion=missions[2].reward;
     int allowances=PROTOCOL_STORY_SUPPLIES+missions[0].reward+missions[1].reward;
     int earnings=WalletRun()-allowances;
@@ -349,7 +379,7 @@ int ProtocolStoryPayout(void) {
 
 const char *ProtocolObjective(void) {
     if (trainingMode) return guideMode?LangTr("Complete the current lesson","完成当前教学"):LangTr("Practice at your own pace","自由练习");
-    if (ProtocolPeacefulStory()) {
+    if (ProtocolStoryActive()) {
         if (!MissionEvidence()) return MissionEvidenceHint();
         if (!MissionSolved()) {
             if (trial.time<=0) return LangTr("Go to the marked station and start its cycle","前往标记装置，启动试运行");
@@ -387,7 +417,7 @@ void ProtocolCinematicTick(float dt){
     }
     messageTime=fmaxf(0,messageTime-dt);
     if (currentState==STATE_PLAYING) TickMissionTrial(dt);
-    if (currentState==STATE_PLAYING && ProtocolPeacefulStory() &&
+    if (currentState==STATE_PLAYING && ProtocolStoryActive() &&
         (protocolRun.flags&PROTOCOL_EVAC_LAYOUT) && !(protocolRun.flags&EVIDENCE) && messageTime<=0) {
         const Cell *record=StorySite(LayoutFloor(),SITE_RECORD);
         if (Dist2(posX,posY,record->x+.5f,record->y+.5f)<4) {
@@ -417,7 +447,10 @@ void ProtocolCinematicDraw(void) {
     const int left=winW/10,width=winW-2*left;
     char subtitle[256];
     if (filmKind==2) {
-        snprintf(subtitle,sizeof subtitle,"%s",LangTr("B-17 closed. The evacuation log had no blank lines.","B-17已关闭，疏散名册上没有空着的名字。"));
+        snprintf(subtitle,sizeof subtitle,"%s",
+                 CanityRules256Active()
+                     ? Sys256StoryEndingRoster()
+                     : LangTr("B-17 closed. The evacuation log had no blank lines.","B-17已关闭，疏散名册上没有空着的名字。"));
     } else if (filmKind==1) {
         char chapter[112];
         snprintf(chapter,sizeof chapter,"F%02d   %s",protocolRun.story,ProtocolFloorName());
@@ -443,7 +476,7 @@ void ProtocolCinematicDraw(void) {
     UiDossierText(skip,left,skipY,width,bottom,0xa6bdbe);
 }
 int ProtocolProp(int id,float *x,float *y) {
-    if (!ProtocolPeacefulStory() || id<0 || id>=PROTOCOL_DEVICE_COUNT) return 0;
+    if (!ProtocolStoryActive() || id<0 || id>=PROTOCOL_DEVICE_COUNT) return 0;
     if (id==PROTOCOL_TRACE) return ProtocolAbilityMarker(x,y);
     if (id!=PROTOCOL_TERMINAL && id!=PROTOCOL_EVIDENCE && id!=PROTOCOL_RELAY) return 0;
     int site=id==PROTOCOL_TERMINAL?SITE_TERMINAL:id==PROTOCOL_RELAY?SITE_SERVICE:SITE_POWER;
@@ -452,12 +485,12 @@ int ProtocolProp(int id,float *x,float *y) {
     return 1+(id==PROTOCOL_TERMINAL?ProtocolExitReady():id==PROTOCOL_RELAY?MissionEvidence():MissionSolved());
 }
 int ProtocolTarget(float *x,float *y) {
-    if (!ProtocolPeacefulStory()) return 0;
+    if (!ProtocolStoryActive()) return 0;
     if (ProtocolExitReady()) { *x=exitX;*y=exitY;return 1; }
     return ProtocolProp(!MissionEvidence()?PROTOCOL_RELAY:MissionSolved()?PROTOCOL_TERMINAL:PROTOCOL_EVIDENCE,x,y);
 }
 int ProtocolShowGuide(void) {
-    return ProtocolPeacefulStory() && protocolProfile.guide!=2;
+    return ProtocolStoryActive() && protocolProfile.guide!=2;
 }
 const char *ProtocolRadioLine(void) {
     return protocolRun.story && messageTime>0?message:NULL;

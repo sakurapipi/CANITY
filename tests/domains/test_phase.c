@@ -4,6 +4,7 @@
  * 入口：TestSuite_phase()
  */
 #include "../test_common.h"
+#include "tactical_256.h"
 
 static void test_phase_beacon_one_use(void) {
     extern int phaseOwned, phaseCharges, phasePlaced, phaseBeacons;
@@ -67,7 +68,8 @@ static void test_phase_landing_near_wall(void) {
 
     CHECK(phasePlaced == 1,
           "a beacon must still be placed when the projectile lands against a wall");
-    CHECK(phaseCharges == 1, "placing the beacon must arm its single charge");
+    CHECK(phaseCharges == (CanityRules256Active() ? 2 : 1),
+          "placing the beacon must arm its rule-version charges (2 in 2.56, 1 legacy)");
 
     /* 坐标必须被吸附到**可站立**的格子中心，不是原来那个墙格 */
     CHECK(!Blocked(phaseX, phaseY),
@@ -119,17 +121,20 @@ static void test_beacon_cleared_between_floors(void) {
     StartFreshTestRun();
 
     PhaseGive();
-    CHECK(phaseOwned == 1 && phaseCharges == 1, "device granted (one use)");
+    {
+        int expectChg = CanityRules256Active() ? 2 : 1;
+        CHECK(phaseOwned == 1 && phaseCharges == expectChg, "device granted (rule charges)");
 
-    PhaseTryPlace();                 /* 放在脚下 */
-    CHECK(phasePlaced == 1, "beacon placed on this floor");
+        PhaseTryPlace();                 /* 放在脚下 */
+        CHECK(phasePlaced == 1, "beacon placed on this floor");
 
-    /* 模拟换层 */
-    PhaseResetPlacement();
-    CHECK(phasePlaced == 0, "changing floors must clear the placed beacon");
-    CHECK(phaseX == 0.0f && phaseY == 0.0f, "the stale coordinates must be wiped");
-    CHECK(phaseOwned == 1, "the DEVICE is inventory and must survive a floor change");
-    CHECK(phaseCharges == 1, "charges must survive a floor change too");
+        /* 模拟换层 */
+        PhaseResetPlacement();
+        CHECK(phasePlaced == 0, "changing floors must clear the placed beacon");
+        CHECK(phaseX == 0.0f && phaseY == 0.0f, "the stale coordinates must be wiped");
+        CHECK(phaseOwned == 1, "the DEVICE is inventory and must survive a floor change");
+        CHECK(phaseCharges == expectChg, "charges must survive a floor change too");
+    }
     (void)posX; (void)posY;
 }
 
@@ -217,33 +222,45 @@ static void test_phase_beacon(void) {
      * 现在：放一个锚点 -> 传一次 -> 锚点消失；要再传就再放一个。
      * ================================================================== */
 
-    /* ---- 发放：1 次，未放置 ---- */
+    /* ---- 发放：规则充能，未放置 ---- */
     PhaseGive();
-    CHECK(phaseOwned == 1, "PhaseGive must mark it owned");
-    CHECK(phaseCharges == 1, "one beacon carries exactly one teleport charge");
-    CHECK(phasePlaced == 0, "a fresh device has no beacon on the field");
-    CHECK(PhaseTryTeleport() == 0,
-          "teleporting before placing must fail (and must not eat a charge)");
-    CHECK(phaseCharges == 1, "a failed teleport must not consume a charge");
+    {
+        int expectChg = CanityRules256Active() ? 2 : 1;
+        CHECK(phaseOwned == 1, "PhaseGive must mark it owned");
+        CHECK(phaseCharges == expectChg, "one beacon carries rule-version teleport charges");
+        CHECK(phasePlaced == 0, "a fresh device has no beacon on the field");
+        CHECK(PhaseTryTeleport() == 0,
+              "teleporting before placing must fail (and must not eat a charge)");
+        CHECK(phaseCharges == expectChg, "a failed teleport must not consume a charge");
 
-    /* ---- 放置：一次，且只能有一个 ---- */
-    posX = fX[0]; posY = fY[0];
-    CHECK(PhaseTryPlace() == 1, "placing on a walkable cell must succeed");
-    CHECK(phasePlaced == 1, "the beacon must be marked as on the field");
-    CHECK(phaseX == fX[0] && phaseY == fY[0], "the beacon must record the exact spot");
-    CHECK(phaseCharges == 1, "placing must not consume the charge");
+        /* ---- 放置：一次，且只能有一个 ---- */
+        posX = fX[0]; posY = fY[0];
+        CHECK(PhaseTryPlace() == 1, "placing on a walkable cell must succeed");
+        CHECK(phasePlaced == 1, "the beacon must be marked as on the field");
+        CHECK(phaseX == fX[0] && phaseY == fY[0], "the beacon must record the exact spot");
+        CHECK(phaseCharges == expectChg, "placing must not consume the charge");
 
-    posX = fX[1]; posY = fY[1];
-    PhaseTryPlace();
-    CHECK(phaseX == fX[1] && phaseY == fY[1],
-          "placing again must MOVE the same beacon, never stack a second one");
+        posX = fX[1]; posY = fY[1];
+        PhaseTryPlace();
+        CHECK(phaseX == fX[1] && phaseY == fY[1],
+              "placing again must MOVE the same beacon, never stack a second one");
 
-    /* ---- 传送：回到信标，锚点与充能一起用完 ---- */
-    posX = fX[2]; posY = fY[2];
-    CHECK(PhaseTryTeleport() == 1, "teleporting to a placed beacon must succeed");
-    CHECK(posX == fX[1] && posY == fY[1], "teleport must put the player on the beacon");
-    CHECK(phaseCharges == 0, "the single teleport consumes the charge");
-    CHECK(phasePlaced == 0, "the beacon is consumed by the teleport");
+        /* ---- 传送：回到信标，扣除 1 次充能并清空场上锚点 ---- */
+        posX = fX[2]; posY = fY[2];
+        CHECK(PhaseTryTeleport() == 1, "teleporting to a placed beacon must succeed");
+        CHECK(posX == fX[1] && posY == fY[1], "teleport must put the player on the beacon");
+        CHECK(phaseCharges == expectChg - 1, "the single teleport consumes one charge");
+        CHECK(phasePlaced == 0, "the beacon is consumed by the teleport");
+        if (expectChg == 2) {
+            /* 8.1: 2nd teleport allowed after 15s cooldown -> exhausts device. */
+            Tact256Tick(16.0f);
+            posX = fX[0]; posY = fY[0];
+            CHECK(PhaseTryPlace() == 1, "2.56 second placement succeeds with remaining charge");
+            posX = fX[2]; posY = fY[2];
+            CHECK(PhaseTryTeleport() == 1, "2.56 second teleport succeeds after cooldown");
+            CHECK(phaseCharges == 0 && phasePlaced == 0, "second teleport exhausts 2.56 beacon");
+        }
+    }
     CHECK(phaseOwned == 0, "with no charges left the device must disappear");
     CHECK(PhaseTryTeleport() == 0, "a second teleport must be refused");
     CHECK(PhaseTryPlace() == 0, "an exhausted device can no longer be placed");

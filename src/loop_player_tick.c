@@ -1,3 +1,4 @@
+#include "system_256.h"
 #include "event_runtime.h"
 #include "protocol.h"
 #include "monster_evolution.h"
@@ -16,6 +17,7 @@
 #include "bench.h"
 #include "relics.h"
 #include "daily.h"
+#include "campaign_ops.h"
 #include "campaign.h"
 #include "difficulty.h"
 #include "wallet.h"
@@ -27,6 +29,9 @@
 #include "hatch.h"
 #include "upgrade_run.h"
 #include "lang.h"
+#include "config_256.h"
+#include "tactical_256.h"
+#include "environment_256.h"
 
 static int secondWindUsed = 0;
 static int sprintExhausted;
@@ -64,10 +69,29 @@ int PlayerTickVitals(float dt,int inSafe){
     if (sanity<=0 || ProtocolPeacefulStory()) return 1;
     float drain=SanityDrainRate()*PositiveDrainFactor(SkillCalmMul())*
         PositiveDrainFactor(modSanityMul)*(1+fmaxf(0,FxStrength(FX_DRAIN))*1.5f)*
-        PositiveDrainFactor(RelicSanityMul())*EventSanityScale();
-    if(hiddenIn<0 && Hunter0()->active && Hunter0()->state==1){
+        PositiveDrainFactor(RelicSanityMul())*EventSanityScale()*
+        Env256F4SanityDrainMul()*Env256CovenantSanityDrainMul();
+    /* Facility lighting loss has a concrete local survival cost. The
+       portable light remains usable; the player chooses battery or sanity. */
+    if(DailyPowerLostAt(posX,posY) && !flashlightOn)drain*=1.25f;
+    if(campaignMode)drain+=CampaignHazardSanityAt(posX,posY,flashlightOn);
+    if(hiddenIn<0){
         float range=flashlightOn?MONSTER_SIGHT:MONSTER_SIGHT_DARK;
-        if(Dist2(posX,posY,Hunter0()->x,Hunter0()->y)<range*range)drain+=SEEN_SANITY_EXTRA*ProtocolPursuitDrain();
+        if(CanityRules256Active()){
+            int pursuers=0;
+            for(int i=0;i<MON_HUNTER_MAX;i++){
+                /* Listener vision is deliberately zero. Use the existing six-cell
+                 * nearby-warning and two-cell pursuit-target bands, not sight.
+                 * A hunter stunned or tracking a distant lure is not chasing us. */
+                const Monster *h=&monHunters[i];
+                if(h->active && h->state==1 && h->stun<=0 &&
+                   Dist2(posX,posY,h->x,h->y)<36.f &&
+                   Dist2(posX,posY,h->tx,h->ty)<4.f) pursuers++;
+            }
+            if(pursuers>0) drain+=Config256HunterPursuitExtra(pursuers)*ProtocolPursuitDrain();
+        } else if(Hunter0()->active && Hunter0()->state==1){
+            if(Dist2(posX,posY,Hunter0()->x,Hunter0()->y)<range*range)drain+=SEEN_SANITY_EXTRA*ProtocolPursuitDrain();
+        }
     }
     int composed=SkillOwned(SK_COUNTER_COMPOSE) && isfinite(retaliateT) && retaliateT>0 && retaliateT<=10;
     if(!trainingMode && !inSafe && hiddenIn<0 && !composed){
@@ -85,7 +109,16 @@ int PlayerTickVitals(float dt,int inSafe){
         CalibAccumulateDrain(loss);sanity-=loss;
     }
     /* PAWN is now an explicit local-wallet purchase; the vitals tick never debits the bank. */
-    if(hiddenIn>=0){
+    if(CanityRules256Active()){
+        float sanGain=0.f, batGain=0.f;
+        Config256HideRegenStep(&g_c256.hideSegmentTime, &g_c256.hideOutsideTime,
+                               hiddenIn>=0, flashlightOn, dt, &sanGain, &batGain);
+        if(hiddenIn>=0){
+            if(Sys256EndlessHasAnomaly(END_ANOM_HYPOTHERMIA)){batGain*=1.2f;sanGain*=1.2f;}
+            battery = fminf((float)BatteryMax(), battery + batGain);
+            sanity  = fminf(SanityMax(), sanity + sanGain);
+        }
+    } else if(hiddenIn>=0){
         /* 藏身回电与 HUD 的速率一致：手电开着时半速，关灯时全速。
            原来只在关灯时回电，HUD 却按半速显示 +2/秒，玩家看到电池
            一边显示 +2 一边继续下降。 */
@@ -108,7 +141,10 @@ void PlayerTickBattery(float dt){
         if(battery<threshold)battery=fminf(threshold,battery+SkillPwrSiphonAdd()*dt);
     }
     if(flashlightOn && !CampaignFlashlightLocked() && hiddenIn<0){
-        float rate=BatteryDrainRate()*PositiveDrainFactor(RunBatteryDrainMul())*PositiveDrainFactor(SkillGhostStepDrainMul());
+        float rate=BatteryDrainRate()*PositiveDrainFactor(RunBatteryDrainMul())*
+                   PositiveDrainFactor(SkillGhostStepDrainMul())*Env256CovenantFlashDrainMul();
+        if(DailyPowerLostAt(posX,posY))rate*=1.15f;
+        if(campaignMode)rate*=CampaignBatteryMulAt(posX,posY);
         battery-=rate*dt;
     }
     battery=fmaxf(0,fminf((float)BatteryMax(),battery));
@@ -188,7 +224,7 @@ PlayerFrameInput PlayerPrepareMovement(float dt) {
         staminaIdle -= dt;
     } else if (stamina < StaminaMax()) {
         /* v3.0：藏在藏身点里体力回得更快（×3）—— 这是藏身点的主要收益 */
-        stamina += STAMINA_REGEN * dt * ((hiddenIn >= 0) ? HIDE_STAMINA_REGEN_MUL : 1.0f);
+        stamina += STAMINA_REGEN * dt * (CanityRules256Active() && isEndlessRun ? Sys256EndlessStaminaRegenMul() : 1.f) * ((hiddenIn >= 0) ? HIDE_STAMINA_REGEN_MUL : 1.0f);
         if (stamina > StaminaMax()) stamina = StaminaMax();
     }
 
@@ -212,7 +248,9 @@ void PlayerApplyMovement(float dt, const PlayerFrameInput* input) {
     /* v3.3：玩家侧也加体积半径，踩到边就减速（否则「有时候不生效」）。
        减速量 -45% → -20%，只做轻微提醒，不至于逃跑时被自己钉住。 */
     float glueSelf = 1.0f;
-    {
+    if (CanityRules256Active()) {
+        glueSelf = Tact256GlueSpeedMulFor(-1, posX, posY); /* 8.1: player self-slow 15% */
+    } else {
         const float gr = GLUE_RADIUS + GLUE_BODY_PAD;
         for (int gi = 0; gi < MAX_GLUE; gi++) {
             if (!glues[gi].active) continue;
@@ -275,10 +313,14 @@ void PlayerApplyMovement(float dt, const PlayerFrameInput* input) {
     }
 
     float fromX=posX,fromY=posY;
-    if (dx != 0.0f && !Blocked(posX + dx, posY)) posX += dx;
-    if (dy != 0.0f && !Blocked(posX, posY + dy)) posY += dy;
+    if (dx != 0.0f && !Blocked(posX + dx, posY) &&
+        !Env256MovementSegmentBlocked(posX,posY,posX+dx,posY)) posX += dx;
+    if (dy != 0.0f && !Blocked(posX, posY + dy) &&
+        !Env256MovementSegmentBlocked(posX,posY,posX,posY+dy)) posY += dy;
     float displacement=Dist2(fromX,fromY,posX,posY);
     playerMoveSpeedNow=dt>0 ? sqrtf(displacement)/dt : 0;
+    if (CanityRules256Active() && displacement > 0.0001f)
+        Env256OnActorMoveThrough(posX, posY, 1);
     /* Collision can reject all movement even while a direction key is held.
        Arm the silent steps at the first actual displacement, before noise. */
     quietStepTime=fmaxf(0,quietStepTime-dt);

@@ -23,6 +23,7 @@
 #include "ui_text.h"
 #include "ui_pages.h"    /* ClampRowText */
 #include "ui_menu.h"
+#include "ui_menu_cards.h"
 #include "ui_theme.h"
 #include "art_direction.h"
 #include "achievements.h"
@@ -43,6 +44,8 @@
 #include "campaign.h"
 #include "state.h"
 #include "calibration.h"
+#include "config_256.h"
+#include "system_256.h"
 
 extern int safehouseHoverRow;   /* 定义在 game.c */
 #include "wallet.h"
@@ -69,6 +72,7 @@ static const char* kBranchNameZh[7] = { "沉寂", "节流", "藏匿",
                                         "塑形", "冒险", "跨支", "起点" };
 
 static int InRoleDossier(void);
+static int WelcomeOpen(void);
 static void OpenMenu(int page,MainMenuAction focus);
 
 void MainMenuCompute(MainMenuLayout* L) {
@@ -96,15 +100,24 @@ static int MainMenuRowCount(void) {
     return MainMenuCount();
 }
 
-enum { PM_ROOT, PM_MORE, PM_ROLES, PM_ROLE_REWARD };
+enum { PM_ROOT, PM_MORE, PM_ROLES, PM_ROLE_REWARD, PM_STORY };
 static int InRoleDossier(void) { return mainMenuMore==PM_ROLES || mainMenuMore==PM_ROLE_REWARD; }
+int UiMainMenuAmbientEnabled(void){
+    return currentState==STATE_MAIN_MENU && !WelcomeOpen() && !InRoleDossier() && vignetteOn;
+}
 static const MainMenuAction rootActions[]={
     MENU_CONTINUE,MENU_STORY,MENU_CLASSIC,MENU_ROLES,MENU_TRAINING,
     MENU_UPGRADES,MENU_BANK,MENU_MORE,MENU_QUIT,MENU_NONE
 };
 static const MainMenuAction moreActions[]={
-    MENU_DAILY,MENU_ENDLESS,MENU_PRACTICE_ARENA,MENU_BESTIARY,
+    MENU_DAILY,MENU_ENDLESS,MENU_CAMPAIGN,MENU_PRACTICE_ARENA,MENU_BESTIARY,
     MENU_ACHIEVEMENTS,MENU_HELP,MENU_SETTINGS,MENU_BACK,MENU_NONE
+};
+static const MainMenuAction storyActions[]={
+    MENU_STORY_NARRATIVE,MENU_STORY_SURVIVAL,
+    MENU_STORY_REPLAY_1,MENU_STORY_REPLAY_2,MENU_STORY_REPLAY_3,
+    MENU_STORY_HARD_REPLAY_1,MENU_STORY_HARD_REPLAY_2,MENU_STORY_HARD_REPLAY_3,
+    MENU_BACK,MENU_NONE
 };
 static const MainMenuAction roleActions[]={
     MENU_ROLE_0,MENU_ROLE_1,MENU_ROLE_2,MENU_ROLE_3,MENU_BACK,MENU_NONE
@@ -115,15 +128,21 @@ static const MainMenuAction roleRewardActions[]={
 static const MainMenuAction welcomeActions[]={
     MENU_FIRST_STORY,MENU_WELCOME_PRACTICE,MENU_WELCOME_SKIP,MENU_NONE
 };
-static int WelcomeOpen(void) { return protocolProfile.briefSeen==0; }
+static int WelcomeOpen(void) {
+    if (Sys256SkipWelcomeOnFreshAccount()) return 0; /* 11.1: fresh 2.56 accounts go straight to main menu */
+    return protocolProfile.briefSeen==0;
+}
 static const MainMenuAction *CurrentActions(void) {
     if (WelcomeOpen()) return welcomeActions;
     if (mainMenuMore==PM_ROLES) return roleActions;
     if (mainMenuMore==PM_ROLE_REWARD) return roleRewardActions;
     if (mainMenuMore==PM_MORE) return moreActions;
+    if (mainMenuMore==PM_STORY) return storyActions;
     return rootActions;
 }
 static int MenuActionVisible(MainMenuAction action) {
+    if(action>=MENU_STORY_REPLAY_1 && action<=MENU_STORY_HARD_REPLAY_3)
+        return !!(protocolProfile.endings&PROTOCOL_STORY_COMPLETE);
     return (action!=MENU_CONTINUE || hasSave) && (action!=MENU_ENDLESS || EndlessUnlocked());
 }
 static MainMenuAction MenuActionAt(int row) {
@@ -179,22 +198,7 @@ static const char* MenuLabel(int i) {
             static const char* szh[] = {"继续游戏", "设置", "主菜单"};
             return (g_lang == LANG_ZH) ? szh[i] : s[i];
         }
-        case STATE_BESTIARY: {
-            static char bb[192];
-            if (i >= UiArchiveEntryCount()) return "Back";
-            if (UiArchiveTab()==ARCHIVE_ROOMS) return RoomThemeName(i,g_lang==LANG_ZH);
-            if (UiArchiveTab()==ARCHIVE_EVENTS) {
-                const EventDef *event=EventDefinition(i);
-                return event?Tr(event->nameEn,event->nameZh):"";
-            }
-            if (!BestiaryIsSeen(i)) {
-                sprintf(bb, "???   [LOCKED]");
-            } else {
-                sprintf(bb, "%s  [%s]", (g_lang == LANG_ZH) ? bestiary[i].nameZh : bestiary[i].nameEn,
-                                    (g_lang == LANG_ZH) ? bestiary[i].tagZh : bestiary[i].tagEn);
-            }
-            return bb;
-        }
+        case STATE_BESTIARY: return UiArchiveEntryLabel(i);
         case STATE_HELP: return HelpBookEntryLabel(i);
         case STATE_SAFEHOUSE: {
             return ShopRowText(i);
@@ -683,53 +687,6 @@ static void DrawRoleDetails(RECT card,int role) {
                             Tr("T / TRY IN PRACTICE","T / 进入训练场试用"),color);
 }
 
-static unsigned MenuTone(unsigned a,unsigned b,int strength) {
-    unsigned result=0;
-    for (int i=0;i<3;i++) {
-        unsigned v=(((a>>(i*8))&255)*(100-strength)+((b>>(i*8))&255)*strength)/100;
-        result|=v<<(i*8);
-    }
-    return result;
-}
-/* Preserve the old corridor on both routes. Only its light falloff changes. */
-static void DrawFacilityArt(RECT art) {
-    const int combined=UiFieldCombine();
-    const unsigned accent=MenuTone(UiFieldDim(),UiFieldAccent(),combined?75:65);
-    int w=art.right-art.left,h=art.bottom-art.top;
-    if (w<20 || h<20) return;
-    const unsigned backdrop=UiFieldBg(),rowFill=UI_BG_ROW;
-    int cx=art.left+w*47/100,cy=art.top+h*49/100;
-    int dw=w/10,dh=h/3;
-    for (int y=art.top;y<art.bottom;y++) {
-        float d=(float)abs(y-cy)/fmaxf(1,h/2);
-        int left=cx-dw-(int)(d*w*.28f);
-        int right=cx+dw+(int)(d*w*.28f);
-        unsigned wall=MenuTone(backdrop,accent,(combined?13:9)+(int)(d*12));
-        unsigned middle=y<cy?MenuTone(rowFill,accent,14):MenuTone(backdrop,accent,8);
-        BlendRectWin(art.left,y,left,y+1,wall,1);
-        BlendRectWin(left,y,right,y+1,middle,1);
-        BlendRectWin(right,y,art.right,y+1,wall,1);
-    }
-    int edge=UIS(2);
-    for (int n=1;n<=5;n++) {
-        int offset=n*n*w/106;
-        int y=n*n*h/108;
-        int x0=cx-dw-offset,x1=cx+dw+offset;
-        BlendRectWin(x0,cy-dh/2-y,x1,cy-dh/2-y+edge,accent,.35f);
-        BlendRectWin(x0,cy+dh/2+y,x1,cy+dh/2+y+edge,accent,.24f);
-        BlendRectWin(x0,cy-dh/2-y,x0+edge,cy+dh/2+y,accent,.24f);
-        BlendRectWin(x1-edge,cy-dh/2-y,x1,cy+dh/2+y,accent,.24f);
-    }
-    BlendRectWin(cx-dw,cy-dh/2,cx+dw,cy+dh/2,MenuTone(0x080a0c,accent,4),1);
-    FrameRectWin(cx-dw,cy-dh/2,cx+dw,cy+dh/2,accent,.9f,2);
-    BlendRectWin(cx-1,cy-dh/2,cx+1,cy+dh/2,accent,.28f);
-    for (int i=0;i<4;i++) {
-        int y=cy+dh/2+h/20+i*h/21;
-        int half=dw/6+i*w/45;
-        BlendRectWin(cx-half,y,cx+half,y+edge,accent,.95f);
-    }
-    FrameRectWin(art.left,art.top,art.right,art.bottom,accent,.55f,1);
-}
 static void DrawMainMenuDetails(const MainMenuLayout *M) {
     RECT card=M->detail;
     if (card.right<=card.left || card.bottom<=card.top) return;
@@ -741,7 +698,10 @@ static void DrawMainMenuDetails(const MainMenuLayout *M) {
         }
         return;
     }
-    DrawFacilityArt(card);
+    if(MenuActionAt(menuSelection)==MENU_CAMPAIGN){UiDrawCampaignCard(card);return;}
+    if(mainMenuMore==PM_STORY){UiDrawStoryCard(card,MenuActionAt(menuSelection));return;}
+    const SysMenuAmbientBeat beat=UiMainMenuAmbientEnabled()?Sys256MenuAmbientCurrent():MENU_BEAT_NONE;
+    UiDrawFacilityCard(card,beat,beat==MENU_BEAT_NONE?0.f:Sys256MenuAmbientStrength());
 }
 
 static void DrawMainMenu(const MainMenuLayout* M) {
@@ -749,7 +709,7 @@ static void DrawMainMenu(const MainMenuLayout* M) {
     int left=M->panel.left+M->padX;
     int th=TextMediumLiteralHeight();
     unsigned tint=UiFieldAccent();
-    BlendRectWin(0,0,winW,winH,MenuTone(UiFieldBg(),tint,UiFieldCombine()?7:5),1);
+    BlendRectWin(0,0,winW,winH,UiMenuTone(UiFieldBg(),tint,UiFieldCombine()?7:5),1);
     /* Top rail always previews the next expedition, including immediately
        after a bank change. The selected Continue scene belongs to its save. */
     const int next=PreviewThreatTier();
@@ -776,7 +736,7 @@ static void DrawMainMenu(const MainMenuLayout* M) {
         char line[128];
         if (action==MENU_CONTINUE && hasSave)
             snprintf(line,sizeof line,Tr("%s  /  %s F%02d","%s  /  %s 第%d层"),label,
-                     SavePendingStory()?Tr("Story","剧情"):Tr("Saved","存档"),SavePendingFloor());
+                     SavePendingStorySurvival()?Tr("Survival","生存"):SavePendingStory()?Tr("Story","剧情"):Tr("Saved","存档"),SavePendingFloor());
         else snprintf(line,sizeof line,"%s",label);
         int width=M->panel.right-left-UIS(8);
         unsigned color=sel?UiFieldInk():UiFieldDim();
@@ -1677,8 +1637,16 @@ void UiDrawMenuPages(void) {
 static const char* MainMenuVisibleLabel(int index) {
     static const char *const labels[][2]={
         [MENU_CONTINUE]={"Continue","继续游戏"},
-        [MENU_STORY]={"Story Prologue","剧情序章：失序协议"},
+        [MENU_STORY]={"Story Prologue (Recommended)","剧情模式：失序协议（推荐）"},
         [MENU_FIRST_STORY]={"Enter the Facility","进入设施（推荐）"},
+        [MENU_STORY_NARRATIVE]={"Narrative / Peaceful","叙事体验 / 和平"},
+        [MENU_STORY_SURVIVAL]={"Survival / Live Threats","生存体验 / 真实威胁"},
+        [MENU_STORY_REPLAY_1]={"Replay I / Narrative","回放一 / 叙事"},
+        [MENU_STORY_REPLAY_2]={"Replay II / Narrative","回放二 / 叙事"},
+        [MENU_STORY_REPLAY_3]={"Replay III / Narrative","回放三 / 叙事"},
+        [MENU_STORY_HARD_REPLAY_1]={"Replay I / Survival","回放一 / 生存"},
+        [MENU_STORY_HARD_REPLAY_2]={"Replay II / Survival","回放二 / 生存"},
+        [MENU_STORY_HARD_REPLAY_3]={"Replay III / Survival","回放三 / 生存"},
         [MENU_CLASSIC]={"Classic Exploration","经典探索"},
         [MENU_ROLES]={"Character Dossiers","角色档案"},
         [MENU_TRAINING]={"Training Course","基础训练"},
@@ -1687,9 +1655,10 @@ static const char* MainMenuVisibleLabel(int index) {
         [MENU_MORE]={"Modes & Extras","更多模式与资料"},
         [MENU_QUIT]={"Quit","退出游戏"},
         [MENU_PRACTICE_ARENA]={"Practice Arena","自由训练场"},
+        [MENU_CAMPAIGN]={"Campaign / Special Ops","战役 / 特别行动"},
         [MENU_DAILY]={"Daily Challenge","每日挑战"},
         [MENU_ENDLESS]={"Endless","无尽模式"},
-        [MENU_BESTIARY]={"Codex","图鉴"},
+        [MENU_BESTIARY]={"Containment Archive","收容档案"},
         [MENU_ACHIEVEMENTS]={"Achievements","成就档案"},
         [MENU_HELP]={"Survival Guide","生存指南"},
         [MENU_SETTINGS]={"Settings","设置"},
@@ -1713,7 +1682,7 @@ void MainMenuOpenRoleReward(void) {
 
 int MainMenuBack(void) {
     if (WelcomeOpen() || mainMenuMore==PM_ROOT) return 0;
-    OpenMenu(PM_ROOT,InRoleDossier()?MENU_ROLES:MENU_MORE);
+    OpenMenu(PM_ROOT,InRoleDossier()?MENU_ROLES:mainMenuMore==PM_STORY?MENU_STORY:MENU_MORE);
     return 1;
 }
 MainMenuAction MainMenuResolve(void) {
@@ -1728,6 +1697,9 @@ MainMenuAction MainMenuResolve(void) {
         return action;
     }
     if (action==MENU_BACK) {MainMenuBack();return MENU_NONE;}
+    if (action==MENU_STORY && CanityRules256Active()) {OpenMenu(PM_STORY,MENU_STORY_NARRATIVE);return MENU_NONE;}
+    if (action==MENU_STORY_NARRATIVE || action==MENU_STORY_SURVIVAL ||
+        (action>=MENU_STORY_REPLAY_1 && action<=MENU_STORY_HARD_REPLAY_3)) {OpenMenu(PM_ROOT,MENU_STORY);return action;}
     if (action==MENU_ROLES) {OpenMenu(PM_ROLES,MENU_ROLE_0+(int)protocolProfile.selected);return MENU_NONE;}
     if (action==MENU_MORE) {OpenMenu(PM_MORE,MENU_DAILY);return MENU_NONE;}
     if (action>=MENU_ROLE_0 && action<=MENU_ROLE_3) {

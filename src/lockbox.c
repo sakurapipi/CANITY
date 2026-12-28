@@ -13,6 +13,8 @@
 #include "ui.h"
 #include "audio.h"
 #include "lang.h"
+#include "config_256.h"
+#include "environment_256.h"
 
 #define LOCK_DIALS 3
 #define LOCK_DIGITS 8
@@ -211,7 +213,8 @@ static void LockUnlock(void) {
     /* Vault receipts already include the puzzle: no extra gold outside its pool. */
     if(!RoomThemeVaultChest(idx)) {
 
-        int gld = (int)(GOLD_LOCK_BASE + GOLD_LOCK_STEP * (float)currentLevel + 0.5f);
+        int gld = (int)((GOLD_LOCK_BASE + GOLD_LOCK_STEP * (float)currentLevel) *
+                        (CanityRules256Active() ? Env256CovenantRewardMul() : 1.0f) + 0.5f);
         WalletAddRun(gld);
         totalGoldEarned += gld;
 
@@ -784,7 +787,7 @@ static void LockDrawDialBody(int hit, int ha) {
     /* 解谜提示：声音是主反馈，亮青框和白色刻线是视觉兜底。
        拆成两行短句，避免在 800×600 下撑出 540px 面板。 */
     LockBox p = LockPanelBox();
-    DrawTextCenterWin(winW / 2, p.y0 + LUIS(274), Tr("CYAN FRAME = RIGHT DIGIT","亮青框 = 数字正确"), 0x00B0B8C0u);
+    DrawTextCenterWin(winW / 2, p.y0 + LUIS(274), Tr("CYAN FRAME = RIGHT DIGIT","青色边框 = 数字正确"), 0x00B0B8C0u);
     DrawTextCenterWin(winW / 2, p.y0 + LUIS(302), Tr("THUD = WRONG","闷响表示数字不对"), 0x00889098u);
 }
 

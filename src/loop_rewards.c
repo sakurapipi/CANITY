@@ -1,3 +1,4 @@
+#include "system_256.h"
 /* Run draft selection and chained reward lifecycle. */
 #include "common.h"
 #include "event_runtime.h"
@@ -90,11 +91,11 @@ int RewardCandidateUsable(int id) {
     switch(id) {
     case IR_BATTERYPACK: case IR_FIELDREPAIR: return battery<(float)BatteryMax();
     case IR_MEDKIT: case IR_NERVESHOT: return sanity<SanityMax();
-    case IR_BOTTLE: return bottles<BottleCap();
-    case IR_FLARE: return flares<BottleCap();
+    case IR_BOTTLE: return bottles<RunItemCap(1);
+    case IR_FLARE: return flares<RunItemCap(0);
     case IR_LUCKYFUSE: return !breakerOpen && fusesHeld<fusesNeeded;
     case IR_SHARDBAG: return WalletRun()<INT_MAX;
-    case IR_PACKRAT: return bottles<BottleCap() || WalletRun()<INT_MAX;
+    case IR_PACKRAT: return bottles<RunItemCap(1) || WalletRun()<INT_MAX;
     case IR_OILCAN: return battery<(float)BatteryMax() || stamina<StaminaMax();
     case IR_TOOLCOOLING: return RunUpgWrenchCooldown()>5.00001f;
     case IR_LIGHTFUSE: return !breakerOpen && fusesNeeded>2;
@@ -232,9 +233,9 @@ static void ApplyInstantSkill(int id) {
         if (battery > (float)BatteryMax()) battery = (float)BatteryMax();
         break;
     case IR_BOTTLE:
-        if (bottles < BottleCap()) bottles++;
+        if (bottles < RunItemCap(1)) bottles++;
         break;
-    case IR_FLARE: if(flares<BottleCap())flares++; break;
+    case IR_FLARE: if(flares<RunItemCap(0))flares++; break;
     case IR_MEDKIT:
         sanity += 25.0f*RunSanityGainMul();
         if (sanity > SanityMax()) sanity = SanityMax();
@@ -256,8 +257,8 @@ static void ApplyInstantSkill(int id) {
         battery -= 10.0f; if (battery < 0.0f) battery = 0.0f;
         break;
     case IR_PACKRAT: {
-        if (bottles < BottleCap()) bottles++;
-        if (bottles < BottleCap()) bottles++;
+        if (bottles < RunItemCap(1)) bottles++;
+        if (bottles < RunItemCap(1)) bottles++;
         int before=WalletRun();WalletAddRun(30);
         int gained=WalletRun()-before;
         totalGoldEarned+=gained<=INT_MAX-totalGoldEarned?gained:INT_MAX-totalGoldEarned;
@@ -432,7 +433,10 @@ void RunExitChoicePointer(void) {
         ForceCursor(1);
     }
 }
+static int boonPicker=-1;
+int RunExitBoonChoice(void) {return exitChoiceOpen ? boonPicker : -1;}
 void RunExitChoiceOpen(void) {
+    boonPicker=-1;
     exitChoiceOpen=1;exitChoiceConfirm=0;exitChoiceSelection=0;exitChoiceT=0;
     memset(keyPressed,0,sizeof(keyPressed));exitPointerVisible=1;ForceCursor(1);uiDirty=1;
 }
@@ -461,6 +465,18 @@ static void ExtractCurrentRun(void) {
 void RunExitChoiceKey(int key) {
     if(!exitChoiceOpen || currentState!=STATE_PLAYING ||
        (!exitChoiceConfirm && exitChoiceT<.18f))return;
+    if(boonPicker>=0){
+        int ids[3], n=Sys256EndlessOffer(currentLevel,ids,NULL);
+        if(!n || key==VK_ESCAPE){boonPicker=-1;exitChoiceSelection=0;uiDirty=1;return;}
+        if(key=='2'||key==VK_TAB||key==VK_DOWN||key==VK_RIGHT||key==VK_LEFT||key==VK_UP||
+           (key==VK_RETURN && exitChoiceSelection==1)){
+            boonPicker=(boonPicker+((key==VK_UP||key==VK_LEFT)?n-1:1))%n;
+            exitChoiceSelection=0;uiDirty=1;return;
+        }
+        if(key!='1'&&key!=VK_SPACE&&key!=VK_RETURN)return;
+        if(!Sys256EndlessPickBoon(currentLevel/5,boonPicker))return;
+        boonPicker=-1;key='1';
+    }
     if(key==VK_UP || key==VK_DOWN || key==VK_LEFT || key==VK_RIGHT || key==VK_TAB){exitChoiceSelection=1-exitChoiceSelection;uiDirty=1;return;}
     if(exitChoiceConfirm) {
         if(key=='2' || (key==VK_RETURN && exitChoiceSelection==1)){
@@ -478,6 +494,10 @@ void RunExitChoiceKey(int key) {
         exitChoiceConfirm=1;exitChoiceSelection=0;exitChoiceT=0;exitPointerVisible=0;ForceCursor(0);uiDirty=1;return;
     }
     if(key=='1' || key==VK_SPACE || key==VK_RETURN){
+        int ids[3];
+        if(Sys256EndlessOffer(currentLevel,ids,NULL)){
+            boonPicker=0;exitChoiceSelection=0;exitChoiceT=0;uiDirty=1;return;
+        }
         exitChoiceOpen=0;exitChoiceConfirm=0;exitGoDeeper=1;
         ForceCursor(0);firstMouseMove=1;resetInputState=1;uiDirty=1;
         memset(keyPressed,0,sizeof(keyPressed));

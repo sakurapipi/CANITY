@@ -1,3 +1,6 @@
+#include "training_drills_256.h"
+#include "campaign_ops.h"
+#include "system_256.h"
 #include "event_runtime.h"
 #include "protocol.h"
 #include "interaction.h"
@@ -43,6 +46,11 @@
 #include "run_economy.h"
 #include "lockbox.h"   /* v3.0 锁盘 */   /* v2.7 改造树 */
 #include "ui_theme.h"
+#include "config_256.h"
+#include "tactical_256.h"
+#include "environment_256.h"
+#include "spatial_anchor.h"
+#include "difficulty.h"
 #include "ui_archive.h"
 #include "sprites.h"
 #include "relics.h"
@@ -210,10 +218,20 @@ static int DrawHudRunHeader(int effDetail) {
             HudHeaderField(&g,buf,UI_FIELD_INK);
             HudHeaderField(&g,campaignName(campaignStage),UI_FIELD_INK);
         } else HudHeaderField(&g,buf,UI_FIELD_INK);
+        const char *op=CampaignOpNext();
+        if(op)HudHeaderField(&g,op,UI_FIELD_INK);
+        if(CampaignTaskPressureGold()>0){
+            snprintf(buf,sizeof buf,Tr("SEALED ASSETS %d/3 / PRESSURE %d","封存资产 %d/3 / 任务压力 %d"),
+                     CampaignTaskAssets(),CampaignTaskPressureGold());
+            HudHeaderField(&g,buf,UI_WARN);
+        }
     }
     if(dailyMode) {
         snprintf(buf,sizeof buf,Tr("DAILY %d","每日 %d"),dailySeed%10000);
         HudHeaderField(&g,buf,UI_FIELD_INK);
+        if(DailyPowerLostAt(posX,posY))
+            HudHeaderField(&g,flashlightOn?Tr("POWER OUTAGE: LIGHT +15%","断电区：照明消耗+15%"):
+                Tr("POWER OUTAGE: DARK SAN +25%","断电区：黑暗理智消耗+25%"),UI_WARN);
     }
     if(carryGold>=1000000)snprintf(buf,sizeof buf,Tr("GOLD %.1fM","黄金 %.1fM"),(double)carryGold/1000000.0);
     else if(carryGold>=10000)snprintf(buf,sizeof buf,Tr("GOLD %.1fk","黄金 %.1fk"),(double)carryGold/1000.0);
@@ -288,6 +306,78 @@ static int DrawHudFloorEvent(int y,int effDetail) {
 
     HudPaintCaption(x+pad,y+row+(row-body.height)/2,detail,body,UI_INK);
     return 2*row;
+}
+
+static void DrawHudActiveWarnings(int hudTH,int eventHeight) {
+    char buf[64];
+    /* ==================================================================
+     * 守门人**锁定倒计时**（2026-11-03）
+     * ------------------------------------------------------------------
+     * 他看见你之后不再立刻开追，而是先亮 1.5 秒。
+     * 这个数字必须显眼 —— 它是玩家唯一能读到的"还有多久挨抓"。
+     * 放在顶部正中，配一条消耗中的进度条。
+     * ================================================================ */
+    {
+        if (WardenSpotting()) {
+            char cb[32];
+            sprintf(cb, "%.1f", (double)WardenSpotLeft());
+            int cxp = winW / 2;
+            int yb  = UIS(54);                 /* 顶部，别压 CANITY HUD 第一行 */
+
+            /* 文字：SPOTTED 0.9 */
+            char line[48];
+            sprintf(line, "%s  %s", "SPOTTED", cb);
+            HudCenter(cxp, yb, line, 0x00FF5030u);
+
+            /* 进度条：从满到空 */
+            {
+                int barW = UIS(180), barH = UIS(6);
+                int x0 = cxp - barW / 2, y0 = yb + UIS(26);
+                float f = WardenSpotFrac();
+                BlendRectWin(x0, y0, x0 + barW, y0 + barH, 0x00301810u, 0.75f);
+                int fill = (int)((float)barW * f);
+                if (fill > 0)
+                    BlendRectWin(x0, y0, x0 + fill, y0 + barH, 0x00FF4020u, 0.95f);
+                FrameRectWin(x0, y0, x0 + barW, y0 + barH, 0x00FF8060u, 0.85f, 2);
+            }
+        }
+    }
+
+    /* 状态效果：常驻显示在 FUSES 下面。
+       玩家必须知道自己被怎么了 —— 否则「视野突然变窄」会被当成 bug。
+       纵向排布（UIS 是设计分辨率，600 高）：
+         86  FUSES
+         116 状态效果 1   142 状态效果 2   168 状态效果 3
+         196 FLARE / BOTTLE */
+    {
+        static const char* fxName[FX_COUNT] = { "BLINDED", "SLOWED", "DRAINING" };
+        /* v2.4.36：**按真实行距算** ——
+           HUD 用的是 hudTH + UIS(4) 当行距，不是 HudHeight()。
+           我上一版按 HudHeight()*5 算，比真实高度小，
+           所以 SLOWED 还是压在 BOOST 上（用户截图）。
+           现在直接跟 BOOST 那一行对齐：
+             BOOST 在 hudY3 + hudTH + UIS(4)，效果就从下一行开始。 */
+        int fy = UIS(18) + (hudTH + UIS(4)) * 6 + UIS(6) + eventHeight;   /* 6 行 HUD 之后的下一行 */
+        for (int i = 0; i < FX_COUNT; i++) {
+            float s = FxStrength(i);
+            if (s <= 0.0f) continue;
+            /* ============================================================
+             * 修：**HUD 显示的是 FX 原始强度，不是玩家真实受到的效果**
+             * ------------------------------------------------------------
+             * FX_SLOW 的 strength 是"归一化到 0.45 系数"的中间量：
+             *     game.c: slowMul = 1 - strength * 0.45
+             * 所以给 20% 减速要写 strength = 0.444，
+             * 而 HUD 直接把 0.444 打成 "SLOWED 44%" —— 玩家以为被减速 44%。
+             * 现在按各效果的真实换算显示。
+             * ============================================================ */
+            float shown = s;
+            if (i == FX_SLOW)  shown = s * 0.45f;    /* 实际减速百分比 */
+            if (i == FX_DRAIN) shown = s * 1.5f;     /* 实际额外消耗 */
+            sprintf(buf, "%s %d%%", fxName[i], (int)(shown * 100.0f + 0.5f));
+            HudText(UIS(20), fy, buf, 0x00FF6060u);
+            fy += hudTH + UIS(4);
+        }
+    }
 }
 
 static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
@@ -413,12 +503,16 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
             char wb[64];
             unsigned int wc = 0x00A0A0A0u;
 
-            if (wrenchCd > 0.0f) {
+            if (CanityRules256Active() && Tact256LastWrenchFeedback() > 0.0f &&
+                       Tact256LastWrenchAction() == WRENCH_ACT_PERFECT) {
+                snprintf(wb, sizeof(wb), "%s", Tr("PERFECT COUNTER!", "精准反制！"));
+                wc = 0x00F5C854u;
+            } else if (wrenchCd > 0.0f) {
                 snprintf(wb, sizeof(wb), Tr("WRENCH  %.1fs", "扳手  %.1f秒"), wrenchCd);
-                wc = 0x00806060u;
+                wc = CanityRules256Active() ? 0x00889098u : 0x00806060u; /* 13.3: cool grey on cooldown */
             } else {
                 snprintf(wb, sizeof(wb), "%s", Tr("WRENCH  READY", "扳手  就绪"));
-                wc = UI_FIELD_DIM;
+                wc = CanityRules256Active() ? 0x00F2E8D5u : UI_FIELD_DIM; /* 13.3: warm white when ready */
             }
             /* ============================================================
              * v6 第 ㊼ 轮：**这一行压在别的东西上**
@@ -468,75 +562,7 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
         }
     }
 
-    /* ==================================================================
-     * 守门人**锁定倒计时**（2026-11-03）
-     * ------------------------------------------------------------------
-     * 他看见你之后不再立刻开追，而是先亮 1.5 秒。
-     * 这个数字必须显眼 —— 它是玩家唯一能读到的"还有多久挨抓"。
-     * 放在顶部正中，配一条消耗中的进度条。
-     * ================================================================ */
-    {
-        if (WardenSpotting()) {
-            char cb[32];
-            sprintf(cb, "%.1f", (double)WardenSpotLeft());
-            int cxp = winW / 2;
-            int yb  = UIS(54);                 /* 顶部，别压 CANITY HUD 第一行 */
-
-            /* 文字：SPOTTED 0.9 */
-            char line[48];
-            sprintf(line, "%s  %s", "SPOTTED", cb);
-            HudCenter(cxp, yb, line, 0x00FF5030u);
-
-            /* 进度条：从满到空 */
-            {
-                int barW = UIS(180), barH = UIS(6);
-                int x0 = cxp - barW / 2, y0 = yb + UIS(26);
-                float f = WardenSpotFrac();
-                BlendRectWin(x0, y0, x0 + barW, y0 + barH, 0x00301810u, 0.75f);
-                int fill = (int)((float)barW * f);
-                if (fill > 0)
-                    BlendRectWin(x0, y0, x0 + fill, y0 + barH, 0x00FF4020u, 0.95f);
-                FrameRectWin(x0, y0, x0 + barW, y0 + barH, 0x00FF8060u, 0.85f, 2);
-            }
-        }
-    }
-
-    /* 状态效果：常驻显示在 FUSES 下面。
-       玩家必须知道自己被怎么了 —— 否则「视野突然变窄」会被当成 bug。
-       纵向排布（UIS 是设计分辨率，600 高）：
-         86  FUSES
-         116 状态效果 1   142 状态效果 2   168 状态效果 3
-         196 FLARE / BOTTLE */
-    {
-        static const char* fxName[FX_COUNT] = { "BLINDED", "SLOWED", "DRAINING" };
-        /* v2.4.36：**按真实行距算** ——
-           HUD 用的是 hudTH + UIS(4) 当行距，不是 HudHeight()。
-           我上一版按 HudHeight()*5 算，比真实高度小，
-           所以 SLOWED 还是压在 BOOST 上（用户截图）。
-           现在直接跟 BOOST 那一行对齐：
-             BOOST 在 hudY3 + hudTH + UIS(4)，效果就从下一行开始。 */
-        int fy = UIS(18) + (hudTH + UIS(4)) * 6 + UIS(6) + eventHeight;   /* 6 行 HUD 之后的下一行 */
-        for (int i = 0; i < FX_COUNT; i++) {
-            float s = FxStrength(i);
-            if (s <= 0.0f) continue;
-            /* ============================================================
-             * 修：**HUD 显示的是 FX 原始强度，不是玩家真实受到的效果**
-             * ------------------------------------------------------------
-             * FX_SLOW 的 strength 是"归一化到 0.45 系数"的中间量：
-             *     game.c: slowMul = 1 - strength * 0.45
-             * 所以给 20% 减速要写 strength = 0.444，
-             * 而 HUD 直接把 0.444 打成 "SLOWED 44%" —— 玩家以为被减速 44%。
-             * 现在按各效果的真实换算显示。
-             * ============================================================ */
-            float shown = s;
-            if (i == FX_SLOW)  shown = s * 0.45f;    /* 实际减速百分比 */
-            if (i == FX_DRAIN) shown = s * 1.5f;     /* 实际额外消耗 */
-            sprintf(buf, "%s %d%%", fxName[i], (int)(shown * 100.0f + 0.5f));
-            HudText(UIS(20), fy, buf, 0x00FF6060u);
-            fy += hudTH + UIS(4);
-        }
-    }
-
+    DrawHudActiveWarnings(hudTH,eventHeight);
 }
 
 #include "ui_equip_carousel.inc"
@@ -699,6 +725,38 @@ static void DrawHudSafeHints(void) {
 
 }
 
+/* Match the label to the actual generated cover/anchor (a freestanding
+   barrel or locker is not an in-wall alcove). */
+static int Hud256MaterialAt(int x,int y){
+    if(!protocolRun.story && (unsigned)x<MAP_WIDTH && (unsigned)y<MAP_HEIGHT){
+        const CellMeta *m=&cellMeta[y][x];
+        if((m->roomId||(m->flags&CELLFLAG_ROOMWALL))&&m->themeId<THEME_COUNT)return m->themeId;
+    }
+    return themeId;
+}
+static const char *Hud256ContainerName(int i){
+    const Container *c=&containers[i];
+    int material=Hud256MaterialAt((int)c->x,(int)c->y);
+    EnvContainerArchetype arch=Env256ContainerArchetypeFor(material,c->content,i);
+    const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_CONTAINER,i);
+    if(arch==CONT_ARCH_WALL_SAFE&&(!a||!a->recess))return Tr("SAFE","保险柜");
+    return Env256ContainerArchetypeName(arch);
+}
+static const char *Hud256HideName(int i){
+    const HideSpot *h=&hideSpots[i];int material=Hud256MaterialAt((int)h->x,(int)h->y);
+    const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_HIDESPOT,i);
+    EnvHideArchetype arch=Env256HideArchetypeFor(material,i);
+    if((a&&a->recess)||arch==HIDE_ARCH_MED_BED||material==3)return Env256HideArchetypeName(arch);
+    static const char *const en[]={"STORAGE CABINET","METAL LOCKER","IRON LOCKER","ISOLATION CABINET","COLD ROOM LOCKER","MAINTENANCE DRUM","ORGANIC HIDE POD"};
+    static const char *const zh[]={"储物柜","金属储物柜","铁皮藏身柜","医疗隔离柜","冰库储物柜","维修藏身桶","生物藏身囊"};
+    return (unsigned)material<7?Tr(en[material],zh[material]):Tr("HIDE SPOT","藏身点");
+}
+static const char *Hud256FurnitureName(int kind){
+    static const char *const en[]={"STORAGE SHELF","CONTROL CONSOLE","CRATE STACK","DRIVE ASSEMBLY","ARCHIVE TERMINAL","POWER UNIT","MEDICAL DEVICE","SIGNAL DEVICE","MACHINE PARTS","ORGANIC SUPPLY DEVICE"};
+    static const char *const zh[]={"储物货架","控制台","物资箱堆","驱动装置","档案终端","配电装置","医疗设备","信标装置","机械装置","生物补给装置"};
+    return (unsigned)kind<10?Tr(en[kind],zh[kind]):Tr("ROOM DEVICE","房间装置");
+}
+
 static void DrawHudCoverAndThreat(void) {
     /* ===== v3.0 逃生向 HUD：藏身提示 + 被发现状态 =====
        怪已经打不死了，「它现在有没有在追我」是唯一需要盯的信息。 */
@@ -723,24 +781,38 @@ static void DrawHudCoverAndThreat(void) {
 
 
             if (hideSpots[hideSpotNear].broken) {
-                   /* 它是 int，见 game.c */
-                float cost = HIDESPOT_REPAIR_BASE;
-                for (int rc = 0; rc < hideRepairCount; rc++) cost *= HIDESPOT_REPAIR_STEP;
-                if (cost > 99999.0f) cost = 99999.0f;
+                int repairPrice = 0;
+                int repairMaxed = 0;
+                if (CanityRules256Active()) {
+                    repairPrice = Config256HideRepairPrice(hideRepairCount);
+                    repairMaxed = (repairPrice < 0);
+                } else {
+                    float cost = HIDESPOT_REPAIR_BASE;
+                    for (int rc = 0; rc < hideRepairCount; rc++) cost *= HIDESPOT_REPAIR_STEP;
+                    if (cost > 99999.0f) cost = 99999.0f;
+                    repairPrice = (int)(cost + 0.5f);
+                    repairMaxed = (hideRepairCount >= HIDESPOT_REPAIR_MAX);
+                }
 
                 char rb[96];
-                if (hideRepairCount >= HIDESPOT_REPAIR_MAX) {
+                if (repairMaxed) {
                     snprintf(rb,sizeof(rb),"%s",Tr("BROKEN  -  TOO DAMAGED TO REPAIR",
                                    "柜子坏了  -  破得太狠，修不了"));
                     HudText(UIS(20), winH - UIS(214), rb, 0x00806060u);
-                } else if ((float)carryGold >= cost) {
-                    snprintf(rb,sizeof rb,Tr("PRESS %s - REPAIR %d (YOU HAVE %d)","按 %s 修理 %d 金币（你有 %d）"),
-                             VkName(g_bindings[ACT_INTERACT]),(int)(cost+.5f),(int)(carryGold+.5f));
+                } else if (carryGold >= repairPrice) {
+                    if(CanityRules256Active()) {
+                        const WrenchEnvSpec *repair=Tact256EnvSpec(ENV_WRENCH_REPAIR_COVER);
+                        if(Tact256EnvActive() && Tact256EnvCurrentKind()==ENV_WRENCH_REPAIR_COVER)
+                            snprintf(rb,sizeof rb,Tr("REPAIRING %d%%","修理中 %d%%"),(int)(100*Tact256EnvProgress()));
+                        else snprintf(rb,sizeof rb,Tr("HOLD %s / REPAIR %d / %.1fs / NOISE %.0f","按住 %s 修理 / %d 金币 / %.1f秒 / 噪声 %.0f"),
+                            VkName(g_bindings[ACT_INTERACT]),repairPrice,(double)(repair->duration*(Sys256EndlessHasAnomaly(END_ANOM_RUST_FACILITY)?1.25f:1.f)),(double)repair->noise);
+                    } else snprintf(rb,sizeof rb,Tr("PRESS %s - REPAIR %d (YOU HAVE %d)","按 %s 修理 %d 金币（你有 %d）"),
+                             VkName(g_bindings[ACT_INTERACT]), repairPrice, carryGold);
                     HudText(UIS(20), winH - UIS(214), rb, 0x0060FF90u);
                 } else {
                     sprintf(rb, Tr("REPAIR COST  %d   (SHORT %d)",
                                    "修复需要  %d 金币   （还差 %d）"),
-                            (int)(cost + 0.5f), (int)(cost - (float)carryGold + 0.5f));
+                            repairPrice, repairPrice - carryGold);
                     HudText(UIS(20), winH - UIS(214), rb, 0x00FF6050u);
                 }
             } else {
@@ -749,8 +821,10 @@ static void DrawHudCoverAndThreat(void) {
                    "BRESE 272 HIDE"。靠条件让位不可靠（钱袋判定和藏身
                    判定不是同一帧状态），所以直接给它们各自的行。
                    底→上：150 钱袋 / 182 长按搜索 / 214 藏身-修理。 */
-                char label[64];
-                snprintf(label,sizeof label,Tr("PRESS %s - HIDE","按 %s 躲进去"),VkName(g_bindings[ACT_INTERACT]));
+                char label[128];
+                if(CanityRules256Active())snprintf(label,sizeof label,Tr("PRESS %s - HIDE IN %s","按 %s 藏入：%s"),
+                    VkName(g_bindings[ACT_INTERACT]),Hud256HideName(hideSpotNear));
+                else snprintf(label,sizeof label,Tr("PRESS %s - HIDE","按 %s 躲进去"),VkName(g_bindings[ACT_INTERACT]));
                 HudText(UIS(20), winH - UIS(214),
                             g_bindings[ACT_INTERACT] ? label : Tr("HIDE KEY UNBOUND","躲藏键未绑定"), 0x0090D0F0u);
             }
@@ -775,7 +849,7 @@ static void DrawHudCoverAndThreat(void) {
         int isHit = (wrenchHitFlashT > 0.0f);
         int cx3 = winW / 2, cy3 = winH / 2;
         int len = UIS(14), gap = UIS(6);
-        float a = isHit ? (wrenchHitFlashT / 0.22f)
+        float a = isHit ? fminf(1.f,wrenchHitFlashT / 0.22f)
                         : (wrenchSwingFxT / (0.14f * 1.6f));
         if (a > 1.0f) a = 1.0f;
         if (a < 0.0f) a = 0.0f;
@@ -1082,8 +1156,15 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
     if (hoverKind != 0 && hoverKind!=INTERACT_STORY_DEVICE && !roomDevice) {
         char pbuf[192];   /* 2026-11-06：舱门门槛文案最长（含数字）要 96 字节，64 会溢出 */
         /* v2.7：提示要用当前绑定，改过键之后写死 E 就是骗人 */
-        if (hoverKind == 1)
-            snprintf(pbuf,sizeof pbuf,Tr("HOLD %s  SEARCH","长按 %s 翻找"),VkName(g_bindings[ACT_INTERACT]));
+        if(hoverKind==3 && campaignMode && CampaignOpLabel(hoverIndex))
+            snprintf(pbuf,sizeof pbuf,Tr("HOLD %s  %s","长按 %s  %s"),VkName(g_bindings[ACT_INTERACT]),CampaignOpLabel(hoverIndex));
+        else if (hoverKind == 1) {
+            if(CanityRules256Active()&&hoverIndex>=0&&hoverIndex<containerCount){
+                int locked=containers[hoverIndex].locked;
+                snprintf(pbuf,sizeof pbuf,locked?Tr("PRESS %s  UNLOCK %s","按 %s 开锁：%s"):Tr("HOLD %s  SEARCH %s","长按 %s 搜索：%s"),
+                         VkName(g_bindings[ACT_INTERACT]),Hud256ContainerName(hoverIndex));
+            }else snprintf(pbuf,sizeof pbuf,Tr("HOLD %s  SEARCH","长按 %s 搜索"),VkName(g_bindings[ACT_INTERACT]));
+        }
         else if (hoverKind == 4) {
             /* AD-46：舱门提示**独占一行**，不和时间/搜索提示抢坐标 */
             char why[96];
@@ -1104,7 +1185,10 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
             if (hoverIndex >= 0 && hoverIndex < MAX_ROOM_PROPS)
                 left = roomProps[hoverIndex].searchLeft;
             const char* action=(hoverIndex>=0 && hoverIndex<roomPropCount && roomProps[hoverIndex].kind>=ROOMPROP_THEME_FIRST)?Tr("INSPECT DEVICE","检修装置"):Tr("SEARCH","搜查");
-            snprintf(pbuf,sizeof(pbuf),Tr("HOLD %s  %s  (%d LEFT)","按住%s  %s（剩%d次）"),VkName(g_bindings[ACT_INTERACT]),action,left);
+            if(CanityRules256Active()&&hoverIndex>=0&&hoverIndex<roomPropCount)
+                snprintf(pbuf,sizeof pbuf,Tr("HOLD %s  %s %s (%d LEFT)","长按 %s %s：%s（剩%d次）"),
+                         VkName(g_bindings[ACT_INTERACT]),action,Hud256FurnitureName(roomProps[hoverIndex].kind),left);
+            else snprintf(pbuf,sizeof(pbuf),Tr("HOLD %s  %s  (%d LEFT)","按住%s  %s（剩%d次）"),VkName(g_bindings[ACT_INTERACT]),action,left);
         }
         else if (fusesHeld >= fusesNeeded)
             snprintf(pbuf,sizeof pbuf,Tr("HOLD %s  POWER ON","长按 %s 接通电源"),VkName(g_bindings[ACT_INTERACT]));
@@ -1334,6 +1418,73 @@ static void DrawHudActionHints(const HudBarLayout* layout) {
     DrawHudCalibrationHints(layout);
 }
 
+/* Five positions on a selector dial, with a separate numbered pickup rail.
+   All hit choices come from the same category table as keyboard input. */
+static void FieldFittedLabel(int x,int y,int width,int height,const char *label,unsigned ink,int centered){
+    char buf[256];
+    snprintf(buf,sizeof buf,"%s",label);
+    int scale=HudCaptionScale();
+    while(scale>1 && HudCaptionHeight(scale)>height)scale--;
+    HudCaption c=HudFitCaption(buf,width,scale);
+    if(c.height<=height)HudPaintCaption(x+(centered?(width-c.width)/2:0),y+(height-c.height)/2,buf,c,ink);
+}
+static void DrawFieldSelector(void){
+    static const char *en[]={"LURE","RECON","CONTROL","COUNTER","ESCAPE"};
+    static const char *zh[]={"诱导","侦察","控场","反制","逃生"};
+    const int cat=Tact256WheelCategory(),n=Tact256WheelItemCount(cat);
+    int h=UIS(286);
+    if(h>winH*3/4)h=winH*3/4;
+    if(h>winW*5/11)h=winW*5/11;
+    if(h<60)return;
+    int w=h*2,x=(winW-w)/2,y=(winH-h)/2,p=h/22,cx=x+h/2,cy=y+h/2;
+    const unsigned brass=0xe2b775,ivory=0xeee5d0,dim=0x99978b;
+    BlendRectWin(x-2,y-2,x+w+2,y+h+2,0x050605,.96f);
+    FrameRectWin(x,y,x+w,y+h,0x82725b,.9f,1);
+    BlendRectWin(x+h,y+p,x+h+1,y+h-p,0x796c56,.8f);
+    for(int j=0;j<60;j++){
+        float a=.104719755f*j;
+        int u=cx+(int)(sinf(a)*h*.348f),v=cy-(int)(cosf(a)*h*.348f);
+        int d=j%3?1:1+h/150;
+        BlendRectWin(u,v,u+d,v+d,j%3?0x544e43:brass,.85f);
+    }
+    for(int j=0;j<WHEEL_CAT_COUNT;j++){
+        float a=1.25663706f*j;
+        int u=cx+(int)(sinf(a)*h*.348f),v=cy-(int)(cosf(a)*h*.348f);
+        int active=j==cat,id=Tact256WheelItemAt(j,0),size=active?h/6:h/8;
+        int live=0;
+        for(int k=0;k<Tact256WheelItemCount(j);k++){
+            int t=Tact256WheelItemAt(j,k);
+            if(InventoryCount(t)>0){id=t;live=1;if(t==throwSelected)break;}
+        }
+        int r=size/2+p/3;
+        BlendRectWin(u-r,v-r,u+r,v+r,active?0x463824:0x191a18,1);
+        FrameRectWin(u-r,v-r,u+r,v+r,active?brass:0x615c4e,1,active?2:1);
+        EquipStamp(id,u-size/2,v-size/2,size,active&&live);
+        if(!live)BlendRectWin(u-r+2,v-r+2,u+r-2,v+r-2,0x090a09,.57f);
+    }
+    FieldFittedLabel(cx-h/5,cy-p*2,h*2/5,p*2,Tr(en[cat],zh[cat]),brass,1);
+    char time[48];
+    int slow=Tact256WheelTimeScale(difficulty)<1;
+    if(slow)snprintf(time,sizeof time,"%.1f s",(double)Tact256WheelSlowLeft());
+    else snprintf(time,sizeof time,"%s",Tr("LIVE","实时"));
+    FieldFittedLabel(cx-h/5,cy,h*2/5,p*2,time,slow?ivory:0xd28567,1);
+    int base=x+h+p,rw=h-2*p,rh=h/7;
+    FieldFittedLabel(base,y+p/2,rw,rh*3/4,Tr("1-5  /  EQUIP","1-5  /  选用工具"),brass,0);
+    for(int k=0;k<n;k++){
+        int id=Tact256WheelItemAt(cat,k),qty=InventoryCount(id),selected=qty>0&&throwSelected==id;
+        int top=y+rh+k*rh,size=rh*3/4;
+        char key[16],amount[24];
+        snprintf(key,sizeof key,"%d",k+1);snprintf(amount,sizeof amount,"x%d",qty);
+        BlendRectWin(base,top,base+rw,top+rh-2,selected?0x382f20:0x171916,1);
+        if(selected)BlendRectWin(base,top,base+3,top+rh-2,brass,1);
+        FieldFittedLabel(base,top,rw/9,rh,key,qty?brass:dim,1);
+        EquipStamp(id,base+rw/9,top+rh/8,size,qty>0);
+        FieldFittedLabel(base+rw/4,top,rw*55/100,rh,InventoryName(id),qty?ivory:dim,0);
+        FieldFittedLabel(base+rw*4/5,top,rw/5,rh,amount,qty?brass:dim,1);
+    }
+    FieldFittedLabel(base,y+h-rh,rw,rh,Tr("WHEEL / ARROWS   H EXIT","滚轮或方向键切换   H 关闭"),dim,0);
+}
+
 void DrawHUD(void) {
     /* 锁盘是模态层：解锁时整层 HUD 让位，避免“藏好了 / 空格小游戏 /
        T 商店”这些提示从锁盘边缘透出来，和面板文字挤在一起。 */
@@ -1344,6 +1495,10 @@ void DrawHUD(void) {
     int effDetail = keys[VK_TAB] ? 2 : hudDetail;
     const int vitalsY=DrawHudRunHeader(effDetail);
     DrawHudVitalsAndStatus(effDetail,vitalsY);
+    if(currentState==STATE_PLAYING && CanityRules256Active() && Tact256WheelOpen()){
+        DrawFieldSelector();
+        return;
+    }
     DrawHudInventory();
     DrawHudWorldHints();
     HudBarLayout bars = HudBuildBarLayout();
@@ -1352,6 +1507,99 @@ void DrawHUD(void) {
     DrawHudLightBar(&bars);
     DrawHudPerception();
     DrawHudActionHints(&bars);
+    if(trainingMode && !guideMode && CanityRules256Active() && !isMapOpen){
+        char hints[224];
+        snprintf(hints,sizeof hints,Tr("F6 Tier %d   F7 %s   F9 Drill   F10 Role %d","F6 档位 %d   F7 %s   F9 情境   F10 角色 %d"),
+                 Sys256TrainingTierOverride()+1,Sys256TrainingCfg()->aiPaused?Tr("Resume AI","恢复行动"):Tr("Pause AI","暂停行动"),protocolRun.role+1);
+        HudText((winW-HudWidth(hints))/2,UIS(12),hints,UI_INK_DIM);
+        if(PracticeDrillActive256()){const char *d=Sys256TrainingDrillName(Sys256TrainingCfg()->activeDrill);HudText((winW-HudWidth(d))/2,UIS(32),d,UI_INK_DIM);}
+    }
+    if (currentState == STATE_PLAYING && CanityRules256Active()) {
+        if(!hoverKind && hiddenIn<0 && hideSpotNear<0 && !calibActive && !exitChoiceOpen &&
+           !isCharging && !protocolRun.story && !Tact256PhaseCasting() && !(isMapOpen&&mapFullScreen)){
+            int index=Env256FindNearestObject(posX,posY,1.8f);
+            const EnvWorldObject *o=Env256WorldObjectAt(index);
+            const EnvSpatialGate *gate=Env256SpatialGateState();
+            char line[192]={0};
+            if(gate->active && gate->unlocked &&
+               (Dist2(posX,posY,gate->ax,gate->ay)<=6.25f || Dist2(posX,posY,gate->bx,gate->by)<=6.25f)){
+                if(gate->castT>0)snprintf(line,sizeof line,Tr("TRANSIT  %.1fs","传送中  %.1f秒"),(double)gate->castT);
+                else if(gate->usesLeft<=0)snprintf(line,sizeof line,"%s",Tr("GATE DEPLETED","空间门已耗尽"));
+                else if(gate->cooldown>0)snprintf(line,sizeof line,Tr("GATE  %.1fs","空间门冷却  %.1f秒"),(double)gate->cooldown);
+                else snprintf(line,sizeof line,Tr("[%s]  TRANSIT  /  %d","[%s]  传送  /  剩余%d次"),VkName(g_bindings[ACT_INTERACT]),gate->usesLeft);
+            }else if(o){
+                const char *name=Env256ObjectName(o->kind);
+                const WrenchEnvSpec *spec=DailyForbidWrench()?NULL:Tact256FixtureSpec(index);
+                const char *specAction=spec?Tr(spec->en,spec->zh):"";
+                if(spec){
+                    if(o->kind==ENV_OBJ_BREAKER_SUB)specAction=o->state?Tr("SWITCH BREAKER OFF","断开分路电源"):Tr("SWITCH BREAKER ON","接通分路电源");
+                    if(o->kind==ENV_OBJ_MOVABLE_SHELF)specAction=Tr("SHIFT SHELF","移开货架");
+                    if(o->kind==ENV_OBJ_ACCESS_DOOR)specAction=Tr("PRY ACCESS DOOR","撬开检修门");
+                    if(o->kind==ENV_OBJ_SERVICE_CAB)specAction=Tr("PRY SERVICE PANEL","撬开维修电柜");
+                    if(Env256FixtureNeedsRepair(index))specAction=Tr("REPAIR DEVICE","维修装置");
+                }
+                if(Tact256EnvActive() && spec)snprintf(line,sizeof line,"%s   %d%%",specAction,(int)(Tact256EnvProgress()*100));
+                else if(o->usesLeft<=0)snprintf(line,sizeof line,Tr("%s / USES DEPLETED","%s / 次数已耗尽"),name);
+                else if(o->kind==ENV_OBJ_ROLL_SHUTTER && o->state&&o->timer>0)
+                    snprintf(line,sizeof line,Tr("%s / CLOSED %.1fs","%s / 已落下 %.1f秒"),name,(double)o->timer);
+                else if(o->cooldown>0)snprintf(line,sizeof line,Tr("%s / COOLDOWN %.1fs","%s / 冷却 %.1f秒"),name,(double)o->cooldown);
+                else if(o->kind==ENV_OBJ_MOVABLE_SHELF && o->state)snprintf(line,sizeof line,"%s",Tr("PASSAGE OPEN","通道已打开"));
+                else if((o->kind==ENV_OBJ_ACCESS_DOOR || o->kind==ENV_OBJ_SERVICE_CAB) && o->state)
+                    snprintf(line,sizeof line,"%s",Tr("DEVICE ALREADY OPENED","装置已打开"));
+                else if(o->kind==ENV_OBJ_MOVABLE_SHELF && stamina<15)snprintf(line,sizeof line,"%s",Tr("NEED 15 STAMINA","需要 15 体力"));
+                else if(spec)snprintf(line,sizeof line,Tr("Hold [%s] %s  %.1fs / NOISE %.0f","按住 [%s] %s  %.1f秒 / 噪声 %.0f"),VkName(g_bindings[ACT_INTERACT]),specAction,(double)spec->duration*(Sys256EndlessHasAnomaly(END_ANOM_RUST_FACILITY)?1.25:1.),(double)spec->noise);
+                else if(o->kind==ENV_OBJ_BROKEN_GLASS || o->kind==ENV_OBJ_IRON_CHAIN || o->kind==ENV_OBJ_PUDDLE)
+                    snprintf(line,sizeof line,Tr("%s / NOISE ON CONTACT","%s / 踩碰会发声"),name);
+                else if(o->kind==ENV_OBJ_BIO_MEMBRANE)
+                    snprintf(line,sizeof line,Tr("%s / MOVE THROUGH OR DISTURB","%s / 可穿过，按键触碰会发声"),name);
+                else {
+                    const char *action=NULL;
+                    switch(o->kind){
+                    case ENV_OBJ_LIGHT_SWITCH:action=o->state?Tr("TURN OFF","关灯"):Tr("TURN ON","开灯");break;
+                    case ENV_OBJ_METAL_PIPE:action=Tr("KNOCK TO LURE","敲击引诱");break;
+                    case ENV_OBJ_MINE_CART:action=Tr("PUSH CART","推动矿车");break;
+                    case ENV_OBJ_ISO_CURTAIN:action=o->state?Tr("DRAW OPEN","拉开"):Tr("DRAW CLOSED / BLOCK SIGHT","拉合遮挡视线");break;
+                    case ENV_OBJ_ROLL_SHUTTER:action=Tr("LOWER FOR 8s","放下卷帘8秒");break;
+                    case ENV_OBJ_FIRE_ALARM:action=Tr("TRIGGER ALARM","触发警报");break;
+                    case ENV_OBJ_EMERG_GEN:action=Tr("RECHARGE UP TO 25","补充最多25电量");break;
+                    case ENV_OBJ_VENT_FAN:action=o->state?Tr("STOP FAN","关闭风扇"):Tr("START FAN","开启风扇");break;
+                    case ENV_OBJ_MECH_CLOCK:action=Tr("LURE AFTER 4s","4秒后发声引诱");break;
+                    default:break;
+                    }
+                    if(action)snprintf(line,sizeof line,Tr("[%s] %s: %s","[%s] %s：%s"),VkName(g_bindings[ACT_INTERACT]),name,action);
+                    else snprintf(line,sizeof line,"[%s]  %s",VkName(g_bindings[ACT_INTERACT]),name);
+                }
+            }
+            if(*line)FieldFittedLabel(winW/4,winH/2+UIS(52),winW/2,UIS(25),line,UI_FIELD_INK,1);
+        }
+        if(!lockActive && !isCharging && !DailyForbidWrench() && hiddenIn<0 && !calibActive && !exitChoiceOpen &&
+           !protocolRun.story && !(isMapOpen&&mapFullScreen)){
+            int probe=hoverKind==1 && hoverIndex>=0 && hoverIndex<containerCount &&
+                containers[hoverIndex].active && !containers[hoverIndex].searched &&
+                Dist2(posX,posY,containers[hoverIndex].x,containers[hoverIndex].y)<=1.45f*1.45f;
+            const EnvSpatialGate *sg=Env256SpatialGateState();
+            int gateNear=sg->active && sg->unlocked && (Dist2(posX,posY,sg->ax,sg->ay)<=6.25f || Dist2(posX,posY,sg->bx,sg->by)<=6.25f);
+            int web=!hoverKind && !gateNear && hideSpotNear<0 && Env256FindNearestObject(posX,posY,1.8f)<0 && Tact256FindScrapeWeb()>=0;
+            if(probe || web){
+                const WrenchEnvSpec *sp=Tact256EnvSpec(probe?ENV_WRENCH_PROBE_CRATE:ENV_WRENCH_CLEAR_WEB);
+                char msg[160],key[48]; snprintf(key,sizeof key,"%s",VkName(g_bindings[ACT_CANCEL_CHARGE]));
+                if(Tact256EnvActive() && Tact256EnvCurrentKind()==sp->kind)
+                    snprintf(msg,sizeof msg,"%s  %d%%",Tr(sp->en,sp->zh),(int)(100*Tact256EnvProgress()));
+                else snprintf(msg,sizeof msg,Tr("HOLD %s%s%s / %s / %.1fs / NOISE %.0f","按住 %s%s%s / %s / %.1f秒 / 噪声 %.0f"),
+                     probe?key:"",probe?" + ":"",VkName(g_bindings[ACT_INTERACT]),Tr(sp->en,sp->zh),
+                     (double)sp->duration*(Sys256EndlessHasAnomaly(END_ANOM_RUST_FACILITY)?1.25:1.),(double)sp->noise);
+                FieldFittedLabel(winW/4,winH/2+UIS(78),winW/2,UIS(22),msg,UI_FIELD_INK,1);
+            }
+        }
+        /* 8.1 Phase beacon 0.8s charge bar */
+        if (Tact256PhaseCasting()) {
+            int pw = UIS(180), ph = UIS(6);
+            int px = (winW - pw) / 2, py = winH / 2 + UIS(74);
+            BlendRectWin(px - 2, py - 2, px + pw + 2, py + ph + 2, 0x00081018u, 0.88f);
+            BlendRectWin(px, py, px + (int)(pw * Tact256PhaseCastProgress()), py + ph, 0x0074D2E8u, 0.96f);
+            HudCenter(winW / 2, py - UIS(20), Tr("PHASE WARP...", "相位启动中..."), 0x0074D2E8u);
+        }
+    }
     if (currentState==STATE_PLAYING && !calibActive && hiddenIn<0 &&
         !isCharging && protocolRun.story) {
         char text[192];
