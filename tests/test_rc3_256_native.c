@@ -48,6 +48,17 @@
 #include "throwing.h"
 #include "environment_256.h"
 #include "present_api.h"
+#include "system_256.h"
+#include "room_theme.h"
+#include "monster_rules.h"
+#include "sound_event.h"
+#include "sound_propagation.h"
+#include "event_runtime.h"
+#include "map_rooms.h"
+#include "save.h"
+#include "skills.h"
+#include "volume.h"
+#include "wrist_target.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -836,6 +847,247 @@ static void TestComboVariations(void){
     RC3_CHECK(!Tact256DustRevealsAt(posX,posY) && Tact256TraceSuppressRemaining()<=0,"same-frame dust and trace expiration");
 }
 
+/* Additional completion-round assertions. These use the game's native
+ * shop, throw, sound, warden/Photophage, and renderer entrypoints, not a
+ * replacement implementation of the logic under test. */
+static void CompletionQuietArena(int level,int tier){
+    SetupArena(level,tier,DIFF_NORMAL);Env256ResetFloor();EventClearFloor();
+    roomTheme.active=0;BalanceGhostReset();SoundPropReset();SoundEventResetStats();
+    modNoiseMul=1.f;g_c256.mapGenVersion=CANITY_MAPGEN_256_DENSE;
+}
+static void TestCompletionSmoke(void){
+    CompletionQuietArena(5,1);hideSpotCount=0;memset(shot,0,sizeof shot);
+    g_bindings[ACT_THROW]='N';g_bindings[ACT_CANCEL_CHARGE]='V';
+    CanityKeyUp('V');CanityKeyUp('N');Update(.02f);
+    smokeBombs=1;throwSelected=2;throwCd=0;
+    CanityKeyDown('N',0);for(int i=0;i<8;i++)Update(.02f);CanityKeyUp('N');
+    int slot=-1;
+    for(int i=0;i<400 && slot<0;i++){
+        Update(.01f);
+        for(int j=0;j<MAX_SMOKE;j++)if(smokes[j].active){slot=j;break;}
+    }
+    RC3_CHECK(smokeBombs==0 && slot>=0,"smoke deploys through real charge/release/landing and consumes one item");
+    if(slot<0)return;
+    SmokeCloud *cloud=&smokes[slot];float x=cloud->x,y=cloud->y;
+    RC3_CHECK(cloud->life>10.60f && !PointInSmoke(x,y),"real landed smoke begins near zero density");
+    UpdateSmokes(.30f);
+    RC3_CHECK(SmokeCloudDensity(cloud)>.40f && SmokeCloudDensity(cloud)<.50f &&
+              SmokeCloudRadius(cloud)>1.9f && SmokeCloudRadius(cloud)<2.2f && !PointInSmoke(x,y),
+              "physical cloud expands before optical lock is removed");
+    UpdateSmokes(.37f);
+    RC3_CHECK(fabsf(SmokeCloudRadius(cloud)-3.f)<.001f && fabsf(SmokeCloudDensity(cloud)-1.f)<.001f,
+              "0.65s spread reaches exact three-cell full density");
+    /* The same landed cloud retains its radius during fade; it expires
+       rather than freezing a residual invisible optical hitbox. */
+    UpdateSmokes(7.90f);
+    RC3_CHECK(PointInSmoke(x,y) && fabsf(SmokeCloudDensity(cloud)-1.f)<.001f,"eight-second hold still full density");
+    UpdateSmokes(1.15f);
+    RC3_CHECK(cloud->active && SmokeCloudDensity(cloud)>0 && SmokeCloudDensity(cloud)<.5f &&
+              !PointInSmoke(x,y) && fabsf(SmokeCloudRadius(cloud)-3.f)<.001f,
+              "fade changes optical density, not volume radius");
+    UpdateSmokes(1.10f);
+    RC3_CHECK(!cloud->active && SmokeCloudDensity(cloud)==0 && !PointInSmoke(x,y),"10.65s total and no residual obstruction");
+
+    /* Positive clean sight -> smoke alone -> reacquisition on expiry.
+       A listener's last-known target is intentionally not asserted as
+       instantaneous invisibility: only current direct optical chase. */
+    CompletionQuietArena(5,1);flashlightOn=1;battery=100;
+    Monster *b=&lightBeasts[0];memset(b,0,sizeof *b);
+    b->active=1;b->x=posX+4.f;b->y=posY;b->prevX=b->x;b->prevY=b->y;
+    UpdateLightBeast(.01f);
+    RC3_CHECK(Pred256GetAction(EVO_LIGHT)==PRED_ACT_CHASE,"clean Photophage visual acquisition");
+    SpawnSmoke(posX+2.f,posY);UpdateSmokes(.66f);UpdateLightBeast(.01f);
+    RC3_CHECK(Pred256GetAction(EVO_LIGHT)!=PRED_ACT_CHASE && Pred256ChaserCount()==0,
+              "opaque smoke blocks live light-beast visual chase (memory may remain)");
+    UpdateSmokes(10.65f);UpdateLightBeast(.01f);
+    RC3_CHECK(Pred256GetAction(EVO_LIGHT)==PRED_ACT_CHASE,"visual reacquisition after cloud expiration");
+
+    for(int audible=0;audible<2;audible++){
+        CompletionQuietArena(7,3);WalletAddRun(3000);breakerOpen=1;WardenSpawnIfPowered();
+        WardenSnapshot w;WardenCapture(&w);
+        w.active=1;w.state=4;w.x=posX+3.f;w.y=posY;w.tx=w.x;w.ty=w.y;
+        w.stateT=w.coolT=0;w.facing=3.14159265f;
+        RC3_CHECK(WardenRestore(&w),"deterministic legal Warden chase setup");
+        SpawnSmoke(posX+1.5f,posY);UpdateSmokes(.66f);
+        if(audible){
+            MakeActionNoise(posX-1.f,posY,10.f,NOISE_SPRINT);
+            RC3_CHECK(SoundEventTotalEmitted()==1 && SoundEventLastKind()==SK_WALK,
+                      "audible retention follows actual typed sound event dispatch");
+        }
+        UpdateWarden(.01f);WardenCapture(&w);
+        RC3_CHECK(audible?(WardenChasing() && fabsf(w.tx-(posX-1.f))<.02f):!WardenChasing(),
+                  "same smoke: no optical cue loses Warden; real audible step retains chase");
+    }
+}
+static int completionCategory(int kind,int level){
+    static const int family[TOOL_COUNT]={SPAWN_HUNTER,SPAWN_LIGHT,SPAWN_SPIDER,
+        SPAWN_COLLECTOR,SPAWN_MIMIC,SPAWN_SCAVENGER,SPAWN_WARDEN};
+    if(kind==6 || kind==7)return 0;
+    if(kind>=0 && kind<6)return 1;
+    if(kind==8)return level>=3?3:-1;
+    int tool=kind-TOOL_SHOP_FIRST;
+    if((unsigned)tool>=TOOL_COUNT || !SaveEvolutionCanPersist())return -1;
+    if(tool==TOOL_TRACE && !MonsterTierAtLeast(1))return -1;
+    return MonsterEligible(family[tool],level) && MonsterFloorChance(family[tool],level)>0?2:-1;
+}
+static int completionSurvival(int kind){return kind==1||kind==2||kind==3||kind==6||kind==7;}
+static int completionSlot(int kind){
+    static const int item[SHOP_ITEM_KINDS]={1,0,2,3,4,5,-1,-1,6};
+    if(kind>=0 && kind<SHOP_ITEM_KINDS)return item[kind];
+    return kind>=TOOL_SHOP_FIRST && kind<TOOL_SHOP_FIRST+TOOL_COUNT?kind-TOOL_SHOP_FIRST+TOOL_FIRST_ITEM:-1;
+}
+static void completionStockReset(int fullBasic,int fullNormal,int gold){
+    hiddenIn=0;carryGold=gold;
+    battery=(float)BatteryMax()-(fullBasic?0:12);sanity=SanityMax()-(fullBasic?0:12);
+    flares=bottles=smokeBombs=gluePots=echoBolts=decoys=fullNormal?BottleCap():0;
+    phaseBeacons=0;memset(tactical.inventory,0,sizeof tactical.inventory);
+    SafeLevelReset();ShopOpen(currentLevel);
+}
+static void TestCompletionStock(void){
+    CompletionQuietArena(7,3);
+    enum { SEEDS=2048 };unsigned seed=0x4ab5e123u;
+    int counts[4]={0},legal=1,distinct=1,survival=1,price=1,discount=1,paid[4]={0};
+    for(int i=0;i<SEEDS;i++){
+        seed=seed*1664525u+1013904223u;srand(seed);completionStockReset(0,0,1800);
+        int cat=completionCategory(shopOffer[0],currentLevel),usable=0;
+        if(cat>=0)counts[cat]++;else legal=0;
+        for(int row=0;row<SHOP_OFFERS;row++){
+            int k=shopOffer[row],c=completionCategory(k,currentLevel),quote=ShopPriceAt(row);
+            legal &= c>=0;price &= quote>0;
+            for(int j=0;j<row;j++)distinct &= k!=shopOffer[j];
+            usable |= completionSurvival(k) && ShopCanBuyProduct(row);
+            if(k==8)discount &= !ShopIsDiscounted(row) && ShopBeaconPercentAt(row)>0;
+        }
+        survival &= usable;
+        /* All stock rows above are evaluated before any purchase mutates
+           wallet or capacity. Buy only one row from this fixed draw. */
+        for(int row=0;row<SHOP_OFFERS;row++){
+            int k=shopOffer[row],c=completionCategory(k,currentLevel),quote=ShopPriceAt(row);
+            if(c>=0 && !paid[c] && ShopCanBuyProduct(row)){
+                int slot=completionSlot(k),before=slot>=0?InventoryCount(slot):0,gold=WalletRun();
+                float resource=k==6?battery:sanity;
+                shopPage=SHP_SHOP;shopRow=row;ShopActivate();
+                int got=slot>=0?InventoryCount(slot)==before+1:(k==6?battery:sanity)>resource;
+                RC3_CHECK(got && WalletRun()==gold-quote,"actual stock category purchase delivers exactly once for quoted gold");
+                paid[c]=1;break;
+            }
+        }
+    }
+    RC3_CHECK(legal && distinct && price && discount,"all sampled RC stocks are legal, distinct and correctly quoted");
+    RC3_CHECK(survival,"survival candidate retained when legal fitting options exist");
+    RC3_CHECK(paid[0]&&paid[1]&&paid[2]&&paid[3],"all four categories converge to real paid purchase");
+    static const float target[4]={.30f,.30f,.30f,.10f};
+    for(int c=0;c<4;c++)RC3_CHECK(fabsf((float)counts[c]/SEEDS-target[c])<.045f,
+        "first unconditioned row samples configured 30/30/30/10 category weighting (4.5pp tolerance)");
+    printf("stock first row %d seeds basic=%d ordinary=%d counter=%d rare=%d\n",SEEDS,counts[0],counts[1],counts[2],counts[3]);
+    /* Remove two whole categories: remaining category weights renormalize
+       without selecting full resources, rather than revealing an empty category. */
+    int conditional[4]={0};
+    for(int i=0;i<1024;i++){
+        seed=seed*1664525u+1013904223u;srand(seed);completionStockReset(1,1,1800);
+        int c=completionCategory(shopOffer[0],currentLevel);
+        if(c>=0)conditional[c]++;
+    }
+    RC3_CHECK(!conditional[0] && !conditional[1] && conditional[2]+conditional[3]==1024 &&
+        fabsf(conditional[2]/1024.f-.75f)<.055f,"nonempty counter/rare categories renormalize 30:10 => 75:25");
+    printf("stock filtered 1024 seeds counter=%d rare=%d\n",conditional[2],conditional[3]);
+    /* Sling is affordable at 35 regardless of which row owns the discount.
+       This tests actual stock fallback instead of manufacturing a row. */
+    int affordable=1;
+    for(int i=0;i<256;i++){
+        seed=seed*1664525u+1013904223u;srand(seed);completionStockReset(0,0,35);
+        int n=0;for(int row=0;row<SHOP_OFFERS;row++)n+=ShopCanBuyProduct(row);
+        affordable &= n>0;
+    }
+    RC3_CHECK(affordable,"affordable-item safeguard holds for all 256 low-purse draws");
+    hiddenIn=-1;
+}
+static int completionBoon(int silent,int instinct){
+    unsigned words[4+END_BOON_COUNT]={0};
+    words[0]=0x42554e31u;words[1]=(unsigned)(1+silent+instinct);
+    words[4+END_BOON_SILENT_STEP]=(unsigned)silent;
+    words[4+END_BOON_MECH_INSTINCT]=(unsigned)instinct;
+    return Sys256ImportBoons(words,currentLevel);
+}
+/* Compile the actual production wrist geometry routine into this offscreen
+ * consumer, replacing only the final triangle-emission primitive to sample
+ * the needle endpoint. No pixels or GPU are needed for this temporal test. */
+typedef VolPoint V3;
+static const float tau3=6.283185307f;
+static V3 plus3(V3 a,V3 b){return (V3){a.x+b.x,a.y+b.y,a.z+b.z};}
+static V3 minus3(V3 a,V3 b){return (V3){a.x-b.x,a.y-b.y,a.z-b.z};}
+static V3 times3(V3 a,float q){return (V3){a.x*q,a.y*q,a.z*q};}
+static float dot3(V3 a,V3 b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+static V3 cross3(V3 a,V3 b){return (V3){a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
+static V3 unit3(V3 a){return times3(a,1.f/sqrtf(fmaxf(1e-12f,dot3(a,a))));}
+static V3 wristVector;
+static int wristFound;
+static void bar3(V3 a,V3 b,float r,float end,unsigned rgb,int mat,int sides){
+    (void)r;(void)end;(void)mat;(void)sides;
+    if(rgb==0xac1810){wristVector=minus3(b,a);wristFound++;}
+}
+#include "../src/domain/render/volume_wrist.inc"
+static float completionNeedle(void){
+    V3 elbow={.3f,-.2f,.5f},grip={.3f,.15f,.5f};
+    V3 up=unit3(minus3(grip,elbow)),right=unit3(cross3(up,plus3(elbow,times3(minus3(grip,elbow),.69f))));
+    wristFound=0;wristMeter3(elbow,grip);
+    RC3_CHECK(wristFound==1,"actual wrist geometry emits exactly one red needle");
+    return atan2f(dot3(wristVector,right),dot3(wristVector,up));
+}
+static void TestCompletionWrist(void){
+    CompletionQuietArena(20,3);isEndlessRun=1;Sys256ResetRun(91);
+    containerCount=1;memset(containers,0,sizeof containers);
+    containers[0]=(Container){.active=1,.locked=1,.x=posX+2.f,.y=posY};
+    float early[2],late[2];
+    for(int rank=0;rank<=1;rank++){
+        RC3_CHECK(completionBoon(0,rank*2),"legal mechanical instinct rank import");
+        roomSeedUsed=91+rank;dirX=1;dirY=0;floorTime=0;
+        RC3_CHECK(fabsf(completionNeedle())<.001f,"needle aligned with centered target");
+        dirX=0;dirY=-1;floorTime=.04f;
+        early[rank]=completionNeedle();
+        for(int i=2;i<=60;i++){floorTime=i*.04f;late[rank]=completionNeedle();}
+    }
+    RC3_CHECK(early[1]>early[0] && early[1]<.66f && early[0]>0,
+              "real rendered needle approaches the same target faster at mechanical instinct rank 2");
+    RC3_CHECK(fabsf(late[0]-.66f)<.002f && fabsf(late[1]-.66f)<.002f,
+              "both rendered needles settle at same calibrated maximum, not multiplied angle");
+    printf("wrist geometry early %.5f vs %.5f, late %.5f vs %.5f\n",early[0],early[1],late[0],late[1]);
+    isEndlessRun=0;
+}
+static float completionNoise(NoiseKind kind){
+    SoundEventResetStats();BalanceGhostReset();
+    MakeActionNoise(posX,posY,5.f,kind);
+    RC3_CHECK(SoundEventTotalEmitted()==1,"actual sound-event dispatch emits once");
+    return SoundEventLastStrength();
+}
+static void TestCompletionFootstep(void){
+    CompletionQuietArena(20,3);isEndlessRun=1;
+    unsigned seed=1;int found=0;
+    for(;seed<10000;seed++){
+        Sys256ResetRun(seed);Sys256EndlessBeginFloor(currentLevel);
+        if(Sys256EndlessHasAnomaly(END_ANOM_METAL_ECHO) && !Sys256EndlessHasAnomaly(END_ANOM_MUTE_ZONE)){found=1;break;}
+    }
+    RC3_CHECK(found,"fixed seed exercising metal echo alone exists");
+    if(!found)return;
+    RC3_CHECK(completionBoon(0,0),"initial zero-rank receipt is valid");
+    float plain[3]={completionNoise(NOISE_WALK),completionNoise(NOISE_SPRINT),completionNoise(NOISE_SEARCH)};
+    RC3_CHECK(completionBoon(1,0),"silent step rank one valid");
+    float silent[3]={completionNoise(NOISE_WALK),completionNoise(NOISE_SPRINT),completionNoise(NOISE_SEARCH)};
+    RC3_CHECK(plain[0]>0 && fabsf(silent[0]/plain[0]-.85f)<.01f &&
+        fabsf(silent[1]-plain[1])<.01f && fabsf(silent[2]-plain[2])<.01f,
+        "258 Silent Step applies to walking only, no sprint or search double multiplication");
+    g_c256.mapGenVersion=CANITY_MAPGEN_256_ALCOVE;
+    modNoiseMul=1.f;float oldBase[3]={completionNoise(NOISE_WALK),completionNoise(NOISE_SPRINT),completionNoise(NOISE_SEARCH)};
+    modNoiseMul=Sys256EndlessNoiseMul();float old[3]={completionNoise(NOISE_WALK),completionNoise(NOISE_SPRINT),completionNoise(NOISE_SEARCH)};
+    RC3_CHECK(fabsf(old[0]/oldBase[0]-1.25f*.85f)<.01f && fabsf(old[1]/oldBase[1]-1.25f*.85f)<.01f &&
+              fabsf(old[2]/oldBase[2]-1.25f*.85f)<.01f,"257 uses saved global multiplier once, across legacy event classes");
+    RC3_CHECK(fabsf(plain[0]/oldBase[0]-1.25f)<.01f && fabsf(plain[1]/oldBase[1]-1.25f)<.01f &&
+              fabsf(plain[2]-oldBase[2])<.01f,"258 metal echo modifies steps only, not generic action sound");
+    printf("typed noise 258 %.3f %.3f %.3f, silent %.3f %.3f %.3f, 257 global %.4f\n",
+        plain[0],plain[1],plain[2],silent[0],silent[1],silent[2],modNoiseMul);
+    isEndlessRun=0;modNoiseMul=1.f;
+}
+
 int main(int argc, char **argv) {
     const char *reportPath = (argc > 1 && argv[1][0]) ? argv[1] : NULL;
     VerifyCatalogAndMatrix();
@@ -852,6 +1104,10 @@ int main(int argc, char **argv) {
     TestSmokeAudibleWarden();
     TestComboVariations();
     TestServiceTargets();
+    TestCompletionSmoke();
+    TestCompletionStock();
+    TestCompletionWrist();
+    TestCompletionFootstep();
     WriteReport(reportPath);
     printf("CANITY 2.56 RC3 native verification: %d passed / %d failed\n",
            g_checks - g_fails, g_fails);

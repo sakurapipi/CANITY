@@ -5,6 +5,7 @@
 #include "config_256.h"
 #include "spatial_anchor.h"
 #include "environment_256.h"
+#include "system_256.h"
 #include "interaction.h"
 #include "wrist_target.h"
 #include "lockbox.h"
@@ -250,6 +251,47 @@ static void save_layout(int marker,int floor,unsigned seed){
     printf("saved and cold restored marker=%d box=%d hide=%d\n",marker,ccount,hcount);
 }
 
+static void save_endless_noise(int marker){
+    /* A real normal start isn't enough: the Endless run entry and floor
+       generator must install the right global vs event-local multiplier. */
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;runInProgress=0;
+    LoopQueueStart(START_ENDLESS,0);StartGame();
+    if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
+    CHECK(currentState==STATE_PLAYING && isEndlessRun,"actual endless entry is playing");
+    if(currentState!=STATE_PLAYING || !isEndlessRun)return;
+    CanitySetRuleVersion(CANITY_RULES_256_RC1);g_c256.mapGenVersion=marker;currentLevel=20;
+    unsigned seed=1;
+    for(;seed<10000;seed++){
+        Sys256ResetRun(seed);Sys256EndlessBeginFloor(currentLevel);
+        if(Sys256EndlessHasAnomaly(END_ANOM_METAL_ECHO) && !Sys256EndlessHasAnomaly(END_ANOM_MUTE_ZONE))break;
+    }
+    CHECK(seed<10000,"deterministic Metal Echo without Mute seed");
+    if(seed>=10000)return;
+    /* The run UID is the source used by ContinueRun to reconstruct anomalies. */
+    g_c256.runUidLo=seed;
+    unsigned words[4+END_BOON_COUNT]={0};words[0]=0x42554e31u;words[1]=2;
+    words[4+END_BOON_SILENT_STEP]=1;
+    CHECK(Sys256ImportBoons(words,currentLevel),"valid earlier Silent Step choice imported for isolated run");
+    Config256SetSeedOverride(1,8541);GenerateLevel();Config256SetSeedOverride(0,0);
+    float global=modNoiseMul,walk=Sys256EndlessFootstepMul(1),sprint=Sys256EndlessFootstepMul(0);
+    CHECK(marker==CANITY_MAPGEN_256_DENSE?
+          (same(global,1.f)&&same(walk,1.25f*.85f)&&same(sprint,1.25f)):
+          (same(global,1.25f*.85f)&&same(walk,1.f)&&same(sprint,1.f)),
+          "257 actual floor uses global multiplier once; 258 actual floor uses local step factor once");
+    SaveGame();CHECK(g_saveState==1,"real endless floor with selected boon persists");
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;runInProgress=0;
+    Sys256ResetRun(9999);g_c256.mapGenVersion=-1;modNoiseMul=.123f;
+    CHECK(LoadSettings() && SaveHasPendingRun(),"endless snapshot read from isolated disk");
+    ContinueRun();
+    CHECK(currentState==STATE_PLAYING && isEndlessRun && currentLevel==20 && g_c256.mapGenVersion==marker,
+          "cold Continue preserves saved endless generation and depth");
+    CHECK(Sys256EndlessBoonRank(END_BOON_SILENT_STEP)==1 && Sys256EndlessHasAnomaly(END_ANOM_METAL_ECHO),
+          "cold Continue restores saved boon and committed anomaly from run UID");
+    CHECK(same(modNoiseMul,global)&&same(Sys256EndlessFootstepMul(1),walk)&&same(Sys256EndlessFootstepMul(0),sprint),
+          "cold Continue retains correct legacy/global or expanded event-local acoustic formula");
+    printf("endless disk marker=%d global=%.4f walk=%.4f sprint=%.4f\n",marker,global,walk,sprint);
+}
+
 static void future_refusal(void) {
     SaveGame();CHECK(g_saveState==1,"fixture writes current valid native save");
     CHECK(LoadSettings(),"native future fixture sources a valid pending blob");
@@ -299,6 +341,8 @@ int main(void){
     save_layout(0,1,43);save_layout(CANITY_RULES_256_RC1,1,43);
     save_layout(CANITY_MAPGEN_256_ALCOVE,saveFloor,saveSeed);
     save_layout(CANITY_MAPGEN_256_DENSE,saveFloor,saveSeed);
+    save_endless_noise(CANITY_MAPGEN_256_ALCOVE);
+    save_endless_noise(CANITY_MAPGEN_256_DENSE);
     future_refusal();
     printf("Alcove interaction native: %d passed / %d failed\n",assertions-failures,failures);
     return failures?1:0;
