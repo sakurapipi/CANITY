@@ -195,7 +195,7 @@ int MusicUseProvider(MusicProviderId id){
     if(WebCustomActive())webCustom[webProvider].stop(webContexts[webProvider]);
     webProvider=id;
     if(WebCustomActive()){
-        js_music_tick(0,0,1,1,1,0,0,0);
+        js_music_tick(0,0,1,1,1,0,0,0,0);
         MusicProvider* p=&webCustom[id];
         if(!p->play(webContexts[id],webTracks[webScene],1)){webProvider=MUSIC_BUILTIN;js_music_mode(1);return 0;}
         if(p->scene)p->scene(webContexts[id],webScene);
@@ -242,6 +242,6 @@ int MusicPrepareForCalibration(void){
     js_music_init(webPlayScene(webScene),webProvider==MUSIC_BUILTIN);js_music_unlock();
     if(!MusicCanCalibrate()){js_music_prewarm(webScene);return 0;}
     js_music_scene(webScene);calibrationMusic=1;webPaused=0;webDuck=1;webDuckTime=0;
-    js_music_tick(webMaster,0,1,0,1,0,0,0);return 1;
+    js_music_tick(webMaster,0,1,0,1,0,0,0,0);return 1;
 }
 void MusicEndCalibration(void){if(calibrationMusic){calibrationMusic=0;js_music_scene(webPlayScene(webScene));}}
