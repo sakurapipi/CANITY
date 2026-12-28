@@ -219,6 +219,8 @@ int  Env256MovementSegmentBlocked(float x0,float y0,float x1,float y1);
 int  Env256HardSightBlocked(float x0,float y0,float x1,float y1);
 int  Env256SightBlockedBySteamOrCurtain(float x0, float y0, float x1, float y1);
 float Env256LightSwitchAmbientMul(float x, float y);
+/* Actual decorative lamp state under new perpetual-night generation. */
+float Env256PermanentNightLampMul(float x,float y,unsigned stableId);
 int  Env256SteamRevealsWebAt(float x, float y);
 void Env256OnActorMoveThrough(float x, float y, int isPlayer); /* curtain sway / glass / puddle / bio */
 int  Env256StoneHitObject(float x, float y); /* pipe 18m echo / fault cabinet arc */

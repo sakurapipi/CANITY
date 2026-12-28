@@ -974,6 +974,21 @@ float Env256LightSwitchAmbientMul(float x, float y) {
     return 1.00f;
 }
 
+float Env256PermanentNightLampMul(float x,float y,unsigned stableId){
+    if(!Sys256ExpandedAnomaly(END_ANOM_PERMA_DARK))return 1.f;
+    const EnvWorldObject *nearest=NULL;
+    float nearD2=25.f;
+    for(int i=0;i<s_e.objCount;i++){
+        const EnvWorldObject *o=&s_e.objs[i];
+        if(!o->active || (o->kind!=ENV_OBJ_LIGHT_SWITCH && o->kind!=ENV_OBJ_BREAKER_SUB))continue;
+        float d=Dist2(x,y,o->x,o->y);
+        if(d<nearD2){nearD2=d;nearest=o;}
+    }
+    if(nearest)return nearest->state?1.f:0.f;
+    /* Stable remaining lights outside controllable circuits. No gameplay RNG. */
+    unsigned h=stableId*2654435761u ^ (unsigned)roomSeedUsed;
+    return h%5u==0?1.f:0.f;
+}
 int Env256SteamRevealsWebAt(float x, float y) {
     for (int i = 0; i < s_e.objCount; i++) {
         const EnvWorldObject *o = &s_e.objs[i];
