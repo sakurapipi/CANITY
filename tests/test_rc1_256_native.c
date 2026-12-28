@@ -436,6 +436,7 @@ static void TestSaveMigrationV48(const char* tempDir) {
     StartGame();
     if (LoopRunReplacementPending()) LoopResolveRunReplacement(1);
     currentLevel = 3;
+    GenerateLevel(); /* A level number alone leaves the single-deck spawn map in the save. */
     Config256AccrueFloor(1, 1, 1, 1);
     Config256AccrueFloor(2, 1, 0, 1);
     g_c256.hideSegmentTime = 14.5f;

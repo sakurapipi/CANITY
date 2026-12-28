@@ -10,6 +10,10 @@
 #include "hints.h"
 #include "monster_rules.h"
 #include "room_theme.h"
+#include "room_archetype.h"
+#include "airlock.h"
+#include "vertical258.h"
+#include "collapse.h"
 #include "room_template.h"
 #include "cell_meta.h"
 #include "lockbox.h"
@@ -600,20 +604,17 @@ static void test_theme_rooms_placement(void) {
 
     memcpy(saved, worldMap, sizeof(saved));
 
-    /* 造一张"有走廊"的图：奇数行整行打通，其余是墙。
-       为什么不能再用全墙地图：v2.4-rc 的房间**自带围墙和门**，
-       门要向外挖到"本来就开着"的格子才算接上迷宫。
-       全墙图里没有任何空地可接，房间会被连通性检查正确地拒绝 ——
-       那不是 bug，是测试的夹具不真实。 */
+    /* Connected 36x36 fixture. RoomReplay resets stale room/hatch state and
+       seeds the current layout generator (srand only affects legacy code). */
     for (int y = 0; y < MAP_HEIGHT; y++)
         for (int x = 0; x < MAP_WIDTH; x++)
             worldMap[y][x]=(y>0 && y<MAP_HEIGHT-1 && x>0 && x<MAP_WIDTH-1)?0:1;
 
+    /* Clear the previous suite's multi-deck reservations before using a flat map. */
+    AirNewRun(0);
+    collapsedLevel=s_collapseGen=0;
     exitX=MAP_WIDTH-2.5f;exitY=MAP_HEIGHT-2.5f;currentLevel=1;
-    CellMetaReset();
-
-    srand(12345u);
-    int placed = GenerateThemeRooms(2);
+    int placed = RoomReplay(RoomLayoutSeed(12345u),2);
 
     CHECK(placed >= 1, "a current theme room can be placed on a connected 36x36 fixture");
     CHECK(placed <= 2, "GenerateThemeRooms must not exceed the requested count");
@@ -1287,6 +1288,7 @@ static void test_endless_crate_modifiers_survive_room_generation(void) {
             for (unsigned m=0; m<sizeof mods/sizeof *mods; m++) {
                 StartFreshTestRun(); EventResetRun();
                 isEndlessRun=1; dailyMode=campaignMode=trainingMode=protocolRun.story=0;
+                VerticalNewRun(0); /* Preserve the pre-atrium RNG stream of these recorded seed pairs. */
                 currentLevel=cases[f].depth; g_forceMod=mods[m];
                 Config256ResetRun(run,1u); Sys256ResetRun(run);
                 srand(map); rng_set_version(2); rng_world_seed(map);

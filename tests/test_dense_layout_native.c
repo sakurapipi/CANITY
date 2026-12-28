@@ -1,6 +1,7 @@
 /* Native 258 world specialization. The only linker wraps are passive
  * topology receipts and no-window UI adapters. Every floor is generated
  * by the real entry, deterministic run seed and GenerateLevel(). */
+#include "vertical258.h"
 #include "game.h"
 #include "config_256.h"
 #include "system_256.h"
@@ -90,6 +91,8 @@ static int start_floor(int mode,int depth,int marker,unsigned run,unsigned map){
     LoopQueueStart(mode,0);StartGame();
     if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
     if(currentState!=STATE_PLAYING||g_c256.mapGenVersion!=CANITY_MAPGEN_256_DENSE)return 0;
+    /* Historical generators predate the deck metadata in v50. */
+    if(marker<CANITY_MAPGEN_256_DENSE)VerticalNewRun(0);
     CanitySetRuleVersion(marker?CANITY_RULES_256_RC1:CANITY_RULES_LEGACY);
     Config256ResetRun(run,1);g_c256.mapGenVersion=marker;Sys256ResetRun(run);
     currentLevel=depth;difficulty=DIFF_NORMAL;g_forceMod=-2;EventResetRun();

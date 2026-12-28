@@ -1,6 +1,7 @@
 /* Native offscreen alcove interactions. Compile with the game's normal object
  * set and --wrap for the three UI cursor functions and PlatFocused (see below).
  * Always point CANITY_DATA_DIR to a fresh, isolated directory. */
+#include "vertical258.h"
 #include "game.h"
 #include "config_256.h"
 #include "spatial_anchor.h"
@@ -55,6 +56,8 @@ static int start_floor(int marker,int level,unsigned seed) {
     LoopQueueStart(START_NORMAL,0);StartGame();
     if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
     if(currentState!=STATE_PLAYING)return 0;
+    /* Historical generators predate the deck metadata in v50. */
+    if(marker<CANITY_MAPGEN_256_DENSE)VerticalNewRun(0);
     CanitySetRuleVersion(marker?CANITY_RULES_256_RC1:CANITY_RULES_LEGACY);
     g_c256.mapGenVersion=marker;
     Config256SetSeedOverride(1,seed);
@@ -338,6 +341,7 @@ static void save_endless_noise(int marker){
     if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
     CHECK(currentState==STATE_PLAYING && isEndlessRun,"actual endless entry is playing");
     if(currentState!=STATE_PLAYING || !isEndlessRun)return;
+    if(marker<CANITY_MAPGEN_256_DENSE)VerticalNewRun(0);
     CanitySetRuleVersion(CANITY_RULES_256_RC1);g_c256.mapGenVersion=marker;currentLevel=20;
     unsigned seed=1;
     for(;seed<10000;seed++){
