@@ -47,7 +47,12 @@ static int try_box(int i,const SpatialAnchor *a){
     CHECK(containers[i].lockCode==CABINET_TOP_SEARCHED && !containers[i].searched);
     CHECK(WalletRun()==before+3);
     ticks(1,140);CHECK(containers[i].searched==1 && runSearched==stats+1);
-    ticks(0,10);return 1;
+    ticks(0,10);int settled=WalletRun();
+    SaveGame();CHECK(g_saveState==1);ResetRunModeFlags();currentState=STATE_MAIN_MENU;runInProgress=0;
+    CHECK(LoadSettings());ContinueRun();ticks(0,4);
+    CHECK(containers[i].searched && WalletRun()==settled);
+    ticks(1,130);CHECK(WalletRun()==settled && containers[i].searched);ticks(0,4);
+    return 1;
 }
 int main(void){
     if(!getenv("CANITY_DATA_DIR")||g_hwnd)return 2;
@@ -80,6 +85,14 @@ int main(void){
         }
         if(candidate>=0&&!tested)tested=try_box(candidate,SpatialAnchorFind(ANCHOR_CONTAINER,candidate));
     }
+    /* Historical alcove layout retains its original single-tray save. */
+    currentLevel=2;g_c256.mapGenVersion=CANITY_MAPGEN_256_ALCOVE;
+    Config256SetSeedOverride(1,8039);GenerateLevel();Config256SetSeedOverride(0,0);
+    for(int i=0;i<containerCount;i++)CHECK(!SpatialCabinetTiers(&containers[i]));
+    SaveGame();CHECK(g_saveState==1);
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;runInProgress=0;CHECK(LoadSettings());ContinueRun();
+    CHECK(g_c256.mapGenVersion==CANITY_MAPGEN_256_ALCOVE);
+    for(int i=0;i<containerCount;i++)CHECK(!SpatialCabinetTiers(&containers[i]));
     CHECK(bank>0&&sockets==bank&&dual>0&&tested&&filled>0&&approaches>0);
     printf("scenery258 checks=%d errors=%d rooms=84 vault=%d/%d cabinet=%d recess=%d approaches=%d actual_two_hold_and_continue=%d\n",
            count,errors,sockets,bank,dual,filled,approaches,tested);return !!errors;

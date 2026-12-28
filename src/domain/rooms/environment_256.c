@@ -536,6 +536,8 @@ void Env256SyncMovedSupport(float oldX, float oldY, float newX, float newY) {
         if (!containers[i].active) continue;
         if (Dist2(containers[i].x, containers[i].y, oldX, oldY) < 0.81f) {
             const float cx=containers[i].x,cy=containers[i].y;
+            const SpatialAnchor *fixed=SpatialAnchorFind(ANCHOR_CONTAINER,i);
+            if(fixed&&fixed->flushVault)continue; /* not cargo on a mobile rack */
             if(CanityMapGenUsesAlcoves(g_c256.mapGenVersion) &&
                SpatialAlcoveGeometryAt(cx,cy,NULL,NULL,NULL,NULL))continue; /* fixed wall mount */
             float nx = cx + dx, ny = cy + dy;
