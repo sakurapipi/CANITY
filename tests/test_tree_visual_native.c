@@ -45,7 +45,7 @@ static void clear(void){
     memset(pixels,0,(size_t)renderW*renderH*sizeof(*pixels));footer[0]=endpoint[0]=0;
 }
 static void img(const char *key,int lang,int z,int rank) {
-    if(!getenv("CANITY_TREE_FRAMES"))return;
+    if(!getenv("CANITY_TREE_FRAMES") && !(getenv("CANITY_INSPECTOR_FRAMES") && !strcmp(key,"inspector")))return;
     char name[120];snprintf(name,sizeof name,"%s-%d-z%d-r%d.ppm",key,lang,z,rank);
     FILE *f=fopen(name,"wb");if(!f)return;
     fprintf(f,"P6\n%d %d\n255\n",renderW,renderH);
@@ -156,11 +156,75 @@ static void checkHint(void){
         img("footer",lang,n,0);
     }
 }
+#ifdef CANITY258_UI_READING
+typedef struct {RECT box;char text[256];} PaintedWord;
+static PaintedWord inspectorInk[48];static int words,reading;
+void __real_UiTrack(int,int,int,int,const char*);
+void __wrap_UiTrack(int x,int y,int w,int h,const char *t){
+    if(reading && t && x>=winW*.30f && y>BenchGraphBottom() && words<48){
+        inspectorInk[words].box=(RECT){x,y,x+w,y+h};
+        snprintf(inspectorInk[words++].text,256,"%s",t);
+    }
+    __real_UiTrack(x,y,w,h,t);
+}
+static void compact(char *dst,const char *src){
+    while(*src){if(*src!=' ' && *src!='\n')*dst++=*src;++src;}*dst=0;
+}
+static void inspectRows(void){
+    char actual[4096],expected[256];size_t used=0;
+    words=0;reading=1;drawBench();reading=0;actual[0]=0;
+    int x0,y0,x1,y1;BenchBuyButtonRect(&x0,&y0,&x1,&y1);
+    for(int i=0;i<words;i++){
+        PaintedWord *p=inspectorInk+i;
+        CK(p->box.left>=0 && p->box.right<=winW && p->box.bottom<=winH);
+        for(int j=0;j<i;j++){
+            RECT q=inspectorInk[j].box,r=p->box;
+            CK(q.right<=r.left || r.right<=q.left || q.bottom<=r.top || r.bottom<=q.top);
+        }
+        compact(actual+used,p->text);used=strlen(actual);
+    }
+    compact(expected,BenchNodeDescription(shopNodeSel));
+    if(!strstr(actual,expected))fprintf(stderr,"missing inspector effect: node %d %dx%d <%s> <%s>\n",shopNodeSel,winW,winH,expected,actual);
+    CK(strstr(actual,expected)!=NULL);
+    compact(expected,BenchNodeName(shopNodeSel));CK(strstr(actual,expected)!=NULL);
+    CK(strstr(actual,Tr("COST","价格")) && strstr(actual,Tr("THREAT","威胁")));
+    CK(strstr(actual,Tr("FIRST:","前置：")) && strstr(actual,Tr("BUY","购买")));
+}
+#endif
+/* The in-run inspector and the permanent tree are independent screens.
+ * Exercise direct purchase (with no previous node click) at the enlarged
+ * target edges and ensure the adjacent non-button rectangle is inert. */
+static void checkRunInspector(void){
+    const int sz[][2]={{800,600},{1280,720},{1920,1080}};
+    for(int k=0;k<3;k++)for(int lang=0;lang<2;lang++){
+        winW=sz[k][0];winH=sz[k][1];resIndex=RES_AUTO;
+        for(int j=0;j<RES_COUNT;j++)if(resolutions[j][0]==winW && resolutions[j][1]==winH)resIndex=j;
+        InitPixels();g_lang=lang;trainingMode=guideMode=0;
+        currentState=STATE_SAFEHOUSE;shopPage=SHP_TREE;shopNodeSel=BENCH_ENDURANCE;
+        benchOwned=0;carryGold=2000;drawBench();
+        int x0,y0,x1,y1;BenchBuyButtonRect(&x0,&y0,&x1,&y1);
+        CK(x1-x0>=142 && y1-y0>=48 && y0>BenchGraphBottom());
+        CK(x0>=0 && x1<winW && y1<winH && y0>footerBox.bottom);
+        CK(footerBox.bottom>footerBox.top && footerBox.top>BenchGraphBottom());
+        CK(!BenchBuyButtonAt(x1,y0+1) && !BenchBuyButtonAt(x0,y1));
+        click(x0-2,y0+1);CK(!BenchHas(BENCH_ENDURANCE) && carryGold==2000);
+        click(x1-2,y0+1);
+        CK(BenchHas(BENCH_ENDURANCE) && carryGold==2000-BenchNodeCost(BENCH_ENDURANCE));
+        click(x0+1,y1-1);CK(carryGold==2000-BenchNodeCost(BENCH_ENDURANCE));
+        drawBench();img("inspector",lang,k,0);
+#ifdef CANITY258_UI_READING
+        /* Include every ordinary node and all roles, not just a short label. */
+        for(int role=0;role<4;role++){protocolRun.role=role;for(int id=role?BENCH_COUNT:0;id<BenchGraphCount();id++){
+            shopNodeSel=id;inspectRows();
+        }}
+#endif
+    }
+}
 int main(void){
     if(!getenv("CANITY_DATA_DIR") || !getenv("CANITY_PLAN20_PROFILE"))return 2;
     resIndex=RES_AUTO;winW=1280;winH=720;renderScaleIndex=0;for(int i=0;i<RES_COUNT;++i)if(resolutions[i][0]==winW && resolutions[i][1]==winH)resIndex=i;InitPixels();
     CK(renderW==winW && renderH==winH);if(fail)return 1;
     ResetRunModeFlags();protocolRun.role=0;LoadSettings();
-    testMeta(LANG_EN);testMeta(LANG_ZH);purchase();testBench(LANG_EN);testBench(LANG_ZH);buyBench();checkHint();
+    testMeta(LANG_EN);testMeta(LANG_ZH);purchase();testBench(LANG_EN);testBench(LANG_ZH);buyBench();checkHint();checkRunInspector();
     printf("Native skill paths/rank ink: %d/%d pass\n",checks-fail,checks);return fail?1:0;
 }

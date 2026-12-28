@@ -1144,7 +1144,7 @@ static void BenchGraphLink(int x0, int y0, int x1, int y1, unsigned int color, i
     for (int i = 0; i <= steps; i += 3) {
         if (!solid && (i/9)%2) continue;
         int x = x0+(int)((float)dx*i/steps), y = y0+(int)((float)dy*i/steps);
-        if (x >= winW*.30f && x+2 < winW-UIS(20) && y >= UIS(70) && y+2 < winH-UIS(178))
+        if (x >= winW*.30f && x+2 < winW-UIS(20) && y >= UIS(70) && y+2 < BenchGraphBottom())
             BlendRectWin(x,y,x+2,y+2,color,.9f);
     }
 }
@@ -1166,8 +1166,7 @@ static void DrawBenchTree(MenuGeo g) {
     BlendRectWin(bx0,by0,bx1,by1,0x00243646u,.98f);
     DrawTextCenterWin((bx0+bx1)/2,(by0+by1-th)/2,Tr("BACK","返回"),UI_ACCENT);
     char line[160];
-    snprintf(line,sizeof(line),Tr("RUN GOLD %d","局内金币 %d"),WalletRun());
-    DrawTextWin(winW-m-UIS(12)-TextWidthWin(line),m,line,UI_ACCENT);
+    UiWalletAt(winW-m-UIS(12),m,TextScale(),WalletRun(),1);
     unsigned branchColor=roleColors[protocolRun.role];
     int w,h; BenchNodeBoxSize(&w,&h);
     for (int id = 0; id < BenchGraphCount(); id++) {
@@ -1190,7 +1189,7 @@ static void DrawBenchTree(MenuGeo g) {
     int id=shopNodeSel>=0 && shopNodeSel<count?shopNodeSel:0;
     int family=BenchArchetype(id);
     const char* path=family<0?ProtocolRoleName(protocolRun.role):SkillArchetypeName(family,g_lang==LANG_ZH);
-    RECT area={(LONG)ceilf(winW*.30f),UIS(70),winW-UIS(20),winH-UIS(178)};
+    RECT area={(LONG)ceilf(winW*.30f),UIS(70),winW-UIS(20),BenchGraphBottom()};
     RECT boxes[BENCH_GRAPH_COUNT];
     for (int i=0;i<count;++i) {
         int cx=(int)(BenchNodeWorldX(i)*treeVK+treeVX),cy=(int)(BenchNodeWorldY(i)*treeVK+treeVY);
@@ -1220,26 +1219,34 @@ static void DrawBenchTree(MenuGeo g) {
         UiTrimSmallText(role,winW*2/3-UIS(22));
         DrawTextSmallLiteralWin(x,y,role,branchColor);
     }
-    int x=(int)(winW*.30f)+UIS(12),y=winH-UIS(166),right=winW-m-UIS(12),bottom=winH-m;
-    int width=right-x-UIS(140);BlendRectWin(x,y,right,bottom,UI_BG_PANEL,1);
-    char text[192];
-    int tagH=TextMediumLiteralHeight()+UIS(3);
-    snprintf(text,sizeof text,Tr("PATH: %s","分支：%s"),path);
-    UiFitSettingLine((RECT){x,y,right,y+tagH},text,UI_INFO,-1);
-    y+=tagH;
-    snprintf(text,sizeof(text),"%s",BenchNodeName(id));
-    while(text[0] && TextMediumLiteralWidth(text)>width){size_t n=strlen(text)-1;while(n && ((unsigned char)text[n]&0xC0)==0x80)n--;text[n]=0;}
-    DrawTextMediumLiteralWin(x,y+UIS(5),text,UI_ACCENT);y+=TextMediumLiteralHeight()+UIS(10);
-    snprintf(text,sizeof(text),Tr("COST %d / THREAT +%.1f","价格 %d金币 / 威胁 +%.1f"),BenchNodeCost(id),(double)BenchThreatCostOf(id));UiTrimSmallText(text,width);DrawTextSmallLiteralWin(x,y,text,UI_GOLD);y+=UIS(23);
-    y=UiDossierText(BenchNodeDescription(id),x,y,width,bottom-UIS(27),UI_INK);
-    int parent=BenchPrereqId(id);
-    const char *status=id>=BENCH_COUNT?ProtocolNodeStatus(id-BENCH_COUNT):
-                       BenchHas(id)?Tr("OWNED","已拥有"):BenchCanBuy(id)?Tr("CAN BUY","可购买"):Tr("CHECK FUNDS / PREREQUISITE","检查金币或前置");
-    snprintf(text,sizeof(text),Tr("FIRST: %s / %s","前置：%s / %s"),parent>=0?BenchNodeName(parent):Tr("START","起点"),status);
-    UiTrimSmallText(text,width);DrawTextSmallLiteralWin(x,bottom-UIS(21),text,UI_INFO);
+    /* The field log is independent of pan/zoom. Its lower action and the
+       pointer handler use the exact same rectangle, not the text bounds. */
+    const int pad=UIS(8),left=(int)ceilf(winW*.30f),right=winW-UIS(28);
+    const int top=BenchGraphBottom()+pad,bottom=winH-UIS(16);
     int x0,y0,x1,y1;BenchBuyButtonRect(&x0,&y0,&x1,&y1);
-    UiRow(x0,y0,x1,y1,BenchCanBuy(id)?UI_ROW_SEL:UI_ROW_DISABLED,1);
-    DrawTextSmallLiteralWin(x0+UIS(15),y0+UIS(12),Tr("BUY","购买"),UI_ACCENT);
+    BlendRectWin(left,top,right,bottom,UI_BG_PANEL,.98f);
+    BlendRectWin(left,top,right,top+2,colors[family<0?3:family],.95f);
+    int x=left+pad,r=right-pad,header=top+pad;
+    const int band=y0-header;
+    const int pathEnd=header+band*17/100,titleEnd=header+band*44/100,descEnd=header+band*80/100;
+    char text[256];
+    const int owned=BenchHas(id),canBuy=BenchCanBuy(id);
+    snprintf(text,sizeof text,Tr("PATH: %s","分支：%s"),path);
+    UiFitSettingLine((RECT){x,header,r,pathEnd},text,UI_INFO,-1);
+    UiFitSettingLine((RECT){x,pathEnd,r,titleEnd},BenchNodeName(id),UI_INK_TITLE,-1);
+    UiFitReadingBlock((RECT){x,titleEnd,r,descEnd},BenchNodeDescription(id),UI_INK);
+    snprintf(text,sizeof text,Tr("COST %d  /  THREAT +%.1f","价格 %d  /  威胁 +%.1f"),BenchNodeCost(id),(double)BenchThreatCostOf(id));
+    UiFitSettingLine((RECT){x,descEnd,r,y0},text,UI_GOLD,-1);
+    const int parent=BenchPrereqId(id),split=(y0+y1)/2;
+    snprintf(text,sizeof text,Tr("FIRST: %s","前置：%s"),parent>=0?BenchNodeName(parent):Tr("START","起点"));
+    UiFitSettingLine((RECT){x,y0,x0-pad,split},text,UI_FIELD_DIM,-1);
+    const char *status=id>=BENCH_COUNT?ProtocolNodeStatus(id-BENCH_COUNT):
+                       owned?Tr("OWNED","已拥有"):canBuy?Tr("CAN BUY","可购买"):
+                       !BenchPrereqOk(id)?Tr("PREREQUISITE LOCKED","前置未解锁"):
+                       !WalletCanPayRun(BenchNodeCost(id))?Tr("NOT ENOUGH GOLD","金币不足"):Tr("PATH LOCKED","分支已锁定");
+    UiFitReadingBlock((RECT){x,split,x0-pad,y1},status,canBuy?UI_OK:UI_INFO);
+    UiRow(x0,y0,x1,y1,canBuy?UI_ROW_SEL:UI_ROW_DISABLED,1);
+    UiFitSettingLine((RECT){x0+pad,y0,x1-pad,y1},Tr("BUY","购买"),canBuy?UI_INK_TITLE:UI_INK_DIM,0);
 }
 
 
@@ -1478,10 +1485,7 @@ static void DrawSafehousePage(void) {
     ShopBackButtonRect(&x0,&y0,&x1,&y1);
     UiRow(x0,y0,x1,y1,UI_ROW_NORMAL,1.0f);
     ShopLine((RECT){x0+2,y0,x1-2,y1},Tr("BACK","返回"),UI_ACCENT,ShopReadScale(),0);
-    char balance[96];
-    snprintf(balance,sizeof(balance),Tr("RUN GOLD %d","局内金币 %d"),WalletRun());
-    ShopLine((RECT){x1+UIS(6),g.panel.top+UIS(4),g.panel.right-UIS(18),y1},
-             balance,UI_ACCENT,ShopReadScale(),1);
+    UiWalletAt(g.panel.right-UIS(18),g.panel.top+UIS(4),ShopReadScale(),WalletRun(),1);
     if(shopPage==SHP_SHOP){RECT r;char refresh[96];ShopRefreshButtonRect(&r);
         UiRow(r.left,r.top,r.right,r.bottom,UI_ROW_NORMAL,1);
         if(air.enabled)snprintf(refresh,sizeof(refresh),"%s",Tr("RESTOCK AT AIRLOCK","在气闸刷新"));

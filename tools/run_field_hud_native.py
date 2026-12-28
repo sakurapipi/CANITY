@@ -34,6 +34,19 @@ def run():
     with concurrent.futures.ThreadPoolExecutor(max_workers=int(os.getenv('CANITY_HUD_JOBS','4'))) as pool:
         objects=list(pool.map(cc,sources))
     rc=cache/'canity_field_res.o';cmd([windres,str(ROOT/'res/canity.rc'),'-O','coff','-o',str(rc)])
+    if '--tree-only' in sys.argv:
+        # Exercise the actual UI tree input handler with a fresh save, even
+        # when cached objects are reused. Never read the player's profile.
+        fresh=tempfile.mkdtemp(prefix='run-tree-',dir=cache)
+        env.update(LOCALAPPDATA=fresh,APPDATA=fresh,USERPROFILE=fresh,CANITY_DATA_DIR=fresh,CANITY_SAVE_DIR=fresh)
+        binary=cache/'run_tree_probe.exe'
+        wraps=['PlatAcquireTarget','PlatShowCursor','PlatFocused','UiFitSettingLine','UiTrack']
+        cmd([gcc,*flags,'-DCANITY258_UI_READING','tests/test_tree_visual_native.c',*map(str,objects),str(rc),
+             *[f'-Wl,--wrap={w}' for w in wraps],'-lgdi32','-luser32','-lwinmm','-o',str(binary)])
+        output=subprocess.run([str(binary)],cwd=fresh,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+        print(output.stdout.decode('utf8','replace'),end='',flush=True)
+        if output.returncode:raise SystemExit(output.returncode)
+        return
     syms='PlatFocused PlatKeyDown PlatShowCursor PlatSetCapture PlatCenterCursor PlatWindowSize PlatPresentFrame UiTrack UiDrawLiteralAtScale UiDrawFloatingText DrawTextWin PlatGpuWallRoute PlatGpuWallDisposition'.split()
     binary=cache/'field_probe.exe'
     cmd([gcc,*flags,'-DCANITY_FIELD_HUD_PROBE','tests/test_hud_captions_native.c',*map(str,objects),str(rc),*[f'-Wl,--wrap={s}' for s in syms],'-lgdi32','-luser32','-lwinmm','-o',str(binary)])

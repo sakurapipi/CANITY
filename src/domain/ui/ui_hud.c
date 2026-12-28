@@ -207,7 +207,8 @@ static int DrawHudRunHeader(int effDetail) {
     const int fbH=renderH>0?renderH:1;
     const int fontH=(HudHeight()*winH+fbH-1)/fbH;
     const int guide=trainingMode || (protocolRun.story && ProtocolShowGuide());
-    const int left=UIS(20),right=guide ? winW*47/100-UIS(10) : winW-UIS(12),top=UIS(18);
+    const int walletLeft=UiWalletAt(winW-UIS(16),UIS(12),HudScale(),WalletRun(),0);
+    const int left=UIS(20),right=guide ? winW*47/100-UIS(10) : walletLeft-UIS(12),top=UIS(18);
     HudHeaderLayout g={left,right,left,top,fontH+UIS(4)};
     snprintf(buf,sizeof buf,Tr("LEVEL %d","第 %d 层"),currentLevel);
     HudHeaderField(&g,buf,UI_FIELD_INK);
@@ -234,11 +235,6 @@ static int DrawHudRunHeader(int effDetail) {
             HudHeaderField(&g,flashlightOn?Tr("POWER OUTAGE: LIGHT +15%","断电区：照明消耗+15%"):
                 Tr("POWER OUTAGE: DARK SAN +25%","断电区：黑暗理智消耗+25%"),UI_WARN);
     }
-    if(carryGold>=1000000)snprintf(buf,sizeof buf,Tr("GOLD %.1fM","黄金 %.1fM"),(double)carryGold/1000000.0);
-    else if(carryGold>=10000)snprintf(buf,sizeof buf,Tr("GOLD %.1fk","黄金 %.1fk"),(double)carryGold/1000.0);
-    else snprintf(buf,sizeof buf,Tr("GOLD %d","黄金 %d"),carryGold);
-    HudHeaderField(&g,buf,UI_GOLD);
-
     static const char* roman[]={"I","II","III","IV"};
     const int tier=CurrentRunThreatTier();
     snprintf(buf,sizeof buf,Tr("THREAT %s %.1f","威胁 %s %.1f"),roman[tier],(double)ThreatValue());
@@ -400,12 +396,29 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
     /* 2026-11-08：Minimal 档只留 4 项（LEVEL/GOLD/SANITY/THREAT）。
        保险丝进度从 Normal 起显示。 */
     if (effDetail >= 1 && !(protocolRun.flags&PROTOCOL_MISSIONS)) {
-        if (breakerOpen) snprintf(buf,sizeof buf,"%s",Tr("POWER ON","已通电"));
-        else if(grid257.count)snprintf(buf,sizeof buf,Tr("GRID %d/%d  FUSE %d","回路 %d/%d  保险丝 %d"),grid257.done,grid257.count,fusesHeld);
-        else snprintf(buf,sizeof buf,Tr("FUSES %d/%d","保险丝 %d/%d"),fusesHeld,fusesNeeded);
-        const int fits=fuseX+HudHeaderWidth(buf)<=hudRight;
-        UiDrawFloatingText(fits?fuseX:left,fits?hudY1:hudY2,buf,breakerOpen?UI_FIELD_ACCENT:UI_FIELD_INK,HudScale());
-        if(!fits)hudY2+=hudTH+UIS(4);
+        const FloorObjective obj=CircuitObjective();
+        if(obj.kind==FLOOR_OBJ_EXIT)snprintf(buf,sizeof buf,"%s",Tr("REACH EXIT","前往出口"));
+        else if(obj.kind==FLOOR_OBJ_CIRCUIT)
+            snprintf(buf,sizeof buf,Tr("CONNECT LINES %d/%d","接通回路 %d/%d"),obj.done,obj.total);
+        else if(obj.done>=obj.total && obj.total>0)snprintf(buf,sizeof buf,"%s",Tr("ACTIVATE BREAKER","接通配电箱"));
+        else snprintf(buf,sizeof buf,Tr("FIND FUSES %d/%d","搜集保险丝 %d/%d"),obj.done,obj.total);
+        /* Same colours/IDs as physical cables. Distinguish complete by fill as
+           well as hue; never turn this into a waypoint or reveal map positions. */
+        const int lines=obj.kind==FLOOR_OBJ_CIRCUIT && obj.independent ? 3 : 0;
+        const int gap=UIS(5),unit=HudCaptionWidth("3",1)+2*gap;
+        const int badges=lines?(unit+gap)*lines:0;
+        int sx=fuseX,sy=hudY1;
+        if(sx+HudHeaderWidth(buf)+badges>hudRight){sx=left;sy=hudY2;hudY2+=hudTH+UIS(4);}
+        HudCaption caption=HudFitCaption(buf,hudRight-sx-badges,HudScale());
+        HudPaintCaption(sx,sy+(hudTH-caption.height)/2,buf,caption,breakerOpen?UI_FIELD_ACCENT:UI_FIELD_INK);
+        int bx=sx+caption.width+gap,bh=HudCaptionHeight(1)+gap;
+        for(int i=0;i<lines;i++,bx+=unit+gap){
+            const int by=sy+(hudTH-bh)/2,done=CircuitPanelDone(i);char mark[2]={(char)('1'+i),0};
+            const unsigned ink=CircuitWireColor(i);
+            if(done)BlendRectWin(bx,by,bx+unit,by+bh,ink,1);
+            FrameRectWin(bx,by,bx+unit,by+bh,ink,1,1);
+            UiDrawLiteralAtScale(bx+gap,by+(bh-HudCaptionHeight(1))/2,mark,done?0x121919u:ink,1);
+        }
     }
 
     int eventHeight=DrawHudFloorEvent(hudY2,effDetail);
@@ -1194,7 +1207,7 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
         }
         else if(grid257.count)
             snprintf(pbuf,sizeof pbuf,Tr("HOLD %s  GRID %d/%d  %s","按住 %s  回路 %d/%d  %s"),
-                     VkName(g_bindings[ACT_INTERACT]),grid257.done+1,grid257.count,
+                     VkName(g_bindings[ACT_INTERACT]),hoverIndex+1,grid257.count,
                      fusesHeld?Tr("FUSE -1 / LESS NOISE","保险丝 -1 降低噪声"):Tr("LOUD","高噪声"));
         else if (fusesHeld >= fusesNeeded)
             snprintf(pbuf,sizeof pbuf,Tr("HOLD %s  POWER ON","长按 %s 接通电源"),VkName(g_bindings[ACT_INTERACT]));
@@ -1526,7 +1539,7 @@ static void WebCabin(void){
 }
 static void WebRelayGuide(void){
     float x,y;
-    if(!CircuitGuide(&x,&y) || hiddenIn>=0 || isMapOpen)return;
+    if(CircuitObjective().independent || !CircuitGuide(&x,&y) || hiddenIn>=0 || isMapOpen)return;
     float dx=x-posX,dy=y-posY;
     float a=atan2f(dy*dirX-dx*dirY,dx*dirX+dy*dirY);
     char line[80];
@@ -1550,6 +1563,7 @@ void DrawHUD(void) {
 #endif
     if(air.phase && currentState==STATE_PLAYING){
         char line[256],detail[256];
+        UiWalletAt(winW-UIS(16),UIS(12),HudScale(),WalletRun(),0);
         int h=UIS(32),w=winW/4,x=winW-w-UIS(14),y=winH/3;
         if(air.phase>=AIR_READY && dirX>.62f && CounterRow()<0){
             AirForecast(line,sizeof line);

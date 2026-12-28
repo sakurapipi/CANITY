@@ -247,12 +247,14 @@ float BenchNodeWorldY(int id) {
 }
 
 
+/* The visible graph, pointer targets and detail inspector share one boundary. */
+int BenchGraphBottom(void) { return winH*60/100; }
 void BenchFocusNode(int id) {
     float cx = (float)winW * 0.64f;
-    float cy = (float)winH * 0.43f;
+    float cy = (UIS(70)+BenchGraphBottom())*.5f;
     float x = BenchNodeWorldX(id) * treeVK + treeVX;
     float y = BenchNodeWorldY(id) * treeVK + treeVY;
-    if (x < winW * .33f || x > winW * .93f || y < winH * .20f || y > winH * .68f) {
+    if (x < winW * .33f || x > winW * .93f || y < winH * .20f || y > BenchGraphBottom()-UIS(20)) {
         treeVX = cx - BenchNodeWorldX(id) * treeVK;
         treeVY = cy - BenchNodeWorldY(id) * treeVK;
     }
@@ -287,9 +289,9 @@ void BenchZoomAt(float factor, int mx, int my) {
 void BenchResetView(void) {
     float minX=0,maxX=0,minY=0,maxY=0;
     for(int i=0;i<BenchGraphCount();i++){float x=BenchNodeWorldX(i),y=BenchNodeWorldY(i);minX=fminf(minX,x);maxX=fmaxf(maxX,x);minY=fminf(minY,y);maxY=fmaxf(maxY,y);}
-    treeVK=fminf(winW*.60f/(maxX-minX+200),winH*.52f/(maxY-minY+130));
+    treeVK=fminf(winW*.60f/(maxX-minX+200),(BenchGraphBottom()-UIS(70))/(maxY-minY+130));
     if(treeVK<TREE_K_MIN)treeVK=TREE_K_MIN;
-    treeVX=winW*.64f-(minX+maxX)*.5f*treeVK;treeVY=winH*.42f-(minY+maxY)*.5f*treeVK;uiDirty=1;
+    treeVX=winW*.64f-(minX+maxX)*.5f*treeVK;treeVY=(UIS(70)+BenchGraphBottom())*.5f-(minY+maxY)*.5f*treeVK;uiDirty=1;
 }
 
 
@@ -367,13 +369,13 @@ void BenchNodeBoxSize(int* width, int* height) {
     if (height) *height = h;
 }
 int BenchNodeAt(int x, int y) {
-    if (x < winW * .30f || x > winW - UIS(20) || y < UIS(70) || y > winH - UIS(178)) return -1;
+    if (x < winW * .30f || x > winW - UIS(20) || y < UIS(70) || y > BenchGraphBottom()) return -1;
     int w, h; BenchNodeBoxSize(&w, &h);
     for (int id = 0; id < BenchGraphCount(); id++) {
         int cx = (int)(BenchNodeWorldX(id) * treeVK + treeVX);
         int cy = (int)(BenchNodeWorldY(id) * treeVK + treeVY);
         int left=cx-w/2,top=cy-h/2;
-        if(left<winW*.30f || left+w>winW-UIS(20) || top<UIS(70) || top+h>winH-UIS(178))continue;
+        if(left<winW*.30f || left+w>winW-UIS(20) || top<UIS(70) || top+h>BenchGraphBottom())continue;
         if(x>=left && x<left+w && y>=top && y<top+h)return id;
     }
     return -1;
@@ -400,12 +402,14 @@ int BenchNavNearest(int from, int dx, int dy) {
 }
 
 void BenchBuyButtonRect(int* x0,int* y0,int* x1,int* y1) {
-    *x1=winW-UIS(28); *x0=*x1-UIS(108);
-    *y1=winH-UIS(25); *y0=*y1-UIS(36);
+    *x1=winW-UIS(28); *y1=winH-UIS(24);
+    const int targetW=winW*16/100, targetH=winH*9/100;
+    *x0=*x1-(targetW>142?targetW:142);
+    *y0=*y1-(targetH>48?targetH:48);
 }
 int BenchBuyButtonAt(int x,int y) {
     int x0,y0,x1,y1; BenchBuyButtonRect(&x0,&y0,&x1,&y1);
-    return x>=x0 && x<=x1 && y>=y0 && y<=y1;
+    return x>=x0 && x<x1 && y>=y0 && y<y1;
 }
 
 float BenchWrenchCooldownMul(void) { return (BenchHas(BENCH_TOOL_COOLING)?.88f:1.0f)*(BenchHas(BENCH_RETURN_SPRING)?.92f:1.0f); }

@@ -70,6 +70,7 @@ void DrawTextSmallLiteralWin(int x,int y,const char* text,unsigned int color);
 int TextSmallLiteralWidth(const char* text);
 /* Input is translated literal text; bounds/alignment use the same logical box
  * as the pointer target. Font size is picked from actual framebuffer metrics. */
+void UiFitReadingBlock(RECT box,const char *text,unsigned color);
 void UiFitSettingLine(RECT box,const char* text,unsigned color,int align);
 void UiTrimSmallText(char* text,int width);
 void DrawTextWin(int x, int y, const char* t, unsigned int color);
@@ -104,6 +105,8 @@ int SkillPickAt(int x,int y);
 void RunReplacementButtonRect(int index,RECT* rect);
 /* 2026-11-16：HUD 实现在 domain/ui/ui_hud.c。 */
 void DrawHUD(void);
+int UiWalletAt(int right,int top,int scale,int amount,int labelled);
+int UiWalletBottom(void);
 
 /* 2026-11-16：准星由 ui.c 定义，HUD（ui_hud.c）调用。 */
 void DrawCrosshair(void);
