@@ -1431,7 +1431,10 @@ static void DrawSpriteEntries(const SpriteDrawEntry* list,int n,const StoryDecor
         switch (list[i].kind) {
             case 0: DrawCrateSprite(list[i].idx); break;
             case FIXTURE_DRAW_ENTRY: DrawClassicEnvironment(list[i].idx);break;
-            case 1: if(!DrawClassicRecessBreaker())DrawBreakerSprite(); break;
+            case 1:
+                if(list[i].idx>0)DrawClassicFeeder(list[i].idx-1);
+                else if(!DrawClassicRecessBreaker())DrawBreakerSprite();
+                break;
             case 2: DrawMonsterSprite(); break;
             case 13: DrawMonster2Sprite(); break;   /* v2.4.12 第二只听声怪 */
             case 14: DrawMonster3Sprite(); break;   /* 第三只听声鬼 */
@@ -1625,6 +1628,11 @@ static unsigned int SampleSmoothFloor(int material,float wx,float wy,int level) 
 /* 地板：棋盘只有两种底色，亮度查表；出口发光只在出口所在格判断 */
 /* Thin world-space corner brackets replace flat coloured safety carpets. */
 static unsigned SafetyFloorMarker(unsigned color,float fx,float fy,float wx,float wy,int open) {
+    /* Classic CPU/Web (both pitch paths) reuse the same world-space line
+       topology. Previously Web only printed a compass and had no wires. */
+    if(grid257.count==3 && wx==exitX && wy==exitY && CircuitIndependent()){
+        unsigned ink=CircuitDeckInk(fx,fy);if(ink)return ink;
+    }
     float ax=fabsf(fx-wx),ay=fabsf(fy-wy);
     if(ax<=.83f && ay<=.83f && ax>.43f && ay>.43f && (ax>=.76f || ay>=.76f))
         return open?0xA8BEC7u:0xAA8560u;

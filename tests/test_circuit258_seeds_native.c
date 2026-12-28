@@ -62,7 +62,11 @@ static void audit(void){
                 int j=next(i,k);require(j>=0 && !worldMap[i/MAP_WIDTH][i%MAP_WIDTH] && !worldMap[j/MAP_WIDTH][j%MAP_WIDTH],"wire not in wall");
                 require(CircuitWireMask(j%MAP_WIDTH,j/MAP_WIDTH,k^2)==m,"continuous reverse edge");
                 require(route[i]>=0,"no loose wire");
-                if(k<2){edges++;unique+=(m==(1u<<r));}
+                if(k<2){
+                    float c=.5f+(r-1)*.065f;
+                    require(CircuitDeckInk(i%MAP_WIDTH+c+.30f*dx[k],i/MAP_WIDTH+c+.30f*dy[k])==CircuitWireColor(r),"classic/Web raycast ink matches the physical cable");
+                    edges++;unique+=(m==(1u<<r));
+                }
                 degree++;
             }
             if(degree==1){ends++;require(i==grid257.start || i==mouth[r],"no false endpoints");}
