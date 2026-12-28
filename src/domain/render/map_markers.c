@@ -1,5 +1,6 @@
 #include "airlock.h"
 #include "event_runtime.h"
+#include "interaction.h"
 #include "skills.h"
 /* One semantic marker per entity, cell-bounded glyphs and no blinking resources. */
 #include "map_markers.h"
@@ -154,6 +155,7 @@ void DrawMapMarkers(int ox,int oy,int cellSize) {
     static const int priority[]={MAP_ICON_RECORD,MAP_ICON_COIL,MAP_ICON_RECEIVER,MAP_ICON_SHUTTER,MAP_ICON_TERMINAL,MAP_ICON_DEVICE,MAP_ICON_EXIT,MAP_ICON_BROKEN,MAP_ICON_THREAT,
         MAP_ICON_CACHE,MAP_ICON_MIMIC,MAP_ICON_HIDE,MAP_ICON_FUSE,MAP_ICON_BREAKER,MAP_ICON_SAFE,MAP_ICON_CRATE,MAP_ICON_SPENT};
     int size=cellSize>=7?cellSize-2:cellSize;if(size>7)size=7;if(size<1)size=1;
+    const int finalFuse=InteractionKnownFinalFuse();
     for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++) {
         unsigned mask=grid[y][x];if(!mask)continue;
         int first=-1,second=-1,count=0;
@@ -162,6 +164,8 @@ void DrawMapMarkers(int ox,int oy,int cellSize) {
             if(first<0)first=priority[i];else if(second<0)second=priority[i];
         }
         int px=ox+x*cellSize,py=oy+y*cellSize;
+        const int last=finalFuse>=0 && (int)containers[finalFuse].x==x && (int)containers[finalFuse].y==y;
+        if(last && first!=MAP_ICON_FUSE){second=first;first=MAP_ICON_FUSE;}
         if(second>=0 && cellSize>=9) {
             int sub=(cellSize-2)/2;if(sub>5)sub=5;
             Glyph(px,py+(cellSize-sub)/2,sub,first);
@@ -170,6 +174,12 @@ void DrawMapMarkers(int ox,int oy,int cellSize) {
         }else {
             Glyph(px+(cellSize-size)/2,py+(cellSize-size)/2,size,first);
             if(second>=0)PutPixel(px+cellSize-1,py,0xFFFFFF); /* Shared-cell badge. */
+        }
+        /* Warm feet of the last known marker stay inside the cell, even at
+           corner-map scales; no blinking or reveal of neighbouring cells. */
+        if(last && cellSize>=5){
+            PutPixel(px,py+cellSize-1,0xffd469);
+            PutPixel(px+cellSize-1,py+cellSize-1,0xffd469);
         }
     }
 }

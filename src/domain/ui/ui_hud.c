@@ -738,6 +738,9 @@ static int Hud256MaterialAt(int x,int y){
 }
 static const char *Hud256ContainerName(int i){
     const Container *c=&containers[i];
+    /* The required item identity takes priority over the themed shell. */
+    if(c->content==1 && !c->searched && !c->mimicHost && !c->mimicShell)
+        return Tr("FUSE CHEST","保险丝箱");
     int material=Hud256MaterialAt((int)c->x,(int)c->y);
     EnvContainerArchetype arch=Env256ContainerArchetypeFor(material,c->content,i);
     const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_CONTAINER,i);
@@ -1198,6 +1201,8 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
                      fusesHeld?Tr("FUSE -1 / LESS NOISE","保险丝 -1 降低噪声"):Tr("LOUD","高噪声"));
         else if (fusesHeld >= fusesNeeded)
             snprintf(pbuf,sizeof pbuf,Tr("HOLD %s  POWER ON","长按 %s 接通电源"),VkName(g_bindings[ACT_INTERACT]));
+        else if(InteractionKnownFinalFuse()>=0 && containers[InteractionKnownFinalFuse()].locked)
+            snprintf(pbuf,sizeof pbuf,Tr("LAST FUSE: LOCKED CHEST (%s MAP)","最后一根保险丝：上锁箱子（%s 地图）"),VkName(g_bindings[ACT_MAP]));
         else snprintf(pbuf,sizeof pbuf,Tr("NEED %d MORE FUSE","还差 %d 根保险丝"),fusesNeeded-fusesHeld);
 
         /* 2026-11-06（用户实测）：舱门的**后果说明**再画一行。

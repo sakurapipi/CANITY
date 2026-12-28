@@ -209,7 +209,7 @@ static inline void FixtureContainerGeometry(FixtureEmitBox emit,void *ctx,
         for(int j=-1;j<=1;j+=2)FX(b,w*.34f*j,d*.51f,z+h*.48f,.037f,.014f,h*.88f,t.trim);
         break;
     case CONT_ARCH_MED_KIT:
-        if(!themed||!open){
+        if(c->content!=1 && (!themed||!open)){
             FX(b,0,d*.51f,z+h*.42f,w*.36f,.018f,.037f,0x8f3635);
             FX(b,0,d*.52f,z+h*.42f,.037f,.018f,h*.48f,0x8f3635);
         }break;
@@ -232,6 +232,16 @@ static inline void FixtureContainerGeometry(FixtureEmitBox emit,void *ctx,
         for(int j=-1;j<=1;j+=2)FX(b,j*w*.31f,d*.52f,z+h*.45f,.035f,.04f,h*.74f,0x8b5145);
         break;
     default:break;
+    }
+    /* A required fuse may use any themed shell, including a medical case.
+       A small amber cartridge badge differentiates its purpose close up;
+       only the normal near/LOS-lit state can advertise unopened contents. */
+    if(lit && !open && c->content==1 && !c->mimicHost && !c->mimicShell){
+        const float zz=z+h*.49f,front=d*.57f;
+        FX(b,0,front,zz,w*.49f,.018f,h*.37f,0x292828);
+        FXL(b,0,front+.014f,zz,w*.25f,.016f,h*.105f,0xffde79);
+        for(int end=-1;end<=1;end+=2)
+            FXL(b,end*w*.155f,front+.014f,zz,w*.061f,.016f,h*.23f,0xffde79);
     }
 }
 

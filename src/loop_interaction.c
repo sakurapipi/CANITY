@@ -6,6 +6,7 @@
 #include "entity.h"
 #include "tutorial.h"
 #include "interaction.h"
+#include "loop_api.h"
 #include "protocol.h"
 #include "entity.h"
 #include "state.h"
@@ -62,6 +63,22 @@ int InteractionCanFocus(int anchorKind,int slot,float x,float y,float maxRange,f
         }
     }
     return minFacing<=-1.f || !d2 || dx*dirX+dy*dirY>=minFacing*sqrtf(d2);
+}
+
+int InteractionKnownFinalFuse(void) {
+    if (!CanityRules256Active() || trainingMode || protocolRun.story || grid257.count ||
+        breakerOpen || fusesNeeded - fusesHeld != 1) return -1;
+    int known = -1;
+    for (int i=0; i<containerCount; i++) {
+        const Container *c=&containers[i];
+        if (!c->active || c->searched || c->content != 1 || c->mimicHost || c->mimicShell ||
+            RoomThemeVaultChest(i)) continue;
+        int x=(int)c->x, y=(int)c->y;
+        if (known >= 0 || (unsigned)x >= MAP_WIDTH || (unsigned)y >= MAP_HEIGHT || !explored[y][x])
+            return -1;
+        known=i;
+    }
+    return known;
 }
 
 void InteractionRefreshTargets(void) {
