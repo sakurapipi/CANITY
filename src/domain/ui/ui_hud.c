@@ -1176,7 +1176,11 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
         else if (hoverKind == 1) {
             if(CanityRules256Active()&&hoverIndex>=0&&hoverIndex<containerCount){
                 int locked=containers[hoverIndex].locked;
-                snprintf(pbuf,sizeof pbuf,locked?Tr("PRESS %s  UNLOCK %s","按 %s 开锁：%s"):Tr("HOLD %s  SEARCH %s","长按 %s 搜索：%s"),
+                if(SpatialCabinetTiers(&containers[hoverIndex]))
+                    snprintf(pbuf,sizeof pbuf,containers[hoverIndex].lockCode==CABINET_TOP_UNSEARCHED?
+                        Tr("HOLD %s  SEARCH UPPER DRAWER","按住 %s 搜索上层"):
+                        Tr("HOLD %s  SEARCH LOWER DRAWER","按住 %s 搜索下层"),VkName(g_bindings[ACT_INTERACT]));
+                else snprintf(pbuf,sizeof pbuf,locked?Tr("PRESS %s  UNLOCK %s","按 %s 开锁：%s"):Tr("HOLD %s  SEARCH %s","长按 %s 搜索：%s"),
                          VkName(g_bindings[ACT_INTERACT]),Hud256ContainerName(hoverIndex));
             }else snprintf(pbuf,sizeof pbuf,Tr("HOLD %s  SEARCH","长按 %s 搜索"),VkName(g_bindings[ACT_INTERACT]));
         }
@@ -1513,8 +1517,11 @@ static void WebCabin(void){
     int ox=winW/2-7*unit/2,oy=winH/2-5*unit/2;
     BlendRectWin(0,0,winW,winH,0x090f11,1);
     BlendRectWin(ox,oy,ox+7*unit,oy+5*unit,0x3b4647,1);
-    for(int y=1;y<4;y++)for(int x=1;x<6;x++)
-        BlendRectWin(ox+x*unit,oy+y*unit,ox+(x+1)*unit-2,oy+(y+1)*unit-2,0x1d292b,1);
+    BlendRectWin(ox+unit,oy+unit,ox+6*unit,oy+4*unit,0x1d292b,1);
+    for(int j=0;j<2;j++){
+        int v=oy+(j?3*unit+unit/2:unit+unit/2);
+        BlendRectWin(ox+unit,v,ox+6*unit,v+2,0x394342,1);
+    }
     for(int i=0;i<3;i++){
         char label[8];snprintf(label,sizeof label,"0%d",i+1);
         int x=ox+(2+i)*unit;

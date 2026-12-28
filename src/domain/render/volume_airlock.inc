@@ -10,17 +10,28 @@ static void chamber3(void){
 #define PL(X,Y,Z,W,D,H,C) slab3(AC(X,Y,Z),W,D,H,C,VOL_SOLID)
 #define LT(X,Y,Z,W,D,H,C) slab3(AC(X,Y,Z),W,D,H,C,VOL_LAMP)
     PL(3.5f,2.5f,1.52f,7,3.2f,.12f,edge);
+    /* Continuous work deck: long wear strips rather than a high-contrast
+       fine grille in every metre (aliased painfully during camera motion). */
+    float len=air.phase>=AIR_OPEN?6.f:7.f;
+    PL(len*.5f,2.5f,-.05f,len,3,.10f,0x434a47);
+    for(int j=-1;j<=1;j+=2){
+        PL(len*.5f,2.5f+j*.96f,-.007f,len,.12f,.028f,0x4c514c);
+        PL(len*.5f,2.5f+j*1.26f,.006f,len,.035f,.018f,0x706a54);
+    }
     for(int i=0;i<7;i++){
         if(i==6 && air.phase>=AIR_OPEN)continue;
         float x=i+.5f;
-        PL(x,2.5f,-.05f,.996f,3,.10f,i%2?0x434b48:0x3b4241);
+        if(i==2||i==4)PL(x,2.5f,.002f,.022f,1.72f,.012f,0x394340);
         for(int j=0;j<2;j++){
             float s=j?1:-1,y=2.5f+s*1.5f;
             PL(x,y+s*.06f,.73f,1,.12f,1.46f,0x434f50);
             PL(x-.46f,y-s*.04f,.73f,.068f,.08f,1.46f,edge);
             PL(x,y-s*.06f,.19f,1,.07f,.12f,0x212729);
-            PL(x,y-s*.26f,.002f,.9f,.055f,.004f,brass);
-            for(int k=0;k<6;k++)PL(x-.4f+k*.15f,y-s*.51f,.002f,.082f,.22f,.004f,edge);
+            if((i&1)&&j){
+                /* Service access cover with two inset latch pads. */
+                PL(x,y-s*.51f,.009f,.64f,.23f,.014f,0x3a4240);
+                for(int k=-1;k<=1;k+=2)PL(x+.23f*k,y-s*.51f,.018f,.055f,.045f,.012f,0x686d61);
+            }
             bar3(AC(x-.5f,y-s*.19f,1.29f),AC(x+.5f,y-s*.19f,1.29f),.052f,.052f,j?brass:steel,VOL_SOLID,8);
             bar3(AC(x-.08f,y-s*.19f,1.29f),AC(x+.08f,y-s*.19f,1.29f),.066f,.066f,edge,VOL_SOLID,8);
         }

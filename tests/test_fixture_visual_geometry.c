@@ -22,6 +22,15 @@ static void receive(void *opaque,float x,float y,float z,float w,float d,float h
 static Receipt begin(void){return (Receipt){0,0,0,0,0,1e6f,-1e6f,1e6f,-1e6f,2166136261u};}
 #define REQUIRE(x) do{if(!(x)){fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#x);return 1;}}while(0)
 int main(void){
+    unsigned shelf[7];
+    for(int th=0;th<7;th++){
+        Receipt r=begin();FixtureStockRack(receive,&r,(FixtureBasis){10.5f,10.5f,0,1},th,1.05f,2);
+        REQUIRE(r.n>=8 && r.n<50 && r.maxZ<1.15f);
+        REQUIRE(r.minX>=10.17f && r.maxX<=10.83f && r.minY>=10.31f && r.maxY<=10.69f);
+        shelf[th]=r.innerShape;
+        for(int old=0;old<th;old++)REQUIRE(shelf[old]!=shelf[th]);
+    }
+
     SpatialAnchor a={0};a.x=10.5f;a.y=10.44f;a.yawDeg=90.f;a.recess=1;a.mountLayer=MOUNT_HIGH_SHELF;a.heightM=1.5f;
     Container c={0};c.active=1;c.x=a.x;c.y=a.y;
     int shapeOps=0;

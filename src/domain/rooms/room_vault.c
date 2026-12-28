@@ -106,6 +106,34 @@ static int CratePositionFree(float x,float y) {
     for(int i=0;i<containerCount;i++)if(containers[i].active && Dist2(x,y,containers[i].x,containers[i].y)<.9f)return 0;
     return 1;
 }
+/* Keep the original wall and put the door 2.5 cm on the room side. Thick
+   drawer backs therefore sit inside solid masonry without cutting a route
+   into the next corridor, even if it runs parallel just behind the wall. */
+static void SeatVaultBox(Container *box){
+    float best=1e20f,bx=box->x,by=box->y;
+    static const int dx[4]={1,0,-1,0},dy[4]={0,1,0,-1};
+    for(int y=1;y<MAP_HEIGHT-1;y++)for(int x=1;x<MAP_WIDTH-1;x++){
+        if(!InRoom(x+.5f,y+.5f)||worldMap[y][x]||PropBlocksAt(x,y))continue;
+        for(int k=0;k<4;k++){
+            if(!worldMap[y+dy[k]][x+dx[k]])continue;
+            float tx=x+.5f+dx[k]*.475f,ty=y+.5f+dy[k]*.475f;
+            float ax=tx-.59f*dx[k],ay=ty-.59f*dy[k];
+            if(Dist2(ax,ay,roomTheme.landmarkX,roomTheme.landmarkY)<.60f ||
+               (breaker.active && Dist2(tx,ty,breaker.x,breaker.y)<1.f) ||
+               Dist2(tx,ty,exitX,exitY)<1.f)continue;
+            int clear=1;
+            for(int p=0;p<roomPropCount&&clear;p++)if(roomProps[p].active &&
+                Dist2(ax,ay,roomProps[p].x,roomProps[p].y)<.30f)clear=0;
+            for(int p=0;p<hideSpotCount&&clear;p++)if(hideSpots[p].active &&
+                Dist2(tx,ty,hideSpots[p].x,hideSpots[p].y)<.48f)clear=0;
+            for(int p=0;p<containerCount&&clear;p++)if(containers[p].active && &containers[p]!=box &&
+                Dist2(tx,ty,containers[p].x,containers[p].y)<.48f)clear=0;
+            float d=Dist2(box->x,box->y,tx,ty);
+            if(clear&&d<best){best=d;bx=tx;by=ty;}
+        }
+    }
+    box->x=bx;box->y=by;
+}
 void RoomThemePopulateVault(int containerLimit) {
     int count=0;
     for(int i=0;i<containerCount;i++)if(containers[i].active && InRoom(containers[i].x,containers[i].y))count++;
@@ -147,7 +175,10 @@ void RoomThemePopulateVault(int containerLimit) {
         Container* c=&containers[i];
         if(!c->active || !InRoom(c->x,c->y) || c->searched || c->mimicHost || c->mimicShell)continue;
         c->locked=1;
-        if(c->content!=1)c->content=VAULT_CHEST_CONTENT;
+        if(c->content!=1){
+            c->content=VAULT_CHEST_CONTENT;
+            if(g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE)SeatVaultBox(c);
+        }
     }
 }
 int RoomThemeVaultBonus(int index) {

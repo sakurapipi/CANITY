@@ -200,13 +200,8 @@ static void room3(RoomProp *p){
     float x=p->x,y=p->y,h=fmaxf(.36f,fminf(1.15f,p->height*1.22f));
     unsigned accent=lamps3[SceneMaterialAt((int)x,(int)y)];
     if(k==ROOMPROP_SHELF){
-        for(int s=-1;s<=1;s+=2)for(int t=-1;t<=1;t+=2)
-            block3(x+s*.29f,y+t*.128f,h*.5f,.032f,.032f,h,0x695548);
-        for(int j=0;j<4;j++){
-            block3(x,y,h*(.04f+.31f*j),.62f,.306f,.038f,0x574639);
-            if(j<3&&p->searchLeft>j)for(int s=0;s<3;s++)
-                block3(x-.17f+s*.16f,y,h*(.18f+.31f*j),.12f,.18f,.19f*h,s==1?0x6e614b:0x846348);
-        }
+        FixtureStockRack(EmitVolumeFixture,NULL,(FixtureBasis){x,y,0,1},
+                        SceneMaterialAt((int)x,(int)y),h,p->searchLeft);
     }else if(k==ROOMPROP_CRATES){
         case3(x,y,0,!p->searchLeft,0,accent);
         if(p->searchLeft>1)case3(x+.042f,y,.42f,0,0,accent);
