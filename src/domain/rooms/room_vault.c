@@ -31,11 +31,14 @@ static RoomProp* Ledger(void) {
        roomProps[i].kind==ROOMPROP_LANDMARK_FIRST+HATCH_STORAGE)return &roomProps[i];
     return NULL;
 }
+static int VaultIdentity(const Container *c){
+    return c->content==VAULT_CHEST_CONTENT && !EventCacheOwns(c);
+}
 int RoomThemeVaultChest(int index) {
     RoomProp* ledger=Ledger();
     if(!ledger || index<0 || index>=containerCount || trainingMode)return 0;
     Container* c=&containers[index];
-    if(!c->active || c->mimicHost || c->mimicShell || c->content==1)return 0;
+    if(!c->active || c->mimicHost || c->mimicShell || c->content==1 || EventCacheOwns(c))return 0;
     if(c->content==VAULT_CHEST_CONTENT)return 1;
     /* Previously spent rooms from older saves keep their original loot rules. */
     if(roomTheme.spent || c->searched)return 0;
@@ -65,10 +68,10 @@ int RoomThemeVaultPrepare(int stake,unsigned roll) {
 int RoomThemeVaultReward(int index) {
     RoomProp* ledger=Ledger();
     if(!ledger || index<0 || index>=containerCount ||
-       containers[index].content!=VAULT_CHEST_CONTENT || !roomTheme.spent ||
+       !VaultIdentity(&containers[index]) || !roomTheme.spent ||
        ledger->searched<=0 || !VaultCodeValid(ledger->searchLeft))return -1;
     int count=0,rank=0;
-    for(int i=0;i<containerCount;i++)if(containers[i].content==VAULT_CHEST_CONTENT){
+    for(int i=0;i<containerCount;i++)if(VaultIdentity(&containers[i])){
         if(i<index)rank++;
         count++;
     }
@@ -82,7 +85,7 @@ int RoomThemeVaultResult(int* stake,int* total) {
     RoomProp* ledger=Ledger();
     if(!ledger || !roomTheme.spent || ledger->searched<=0 || !VaultCodeValid(ledger->searchLeft))return 0;
     int count=0;
-    for(int i=0;i<containerCount;i++)if(containers[i].content==VAULT_CHEST_CONTENT){
+    for(int i=0;i<containerCount;i++)if(VaultIdentity(&containers[i])){
         if(!containers[i].searched)return 0;
         count++;
     }
@@ -116,7 +119,11 @@ static void SeatVaultBox(Container *box){
         if(!InRoom(x+.5f,y+.5f)||worldMap[y][x]||PropBlocksAt(x,y))continue;
         for(int k=0;k<4;k++){
             if(!worldMap[y+dy[k]][x+dx[k]])continue;
-            float tx=x+.5f+dx[k]*.475f,ty=y+.5f+dy[k]*.475f;
+            /* Two deposit bays fit a metre of masonry; aim at either
+               handle independently. A wide row still prefers separate cells. */
+            for(int bay=0;bay<3;bay++){
+            float shift=bay==0?0.f:bay==1?-.26f:.26f;
+            float tx=x+.5f+dx[k]*.475f-dy[k]*shift,ty=y+.5f+dy[k]*.475f+dx[k]*shift;
             float ax=tx-.59f*dx[k],ay=ty-.59f*dy[k];
             if(Dist2(ax,ay,roomTheme.landmarkX,roomTheme.landmarkY)<.60f ||
                (breaker.active && Dist2(tx,ty,breaker.x,breaker.y)<1.f) ||
@@ -126,10 +133,17 @@ static void SeatVaultBox(Container *box){
                 Dist2(ax,ay,roomProps[p].x,roomProps[p].y)<.30f)clear=0;
             for(int p=0;p<hideSpotCount&&clear;p++)if(hideSpots[p].active &&
                 Dist2(tx,ty,hideSpots[p].x,hideSpots[p].y)<.48f)clear=0;
-            for(int p=0;p<containerCount&&clear;p++)if(containers[p].active && &containers[p]!=box &&
-                Dist2(tx,ty,containers[p].x,containers[p].y)<.48f)clear=0;
-            float d=Dist2(box->x,box->y,tx,ty);
+            for(int p=0;p<containerCount&&clear;p++)if(containers[p].active && &containers[p]!=box){
+                const Container *other=&containers[p];
+                /* Unseated vault crates are about to move; they must not
+                   reserve a cell centre and invalidate every wall around it. */
+                int future=other>box && InRoom(other->x,other->y) && !other->searched &&
+                    other->content!=1 && !other->mimicHost && !other->mimicShell;
+                if(!future && Dist2(tx,ty,other->x,other->y)<.215f)clear=0;
+            }
+            float d=Dist2(box->x,box->y,tx,ty)+(bay?.22f:0.f);
             if(clear&&d<best){best=d;bx=tx;by=ty;}
+            }
         }
     }
     box->x=bx;box->y=by;
@@ -183,9 +197,9 @@ void RoomThemePopulateVault(int containerLimit) {
 }
 int RoomThemeVaultBonus(int index) {
     RoomProp* ledger=Ledger();
-    if(!ledger || ledger->searched<=0 || index<0 || index>=containerCount || containers[index].content!=VAULT_CHEST_CONTENT)return 0;
+    if(!ledger || ledger->searched<=0 || index<0 || index>=containerCount || !VaultIdentity(&containers[index]))return 0;
     int count=0,rank=0;
-    for(int i=0;i<containerCount;i++)if(containers[i].content==VAULT_CHEST_CONTENT){if(i<index)rank++;count++;}
+    for(int i=0;i<containerCount;i++)if(VaultIdentity(&containers[i])){if(i<index)rank++;count++;}
     if(!count)return 0;
     unsigned hash=(unsigned)roomSeedUsed^((unsigned)ledger->searched*2654435761u);
     hash^=hash>>16;hash*=2246822519u;hash^=hash>>13;

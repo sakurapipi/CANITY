@@ -236,6 +236,13 @@ float EventSanityScale(void) {
     return EventResidue(0,&x,&y) && Dist2(x,y,posX,posY)<36?1.40f:1.25f;
 }
 
+/* In legacy saves both vaults and the supply event use content code 11.
+   The event owns its original world coordinate even after being claimed. */
+int EventCacheOwns(const Container *c){
+    return c && c->active && c->content==EVENT_CACHE_CONTENT && levelEvent==EV_SUPPLY &&
+           runtime.cache>=0 && fabsf(c->x-(runtime.cache%MAP_WIDTH+.5f))<.002f &&
+           fabsf(c->y-(runtime.cache/MAP_WIDTH+.5f))<.002f;
+}
 int EventCacheAt(float *x,float *y) {
     if(levelEvent!=EV_SUPPLY || runtime.cache<0 || (runtime.flags&CACHE_CLAIMED))return 0;
     *x=runtime.cache%MAP_WIDTH+.5f;*y=runtime.cache/MAP_WIDTH+.5f;

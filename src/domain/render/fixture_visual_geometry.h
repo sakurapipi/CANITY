@@ -144,16 +144,16 @@ static inline void FixtureContainerGeometry(FixtureEmitBox emit,void *ctx,
        solid), not a tall shelf wedged into empty floor space. */
     if(a&&a->flushVault){
         float zc=.70f;
-        FX(b,0,.018f,zc,.63f,.075f,.58f,0x484442);
-        FX(b,0,.060f,zc,.54f,.032f,.48f,0x252a29);
-        for(int s=-1;s<=1;s+=2)FX(b,s*.295f,.067f,zc,.025f,.031f,.56f,0x9b8662);
+        FX(b,0,.018f,zc,.45f,.075f,.58f,0x484442);
+        FX(b,0,.060f,zc,.39f,.032f,.48f,0x252a29);
+        for(int s=-1;s<=1;s+=2)FX(b,s*.213f,.067f,zc,.025f,.031f,.56f,0x9b8662);
         if(!c->searched){
-            FX(b,0,.077f,zc,.50f,.032f,.44f,0x756d5d);
-            FX(b,.14f,.103f,zc,.095f,.04f,.038f,0xb3a079);
-            FX(b,-.12f,.099f,zc+.09f,.11f,.014f,.035f,0xb9af94);
+            FX(b,0,.077f,zc,.36f,.032f,.44f,0x756d5d);
+            FX(b,.10f,.103f,zc,.095f,.04f,.038f,0xb3a079);
+            FX(b,-.085f,.099f,zc+.09f,.11f,.014f,.035f,0xb9af94);
         }else{
-            FX(b,-.236f,.098f,zc,.048f,.095f,.43f,0x756d5d);
-            FX(b,0,.081f,zc-.19f,.48f,.072f,.033f,0x92836d);
+            FX(b,-.168f,.098f,zc,.048f,.095f,.43f,0x756d5d);
+            FX(b,0,.081f,zc-.19f,.345f,.072f,.033f,0x92836d);
         }
         return;
     }

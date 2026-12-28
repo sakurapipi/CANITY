@@ -2588,6 +2588,8 @@ static void ContinueSavedRun(int fromCheckpoint) {
       RunUpgLoadExtra(g_save.runUpgMinimapSave); }   /* v2.3：老存档没有这个字段（读出 0）→ 下面补满 */
     energy=isfinite(energy)?fmaxf(0,fminf((float)EnergyMax(),energy)):(float)EnergyMax();
     flashlightOn = g_save.flashlightOn;
+    SpatialAnchorReset();
+    Env256ResetFloor();
     RestoreRunGeometry();
     WardenReset();
     RestoreUsableHideSpots();
