@@ -771,6 +771,7 @@ static void CaptureSaveWorld(void) {
     CaptureV48Tail(&g_save, runInProgress);
     g_save.v49=runInProgress ? air : (Airlock257){0};
     g_save.serviceFlags257=runInProgress && air.enabled ? airServices : 0;
+    g_save.circuit257=runInProgress && air.enabled ? grid257 : (Circuit257){0};
     g_save.serviceFloor257=g_save.serviceFlags257?(unsigned)currentLevel:0;
     g_save.level = currentLevel;
     g_save.sanity = sanity;
@@ -1600,7 +1601,7 @@ int SaveRetryStory(void) {
     int legacy46=chunk->size==offsetof(SaveBlob,migratedFromV47) && g_save.migratedFromV47==46;
     int legacy47=chunk->size==offsetof(SaveBlob,v48);
     int legacy48=chunk->size==offsetof(SaveBlob,v49);
-    if(!legacy46 && !legacy47 && !legacy48 && chunk->size!=offsetof(SaveBlob,serviceFlags257) && chunk->size!=sizeof g_save) return 0;
+    if(!legacy46 && !legacy47 && !legacy48 && chunk->size!=offsetof(SaveBlob,circuit257) && chunk->size!=offsetof(SaveBlob,serviceFlags257) && chunk->size!=sizeof g_save) return 0;
     SaveBlob entry={0};
     memcpy(&entry,chunk->data,chunk->size);
     if((legacy46 && entry.version==46) || (legacy47 && entry.version==47) || (legacy48 && entry.version==48)) entry.version=SAVE_VERSION;
@@ -1782,6 +1783,7 @@ static int ReadSettingsCandidate(LoadedSaveInfo* info) {
         int i=StoryCheckpointIndex(),from=g_save.saveSlot;
         if(i>=0 && s_carry.chunks[i].schema==1 &&
            (s_carry.chunks[i].size==sizeof g_save ||
+            s_carry.chunks[i].size==offsetof(SaveBlob,circuit257) ||
             s_carry.chunks[i].size==offsetof(SaveBlob,serviceFlags257) ||
             s_carry.chunks[i].size==offsetof(SaveBlob,v49) ||
             s_carry.chunks[i].size==offsetof(SaveBlob,v48) ||
@@ -1852,6 +1854,7 @@ static int CommitCandidateProfile(LoadedSaveInfo *info,int source) {
     /* Migrated pre-v48 runs keep legacy 2.55 rules; fresh runs start on 2.56. */
     memset(&g_save.v49,0,sizeof g_save.v49);
     g_save.serviceFlags257=g_save.serviceFloor257=0;
+    g_save.circuit257=(Circuit257){0};
     if(source<48){
     memset(&g_save.v48,0,sizeof g_save.v48);
     g_save.v48.tailMagic=CANITY_256_TAIL_MAGIC;
@@ -2686,6 +2689,7 @@ static void ContinueSavedRun(int fromCheckpoint) {
             break;
         }
     }
+    CircuitRestore(g_save.circuit257);
     if(dailyMode && dailySeed>0 && !g_save.candidateRun.daily.rules){
         DailyCandidateBegin((uint32_t)dailySeed);
         DailyCandidateSeedFloor(currentLevel,0);

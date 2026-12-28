@@ -1379,14 +1379,18 @@ static void CompleteHeldBreaker(void) {
 #if !NO_COMBAT
                 bossBlocked = (bossLevel && !bossDefeated);
 #endif
+                if(grid257.count && grid257.done<grid257.count-1){
+                    CircuitPull(hoverIndex);
+                    return;
+                }
                 if (bossBlocked) {
                     pickupMsg = "BOSS STILL ALIVE";
                     pickupMsgTimer = 1.5f;
-                } else if (fusesHeld >= fusesNeeded) {
+                } else if (grid257.count?CircuitPull(hoverIndex):fusesHeld>=fusesNeeded) {
                     breakerOpen = 1;
                 {  WardenSpawnIfPowered(); }   /* v7 B1: 通电 -> 守门人出现 */
-        SpawnParticles(breaker.x, breaker.y, 0);   /* v2.1：通电火花 */
-                    fusesHeld -= fusesNeeded;
+        if(!grid257.count)SpawnParticles(breaker.x, breaker.y, 0);   /* v2.1：通电火花 */
+                    if(!grid257.count)fusesHeld -= fusesNeeded;
                     float floorGold=modShardMul/DailyCrateOnlyGoldMul();
                     int reward=(int)(GoldBreakerAt(currentLevel)*RelicShardMul()*floorGold*
                                      RoomThemeLootMul()*SkillGoldMul()*(RunFuseLess()?.9f:1)+.5f);
@@ -1399,7 +1403,7 @@ static void CompleteHeldBreaker(void) {
 
 static void UpdateHeldInteraction(float dt) {
     static int previousKind, previousIndex;
-    if(holdingNow && CanityMapGenUsesAlcoves(g_c256.mapGenVersion)) {
+    if(holdingNow && (grid257.count || CanityMapGenUsesAlcoves(g_c256.mapGenVersion))) {
         const int kind=hoverKind,index=hoverIndex;
         /* Movement and world fixtures have been updated after the initial
            input selection. Recheck before giving even the last search tick. */

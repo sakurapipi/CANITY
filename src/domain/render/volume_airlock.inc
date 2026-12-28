@@ -53,6 +53,12 @@ static void chamber3(void){
         glow3(AC(x+s*.31f,3.54f,open>.5f?.87f:.57f),.052f,side?signal:0xdf5224);
         if(open>.5f)LT(x-s*.68f,2.5f,1.34f,.2f,.76f,.035f,side?0x79f1cc:0xe68c50);
     }
+    /* Give the player a stable route marker on the door itself. */
+    int relays=air.phase<AIR_DRAFT?CircuitPlan(currentLevel+1):grid257.count;
+    PL(5.81f,2.5f,1.38f,.034f,.84f,.125f,edge);
+    int slots=relays?relays:2;
+    for(int i=0;i<slots;i++)
+        LT(5.785f,2.5f+(i-(slots-1)*.5f)*.145f,1.38f,.024f,.087f,.048f,relays?0xf2ac46:0x5dd2c1);
     for(int i=0;i<3;i++){
         float x=2.5f+i;
         PL(x,1.06f,.74f,.74f,.12f,.86f,edge);
@@ -61,6 +67,11 @@ static void chamber3(void){
         for(int k=0;k<=i;k++)LT(x+(k-i*.5f)*.095f,1.19f,.78f,.041f,.024f,.2f,
            AirTarget()==i?0x68ffd5:AirOption(i,NULL,0,NULL,0)?0xe6ae58:0x3d4238);
         PL(x,1.16f,.45f,.71f,.19f,.08f,brass);
+        if(!AirOption(i,NULL,0,NULL,0)){
+            float shut=air.phase==AIR_OPEN?fminf(1,air.time*4):1;
+            for(int s=0;s<5;s++)if(shut*5>s)
+                PL(x,1.207f,.977f-.092f*s,.503f,.022f,.087f,steel);
+        }
         float latch=AirTarget()==i?1:0;
         for(int j=-1;j<=1;j+=2)
             bar3(AC(x+j*.16f,1.17f,.52f),AC(x+j*.16f,1.23f,.55f+latch*.05f),.018f,.018f,steel,VOL_SOLID,6);
@@ -87,6 +98,10 @@ static void chamber3(void){
             }
         }else if(id>=0)item3(id,AC(x,y,.585f),.097f,0,0);
     }
+    bar3(AC(4.35f,3.85f,.45f),AC(4.35f,3.85f,.982f),.023f,.023f,brass,VOL_SOLID,8);
+    bar3(AC(4.35f,3.85f,.982f),AC(4.17f,3.72f,1.065f),.02f,.02f,brass,VOL_SOLID,8);
+    bar3(AC(4.17f,3.72f,1.065f),AC(4.17f,3.72f,.944f),.052f,.134f,0x735239,VOL_SOLID,12);
+    glow3(AC(4.17f,3.72f,.93f),.06f,0xffc16c);
     float breath=.009f*sinf(clock3*2.8f),z=.925f+breath+(CounterMenu()?.043f:0);
     bulb3(AC(3.5f,3.87f,.635f+breath),.242f,.126f,.254f,0x525441,VOL_SOLID);
     bulb3(AC(3.5f,3.85f,z),.142f,.123f,.164f,edge,VOL_SOLID);

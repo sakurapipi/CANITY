@@ -1,3 +1,4 @@
+#include "airlock.h"
 /* Target selection only; input edges are consumed by the caller. */
 #include "campaign_ops.h"
 #include "campaign.h"
@@ -20,6 +21,7 @@
 #include "spatial_anchor.h"
 
 float HeldInteractionSeconds(int kind) {
+    if(kind==2 && grid257.count)return CircuitHold();
     if(kind==3 && campaignMode){float op=CampaignOpSeconds(hoverIndex);if(op>0)return op;}
     if(kind==4 && hoverIndex==0 && CanityRules256Active() && roomTheme.active &&
        roomTheme.theme==HATCH_POWER && !Env256IsFinalContainmentFloor(currentLevel) &&
@@ -105,7 +107,13 @@ void InteractionRefreshTargets(void) {
     }
 
     if (hoverKind==0 && !breakerOpen && breaker.active && (!guideMode || tutorialStep>=TUT_BREAKER)) {
-        if (InteractionCanFocus(ANCHOR_BREAKER,0,breaker.x,breaker.y,INTERACT_RANGE,-1.f)) {
+        if(grid257.count){
+            float x,y;
+            int n=grid257.done;
+            if(CircuitGuide(&x,&y) && InteractionCanFocus(n==grid257.count-1?ANCHOR_BREAKER:0,0,x,y,INTERACT_RANGE,.45f)){
+                hoverKind=2;hoverIndex=n;
+            }
+        }else if (InteractionCanFocus(ANCHOR_BREAKER,0,breaker.x,breaker.y,INTERACT_RANGE,-1.f)) {
             hoverKind = 2;
             hoverIndex = -1;
         }

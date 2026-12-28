@@ -34,4 +34,19 @@ int WristRead257(float *angle,unsigned *pilot,int *number);
 const char *WristMode257(void);
 int AirTarget(void);
 int AirOption(int i,char *title,int n,char *detail,int cap);
+typedef struct { float x,y; int face,recess; } Relay257;
+typedef struct {
+    int floor,count,done,start;
+    Relay257 panel[4];
+} Circuit257;
+extern Circuit257 grid257;
+int CircuitPlan(int level);
+void CircuitBuild(void);
+void CircuitRestore(Circuit257 wire);
+int CircuitPull(int index);
+float CircuitHold(void);
+int CircuitLight(float x,float y);
+int CircuitCable(int x,int y,int side);
+int CircuitGuide(float *x,float *y);
+void AirForecast(char *line,int size);
 #endif

@@ -1,3 +1,4 @@
+#include "airlock.h"
 #include "system_256.h"
 #include "common.h"
 #include "predatory_256.h"
@@ -480,6 +481,8 @@ int Pred256CellSafeForHazard(float x, float y) {
     int cx = (int)x, cy = (int)y;
     if (cx < 1 || cy < 1 || cx >= MAP_WIDTH - 1 || cy >= MAP_HEIGHT - 1) return 0;
     if (worldMap[cy][cx] || Blocked(x, y)) return 0;
+    for(int i=0;i<grid257.count;i++)
+        if(Dist2(x,y,grid257.panel[i].x,grid257.panel[i].y)<2.25f)return 0;
     /* Never permanently seal exit, breaker or required fuse crates. */
     if (Dist2(x, y, exitX, exitY) < 2.25f) return 0;
     if (breaker.active && Dist2(x, y, breaker.x, breaker.y) < 2.25f) return 0;

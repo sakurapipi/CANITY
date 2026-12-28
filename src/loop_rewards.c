@@ -94,12 +94,12 @@ int RewardCandidateUsable(int id) {
     case IR_MEDKIT: case IR_NERVESHOT: return sanity<SanityMax();
     case IR_BOTTLE: return bottles<RunItemCap(1);
     case IR_FLARE: return flares<RunItemCap(0);
-    case IR_LUCKYFUSE: return !breakerOpen && fusesHeld<fusesNeeded;
+    case IR_LUCKYFUSE: return !breakerOpen && fusesHeld<(grid257.count?grid257.count-grid257.done:fusesNeeded);
     case IR_SHARDBAG: return WalletRun()<INT_MAX;
     case IR_PACKRAT: return bottles<RunItemCap(1) || WalletRun()<INT_MAX;
     case IR_OILCAN: return battery<(float)BatteryMax() || stamina<StaminaMax();
     case IR_TOOLCOOLING: return RunUpgWrenchCooldown()>5.00001f;
-    case IR_LIGHTFUSE: return !breakerOpen && fusesNeeded>2;
+    case IR_LIGHTFUSE: return !grid257.count && !breakerOpen && fusesNeeded>2;
     default: return 1;
     }
 }

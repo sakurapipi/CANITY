@@ -1,3 +1,4 @@
+#include "airlock.h"
 #include "event_runtime.h"
 /* src/domain/collapse/collapse.c —— 崩塌层
  *
@@ -49,6 +50,7 @@ typedef struct {
     int   roomPropCount;
     Hatch hatches[MAX_HATCHES];
     int   hatchCount;
+    Circuit257 grid;
     Breaker breaker;
     float exitX, exitY, posX, posY;
     int   fusesHeld, fusesNeeded, roomCount;
@@ -83,6 +85,7 @@ static void CollapseSnapshotTake(void) {
     s_collapseSnap->hideSpotCount  = hideSpotCount;
     s_collapseSnap->roomPropCount  = roomPropCount;
     s_collapseSnap->hatchCount     = hatchCount;
+    s_collapseSnap->grid=grid257;
     s_collapseSnap->breaker        = breaker;
     s_collapseSnap->exitX = exitX; s_collapseSnap->exitY = exitY;
     s_collapseSnap->posX  = posX;  s_collapseSnap->posY  = posY;
@@ -119,6 +122,7 @@ static void CollapseSnapshotRestore(void) {
     roomPropCount  = s_collapseSnap->roomPropCount;
     hatchCount     = s_collapseSnap->hatchCount;
     breaker        = s_collapseSnap->breaker;
+    CircuitRestore(s_collapseSnap->grid);
     exitX = s_collapseSnap->exitX; exitY = s_collapseSnap->exitY;
     posX  = s_collapseSnap->posX;  posY  = s_collapseSnap->posY;
     fusesHeld = s_collapseSnap->fusesHeld;

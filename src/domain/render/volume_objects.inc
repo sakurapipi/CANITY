@@ -564,6 +564,26 @@ static void scenery3(void){
         case STORY_DRAW_ENTRY:story3(story[k]);break;
         }
     }
+    for(int i=0;i<grid257.count;i++){
+        Relay257 r=grid257.panel[i];
+        if(!near3(r.x,r.y,13))continue;
+        SpatialAnchor mount={.x=r.x,.y=r.y,.recess=r.recess,.yawDeg=90.f*r.face,
+                             .mountLayer=MOUNT_WALL_INSET,.supportKind=SUPPORT_WALL_INSET};
+        if(i<grid257.count-1)
+            FixtureBreakerGeometry(EmitVolumeFixture,NULL,r.x,r.y,&mount,i<grid257.done,SceneMaterialAt((int)r.x,(int)r.y));
+        float fx=cosf(r.face*1.5707963f),fy=sinf(r.face*1.5707963f);
+        float x=r.x+fx*(r.recess?.03f:.18f),y=r.y+fy*(r.recess?.03f:.18f);
+        unsigned lamp=i<grid257.done?0x62e5c0:i==grid257.done?0xffb44a:0x5b5044;
+        for(int j=0;j<=i;j++){
+            float off=(j-i*.5f)*.083f;
+            slab3(v3(x+fy*off,y-fx*off,1.06f),.046f,.046f,.083f,lamp,i>grid257.done?VOL_SOLID:VOL_LAMP);
+        }
+        if(i==grid257.done){
+            float z=.41f+.25f*(hoverKind==2 && hoverIndex==i?fminf(1,holdTimer/CircuitHold()):0);
+            bar3(v3(x,y,.51f),v3(x+fx*.095f,y+fy*.095f,z),.021f,.021f,0x958463,VOL_SOLID,7);
+            bar3(v3(x+fx*.095f+fy*.10f,y+fy*.095f-fx*.10f,z),v3(x+fx*.095f-fy*.10f,y+fy*.095f+fx*.10f,z),.025f,.025f,lamp,VOL_LAMP,8);
+        }
+    }
     if(breaker.active&&near3(breaker.x,breaker.y,16)){
         const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_BREAKER,0);
         if(a&&a->recess)FixtureBreakerGeometry(EmitVolumeFixture,NULL,breaker.x,breaker.y,a,breakerOpen,SceneMaterialAt((int)breaker.x,(int)breaker.y));

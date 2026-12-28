@@ -1,3 +1,4 @@
+#include "airlock.h"
 #include "event_runtime.h"
 #include "skills.h"
 /* One semantic marker per entity, cell-bounded glyphs and no blinking resources. */
@@ -115,7 +116,9 @@ void DrawMapMarkers(int ox,int oy,int cellSize) {
         }
         Mark(grid,c->x,c->y,kind,0);
     }
-    if(breaker.active)Mark(grid,breaker.x,breaker.y,MAP_ICON_BREAKER,0);
+    float relayX,relayY;
+    if(CircuitGuide(&relayX,&relayY))Mark(grid,relayX,relayY,MAP_ICON_BREAKER,0);
+    else if(breaker.active)Mark(grid,breaker.x,breaker.y,MAP_ICON_BREAKER,0);
     if(safeRoom.active)Mark(grid,safeRoom.x,safeRoom.y,MAP_ICON_SAFE,0);
     int coverRank=SkillClampRank(SK_BREATH,skillRank[SK_BREATH]);
     float range=2+2*coverRank;

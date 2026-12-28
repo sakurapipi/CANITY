@@ -12,6 +12,7 @@
 #include "skills.h"
 #include "relics.h"
 #include "system_256.h"
+#include "config_256.h"
 #include "save.h"
 #include "audio.h"
 #include "render.h"
@@ -25,8 +26,22 @@ static int spanFor(int n){
     if(!air.enabled || (!isEndlessRun && n>=8))return 36;
     return n==1 || n==2 || n==5 ? 28 : 32;
 }
+void AirForecast(char *line,int size){
+    int pending=air.phase<AIR_DRAFT;
+    int level=currentLevel+pending;
+    int count=pending?CircuitPlan(level):grid257.count;
+    int span=pending?spanFor(level):AirSpan();
+    const char *goal=count?Tr("GRID","回路复电"):Tr("FUSES","保险丝");
+    snprintf(line,size,"%02d   /   %d x %d   /   %s",level,span,span,goal);
+    if(isEndlessRun && size>0){
+        int ids[3];
+        int n=Sys256EndlessRollAnomalies(g_c256.runUidLo?g_c256.runUidLo:0x2565u,Sys256EndlessStageFor(level),ids);
+        if(n>0)snprintf(line+strlen(line),size-strlen(line),"   /   %s",Sys256EndlessAnomalyName(ids[0]));
+    }
+}
 int AirSpan(void){return air.enabled && air.span ? air.span : 36;}
 void AirNewRun(int enabled){
+    grid257=(Circuit257){0};
     air=(Airlock257){.enabled=enabled};
     air.span=spanFor(1);
     WristTick257(-1);
@@ -129,6 +144,8 @@ int AirTick(float dt){
             PlaySfx(SFX_GATE,.72f);SaveGame();
         }break;
     case AIR_PRESSURE:
+        if(air.time-dt<.19f && air.time>=.19f)PlaySfx(SFX_IMPACT,.34f);
+        if(air.time-dt<.76f && air.time>=.76f)PlaySfx(SFX_METAL_SCRAPE,.18f);
         if(air.time>=1.2f){step(AIR_READY);CounterReady();SaveGame();PlaySfx(SFX_POWER,.45f);}
         break;
     case AIR_READY:{

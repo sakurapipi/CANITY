@@ -19,11 +19,11 @@ void WristWorldSound(float x,float y,float vol,float radius){
     noise=fminf(1,fmaxf(noise,strength));
 }
 /* Point down the next open corridor. Do not light up unexplored map cells. */
-static int nextCell(void){
+static int nextCell(float goalX,float goalY){
     enum { N=MAP_WIDTH*MAP_HEIGHT };
     int q[N],prev[N],head=0,tail=0;
-    if(posX<0 || posY<0 || exitX<0 || exitY<0 || posX>=MAP_WIDTH || posY>=MAP_HEIGHT || exitX>=MAP_WIDTH || exitY>=MAP_HEIGHT)return -1;
-    int start=(int)posY*MAP_WIDTH+(int)posX,end=(int)exitY*MAP_WIDTH+(int)exitX;
+    if(posX<0 || posY<0 || goalX<0 || goalY<0 || posX>=MAP_WIDTH || posY>=MAP_HEIGHT || goalX>=MAP_WIDTH || goalY>=MAP_HEIGHT)return -1;
+    int start=(int)posY*MAP_WIDTH+(int)posX,end=(int)goalY*MAP_WIDTH+(int)goalX;
     memset(prev,-1,sizeof prev);prev[start]=start;q[tail++]=start;
     while(head<tail){
         int i=q[head++],x=i%MAP_WIDTH,y=i/MAP_WIDTH;
@@ -34,13 +34,14 @@ static int nextCell(void){
         const int dx[]={1,-1,0,0},dy[]={0,0,1,-1};
         for(int k=0;k<4;k++){
             int a=x+dx[k],b=y+dy[k],j=b*MAP_WIDTH+a;
-            if((unsigned)a>=MAP_WIDTH || (unsigned)b>=MAP_HEIGHT || prev[j]!=-1 || worldMap[b][a])continue;
+            if((unsigned)a>=MAP_WIDTH || (unsigned)b>=MAP_HEIGHT || prev[j]!=-1 || worldMap[b][a] || (j!=end && Blocked(a+.5f,b+.5f)))continue;
             prev[j]=i;q[tail++]=j;
         }
     }
     return -1;
 }
 static int switchKnown(void){
+    if(grid257.count)return !breakerOpen;
     int x=(int)breaker.x,y=(int)breaker.y;
     return breaker.active && !breakerOpen && (unsigned)x<MAP_WIDTH && (unsigned)y<MAP_HEIGHT &&
         (explored[y][x] || (abs(x-(int)posX)<=6 && abs(y-(int)posY)<=6));
@@ -51,7 +52,7 @@ static int modeNow(void){
     if(hiddenIn>=0)return NOISE;
     if(manual>=0)return manual;
     if(breakerOpen)return ESCAPE;
-    if(fusesHeld>=fusesNeeded && switchKnown())return SWITCH;
+    if((grid257.count || fusesHeld>=fusesNeeded) && switchKnown())return SWITCH;
     return CHEST;
 }
 void WristTick257(float dt){
@@ -72,14 +73,22 @@ void WristTick257(float dt){
     wasDown=down;
     lift=fminf(1,fmaxf(0,lift+(held>=.35f?6:-7)*dt));
     refresh-=dt;
-    if(modeNow()==ESCAPE && breakerOpen){
-        if(refresh<=0){route=nextCell();refresh=.18f;}
+    int m=modeNow();
+    static int lastStep=-1,lastMode=-1,origin=-1;
+    int here=(int)posY*MAP_WIDTH+(int)posX;
+    if((m==ESCAPE && breakerOpen) || (m==SWITCH && grid257.count && !breakerOpen)){
+        if(refresh<=0 || lastStep!=grid257.done || lastMode!=m || origin!=here){
+            float x=exitX,y=exitY;
+            if(m==SWITCH)CircuitGuide(&x,&y);
+            route=nextCell(x,y);refresh=.18f;
+            lastStep=grid257.done;lastMode=m;origin=here;
+        }
     }else{route=-1;refresh=0;}
 }
 float WristLift257(void){return lift*lift*(3-2*lift);}
 const char *WristMode257(void){
     switch(modeNow()){
-    case SWITCH:return Tr("BREAKER","电闸");
+    case SWITCH:if(grid257.count)return Tr("GRID","回路");return Tr("BREAKER","电闸");
     case ESCAPE:return Tr("EXIT","出口");
     case NOISE:return Tr("SOUND","声音");
     case PRESSURE:return Tr("PRESSURE","气压");
@@ -96,12 +105,15 @@ int WristRead257(float *angle,unsigned *pilot,int *number){
         if((m==SWITCH && !switchKnown()) || (m==ESCAPE && route<0)){
             *pilot=0x634c37;*number=-1;return m;
         }
-        float dx=(m==SWITCH?breaker.x:route%MAP_WIDTH+.5f)-posX;
-        float dy=(m==SWITCH?breaker.y:route/MAP_WIDTH+.5f)-posY;
+        float tx=m==SWITCH?breaker.x:exitX,ty=m==SWITCH?breaker.y:exitY;
+        if(m==SWITCH)CircuitGuide(&tx,&ty);
+        int bend=route>=0 && route!=(int)posY*MAP_WIDTH+(int)posX;
+        float dx=(bend?route%MAP_WIDTH+.5f:tx)-posX;
+        float dy=(bend?route/MAP_WIDTH+.5f:ty)-posY;
         float front=dx*dirX+dy*dirY;
         *angle=.66f*fmaxf(-1,fminf(1,atan2f(dy*dirX-dx*dirY,front)/1.5707963f));
         *pilot=front<0?0xee7646:m==SWITCH?0xffcd4b:0x5eeeb5;
-        *number=(int)ceilf(hypotf((m==SWITCH?breaker.x:exitX)-posX,(m==SWITCH?breaker.y:exitY)-posY));
+        *number=(int)ceilf(hypotf(tx-posX,ty-posY));
         return m;
     }
     if(m==NOISE){value=noise;if(value>.56f)*pilot=0xfd7e42;}

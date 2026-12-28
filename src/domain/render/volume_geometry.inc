@@ -180,6 +180,21 @@ static void architecture3(void){
         }
         unsigned floorPaint=mixPaint3(0xffffff,shell3[family],wear);
         quad3(pts[3],pts[0],pts[1],pts[2],wet?0x71a9ae:floorPaint,mat+1);
+        if(grid257.count && near3(x+.5f,y+.5f,9)){
+            if(CircuitLight(x+.5f,y+.5f)>0 && ((x+y)&1)){
+                slab3(v3(x+.5f,y+.5f,1.401f),.30f,.08f,.035f,0x344840,VOL_SOLID);
+                slab3(v3(x+.5f,y+.5f,1.376f),.24f,.052f,.018f,0x69d4aa,VOL_LAMP);
+            }
+            for(int side=0;side<4;side++){
+                int link=CircuitCable(x,y,side);
+                if(!link)continue;
+                V3 a=v3(x+.5f,y+.5f,.019f);
+                V3 b=v3(a.x+dx[side]*.5f,a.y+dy[side]*.5f,.019f);
+                bar3(a,b,.018f,.018f,0x232828,VOL_SOLID,5);
+                V3 tick=v3(a.x+dx[side]*.31f,a.y+dy[side]*.31f,.019f);
+                bar3(tick,b,.021f,.021f,link==2?0xf5ad49:0x40c6aa,VOL_LAMP,5);
+            }
+        }
         for(int k=0;k<4;k++)pts[k].z=roof;
         quad3(pts[0],pts[1],pts[2],pts[3],mixPaint3(0xd5ddf4,shell3[family],wear/2),mat+2);
         float d2=Dist2(x+.5f,y+.5f,posX,posY);

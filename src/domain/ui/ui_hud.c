@@ -401,6 +401,7 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
        保险丝进度从 Normal 起显示。 */
     if (effDetail >= 1 && !(protocolRun.flags&PROTOCOL_MISSIONS)) {
         if (breakerOpen) snprintf(buf,sizeof buf,"%s",Tr("POWER ON","已通电"));
+        else if(grid257.count)snprintf(buf,sizeof buf,Tr("GRID %d/%d  FUSE %d","回路 %d/%d  保险丝 %d"),grid257.done,grid257.count,fusesHeld);
         else snprintf(buf,sizeof buf,Tr("FUSES %d/%d","保险丝 %d/%d"),fusesHeld,fusesNeeded);
         const int fits=fuseX+HudHeaderWidth(buf)<=hudRight;
         UiDrawFloatingText(fits?fuseX:left,fits?hudY1:hudY2,buf,breakerOpen?UI_FIELD_ACCENT:UI_FIELD_INK,HudScale());
@@ -1191,6 +1192,10 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
                          VkName(g_bindings[ACT_INTERACT]),action,Hud256FurnitureName(roomProps[hoverIndex].kind),left);
             else snprintf(pbuf,sizeof(pbuf),Tr("HOLD %s  %s  (%d LEFT)","按住%s  %s（剩%d次）"),VkName(g_bindings[ACT_INTERACT]),action,left);
         }
+        else if(grid257.count)
+            snprintf(pbuf,sizeof pbuf,Tr("HOLD %s  GRID %d/%d  %s","按住 %s  回路 %d/%d  %s"),
+                     VkName(g_bindings[ACT_INTERACT]),grid257.done+1,grid257.count,
+                     fusesHeld?Tr("FUSE -1 / LESS NOISE","保险丝 -1 降低噪声"):Tr("LOUD","高噪声"));
         else if (fusesHeld >= fusesNeeded)
             snprintf(pbuf,sizeof pbuf,Tr("HOLD %s  POWER ON","长按 %s 接通电源"),VkName(g_bindings[ACT_INTERACT]));
         else snprintf(pbuf,sizeof pbuf,Tr("NEED %d MORE FUSE","还差 %d 根保险丝"),fusesNeeded-fusesHeld);
@@ -1216,7 +1221,7 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
         /* 2026-11-05：原来和「拾取 / 藏身」提示同在 winH-150，会叠字。
            往上挪一行，进度条跟着走。 */
         int py = winH - UIS(hoverKind == 4 ? 214 : 182);
-        HudText(px, py, pbuf, (hoverKind == 2 && fusesHeld < fusesNeeded) ? 0x00C05050u : 0x00E8E8E8u);
+        HudText(px, py, pbuf, (hoverKind == 2 && !grid257.count && fusesHeld < fusesNeeded) ? 0x00C05050u : 0x00E8E8E8u);
 
         int barW = UIS(240), barH = UIS(8);
         int bx = (winW - barW) / 2;
@@ -1496,6 +1501,12 @@ void DrawHUD(void) {
     if(air.phase && currentState==STATE_PLAYING){
         char line[256],detail[256];
         int h=UIS(32),w=winW/4,x=winW-w-UIS(14),y=winH/3;
+        if(air.phase>=AIR_READY && dirX>.62f && CounterRow()<0){
+            AirForecast(line,sizeof line);
+            if(air.phase>=AIR_DRAFT && levelMod>=0 && levelMod<MOD_COUNT)
+                snprintf(line+strlen(line),sizeof line-strlen(line),"   /   %s",modNames[levelMod]);
+            FieldFittedLabel(0,2*h,winW,h,line,0x87d8c3,1);
+        }
         if(CounterRow()==4){
             snprintf(line,sizeof line,Tr("Battery %.0f / %d   LEFT / RIGHT   20%%   50%%   FULL","电量 %.0f / %d   左右选择   20%%   50%%   充满"),battery,BatteryMax());
             FieldFittedLabel(0,winH-3*h,winW,h,line,0x8de6c7,1);

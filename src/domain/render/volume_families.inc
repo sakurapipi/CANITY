@@ -29,6 +29,7 @@ static unsigned fixture3(V3 p,unsigned ink,int *mat){
     float d2=Dist2(posX,posY,p.x,p.y);
     float tick=clock3+(float)((id>>8)&1023)*.137f;
     float eclipse=Pred256EclipseLampMul(p.x,p.y,id)*Env256PermanentNightLampMul(p.x,p.y,id);
+    if(grid257.count && CircuitLight(p.x,p.y)<0)eclipse*=.12f;
     /* Scope is only ambient lenses: no interaction/status/material ID change
        outside the rendered fitting and no underlying power-switch mutation. */
     if(kind<6 && eclipse<.07f){*mat=VOL_SOLID;return 0x292725;}
