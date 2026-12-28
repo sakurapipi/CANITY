@@ -8,8 +8,8 @@ def press(page,key):
     page.keyboard.press(key,delay=110)
     page.wait_for_timeout(180)
 
-def fresh(browser, origin, touch=False,width=960,height=540):
-    ctx=browser.new_context(viewport={"width":width,"height":height},has_touch=touch,is_mobile=touch,service_workers="block")
+def fresh(browser, origin, touch=False,width=960,height=540,locale="en-US"):
+    ctx=browser.new_context(locale=locale,viewport={"width":width,"height":height},has_touch=touch,is_mobile=touch,service_workers="block")
     ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith((origin,"blob:","data:")) else r.abort())
     page=ctx.new_page()
     page.goto(origin,wait_until="domcontentloaded")
@@ -20,7 +20,7 @@ def fresh(browser, origin, touch=False,width=960,height=540):
 def desktop_save_controls(browser, origin, baseline):
     ctx,p=fresh(browser,origin)
     p.locator("#entry").wait_for(state="visible")
-    p.mouse.click(234,290)
+    p.mouse.click(234,269)
     wait(p,"Module._CanityProbeState()===1 && (Module._CanityUiFlags()&1)")
     wait(p,"!document.body.classList.contains('saveMenu')")
     if baseline:
@@ -39,7 +39,7 @@ def desktop_save_controls(browser, origin, baseline):
 
 def visible_tree(browser, origin, baseline):
     ctx,p=fresh(browser,origin,width=1040,height=640)
-    for k in ('3','5'):
+    for k in ('5',):
         press(p,k)
     wait(p,"(Module._CanityUiFlags()&8) && document.body.classList.contains('treeTouch')")
     nav=p.locator("#menuNav")
@@ -54,7 +54,7 @@ def visible_tree(browser, origin, baseline):
     ctx.close()
 
     ctx,p=fresh(browser,origin,touch=True,width=1040,height=640)
-    for k in ('3','5'):
+    for k in ('5',):
         press(p,k)
     wait(p,"(Module._CanityUiFlags()&8) && document.body.classList.contains('treeTouch')")
     if not baseline:
@@ -62,13 +62,15 @@ def visible_tree(browser, origin, baseline):
         after=p.locator("#menuNav")
         assert after.evaluate("e=>getComputedStyle(e).display")== "grid"
         bounds=after.bounding_box()
-        assert bounds["x"]<=12 and bounds["width"]<100,bounds
+        # Three 44px minimum columns; localized labels must fit the left rail.
+        assert 0<=bounds["x"]<=12 and 140<=bounds["width"] and bounds["x"]+bounds["width"]<=p.viewport_size["width"]*.18,bounds
+        assert after.evaluate("e=>[...e.children].every(b=>b.getBoundingClientRect().width>=44)")
     print("W46", "desktop overlay reproduced" if baseline else "desktop overlay absent, touch stays in left-side grid")
     ctx.close()
 
 def language(browser, origin, baseline):
-    ctx,p=fresh(browser,origin,width=1000,height=640)
-    for k in ('3','7','ArrowUp','ArrowUp','Enter','ArrowDown','ArrowDown','Enter',*('ArrowDown',)*5,'Enter','ArrowDown','Enter'):
+    ctx,p=fresh(browser,origin,width=1000,height=640,locale="zh-CN")
+    for k in ('7','ArrowUp','ArrowUp','Enter','ArrowDown','ArrowDown','Enter',*('ArrowDown',)*5,'Enter','ArrowDown','Enter'):
         press(p,k)
     wait(p,"document.documentElement.lang==='en'")
     press(p,"Escape")

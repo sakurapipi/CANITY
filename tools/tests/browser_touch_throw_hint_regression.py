@@ -19,11 +19,11 @@ def main():
     args.evidence.mkdir(parents=True,exist_ok=True)
     with server(args.dist) as origin,sync_playwright() as pw:
         browser=pw.chromium.launch(channel="msedge",headless=True,args=["--disable-background-networking","--disable-sync"])
-        ctx=browser.new_context(viewport={"width":960,"height":540},has_touch=True,is_mobile=True,service_workers="block")
+        ctx=browser.new_context(locale="zh-CN",viewport={"width":960,"height":540},has_touch=True,is_mobile=True,service_workers="block")
         ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith((origin,"blob:","data:")) else r.abort())
         p=ctx.new_page();p.goto(origin+args.entry,wait_until="domcontentloaded")
         wait(p,"window.__canityReady && Module._CanityProbeState()===0")
-        for k in ('3','7','ArrowUp','ArrowUp','Enter','ArrowDown','ArrowDown','Enter',*('ArrowDown',)*5,'Enter','ArrowDown','Enter','Escape','Escape'):
+        for k in ('7','ArrowUp','ArrowUp','Enter','ArrowDown','ArrowDown','Enter',*('ArrowDown',)*5,'Enter','ArrowDown','Enter','Escape','Escape'):
             press(p,k)
         wait(p,"document.documentElement.lang==='en'")
         p.reload(wait_until="domcontentloaded")
@@ -33,10 +33,12 @@ def main():
         wait(p,"Module._CanityProbeState()===1 && (Module._CanityUiFlags()&1)")
         tap(p,'[data-vk="74"]')
         wait(p,"!(Module._CanityUiFlags()&1)")
+        wait(p,"(Module._CanityUiFlags()&512) && document.body.classList.contains('packOpen')")
+        assert p.locator("#menuNav").is_hidden(), "menu covers the equip strip"
         p.screenshot(path=str(args.evidence/"inventory-before.png"))
         p.touchscreen.tap(150,180)
         p.wait_for_timeout(110)
-        p.touchscreen.tap(185,492)
+        p.touchscreen.tap(480,510)  # previously overlapped by navigation
         p.wait_for_timeout(210)
         p.screenshot(path=str(args.evidence/"equipped.png"))
         wait(p,"Module._CanityUiFlags()&1")

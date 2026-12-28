@@ -56,7 +56,7 @@ def main():
         page.goto(origin,wait_until="domcontentloaded")
         wait(page,"window.__canityReady && Module._CanityProbeState()===0")
         page.wait_for_timeout(300)
-        page.touchscreen.tap(234,290)
+        page.touchscreen.tap(234,269)
         wait(page,"Module._CanityProbeState()===1 && (Module._CanityUiFlags()&1)")
         wait(page, "document.elementFromPoint(650,231).id === 'look'")
         before=page.evaluate(PROBE)

@@ -9,9 +9,9 @@ from playwright.sync_api import sync_playwright
 from browser_hybrid_input_regression import ROOT, server, wait
 from browser_menu_chrome_regression import press
 
-INK = (141,166,189)
+INK = (184,172,207)
 GOLD = (229,189,102)
-TITLE = (217,240,255)
+TITLE = (238,232,255)
 
 def band_rows(image, start, end, colors):
     return [y for y in range(start,end)
@@ -28,12 +28,12 @@ def main():
     args=cli.parse_args()
     with server(args.dist) as origin,sync_playwright() as pw:
         browser=pw.chromium.launch(channel="msedge",headless=True,args=["--disable-background-networking","--disable-sync"])
-        ctx=browser.new_context(viewport={"width":960,"height":540},has_touch=True,is_mobile=True,service_workers="block")
+        ctx=browser.new_context(locale="zh-CN",viewport={"width":960,"height":540},has_touch=True,is_mobile=True,service_workers="block")
         ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith((origin,"blob:","data:")) else r.abort())
         p=ctx.new_page()
         p.goto(origin+args.entry,wait_until="domcontentloaded")
         wait(p,"window.__canityReady && Module._CanityProbeState()===0")
-        for k in ('3','7','ArrowUp','ArrowUp','Enter','ArrowDown','ArrowDown','Enter',*('ArrowDown',)*5,'Enter','ArrowDown','Enter','Escape','Escape'):
+        for k in ('7','ArrowUp','ArrowUp','Enter','ArrowDown','ArrowDown','Enter',*('ArrowDown',)*5,'Enter','ArrowDown','Enter','Escape','Escape'):
             press(p,k)
         wait(p,"document.documentElement.lang==='en'")
         p.reload(wait_until="domcontentloaded")

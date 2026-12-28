@@ -18,13 +18,13 @@ def knob(page):
     for y in range(round(H*.45),round(H*.60)):
         for x in range(round(W*.28),round(W*.72)):
             r,g,b=image.getpixel((x,y))
-            if r>=180 and g>=195 and b>=180 and abs(r-b)<=9 and 7<=g-r<=28:
+            if r>=210 and g>=210 and b>=235 and 0<r-g<=12 and 10<=b-r<=24:
                 xys.append((x,y))
     assert len(xys)>60, f"No rendered slider knob: {len(xys)} candidate pixels."
     return round(median(x for x,_ in xys)),round(median(y for _,y in xys))
 
 def settings(page):
-    for k in ('3','7','ArrowUp','ArrowUp','Enter','ArrowDown','ArrowDown','Enter'):
+    for k in ('7','ArrowUp','ArrowUp','Enter','ArrowDown','ArrowDown','Enter'):
         press(page,k)
     wait(page,"Module._CanityProbeState()===3")
 

@@ -19,7 +19,7 @@ def main():
         page=ctx.new_page()
         page.goto(origin,wait_until="domcontentloaded")
         wait(page,"window.__canityReady && Module._CanityProbeState()===0")
-        for k in ('3','7','ArrowUp','ArrowUp','Enter','Enter','ArrowDown','Enter','ArrowDown','Enter'):
+        for k in ('7','ArrowUp','ArrowUp','Enter','Enter','ArrowDown','Enter','ArrowDown','Enter'):
             key(page,k)
         page.evaluate("""()=>{const raw=Module.ctx2d.putImageData.bind(Module.ctx2d);
           let n=0; Module.ctx2d.putImageData=(...a)=>{++n;return raw(...a);};window.qaRendered=()=>n;}""")

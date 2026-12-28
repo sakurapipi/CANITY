@@ -560,7 +560,7 @@ EMSCRIPTEN_KEEPALIVE void CanityWebAnnounceMenu(void) {
     }
     WebPublishMenu(text);
 }
-EMSCRIPTEN_KEEPALIVE int CanityUiFlags(void){return (currentState==STATE_PLAYING && guideMode && !tutorialDone?256:0)| (currentState==STATE_HELP && HelpBookSearching()?64:0)|(currentState==STATE_ACHIEVEMENTS?128:0)| (currentState==STATE_PLAYING && !ProtocolCinematicActive() && !(guideMode && tutorialDone) && !calibActive && !lockActive && !exitChoiceOpen && !TacticalPanelOpen() && !(isMapOpen && mapFullScreen)?1:0)|(calibActive?2:0)|(hiddenIn>=0?4:0)|((currentState==STATE_HUB || (currentState==STATE_SAFEHOUSE && shopPage==SHP_TREE))?8:0)|(currentState==STATE_PLAYING && RoomThemeGuideVisible()?16:0)|((currentState==STATE_MAIN_MENU || currentState==STATE_PAUSED) && !LoopRunReplacementPending()?32:0);}
+EMSCRIPTEN_KEEPALIVE int CanityUiFlags(void){return (currentState==STATE_PLAYING && TacticalPanelOpen()?512:0)|(currentState==STATE_PLAYING && guideMode && !tutorialDone?256:0)| (currentState==STATE_HELP && HelpBookSearching()?64:0)|(currentState==STATE_ACHIEVEMENTS?128:0)| (currentState==STATE_PLAYING && !ProtocolCinematicActive() && !(guideMode && tutorialDone) && !calibActive && !lockActive && !exitChoiceOpen && !TacticalPanelOpen() && !(isMapOpen && mapFullScreen)?1:0)|(calibActive?2:0)|(hiddenIn>=0?4:0)|((currentState==STATE_HUB || (currentState==STATE_SAFEHOUSE && shopPage==SHP_TREE))?8:0)|(currentState==STATE_PLAYING && RoomThemeGuideVisible()?16:0)|((currentState==STATE_MAIN_MENU || currentState==STATE_PAUSED) && !LoopRunReplacementPending()?32:0);}
 EMSCRIPTEN_KEEPALIVE void CanityWebHelpClear(void) {
     if(currentState==STATE_HELP && HelpBookSearching())HelpBookClearSearch();
 }

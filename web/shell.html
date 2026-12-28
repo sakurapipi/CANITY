@@ -180,6 +180,8 @@
 
   #menuNav {display:none;position:fixed;bottom:calc(6px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);z-index:19;gap:4px}
   body.touchControls.touchmenu #menuNav {display:flex}
+  /* The inventory owns the full bottom strip for tap-to-equip. */
+  body.touchControls.touchmenu.packOpen #menuNav {display:none}
   #menuNav button,#screenTools button {background:#101d2deb;color:#e6f4ff;border:1px solid #7bacc8;border-radius:5px;min-width:40px;min-height:40px;font-size:17px;touch-action:none}
   #screenTools {pointer-events:auto;position:fixed;top:calc(3px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:100}
   #screenTools button {min-height:28px;font-size:12px;padding:3px 12px;opacity:.75}
@@ -1007,6 +1009,7 @@ body.touchmenu #entry:not(.saveopen){bottom:53px}
     document.body.classList.toggle('saveMenu',!!(flags&32));
     document.body.classList.toggle('trainingTouch',!!(flags&256));
     document.body.classList.toggle('treeTouch',!!(flags&8));
+    document.body.classList.toggle('packOpen',!!(flags&512));
     document.getElementById('practiceShortcut').style.display=flags&256?'inline-block':'none';
     document.body.classList.toggle('helpSearch',!!(flags&64));
     document.body.classList.toggle('achievements',!!(flags&128));

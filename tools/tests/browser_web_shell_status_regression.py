@@ -25,9 +25,9 @@ def startup(browser,origin):
     expect(p.get_by_role("status").filter(has_text="Invalid save")).to_be_visible()
     assert p.locator("#savFile").evaluate("e=>e.value")== ""
     assert p.locator("#entry a.primary").get_attribute("target")=="_blank"
-    p.mouse.click(399,160)
-    wait(p,"Module._musicBus?.buffers[0]?.duration>16")
-    assert p.evaluate("Module._musicBus.source.buffer.duration>16")
+    p.mouse.click(399,95)  # unlock audio above the first menu row
+    wait(p,"Module._musicBus?.scene===1 && Module._musicBus?.buffers[1]?.duration>16")
+    assert p.evaluate("Module._CanityProbeState()===0 && Module._musicBus.source.buffer===Module._musicBus.buffers[1]")
     print("W01/W05/W06/W09/W32/W39: accessible validation, no desktop nav overlap, actual menu track, selected-option live text, picker reset, and separate Windows download tab.")
     ctx.close()
 
@@ -53,7 +53,7 @@ def touch_pose(browser,origin):
     ctx,p=fresh(browser,origin,touch=True)
     drag(p,ctx.new_cdp_session(p),850,160,480,300)
     assert p.evaluate("Module._CanityProbeState()===0")
-    p.touchscreen.tap(234,290)
+    p.touchscreen.tap(234,269)
     wait(p,"Module._CanityProbeState()===1 && (Module._CanityUiFlags()&1)")
     p.locator("#saveToggle").wait_for(state="hidden")
     p.locator("#entry").wait_for(state="hidden")
@@ -70,7 +70,7 @@ def touch_pose(browser,origin):
 def audio_reconnect(browser,origin):
     ctx,p=fresh(browser,origin)
     ctx.set_offline(True)
-    p.mouse.click(234,290)
+    p.mouse.click(234,269)
     wait(p,"Module._CanityProbeState()===1")
     wait(p,"Module._musicBus?.scene===1 && Module._musicBus?.source?.buffer?.duration===16")
     ctx.set_offline(False)

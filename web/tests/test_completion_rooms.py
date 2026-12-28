@@ -26,15 +26,18 @@ def setup(browser,zh,save):
  ctx=browser.new_context(viewport={'width':1280,'height':720},locale='zh-CN' if zh else 'en-US');pg=ctx.new_page();issues=[];pg.on('pageerror',lambda e:issues.append(str(e)));pg.goto(url);pg.wait_for_function('window.__canityReady');status=pg.evaluate('s=>window.__canityImportBytes(Uint8Array.from(atob(s),c=>c.charCodeAt(0)))',base64.b64encode(save.read_bytes()).decode());pg.reload();pg.wait_for_function('window.__canityReady');pg.wait_for_timeout(150);return ctx,pg,issues,status
 
 def state(pg):return pg.evaluate('Module._CanityProbeState()')
-def main_sel(pg):return pg.evaluate('Module._CanityProbeMenu()')
 def report(row,ok):
  global errors
  rows.append(row);print(row,flush=True);errors+=not ok
 
-def menu_go(pg,index):
- for _ in range(15):
-  if main_sel(pg)==index:return True
-  pg.keyboard.press('ArrowDown');pg.wait_for_timeout(35)
+def menu_go(pg,english,chinese):
+ # Continue and Endless vary by profile. Select the actual announced action.
+ pg.wait_for_function("labels=>labels.some(t=>document.getElementById('accessibleMenu').textContent.includes(t))",arg=[english,chinese],timeout=5000)
+ labels=pg.locator('#accessibleMenu').text_content().split('. ')
+ target=next(i for i,s in enumerate(labels) if english in s or chinese in s)
+ for _ in range(len(labels)):
+  if pg.evaluate('Module._CanityProbeMenu()')==target:return True
+  pg.keyboard.press('ArrowDown');pg.wait_for_timeout(55)
  return False
 
 try:
@@ -51,7 +54,7 @@ try:
    for zh in (1,0):
     d=root/f'archive-{zh}-0';save=d/'archive-profile.sav';log=(d/'receipt.txt').read_text('utf8',errors='replace');m=re.search(r'preview rectangle=(\d+),(\d+),(\d+),(\d+)',log);assert m,log[-1000:];rect=tuple(map(int,m.groups()));cx=(rect[0]+rect[2])//2;cy=(rect[1]+rect[3])//2
     ctx,pg,issues,st=setup(b,zh,save);pg.screenshot(path=str(out/f'archive-{zh}-menu.png'))
-    found=menu_go(pg,7);pg.keyboard.press('Enter');pg.wait_for_timeout(180);found=found and menu_go(pg,4);pg.keyboard.press('Enter');pg.wait_for_timeout(400);s=state(pg);report(f'ARCHIVE zh={zh} menu found={found} state={s} import={st}',found and s==9 and st==0)
+    found=menu_go(pg,'Modes & Extras','更多模式与资料');pg.keyboard.press('Enter');pg.wait_for_timeout(180);found=found and menu_go(pg,'Containment Archive','收容档案');pg.keyboard.press('Enter');pg.wait_for_timeout(400);s=state(pg);report(f'ARCHIVE zh={zh} menu found={found} state={s} import={st}',found and s==9 and st==0)
     if s!=9:ctx.close();continue
     pg.keyboard.press('1');pg.wait_for_timeout(120);before=out/f'archive-{zh}-I.png';pg.screenshot(path=str(before));pg.mouse.move(cx,cy);pg.mouse.down();pg.mouse.move(cx+100,cy,steps=5);pg.mouse.up();pg.wait_for_timeout(120);rot=out/f'archive-{zh}-I-rotated.png';pg.screenshot(path=str(rot));delta=ImageStat.Stat(ImageChops.difference(Image.open(before).convert('RGB').crop(rect),Image.open(rot).convert('RGB').crop(rect))).mean
     pg.mouse.move(cx,cy);pg.mouse.wheel(0,-120);pg.wait_for_timeout(140);pg.screenshot(path=str(out/f'archive-{zh}-I-zoom.png'))

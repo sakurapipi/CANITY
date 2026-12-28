@@ -21,6 +21,17 @@
 #include "present_api.h"
 #include "world_api.h"
 #include "airlock.h"
+#include "environment_256.h"
+#include "spatial_anchor.h"
+
+/* Replacing just the wall grid leaves props, inset cabinets and shutters
+ * from the previous random sector inside the supposedly empty arena. */
+static void OpenActorArena(void) {
+    memset(worldMap, 0, sizeof worldMap);
+    roomPropCount = 0;
+    SpatialAnchorReset();
+    Env256ResetFloor();
+}
 
 static void test_jumper_removed_spider_takes_over(void) {
     extern float jumperTrigger;
@@ -235,7 +246,7 @@ static void test_spider_difficulty_and_break_free(void) {
     currentLevel = 5; hiddenIn = -1;
     lockActive = holdingNow = cranking = 0; jumperControlT = 0.0f;
     memset(keys, 0, sizeof(keys));
-    memset(worldMap, 0, sizeof(worldMap));
+    OpenActorArena();
     roomPropCount = 0; ClearFx();
     ThreatTierRestore(currentLevel, 0, 0);
     CHECK(g_bindings[ACT_MOVE_FWD] > 0 && g_bindings[ACT_MOVE_FWD] < 256,
@@ -646,6 +657,7 @@ static void test_monster_search_around(void) {
     static int saved[MAP_HEIGHT][MAP_WIDTH];
     memcpy(saved, worldMap, sizeof(saved));
 
+    OpenActorArena();
     /* 一间 14×14 的空房（四周留一圈墙） */
     for (int y = 0; y < MAP_HEIGHT; y++)
         for (int x = 0; x < MAP_WIDTH; x++)
@@ -655,6 +667,7 @@ static void test_monster_search_around(void) {
     memset(&mon, 0, sizeof(mon));
     mon.active = 1;
     mon.x = 11.5f; mon.y = 11.5f;      /* 它自己站在房间一角 */
+    CHECK(!Blocked(mon.x, mon.y), "open-room search fixture must have a free start");
     mon.memX = 5.5f; mon.memY = 5.5f;  /* 记忆点在房间中央 */
     mon.tx = 0.0f; mon.ty = 0.0f;
 
@@ -666,6 +679,7 @@ static void test_monster_search_around(void) {
         mon.pathLen = 0;
         mon.pathIdx = 0;
         MonsterSearchAround(&mon, mon.memX, mon.memY);
+        CHECK(mon.pathLen > 0, "every search tick must find a fresh route");
 
         float dx = mon.tx - mon.memX;
         float dy = mon.ty - mon.memY;
@@ -883,7 +897,7 @@ static void test_detect_alert_fires_on_state_change(void) {
     monHunters[0].x = posX + 4.0f;
     monHunters[0].y = posY;
     /* Chasing a decoy differs from discovering the player. */
-    memset(worldMap,0,sizeof worldMap);
+    OpenActorArena();
     hiddenIn=-1;
     monHunters[0].tx=posX+4;
     monHunters[0].ty=posY+3;
@@ -984,7 +998,7 @@ static void test_contact_damage_markers(void) {
     memset(&protocolRun,0,sizeof(protocolRun));
     currentState=STATE_PLAYING; currentLevel=4; levelEvent=-1;
     ThreatTierRestore(currentLevel,0,0);
-    memset(worldMap,0,sizeof(worldMap)); memset(thrown,0,sizeof(thrown));
+    OpenActorArena(); memset(thrown,0,sizeof(thrown));
     posX=posY=12.5f; dirX=1; dirY=0; flashlightOn=0;
     hiddenIn=0; sanity=90; healFlash=0; tookDamage=floorTookDamage=0;
     lightBeasts[0]=(Monster){.active=1,.x=posX,.y=posY,.wanderTimer=10};
@@ -1018,7 +1032,7 @@ static void test_scavenger_damage_markers(void) {
     memset(&protocolRun,0,sizeof(protocolRun));
     currentState=STATE_PLAYING; currentLevel=4; levelEvent=-1; trainingMode=0;
     ThreatTierRestore(currentLevel,0,0); exitChoiceOpen=0; breakerOpen=0;
-    memset(worldMap,0,sizeof(worldMap)); posX=posY=12.5f;
+    OpenActorArena(); posX=posY=12.5f;
     for (int hidden=0; hidden<=1; hidden++) {
         for (int kind=0; kind<3; kind++) {
             int counter=kind==2;
@@ -1140,7 +1154,7 @@ static void test_thick_hide_contacts(void) {
     currentState = STATE_PLAYING; currentLevel = 5; levelEvent = -1;
     playerInSafe = exitChoiceOpen = breakerOpen = flashlightOn = roomPropCount = 0;
     carryGold = 0;
-    memset(worldMap,0,sizeof(worldMap)); memset(thrown,0,sizeof(thrown));
+    OpenActorArena(); memset(thrown,0,sizeof(thrown));
     ThreatTierRestore(currentLevel,0,0);
 
     for (int i = 0; i < ARMOR_CONTACT_COUNT; i++) {
@@ -1171,7 +1185,7 @@ static void test_mimic_walls_block_contact_and_chase(void) {
     hiddenIn=-1; playerMoveSpeedNow=1.6f; roomPropCount=0;
     for (int tier=0;tier<4;tier++) {
         ThreatTierRestore(currentLevel,tier,0);
-        memset(worldMap,0,sizeof(worldMap));
+        OpenActorArena();
         worldMap[12][12]=1;
         MimicReset(); mimicCount=1; bottles=flares=1;
         containers[0].active=containers[0].mimicHost=1;
@@ -1215,7 +1229,7 @@ static void test_powered_exit_protects_captures_before_panel(void) {
     currentState=STATE_PLAYING; currentLevel=4; levelEvent=-1;
     dailyMode=trainingMode=campaignMode=0; flashlightOn=0;
     ThreatTierRestore(currentLevel,0,0);
-    memset(worldMap,0,sizeof(worldMap)); memset(thrown,0,sizeof(thrown));
+    OpenActorArena(); memset(thrown,0,sizeof(thrown));
     posX=posY=12.5f; exitY=posY; roomPropCount=0;
     for(int scenario=0;scenario<5;scenario++) {
         AirNewRun(scenario==4); /* Open station portal has no force field. */
@@ -1303,7 +1317,7 @@ static void test_solid_corner_occludes_direct_monster_contacts(void) {
     dailyMode=trainingMode=campaignMode=0; flashlightOn=0;
     breakerOpen=exitChoiceOpen=playerInSafe=0;
     roomPropCount=0;
-    memset(worldMap,0,sizeof(worldMap)); memset(thrown,0,sizeof(thrown));
+    OpenActorArena(); memset(thrown,0,sizeof(thrown));
     posX=11.74f; posY=12.34f; hiddenIn=-1;
     const float x=12.34f,y=11.74f;
     for(int tier=0;tier<4;tier++) {
@@ -1336,7 +1350,7 @@ static void test_scavenger_locker_needs_clear_approach(void) {
     extern int ScavengerRepositionActiveTest(float,float);
     clear_meta(); StartFreshTestRun(); ProtocolFloorReset();
     memset(&protocolRun,0,sizeof protocolRun);
-    memset(worldMap,0,sizeof worldMap);
+    OpenActorArena();
     currentState=STATE_PLAYING; currentLevel=4; levelEvent=-1;
     dailyMode=trainingMode=campaignMode=0; breakerOpen=exitChoiceOpen=playerInSafe=0;
     roomPropCount=0; hiddenIn=0; hideSpotCount=1; posX=11.5f; posY=12.5f;
@@ -1372,7 +1386,7 @@ static void test_scavenger_locker_needs_clear_approach(void) {
 
 static void test_warden_floor_reset_clears_detection(void) {
     clear_meta(); StartFreshTestRun(); ProtocolFloorReset();
-    memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+    memset(&protocolRun,0,sizeof protocolRun);OpenActorArena();
     memset(thrown,0,sizeof thrown);roomPropCount=0;
     currentState=STATE_PLAYING;currentLevel=4;levelEvent=-1;
     dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;playerInSafe=0;
@@ -1391,7 +1405,7 @@ static void test_warden_floor_reset_clears_detection(void) {
 
 static void test_warden_corner_blocks_capture(void) {
     clear_meta();StartFreshTestRun();ProtocolFloorReset();
-    memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+    memset(&protocolRun,0,sizeof protocolRun);OpenActorArena();
     memset(thrown,0,sizeof thrown);roomPropCount=0;
     currentState=STATE_PLAYING;currentLevel=4;levelEvent=-1;
     dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;playerInSafe=0;
@@ -1418,7 +1432,7 @@ static void test_warden_corner_blocks_capture(void) {
 static void test_spider_cannot_web_powered_exit(void) {
     extern void SpiderDebugPlace(float,float);
     clear_meta();StartFreshTestRun();ProtocolFloorReset();
-    memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+    memset(&protocolRun,0,sizeof protocolRun);OpenActorArena();
     currentState=STATE_PLAYING;currentLevel=4;levelEvent=-1;
     dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;playerInSafe=0;
     roomPropCount=0;ThreatTierRestore(currentLevel,0,0);
@@ -1441,7 +1455,7 @@ static void test_full_map_freezes_floor_threats(void) {
     extern void ScavengerForcePlace(float,float);
     for(int map=0;map<3;map++) {
         clear_meta();StartFreshTestRun();ProtocolFloorReset();
-        memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+        memset(&protocolRun,0,sizeof protocolRun);OpenActorArena();
         currentState=STATE_PLAYING;currentLevel=4;levelEvent=-1;
         dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;playerInSafe=0;
         roomPropCount=0;breakerOpen=exitChoiceOpen=0;posX=posY=12.5f;
@@ -1466,7 +1480,7 @@ static void test_full_map_freezes_floor_threats(void) {
 
 static void test_struggle_assist_clears_on_release(void) {
     clear_meta();StartFreshTestRun();ProtocolFloorReset();
-    memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+    memset(&protocolRun,0,sizeof protocolRun);OpenActorArena();
     currentState=STATE_PLAYING;currentLevel=4;levelEvent=-1;
     dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;playerInSafe=0;
     roomPropCount=0;breakerOpen=exitChoiceOpen=0;posX=posY=12.5f;
@@ -1494,7 +1508,7 @@ static void test_struggle_assist_clears_on_release(void) {
 
 static void test_collector_uses_current_player_safety(void) {
     clear_meta();StartFreshTestRun();ProtocolFloorReset();
-    memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+    memset(&protocolRun,0,sizeof protocolRun);OpenActorArena();
     currentState=STATE_PLAYING;currentLevel=16;levelEvent=-1;
     dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;roomPropCount=0;
     exitChoiceOpen=safeRoom.active=0;
@@ -1530,7 +1544,7 @@ static void tap_bag_pickup(void) {
 static void test_collector_credits_wallet_pickup_only(void) {
     for(int wrench=0;wrench<=1;wrench++) {
         clear_meta();StartFreshTestRun();ProtocolFloorReset();
-        memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+        memset(&protocolRun,0,sizeof protocolRun);OpenActorArena();
         currentState=STATE_PLAYING;currentLevel=16;levelEvent=-1;
         dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;roomPropCount=0;
         exitChoiceOpen=safeRoom.active=breakerOpen=0;
@@ -1619,7 +1633,7 @@ static void test_actor_tooltips_cover_real_rules(void) {
 static void test_warden_jammer_resistance_feedback(void) {
     const int language=g_lang;
     clear_meta();StartFreshTestRun();ProtocolFloorReset();
-    memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+    memset(&protocolRun,0,sizeof protocolRun);OpenActorArena();
     currentState=STATE_PLAYING;currentLevel=12;levelEvent=-1;
     dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;
     protocolRun.story=8;breakerOpen=breaker.active=1;exitX=15.5f;exitY=15.5f;
@@ -1641,7 +1655,7 @@ static void test_warden_jammer_resistance_feedback(void) {
 
 static void test_warden_chase_respects_cover(void) {
     clear_meta();StartFreshTestRun();ProtocolFloorReset();
-    memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+    memset(&protocolRun,0,sizeof protocolRun);OpenActorArena();
     memset(thrown,0,sizeof thrown);roomPropCount=0;
     currentState=STATE_PLAYING;currentLevel=4;levelEvent=-1;
     dailyMode=trainingMode=campaignMode=0;playerInSafe=0;
@@ -1668,7 +1682,7 @@ static void test_warden_chase_respects_cover(void) {
 static void test_light_bestiary_danger_without_spawn(void) {
     clear_meta();StartFreshTestRun();
     currentLevel=6;levelEvent=-1;modSpeedMul=1;
-    memset(worldMap,0,sizeof worldMap);
+    OpenActorArena();
     memset(lightBeasts,0,sizeof lightBeasts);
     posX=posY=3.5f;
     int before=BestiaryDanger(BST_ID_LIGHT);
@@ -1698,7 +1712,7 @@ static void test_spider_dispel_cross_floor(void) {
 
 static void test_mimic_lunge_powered_exit_at_impact(void) {
     clear_meta();StartFreshTestRun();ProtocolFloorReset();
-    memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
+    memset(&protocolRun,0,sizeof protocolRun);OpenActorArena();
     currentState=STATE_PLAYING;currentLevel=6;levelEvent=-1;
     dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;playerInSafe=0;
     roomPropCount=0;exitChoiceOpen=0;ThreatTierRestore(currentLevel,3,0);
@@ -1750,8 +1764,10 @@ void TestSuite_actors(void) {
     test_two_light_beasts();
     test_three_hunters();
     test_hunter_models();
-    test_floor_resets_hunters();
+    /* The open-room fixture discards the previous sector's obstacles.
+     * The next case starts a fresh run and reconstructs all of them. */
     test_monster_search_around();
+    test_floor_resets_hunters();
     /* 第 1 轮：玩家反馈三条 */
     test_wrench_stun_has_a_floor_at_low_level();
     test_bestiary_discovers_silently();
