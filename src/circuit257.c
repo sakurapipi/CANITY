@@ -65,7 +65,7 @@ static int mouth(Relay257 p){
     int i=cell(p.x,p.y);
     return i<0?-1:i+(p.recess?dx[p.face]+MAP_WIDTH*dy[p.face]:0);
 }
-static void flood(int start,int avoidBlocks){
+static void routeFlood(int start,int avoidBlocks,int feeder){
     int queue[CELLS],first=0,last=0;
     memset(parent,-1,sizeof parent);
     if((unsigned)start>=CELLS)return;
@@ -76,17 +76,33 @@ static void flood(int start,int avoidBlocks){
             int a=x+dx[k],b=y+dy[k],j=b*MAP_WIDTH+a;
             if((unsigned)a>=MAP_WIDTH || (unsigned)b>=MAP_HEIGHT ||
                parent[j]>=0 || worldMap[b][a] || (avoidBlocks && Blocked(a+.5f,b+.5f)))continue;
+            /* Leave the last two edges of each tower spur to its own colour.
+               A shortest path to the upper decks can otherwise run directly
+               through the first panel. This affects cable routing only. */
+            if(feeder>=0){
+                int reserved=0;
+                for(int r=0;r<3;r++)if(r!=feeder){
+                    int tip=mouth(grid257.panel[r]);
+                    if(abs(a-tip%MAP_WIDTH)+abs(b-tip/MAP_WIDTH)<=1)reserved=1;
+                }
+                if(reserved)continue;
+            }
             queue[last++]=j;parent[j]=i;steps[j]=steps[i]+1;
         }
     }
 }
+static void flood(int start,int avoidBlocks){routeFlood(start,avoidBlocks,-1);}
 static int wireRoutes(void){
     memset(cable,0,sizeof cable);
     int from=grid257.start;
     for(int n=0;n<grid257.count;n++){
         int target=mouth(grid257.panel[n]);
         if((unsigned)target>=CELLS)return 0;
-        flood(from,1);
+        if(VHTriple() && CircuitIndependent()){
+            routeFlood(from,1,n);
+            if(parent[target]<0)routeFlood(from,0,n);
+            if(parent[target]<0)flood(from,1);
+        }else flood(from,1);
         if(parent[target]<0)flood(from,0);
         if(parent[target]<0)return 0;
         for(int i=target;i!=from;i=parent[i]){
