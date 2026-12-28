@@ -181,6 +181,15 @@ static void architecture3(void){
         unsigned floorPaint=mixPaint3(0xffffff,shell3[family],wear);
         quad3(pts[3],pts[0],pts[1],pts[2],wet?0x71a9ae:floorPaint,mat+1);
         if(grid257.count && near3(x+.5f,y+.5f,9)){
+            if(CircuitIndependent() && y*MAP_WIDTH+x==grid257.start){
+                /* Flush three-way feed plate, purely visual: never a corridor obstacle. */
+                slab3(v3(x+.5f,y+.5f,.008f),.28f,.21f,.009f,0x263036,VOL_SOLID);
+                for(int w=0;w<3;w++){
+                    float d=(w-1)*.065f;
+                    slab3(v3(x+.5f+d,y+.5f+d,.025f),.037f,.037f,.009f,
+                          CircuitPanelDone(w)?0x549b82:CircuitWireColor(w),VOL_LAMP);
+                }
+            }
             if(CircuitLight(x+.5f,y+.5f)>0 && ((x+y)&1)){
                 slab3(v3(x+.5f,y+.5f,1.401f),.30f,.08f,.035f,0x344840,VOL_SOLID);
                 slab3(v3(x+.5f,y+.5f,1.376f),.24f,.052f,.018f,0x69d4aa,VOL_LAMP);
@@ -188,6 +197,19 @@ static void architecture3(void){
             for(int side=0;side<4;side++){
                 int link=CircuitCable(x,y,side);
                 if(!link)continue;
+                if(CircuitIndependent()){
+                    unsigned mask=CircuitWireMask(x,y,side);
+                    /* Three offset lanes join at distinct, consistent elbow
+                       centers. Shared corridor trunks never hide another wire. */
+                    for(int w=0;w<3;w++)if(mask&(1u<<w)){
+                        float off=(w-1)*.065f;
+                        V3 a=v3(x+.5f+off,y+.5f+off,.021f);
+                        V3 b=v3(a.x+dx[side]*.5f,a.y+dy[side]*.5f,.021f);
+                        unsigned tint=CircuitPanelDone(w)?0x549b82:CircuitWireColor(w);
+                        bar3(a,b,.018f,.016f,tint,VOL_LAMP,5);
+                    }
+                    continue;
+                }
                 V3 a=v3(x+.5f,y+.5f,.019f);
                 V3 b=v3(a.x+dx[side]*.5f,a.y+dy[side]*.5f,.019f);
                 bar3(a,b,.018f,.018f,0x232828,VOL_SOLID,5);

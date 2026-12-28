@@ -519,6 +519,15 @@ if objects_ok and run([GCC,'tests/test_airlock257_native.c',*objects,*flags,'-Wl
             cwd=directory,timeout=150,evidence_type='staged player positions, scripted input and disk resume',
             required_output=(b'Airlock 257 PASS',))
 
+wire_test=cache/'test_circuit258_seeds_native.exe'
+if objects_ok and run([GCC,'tests/test_circuit258_seeds_native.c',*objects,*flags,'-Wl,--wrap=PlatFocused',*libs,'-o',wire_test],
+                      label='compile independent circuit topology'):
+    with tempfile.TemporaryDirectory(prefix='native-258-grid-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        run([wire_test],env,label='native independent feeder topology and legacy restoration',
+            cwd=directory,timeout=240,evidence_type='64 seeded production maps: reachability, wire continuity, spacing, save reconstruction',
+            required_output=(b'Circuit258 PASS 64 native maps',))
+
 rc5_receipts=cache/'test_rc5_receipts_native.exe'
 if objects_ok and run([GCC,'tests/test_rc5_receipts_native.c',*objects,*flags,*libs,'-o',rc5_receipts],
                       label='compile native daily receipt fault and date rollback'):

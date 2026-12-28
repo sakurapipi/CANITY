@@ -40,6 +40,16 @@ typedef struct {
     Relay257 panel[4];
 } Circuit257;
 extern Circuit257 grid257;
+typedef enum { FLOOR_OBJ_FUSES, FLOOR_OBJ_CIRCUIT, FLOOR_OBJ_EXIT } FloorObjectiveKind;
+typedef struct { FloorObjectiveKind kind; int done,total,independent; } FloorObjective;
+FloorObjective CircuitObjective(void);
+int CircuitIndependent(void);
+int CircuitNextPanel(void);
+int CircuitPanelDone(int index);
+int CircuitPanelReady(int index);
+int CircuitPanelIsBreaker(int index);
+unsigned CircuitWireMask(int x,int y,int side);
+unsigned CircuitWireColor(int index);
 int CircuitPlan(int level);
 void CircuitBuild(void);
 void CircuitRestore(Circuit257 wire);

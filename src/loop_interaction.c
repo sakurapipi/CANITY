@@ -108,10 +108,12 @@ void InteractionRefreshTargets(void) {
 
     if (hoverKind==0 && !breakerOpen && breaker.active && (!guideMode || tutorialStep>=TUT_BREAKER)) {
         if(grid257.count){
-            float x,y;
-            int n=grid257.done;
-            if(CircuitGuide(&x,&y) && InteractionCanFocus(n==grid257.count-1?ANCHOR_BREAKER:0,0,x,y,INTERACT_RANGE,.45f)){
-                hoverKind=2;hoverIndex=n;
+            float best=INTERACT_RANGE*INTERACT_RANGE;
+            for(int n=0;n<grid257.count;n++)if(CircuitPanelReady(n)){
+                Relay257 r=grid257.panel[n];float d=Dist2(posX,posY,r.x,r.y);
+                if(d<best && InteractionCanFocus(CircuitPanelIsBreaker(n)?ANCHOR_BREAKER:0,0,r.x,r.y,INTERACT_RANGE,.45f)){
+                    hoverKind=2;hoverIndex=n;best=d;
+                }
             }
         }else if (InteractionCanFocus(ANCHOR_BREAKER,0,breaker.x,breaker.y,INTERACT_RANGE,-1.f)) {
             hoverKind = 2;
