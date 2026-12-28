@@ -8,6 +8,7 @@
 #include "loop_private.h"
 #include "sprites.h"
 #include "player_api.h"
+#include "world_api.h"
 #include "render.h"
 #include "ui.h"
 #include "lang.h"
@@ -17,9 +18,9 @@
 #include "event_runtime.h"
 #include "control_effect.h"
 #include "present_api.h"
+#include "airlock.h"
 #ifdef CANITY_FIELD_HUD_PROBE
 #include "ui_field_style.h"
-#include "airlock.h"
 #include "ui_text.h"
 #include "threat_tier.h"
 #include "tutorial.h"
@@ -215,14 +216,41 @@ int main(int argc,char **argv){
                   "\xe5\xbf\xab\xe9\x80\x9f\xe8\xbf\x9e\xe6\x8c\x89\xe5\x8f\xaf\xe7\xbc\xa9\xe7\x9f\xad\xe6\x9d\x9f\xe7\xbc\x9a"),0),scale);
     Capture(out,"web-map");ControlReset();
 
-    breakerOpen=playerInSafe=1;posX=exitX+1.18f;posY=exitY;
-    Frame();
-    Verify(Find(Tr("STEP INTO THE LIGHT","\xe8\xb5\xb0\xe8\xbf\x9b\xe5\x85\x89\xe6\x9f\xb1"),0),scale);
-    Capture(out,"powered-exit");
+    /* A powered wall portal in the current rules is an open threshold, not
+       a magical safe circle. Test its actual generated approach and UI. */
+    const Airlock257 savedAir=air;const Circuit257 savedGrid=grid257;
+    const float savedExitX=exitX,savedExitY=exitY,savedX=posX,savedY=posY,savedDX=dirX,savedDY=dirY;
+    AirDoor exitDoor={0};CHECK(air.enabled && AirGetDoor(0,&exitDoor));
+    breakerOpen=1;posX=exitX;posY=exitY;dirX=(float)exitDoor.nx;dirY=(float)exitDoor.ny;
+    CHECK(!Blocked(posX,posY) && PlayerAtExit() && !PlayerInsidePoweredExitSafety());
+    playerInSafe=PlayerInsidePoweredExitSafety();Frame();
+    Word *destination=Find(Tr("REACH EXIT","\xe5\x89\x8d\xe5\xbe\x80\xe5\x87\xba\xe5\x8f\xa3"),0);
+    Verify(destination,1);
+    const char *legacyHint=Tr("STEP INTO THE LIGHT","\xe8\xb5\xb0\xe8\xbf\x9b\xe5\x85\x89\xe6\x9f\xb1");
+    int oldHintShown=0;for(int i=0;i<n;i++)oldHintShown|=!strcmp(words[i].text,legacyHint);
+    CHECK(!oldHintShown);Capture(out,"powered-wall-portal");
+
+    /* Historical no-airlock mode retains a real powered-exit ring. Select
+       a legal pose within the old protection radius but outside entry. */
+    AirNewRun(0);breakerOpen=1;
+    int ringPose=0;
+    for(int k=0;k<16 && !ringPose;k++){
+        float theta=(float)k*.3926991f;
+        float px=exitX+1.18f*cosf(theta),py=exitY+1.18f*sinf(theta);
+        if(Blocked(px,py) || !HasLOS(px,py,exitX,exitY))continue;
+        posX=px;posY=py;ringPose=1;
+    }
+    CHECK(ringPose && !PlayerAtExit() && PlayerInsidePoweredExitSafety());
+    playerInSafe=PlayerInsidePoweredExitSafety();Frame();
+    Verify(Find(legacyHint,0),scale);Capture(out,"powered-exit");
+    AirNewRun(savedAir.enabled);air=savedAir;grid257=savedGrid;
+    exitX=savedExitX;exitY=savedExitY;AirPlanDoors();
+    /* Keep the legal nearby ring pose for the next story-exit caption. */
     breakerOpen=0;playerInSafe=0;protocolRun.story=1;hoverKind=0;
     const char *hint=ProtocolExitHint();CHECK(hint&&*hint);
     Frame();if(hint&&*hint)Verify(Find(hint,0),scale);
     Capture(out,"story-map");
+    posX=savedX;posY=savedY;dirX=savedDX;dirY=savedDY;
     CanityKeyUp(VK_TAB);
 #ifdef CANITY_FIELD_HUD_PROBE
     g_bindings[ACT_INTERACT]='F';protocolRun.story=0;hoverKind=1;hoverIndex=0;containers[0].locked=0;mapFullScreen=0;isMapOpen=0;
