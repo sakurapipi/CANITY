@@ -1209,8 +1209,10 @@ static void CompleteHeldContainer(void) {
                 searchedCount++;
                 runSearched++;
                 if (CanityRules256Active()) Pred256ScavNotifyCrate();
+        float ordinaryCrateAnomaly=(g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE &&
+            !c->mimicShell && c->content!=1)?Sys256EndlessCrateGoldMul():1.f;
         int shardGain = (int)(GoldSearchAt(currentLevel) * SkillScavengerShardMul() * SkillCrateGoldMul() * BenchCrateGoldMul()
-                              * RelicShardMul() * modShardMul * RoomThemeLootMul() * (RunFuseLess()?.9f:1) + 0.5f);   /* v2.0：遗物+事件 */
+                              * RelicShardMul() * modShardMul * ordinaryCrateAnomaly * RoomThemeLootMul() * (RunFuseLess()?.9f:1) + 0.5f);   /* v2.0：遗物+事件 */
                 /* 第 8 轮「赌徒」：50% 双倍 / 50% 归零 —— 把开箱变成赌注 */
                 {
 
@@ -1284,7 +1286,7 @@ static void CompleteHeldContainer(void) {
                 /* v3.4：箱子现在是主要金币来源（掉落表 35%） */
                 else if (c->content == 10) {
                     int gld = (int)(GoldSearchAt(currentLevel) * SkillScavengerShardMul() * SkillCrateGoldMul() * BenchCrateGoldMul()
-                                    * RelicShardMul() * modShardMul * RoomThemeLootMul() * (RunFuseLess()?.9f:1) + 0.5f);
+                                    * RelicShardMul() * modShardMul * ordinaryCrateAnomaly * RoomThemeLootMul() * (RunFuseLess()?.9f:1) + 0.5f);
                     gld+=EventGoldCredit(EVENT_CRATE,gld,hoverIndex);
                     WalletAddRun(gld);
                     totalGoldEarned += gld;

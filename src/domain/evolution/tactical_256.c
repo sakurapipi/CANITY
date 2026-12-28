@@ -656,6 +656,13 @@ int Tact256EnvTick(float dt) {
         if(index>=0){
             static char message[128];
             Tact256EnvInterruptByHit();
+            if(Env256FixtureNeedsRepair(index)){
+                if(!Env256FinishFixtureRepair(index))return 0;
+                if(sp)MakeNoise(s_t.envX,s_t.envY,sp->noise);
+                PlaySfx(SFX_POWER,.45f);
+                pickupMsg=Tr("DEVICE REPAIRED / ACTIVATE AGAIN","装置已修好，再按键启动");
+                pickupMsgTimer=1.6f;return 1;
+            }
             if(!Env256InteractObject(index,posX,posY,message,sizeof message))return 0;
             if(sp && sp->kind!=ENV_WRENCH_TURN_VALVE && sp->kind!=ENV_WRENCH_PRY_SHELF)
                 MakeNoise(s_t.envX,s_t.envY,sp->noise);

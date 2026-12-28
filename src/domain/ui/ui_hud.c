@@ -1528,6 +1528,7 @@ void DrawHUD(void) {
                     if(o->kind==ENV_OBJ_MOVABLE_SHELF)specAction=Tr("SHIFT SHELF","移开货架");
                     if(o->kind==ENV_OBJ_ACCESS_DOOR)specAction=Tr("PRY ACCESS DOOR","撬开检修门");
                     if(o->kind==ENV_OBJ_SERVICE_CAB)specAction=Tr("PRY SERVICE PANEL","撬开维修电柜");
+                    if(Env256FixtureNeedsRepair(index))specAction=Tr("REPAIR DEVICE","维修装置");
                 }
                 if(Tact256EnvActive() && spec)snprintf(line,sizeof line,"%s   %d%%",specAction,(int)(Tact256EnvProgress()*100));
                 else if(o->usesLeft<=0)snprintf(line,sizeof line,Tr("%s / USES DEPLETED","%s / 次数已耗尽"),name);

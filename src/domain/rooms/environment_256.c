@@ -580,7 +580,9 @@ const char *Env256ObjectName(EnvObjectKind kind) {
 static void PushObj(EnvObjectKind kind, float x, float y, float dx, float dy, int uses) {
     if (s_e.objCount >= ENV_WORLD_OBJ_MAX) return;
     s_e.objs[s_e.objCount++] = (EnvWorldObject){
-        1, kind, x, y, dx, dy, (kind == ENV_OBJ_LIGHT_SWITCH || kind == ENV_OBJ_BREAKER_SUB) ? 1 : 0,
+        1, kind, x, y, dx, dy,
+        (kind == ENV_OBJ_LIGHT_SWITCH || kind == ENV_OBJ_BREAKER_SUB) &&
+        !Sys256ExpandedAnomaly(END_ANOM_PERMA_DARK) ? 1 : 0,
         0.0f, 0.0f, uses, 0.0f
     };
 }
@@ -773,12 +775,30 @@ static int ShelfOccupied(float x,float y,float px,float py){
     return RoomBarrierNewLayout()&&ShapeOccupied(&shape,px,py);
 }
 
+int Env256FixtureNeedsRepair(int index){
+    const EnvWorldObject *o=Env256WorldObjectAt(index);
+    return o && o->active && o->usesLeft==99 &&
+           (o->kind==ENV_OBJ_STEAM_VALVE || o->kind==ENV_OBJ_BREAKER_SUB) &&
+           Sys256ExpandedAnomaly(END_ANOM_RUST_FACILITY);
+}
+int Env256FinishFixtureRepair(int index){
+    if(!Env256FixtureNeedsRepair(index))return 0;
+    EnvWorldObject *o=&s_e.objs[index];
+    if(o->cooldown>0 || Env256FindNearestObject(posX,posY,1.8f)!=index)return 0;
+    /* Persist through the existing per-kind use counter. First hold only repairs;
+       it does not toggle power/start smoke or bypass any main-path condition. */
+    o->usesLeft=98;return 1;
+}
 int Env256InteractObject(int index, float px, float py, char *feedback, int cap) {
     if (feedback && cap > 0) feedback[0] = 0;
     if (index < 0 || index >= s_e.objCount || !s_e.objs[index].active) return 0;
     EnvWorldObject *o = &s_e.objs[index];
     if (o->cooldown > 0.0f) return 0;
     if(Dist2(px,py,o->x,o->y)>3.24f || !HasLOS(px,py,o->x,o->y))return 0;
+    if(Env256FixtureNeedsRepair(index)){
+        if(feedback && cap>0)snprintf(feedback,(size_t)cap,"%s",Tr("REPAIR DEVICE FIRST","请先维修装置"));
+        return 0;
+    }
 
     switch (o->kind) {
     case ENV_OBJ_LIGHT_SWITCH:

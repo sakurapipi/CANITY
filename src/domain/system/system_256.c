@@ -110,6 +110,43 @@ SysMenuAmbientBeat Sys256MenuAmbientEvent(double tSec, int reducedMotion) {
     return MENU_BEAT_NONE;
 }
 
+/* Ambient clock runs only while the main menu actually presents the corridor.
+ * Transient state deliberately excluded from saves, RNG and simulation. */
+static double menuAmbientElapsed;
+static float menuAmbientAge;
+static SysMenuAmbientBeat menuAmbientBeat,menuAmbientLastWindow;
+SysMenuAmbientBeat Sys256MenuAmbientAdvance(float dt,int enabled){
+    if(!enabled){menuAmbientElapsed=0;menuAmbientAge=0;menuAmbientBeat=menuAmbientLastWindow=MENU_BEAT_NONE;return MENU_BEAT_NONE;}
+    if(!(dt>0) || !isfinite(dt))return MENU_BEAT_NONE;
+    dt=fminf(dt,.25f);menuAmbientElapsed+=dt;
+    SysMenuAmbientBeat next=Sys256MenuAmbientEvent(menuAmbientElapsed,0);
+    /* Finish one beat before allowing another to begin; priority overlap does
+       not produce two sounds or interrupt an existing horror visual. */
+    if(menuAmbientBeat!=MENU_BEAT_NONE){
+        menuAmbientAge+=dt;
+        float duration=menuAmbientBeat==MENU_BEAT_FLICKER_LAMP?2.f:
+            menuAmbientBeat==MENU_BEAT_METAL_CLANG?2.5f:
+            menuAmbientBeat==MENU_BEAT_PORTRAIT_SHIFT?3.f:4.f;
+        if(menuAmbientAge<duration)return MENU_BEAT_NONE;
+        menuAmbientBeat=MENU_BEAT_NONE;menuAmbientAge=0;menuAmbientLastWindow=next;
+        /* No late replay of another event already inside its window. */
+        return MENU_BEAT_NONE;
+    }
+    if(next==menuAmbientLastWindow)return MENU_BEAT_NONE;
+    menuAmbientLastWindow=next;
+    if(next==MENU_BEAT_NONE)return MENU_BEAT_NONE;
+    menuAmbientBeat=next;menuAmbientAge=0;
+    return next;
+}
+SysMenuAmbientBeat Sys256MenuAmbientCurrent(void){return menuAmbientBeat;}
+float Sys256MenuAmbientStrength(void){
+    if(menuAmbientBeat==MENU_BEAT_NONE)return 0;
+    float duration=menuAmbientBeat==MENU_BEAT_FLICKER_LAMP?2.f:
+        menuAmbientBeat==MENU_BEAT_METAL_CLANG?2.5f:
+        menuAmbientBeat==MENU_BEAT_PORTRAIT_SHIFT?3.f:4.f;
+    return fminf(1.f,fmaxf(0.f,fminf(menuAmbientAge/.50f,(duration-menuAmbientAge)/.65f)));
+}
+
 /* ================================================================== */
 /* 11.2 Endless Abyssal Descent                                       */
 /* ================================================================== */
@@ -242,6 +279,10 @@ int Sys256EndlessHasAnomaly(SysEndlessAnomaly a) {
     return 0;
 }
 
+int Sys256ExpandedAnomaly(SysEndlessAnomaly a) {
+    return g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE &&
+           Sys256EndlessHasAnomaly(a);
+}
 float Sys256EndlessNoiseMul(void) {
     float m = 1.0f;
     if (Sys256EndlessHasAnomaly(END_ANOM_METAL_ECHO)) m *= 1.25f;

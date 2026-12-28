@@ -383,7 +383,16 @@ static void DistributeFloorLoot256(void) {
     for (int i = 0; i < nOrd; i++) {
         int idx = ord[i];
         if (containers[idx].content == 1) continue;
-        int item = Config256RollOrdinaryLoot(rand() % 100);
+        int roll = rand() % 100;
+        int item = Config256RollOrdinaryLoot(roll);
+        if(Sys256ExpandedAnomaly(END_ANOM_POWER_FAIL) && roll<8)item=2; /* gold 32->24, battery 16->24 */
+        /* Silent Pact reduces future noisy lures, never confiscates tools the
+           player already owns. Reallocate 3/6 sling and 2/4 decoy outcomes
+           to quieter smoke/glue; exact rates still sum to 100. */
+        if(Sys256ExpandedAnomaly(END_ANOM_SILENT_PACT)){
+            if(item==5 && roll<64)item=6;
+            if(item==9 && roll<93)item=7;
+        }
         containers[idx].content = item;
         if (item == 2 || item == 3) directCount++;
     }
@@ -402,7 +411,8 @@ static void DistributeFloorLoot256(void) {
             }
         }
         if (target >= 0) {
-            containers[target].content = (rand() & 1) ? 2 : 3;
+            int supplyRoll=rand() & 1;
+            containers[target].content = Sys256ExpandedAnomaly(END_ANOM_POWER_FAIL) ? 2 : (supplyRoll ? 2 : 3);
             directCount++;
         }
     }
@@ -1582,12 +1592,15 @@ static void GenerateLevelOnce(LevelBuildWorkspace* work, int rebuild) {
             if(Sys256EndlessHasAnomaly(END_ANOM_SPIDER_NEST) && tactical.inventory[TOOL_SOLVENT]==0)
                 tactical.inventory[TOOL_SOLVENT]=1;
             if(Sys256EndlessHasAnomaly(END_ANOM_SILENT_PACT) && tactical.inventory[TOOL_ACOUSTIC]==0){
-                if(bottles>1)bottles--;
+                if(!Sys256ExpandedAnomaly(END_ANOM_SILENT_PACT) && bottles>1)bottles--;
                 tactical.inventory[TOOL_ACOUSTIC]=1;
             }
         }
         modNoiseMul *= Sys256EndlessNoiseMul();
-        modShardMul *= Sys256EndlessCrateGoldMul() * Sys256EndlessBaseGoldMul();
+        modShardMul *= Sys256EndlessBaseGoldMul();
+        /* New rules apply box-only bonuses at the ordinary payout, not every
+           exit/open-lock/mimic reward. Old serialized expedition keeps its prior multiplier. */
+        if(g_c256.mapGenVersion!=CANITY_MAPGEN_256_DENSE)modShardMul*=Sys256EndlessCrateGoldMul();
     } else if(isEndlessRun && currentLevel>10){float pressure=fminf(.65f,(currentLevel-10)*.025f);modSanityMul*=1+pressure;modBatteryMul*=1+pressure*.6f;modNoiseMul*=1+pressure*.4f;}
     PlaceFloorBreaker(work);
     if(CampaignExitDistNow()>1.01f && breaker.active)

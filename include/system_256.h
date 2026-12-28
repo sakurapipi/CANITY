@@ -150,6 +150,10 @@ void Sys256ResetRun(unsigned int runSeed);
 /* ---- 11.1 Main Menu ---- */
 int  Sys256SkipWelcomeOnFreshAccount(void);
 SysMenuAmbientBeat Sys256MenuAmbientEvent(double tSec, int reducedMotion);
+/* Presentation-only clock: advance once from the host frame, never from drawing. */
+SysMenuAmbientBeat Sys256MenuAmbientAdvance(float dt,int enabled);
+SysMenuAmbientBeat Sys256MenuAmbientCurrent(void);
+float Sys256MenuAmbientStrength(void);
 
 /* ---- 11.2 Endless Abyssal Descent ---- */
 int  Sys256EndlessStageFor(int depth);
@@ -168,6 +172,8 @@ float Sys256BoonScale(SysEndlessBoon boon,float delta);
 int Sys256EmergencyBreath(int depth,float value);
 int Sys256Salvage(int depth);
 int  Sys256EndlessHasAnomaly(SysEndlessAnomaly a);
+/* Extra effects only in newly versioned expeditions; old in-progress rules stay stable. */
+int Sys256ExpandedAnomaly(SysEndlessAnomaly a);
 float Sys256EndlessNoiseMul(void);
 float Sys256EndlessBatteryAnomalyMul(void);
 float Sys256EndlessCrateGoldMul(void);

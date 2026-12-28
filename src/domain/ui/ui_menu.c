@@ -71,6 +71,7 @@ static const char* kBranchNameZh[7] = { "沉寂", "节流", "藏匿",
                                         "塑形", "冒险", "跨支", "起点" };
 
 static int InRoleDossier(void);
+static int WelcomeOpen(void);
 static void OpenMenu(int page,MainMenuAction focus);
 
 void MainMenuCompute(MainMenuLayout* L) {
@@ -100,6 +101,9 @@ static int MainMenuRowCount(void) {
 
 enum { PM_ROOT, PM_MORE, PM_ROLES, PM_ROLE_REWARD };
 static int InRoleDossier(void) { return mainMenuMore==PM_ROLES || mainMenuMore==PM_ROLE_REWARD; }
+int UiMainMenuAmbientEnabled(void){
+    return currentState==STATE_MAIN_MENU && !WelcomeOpen() && !InRoleDossier() && vignetteOn;
+}
 static const MainMenuAction rootActions[]={
     MENU_CONTINUE,MENU_STORY,MENU_CLASSIC,MENU_ROLES,MENU_TRAINING,
     MENU_UPGRADES,MENU_BANK,MENU_MORE,MENU_QUIT,MENU_NONE
@@ -720,6 +724,59 @@ static void DrawFacilityArt(RECT art) {
     }
     FrameRectWin(art.left,art.top,art.right,art.bottom,accent,.55f,1);
 }
+/* Render the events inside the old artwork card; no overlay on buttons,
+ * no camera jolt or full-screen flashing. Geometry remains stable when disabled.
+ * Existing palette + low-contrast glass/reflections give CPU and Web parity. */
+static void DrawFacilityAtmosphere(RECT art, unsigned accent){
+    int w=art.right-art.left,h=art.bottom-art.top;
+    if(w<80 || h<80)return;
+    int x=art.left,y=art.top;
+    SysMenuAmbientBeat beat=UiMainMenuAmbientEnabled()?Sys256MenuAmbientCurrent():MENU_BEAT_NONE;
+    float a=beat==MENU_BEAT_NONE?0.f:Sys256MenuAmbientStrength();
+    unsigned wall=MenuTone(UiFieldBg(),accent,18), metal=MenuTone(UiFieldDim(),accent,42);
+    int lx=x+w*46/100,ly=y+h*15/100,lw=w/15;
+    BlendRectWin(lx-1,y+h/40,lx+1,ly,metal,.8f);
+    FrameRectWin(lx-lw,ly,lx+lw,ly+h/20,metal,.8f,1);
+    float lamp=beat==MENU_BEAT_FLICKER_LAMP?(.24f-.17f*a):.24f;
+    BlendRectWin(lx-lw+1,ly+1,lx+lw-1,ly+h/20-1,0x837548,lamp);
+    /* The right wall window is stable, with one faint external silhouette. */
+    int wx=x+w*72/100,wy=y+h*22/100,ww=w*19/100,wh=h*31/100;
+    BlendRectWin(wx,wy,wx+ww,wy+wh,0x080e12,.85f);
+    FrameRectWin(wx,wy,wx+ww,wy+wh,metal,.8f,2);
+    BlendRectWin(wx+ww/2,wy,wx+ww/2+2,wy+wh,metal,.48f);
+    for(int k=0;k<3;k++){
+        int sx=wx+ww*(2+k*2)/10;BlendRectWin(sx,wy+3,sx+1,wy+wh-3,0x596870,.21f);
+    }
+    if(beat==MENU_BEAT_WINDOW_SHADOW){
+        int sx=wx+ww/2+(int)(a*ww/8),sy=wy+wh/5;
+        BlendRectWin(sx-ww/12,sy,sx+ww/12,sy+wh/5,0x020305,.65f*a);
+        BlendRectWin(sx-ww/7,sy+wh/5,sx+ww/7,wy+wh-2,0x020305,.55f*a);
+    }
+    /* A thin portrait and glass scratches, with a single shadow behind its frame. */
+    int fx=x+w/9,fy=y+h/4,fw=w/9,fh=h/4;
+    FrameRectWin(fx,fy,fx+fw,fy+fh,metal,.74f,2);
+    BlendRectWin(fx+3,fy+3,fx+fw-3,fy+fh-3,wall,.82f);
+    int eye=fx+fw/2+(beat==MENU_BEAT_PORTRAIT_SHIFT?(int)(a*fw/5):0);
+    BlendRectWin(eye-fw/9,fy+fh/6,eye+fw/9,fy+fh/2,0x111419,.76f);
+    BlendRectWin(eye-fw/5,fy+fh/2,eye+fw/5,fy+fh*4/5,0x16191c,.75f);
+    if(beat==MENU_BEAT_HALL_HUNTER){
+        int bx=x+w*47/100,by=y+h*43/100,bw=w/48,bh=h/17;
+        BlendRectWin(bx-bw,by,bx+bw,by+bh,0x050607,.83f*a);
+        BlendRectWin(bx-bw*2,by+bh,bx+bw*2,by+bh*3,0x030406,.79f*a);
+        BlendRectWin(bx-bw*3,by+bh,bx-bw*2,by+bh*3,0x050607,.72f*a);
+        BlendRectWin(bx+bw*2,by+bh,bx+bw*3,by+bh*3,0x050607,.72f*a);
+        BlendRectWin(bx-bw*2,by+bh*3,bx-bw/2,by+bh*4,0x030406,.75f*a);
+        BlendRectWin(bx+bw/2,by+bh*3,bx+bw*2,by+bh*4,0x030406,.75f*a);
+    }
+    if(beat==MENU_BEAT_METAL_CLANG){
+        int sx=x+w*28/100,sy=y+h*76/100;
+        for(int i=0;i<5;i++){
+            int ex=sx+(i-2)*w/45,ey=sy+i*h/80;
+            BlendRectWin(ex,ey,ex+2,ey+2,0xa98b57,.38f*a);
+        }
+    }
+}
+
 static void DrawMainMenuDetails(const MainMenuLayout *M) {
     RECT card=M->detail;
     if (card.right<=card.left || card.bottom<=card.top) return;
@@ -732,6 +789,7 @@ static void DrawMainMenuDetails(const MainMenuLayout *M) {
         return;
     }
     DrawFacilityArt(card);
+    DrawFacilityAtmosphere(card,UiFieldAccent());
 }
 
 static void DrawMainMenu(const MainMenuLayout* M) {

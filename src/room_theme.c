@@ -19,6 +19,7 @@
 #include "daily.h"
 #include "config_256.h"
 #include "environment_256.h"
+#include "system_256.h"
 RoomThemeState roomTheme={0};
 static int eventKind=-1,runMadness=0;
 static float eventTime=0,noteTime=0;
@@ -198,7 +199,10 @@ static void RoomThemeAmbience(float dt) {
         sound=SFX_STEP;period=2.2f;volume=.25f;
         MakeNoise(roomTheme.landmarkX,roomTheme.landmarkY,28);
     }
-    AudioPlayWorld(sound,roomTheme.landmarkX,roomTheme.landmarkY,volume,14,1);
+    /* Mute only incidental environment ambience, not functional lure pulses,
+       heartbeat/expiry signals or any monster/interaction warning. */
+    if(!Sys256ExpandedAnomaly(END_ANOM_MUTE_ZONE) || eventTime>0)
+        AudioPlayWorld(sound,roomTheme.landmarkX,roomTheme.landmarkY,volume,14,1);
     roomTheme.ambientClock=period;
 }
 void RoomThemeTick(float dt) {

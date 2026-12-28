@@ -95,13 +95,15 @@ EMSCRIPTEN_KEEPALIVE const float* CanityMoodRight(int tier){return MusicMoodRigh
 static volatile LONG damped;
 static float muffled,lowL,lowR;
 void MusicSetDamped(int inside){InterlockedExchange(&damped,!!inside);}
+static volatile LONG roomAmbienceMuted;
+void MusicSetRoomAmbienceMuted(int muted){InterlockedExchange(&roomAmbienceMuted,!!muted);}
 static volatile LONG requested,ringRequest,themeRequest=5;
 enum { CRISIS_SLOT=MATERIAL_BEDS, VOICE_COUNT=MATERIAL_BEDS+1 };
 static float voice[VOICE_COUNT],base=1,ringVoice;
 static unsigned pos[VOICE_COUNT],ringPos;
 static int lastSlot=-1;
 void MusicMoodInit(void){
-    MusicSetDamped(0);muffled=lowL=lowR=0;
+    MusicSetDamped(0);MusicSetRoomAmbienceMuted(0);muffled=lowL=lowR=0;
     for(int m=0;m<MATERIAL_BEDS;m++)makeMaterial(m);
     makeCrisis();
     for(int i=0;i<MUSIC_MOOD_RATE;i++)ring[i]=.009f*sinf(TAU*1088.f*i/MUSIC_MOOD_RATE)+.003f*sinf(TAU*1092.f*i/MUSIC_MOOD_RATE);
@@ -124,7 +126,8 @@ void MusicMoodMix(float *l,float *r,int n){
         if(pack&(1u<<13))lastSlot=-1;
         return;
     }
-    int slot=tier==MUSIC_MOOD_CLEAN?-1:safeMaterial(InterlockedCompareExchange(&themeRequest,0,0));
+    int slot=tier==MUSIC_MOOD_CLEAN || InterlockedCompareExchange(&roomAmbienceMuted,0,0)
+        ?-1:safeMaterial(InterlockedCompareExchange(&themeRequest,0,0));
     if(slot!=lastSlot && slot>=0 && voice[slot]==0)pos[slot]=0;
     lastSlot=slot;
     int quiet=InterlockedCompareExchange(&damped,0,0)!=0;

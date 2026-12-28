@@ -509,7 +509,7 @@ static const TrEntry kTrTable[] = {
     { "Mouse Sens.", "鼠标灵敏度" },
     { "SFX Volume", "音效音量" },
     { "Music Volume", "音乐音量" },
-    { "Sanity FX", "理智特效" },
+    { "Sanity / Motion FX", "理智与动态特效" },
     { "Show FPS", "显示帧率" },
     { "Display", "显示" },
     { "Key Bindings", "按键绑定" },

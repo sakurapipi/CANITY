@@ -206,6 +206,9 @@ void Env256SyncMovedSupport(float oldX, float oldY, float newX, float newY);
 /* ---- 10.3 Eighteen interactive environment objects ---- */
 const char *Env256ObjectName(EnvObjectKind kind);
 int  Env256WorldObjectCount(void);
+/* Optional rusted fixtures require a completed tool hold before activation. */
+int Env256FixtureNeedsRepair(int index);
+int Env256FinishFixtureRepair(int index);
 const EnvWorldObject *Env256WorldObjectAt(int index);
 int  Env256FindNearestObject(float px, float py, float maxDist);
 int  Env256InteractObject(int index, float px, float py, char *feedback, int cap);

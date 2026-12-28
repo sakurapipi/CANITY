@@ -5,8 +5,9 @@
 #include "music_route.h"
 static MusicWorldInput worldInput={1,1,0};
 void MusicSetWorldInput(MusicWorldInput input){worldInput=input;}
-static int webDamped;
+static int webDamped,webRoomMuted;
 void MusicSetDamped(int inside){webDamped=!!inside;}
+void MusicSetRoomAmbienceMuted(int muted){webRoomMuted=!!muted;}
 static MusicScene webScene=MUSIC_MENU;
 static MusicProviderId webProvider=MUSIC_LOCAL;
 static float webMaster=.5f,webGain=0,webDuck=1,webDuckTime=0;
@@ -25,12 +26,12 @@ EM_JS(void,js_music_init,(int scene,int builtin),{
     low.frequency.value=ctx.sampleRate*.49;gain.connect(low);low.connect(ctx.destination);
     Module._musicBus={low:low,backing:backing,gain:gain,source:null,buffers:{},loading:{},scene:scene,serial:0,
         builtin:!!builtin,offset:0,paths:{},startedAt:0,paused:false,stem:null,stemBuffers:{},
-        stemTier:0,stemOffset:0,stemStartedAt:0};
+         stemTier:0,stemOffset:0,stemStartedAt:0,stemMuted:0};
     var bus=Module._musicBus;
     bus.ring=ctx.createOscillator();bus.ring.type='sine';bus.ring.frequency.value=1088;
     bus.ringGain=ctx.createGain();bus.ringGain.gain.value=0;
     bus.ring.connect(bus.ringGain);bus.ringGain.connect(gain);bus.ring.start();
-    Module._musicStem=function(tier,offset,skipFade,room){
+    Module._musicStem=function(tier,offset,skipFade,room,roomMuted){
         var m=Module._musicBus;if(!m)return;
         var now=ctx.currentTime,old=m.stem;m.stem=null;
         if(old){
@@ -38,8 +39,9 @@ EM_JS(void,js_music_init,(int scene,int builtin),{
             old.source.onended=function(){old.source.disconnect();old.voice.disconnect();};
             try{old.source.stop(now+(skipFade?0:.50));}catch(e){}
         }
-        if(tier<=0 || m.paused)return;
-        var key=tier===1?7+room:14+room;
+        if(tier<=0 || m.paused || (tier===1 && roomMuted))return;
+        /* One extra cache key for crisis without material ambience. */
+        var key=roomMuted?21:tier===1?7+room:14+room;
         if(!m.stemBuffers[key]){
             var at=Module._CanityMoodThemeChannel(tier,room,0);
             if(!at)return;
@@ -49,7 +51,7 @@ EM_JS(void,js_music_init,(int scene,int builtin),{
             var right=Module._CanityMoodThemeChannel(tier,room,1);buffer.getChannelData(1).set(HEAPF32.subarray(right>>2,(right>>2)+count));
             if(tier===2)for(var ch=0;ch<2;ch++){
                 var bed=Module._CanityMoodThemeChannel(1,room,ch)>>2,dst=buffer.getChannelData(ch);
-                for(var i=0;i<count;i++)dst[i]=.84*dst[i]+.68*HEAPF32[bed+i];
+                for(var i=0;i<count;i++)dst[i]=.84*dst[i]+(roomMuted?0:.68*HEAPF32[bed+i]);
             }
             m.stemBuffers[key]=buffer;
         }
@@ -157,7 +159,7 @@ EM_JS(void,js_music_prewarm,(int scene),{
 });
 EM_JS(void,js_music_mode,(int builtin),{if(Module._musicBus){Module._musicBus.builtin=!!builtin;Module._musicPlay(Module._musicBus.scene,0);}});
 EM_JS(void,js_music_seek,(float seconds),{if(Module._musicBus)Module._musicPlay(Module._musicBus.scene,seconds);});
-EM_JS(void,js_music_tick,(float gain,int tier,float backing,int paused,int dry,float ring,int room,int quiet),{
+EM_JS(void,js_music_tick,(float gain,int tier,float backing,int paused,int dry,float ring,int room,int quiet,int roomMuted),{
     var m=Module._musicBus;if(!m)return;var t=Module._actx.currentTime;
     m.low.frequency.setTargetAtTime(quiet?510:Module._actx.sampleRate*.49,t,.06);
     m.gain.gain.setTargetAtTime(quiet?gain*.29:gain,t,.05);
@@ -168,11 +170,11 @@ EM_JS(void,js_music_tick,(float gain,int tier,float backing,int paused,int dry,f
         Module._musicStem(0,0,1);
     }else if(!paused && m.paused){
         m.paused=false;Module._musicPlay(m.scene,m.offset);
-        if(tier===m.stemTier && tier>0)Module._musicStem(tier,m.stemOffset,0,room);
+        if(tier===m.stemTier && tier>0)Module._musicStem(tier,m.stemOffset,0,room,roomMuted);
     }
-    if(m.stemTier!==tier || (tier>0 && m.stemRoom!==room)){
-        m.stemTier=tier;m.stemRoom=room;m.stemOffset=0;
-        Module._musicStem(tier,0,dry,room);
+    if(m.stemTier!==tier || (tier>0 && (m.stemRoom!==room || m.stemMuted!==roomMuted))){
+        m.stemTier=tier;m.stemRoom=room;m.stemMuted=roomMuted;m.stemOffset=0;
+        Module._musicStem(tier,0,dry,room,roomMuted);
     }
     m.backing.gain.setTargetAtTime(backing,t,dry?.004:.09);
     m.ringGain.gain.setTargetAtTime(dry||paused?0:ring*.012,t,.3);
@@ -223,7 +225,7 @@ void MusicTick(float dt){
         if(p->gain)p->gain(webContexts[webProvider],webGain);
         if(p->tick)p->tick(webContexts[webProvider],dt);
         if(webPaused && webGain==0 && p->pause)p->pause(webContexts[webProvider],1);
-    }else js_music_tick(webGain,webMood,plan.backing,webPaused,plan.dry,plan.ring,plan.room,webDamped);
+    }else js_music_tick(webGain,webMood,plan.backing,webPaused,plan.dry,plan.ring,plan.room,webDamped,webRoomMuted);
 }
 void MusicSeekSeconds(float seconds){if(seconds>=0 && !WebCustomActive())js_music_seek(seconds);}
 float MusicEffectiveGain(void){return webGain;}
