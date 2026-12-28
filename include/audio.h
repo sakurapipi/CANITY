@@ -56,6 +56,8 @@ void AudioComputeGains(float lisX, float lisY, float lisDirX, float lisDirY,
 void InitAudio(void);
 #if defined(CANITY_LOCAL_RENEWAL) && !defined(CANITY_WEB)
 int AudioEndpointProbe(void);
+#endif
+#if (defined(CANITY_LOCAL_RENEWAL) || defined(CANITY_TEST_MIXER)) && !defined(CANITY_WEB)
 int AudioOfflineStart(void);
 int AudioOfflineBlock(short *dst,int sampleCapacity);
 void AudioOfflineEnd(void);

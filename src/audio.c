@@ -383,7 +383,7 @@ void AudioArchivePlay(int id){
     const short *pcm=NULL;int length=0;
     if(AudioBankLookup(id,&pcm,&length))AudioStartVoice(pcm,length,.66f,0,0,0,1,2,1);
 }
-#ifdef CANITY_LOCAL_RENEWAL
+#if defined(CANITY_LOCAL_RENEWAL) || defined(CANITY_TEST_MIXER)
 /* Local-only cold-start diagnostic sink. It uses the same mixer and SFX
    buffers as waveOutWrite, without opening a device or affecting a live mix. */
 int AudioOfflineStart(void){

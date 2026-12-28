@@ -116,7 +116,7 @@ static int live_reach(void){
     }
     return t;
 }
-static int access(float tx,float ty,float range){
+static int CanApproachFixture(float tx,float ty,float range){
     int x=(int)tx,y=(int)ty;
     for(int dy=-2;dy<=2;dy++)for(int dx=-2;dx<=2;dx++){
         int a=x+dx,b=y+dy;
@@ -173,12 +173,12 @@ static Counts inspect(int strict){
         c.eligible+=!o->mimicHost&&!o->mimicShell&&!RoomThemeVaultChest(i)&&o->content!=EVENT_CACHE_CONTENT;
         if(a&&a->recess)c.boxRecess++;
         if(strict&&!o->mimicHost&&!o->mimicShell&&!RoomThemeVaultChest(i))
-            CHECK(access(o->x,o->y,INTERACT_RANGE),"reachable ordinary box actual LOS/range");
+            CHECK(CanApproachFixture(o->x,o->y,INTERACT_RANGE),"reachable ordinary box actual LOS/range");
     }
     for(int i=0;i<hideSpotCount;i++)if(hideSpots[i].active){
         const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_HIDESPOT,i);
         c.hides++;if(a&&a->recess)c.hideRecess++;
-        if(strict)CHECK(access(hideSpots[i].x,hideSpots[i].y,1.2f),"reachable hiding furniture");
+        if(strict)CHECK(CanApproachFixture(hideSpots[i].x,hideSpots[i].y,1.2f),"reachable hiding furniture");
     }
     const SpatialAnchor *b=SpatialAnchorFind(ANCHOR_BREAKER,0);
     c.breakerRecess=!!(b&&b->recess);
@@ -197,11 +197,11 @@ static Counts inspect(int strict){
         float x,y;int recess=SpatialAlcoveGeometryAt(o->x,o->y,NULL,NULL,&x,&y);
         if(recess&&fixed_kind(o->kind))c.fixtureRecess++;
         if(strict){
-            CHECK(access(o->x,o->y,1.8f),"actual fixture accessible from reachable corridor");
+            CHECK(CanApproachFixture(o->x,o->y,1.8f),"actual fixture accessible from reachable corridor");
             if(recess)CHECK(point_reached(x,y)&&HasLOS(x,y,o->x,o->y),"fixture recess true walk/LOS");
         }
     }
-    if(strict)CHECK(access(breaker.x,breaker.y,INTERACT_RANGE),"breaker actual approach");
+    if(strict)CHECK(CanApproachFixture(breaker.x,breaker.y,INTERACT_RANGE),"breaker actual approach");
     return c;
 }
 static unsigned hash_mix(unsigned h,const void *p,size_t n){

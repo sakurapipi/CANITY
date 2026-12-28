@@ -604,10 +604,11 @@ if objects_ok and resources_ok:
     completion_sha=subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()
     room_out=Path(tempfile.mkdtemp(prefix='completion-rooms-fixtures-',dir=cache))
     room_results=[]
+    combine_label='Combine (D3D11 WARP software)' if os.environ.get('CANITY_TEST_D3D_WARP')=='1' else 'Combine (hardware)'
     for gpu in (0,1):
         room_results.append(run([sys.executable,'-X','utf8','tools/run_completion_rooms.py','--root',root,
                                  '--out',room_out,'--sha',completion_sha,'--gpu',str(gpu)],
-                                label='completion actual rooms/archive '+('Combine' if gpu else 'CPU'),
+                                label='completion actual rooms/archive '+(combine_label if gpu else 'CPU'),
                                 cwd=root,timeout=600,evidence_type='real generated 7 themes x 3 scene classes, EN/ZH archive mesh/rotation/voice/glyphs',
                                 required_output=(b'runs failures 0',)))
     if all(room_results):

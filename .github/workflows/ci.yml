@@ -29,6 +29,9 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install room capture dependency
+        run: python -m pip install Pillow==11.3.0
+
       - name: Setup MSYS2 + MinGW
         uses: msys2/setup-msys2@v2
         with:
@@ -56,6 +59,8 @@ jobs:
 
       # 编译 + test_canity + test_runtime + partition_check
       - name: Build and validate
+        env:
+          CANITY_TEST_D3D_WARP: '1'
         shell: msys2 {0}
         run: python -X utf8 tools/build_validate.py
 
