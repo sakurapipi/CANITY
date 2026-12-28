@@ -91,6 +91,14 @@ static void DrawClassicEnvironment(int idx){
     DrawClassicFixtures(&g);
 }
 
+static void DrawClassicFeeder(int i){
+    Relay257 r=grid257.panel[i];
+    SpatialAnchor mount={.x=r.x,.y=r.y,.recess=r.recess,.yawDeg=90.f*r.face,
+                         .mountLayer=MOUNT_WALL_INSET,.supportKind=SUPPORT_WALL_INSET};
+    FixtureClassicGroup g={0};
+    FixtureBreakerGeometry(EmitClassicFixture,&g,r.x,r.y,&mount,CircuitPanelDone(i),SceneMaterialAt((int)r.x,(int)r.y));
+    DrawClassicFixtures(&g);
+}
 static int DrawClassicRecessBreaker(void){
     const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_BREAKER,0);
     if(!a||!a->recess)return 0;

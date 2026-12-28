@@ -1,3 +1,4 @@
+#include "airlock.h"
 #include "tactical_tools.h"
 /* 2026-11-16：从 render.c 拆出的**精灵绘制队列收集**（域内解耦，行为不变）。 */
 #include "protocol.h"
@@ -116,6 +117,12 @@ int CollectSpriteActorsAndMarkers(SpriteDrawEntry* list, int n) {
     float impactX,impactY;
     if (n<MAX_SPRITES && TacticalJammerEffect(&impactX,&impactY)>0) {
         list[n].d2=Dist2(impactX,impactY,posX,posY);list[n].kind=21;list[n].idx=0;n++;
+    }
+    if(CircuitIndependent()){
+        for(int i=0;i<grid257.count && n<MAX_SPRITES;i++){
+            list[n].d2=Dist2(grid257.panel[i].x,grid257.panel[i].y,posX,posY);
+            list[n].kind=1;list[n].idx=i+1;n++;
+        }
     }
     if (breaker.active) {
         if (n < MAX_SPRITES) {

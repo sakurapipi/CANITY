@@ -50,6 +50,7 @@ int CircuitPanelReady(int index);
 int CircuitPanelIsBreaker(int index);
 unsigned CircuitWireMask(int x,int y,int side);
 unsigned CircuitWireColor(int index);
+unsigned CircuitDeckInk(float x,float y);
 int CircuitPlan(int level);
 void CircuitBuild(void);
 void CircuitRestore(Circuit257 wire);

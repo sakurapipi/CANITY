@@ -17,6 +17,7 @@ enum { CELLS=MAP_WIDTH*MAP_HEIGHT };
 static const int dx[]={1,0,-1,0},dy[]={0,1,0,-1};
 static int parent[CELLS],steps[CELLS];
 static unsigned char cable[CELLS][4];
+static unsigned short deck[CELLS];
 Circuit257 grid257;
 
 int CircuitPlan(int level){
@@ -92,7 +93,30 @@ static int wireRoutes(void){
         }
         if(!CircuitIndependent())from=target;
     }
+    if(CircuitIndependent()){
+        for(int i=0;i<CELLS;i++){
+            unsigned lanes=0;
+            for(int k=0;k<4;k++)for(int n=0;n<3;n++)
+                if(cable[i][k]&(1<<n))lanes|=1u<<(4*n+k);
+            deck[i]=(unsigned short)lanes;
+        }
+    }
     return 1;
+}
+/* Classic/Web raycaster samples the same half-edges as the mesh renderer.
+   Cells off the route exit immediately; no per-frame geometry generation. */
+unsigned CircuitDeckInk(float x,float y){
+    if(x<0 || y<0 || x>=MAP_WIDTH || y>=MAP_HEIGHT)return 0;
+    int ix=(int)x,iy=(int)y,mask=deck[iy*MAP_WIDTH+ix];
+    if(!mask)return 0;
+    for(int i=0;i<3;i++,mask>>=4){
+        int arms=mask&15;if(!arms)continue;
+        float c=.5f+(i-1)*.065f,ox=x-ix-c,oy=y-iy-c;
+        if(((arms&(ox>=0?1:4)) && fabsf(oy)<.018f) ||
+           ((arms&(oy>=0?2:8)) && fabsf(ox)<.018f))
+            return CircuitPanelDone(i)?0x549b82:CircuitWireColor(i);
+    }
+    return 0;
 }
 static int clearOfDevices(float x,float y,int placed){
     if(Dist2(x,y,breaker.x,breaker.y)<9 || Dist2(x,y,exitX,exitY)<4)return 0;
