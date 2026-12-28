@@ -322,26 +322,33 @@ static int scene3(int lightOn){
         familyAir3(&camera3,SceneMaterialAt((int)posX,(int)posY));
     if(air.phase){
         camera3.tone[2]=1.05f;
-        if(air.phase>=AIR_OPEN){
-            /* Draw the next playable sector through the open hatch. Translate
-               only world vertices. Equipment and camera stay in the cabin. */
+        int east=air.phase>=AIR_OPEN;
+        AirDoor d;
+        /* Look back through the same open doorway used by the pursuit AI.
+           Render in door-local coordinates on either side of the cabin. */
+        if((east || AirEntryOpening()>0) && AirGetDoor(east,&d)){
+            /* Only the old sector uses the portal frustum. Cabin actors are
+               already in local space and must not be culled against the exit. */
+            portalPreview3=1;
             architecture3();int sceneryStart=vertCount;scenery3();walkers3();supportObjects3(sceneryStart);
-            /* Place actual next-sector geometry beyond the east threshold.
-               Omit the back face of its arrival wall ONLY in this preview;
-               outside, the exact same face carries the sealed return door. */
-            AirDoor d;int linked=AirGetDoor(1,&d),out=0;
+            portalPreview3=0;
+            float floorZ=VerticalHeight(d.x,d.y);
+            float sign=east?1.f:-1.f;
+            int out=0;
             for(int i=0;i+2<vertCount;i+=3){
-                float depths[3];int visible=0;
+                float depth[3],high=-1,low=1;
                 for(int j=0;j<3;j++){
-                    float px=verts[i+j].p.x,py=verts[i+j].p.y;
-                    depths[j]=linked?-(px-d.x)*d.nx-(py-d.y)*d.ny:px-posX+.5f;
-                    visible|=depths[j]>.018f;
+                    V3 p=verts[i+j].p;
+                    depth[j]=AirPortalDepth(d,p.x,p.y);
+                    high=fmaxf(high,depth[j]);low=fminf(low,depth[j]);
                 }
-                if(!visible)continue;
+                if(high<=.018f || low<-.08f)continue;
                 for(int j=0;j<3;j++){
-                    VolVertex v=verts[i+j];float side=linked?(v.p.x-d.x)*d.ny-(v.p.y-d.y)*d.nx:v.p.y-posY;
-                    v.p.x=posX+6-air.x+depths[j];
-                    v.p.y=posY+2.5f-air.y+side;
+                    VolVertex v=verts[i+j];
+                    float side=AirPortalSide(d,v.p.x,v.p.y);
+                    v.p.x=posX+(east?6:1)-air.x+sign*fmaxf(0,depth[j]);
+                    v.p.y=posY+2.5f-air.y-sign*side;
+                    v.p.z-=floorZ;
                     verts[out++]=v;
                 }
             }

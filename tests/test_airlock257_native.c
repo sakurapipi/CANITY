@@ -239,12 +239,44 @@ static void shutterFollowers(void){
         if(side>0)CHECK(lateral>.70f);
     }
 }
+static void transferFaces(void){
+    fresh(START_NORMAL);
+    quiet();
+    SpatialAnchorReset();RoomPropReset();Env256ResetRun();
+    containerCount=hideSpotCount=0;
+    for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++)
+        worldMap[y][x]=!x||!y||x==MAP_WIDTH-1||y==MAP_HEIGHT-1;
+    for(int side=0;side<4;side++){
+        int nx=(side==0)-(side==2),ny=(side==1)-(side==3);
+        worldMap[14+ny][14+nx]=1;
+        exitX=exitY=14.5f;AirPlanDoors();
+        AirDoor d;CHECK(AirGetDoor(0,&d)&&d.nx==nx&&d.ny==ny);
+        posX=exitX-.25f*ny;posY=exitY+.25f*nx;
+        dirX=.8f*nx-.6f*ny;dirY=.8f*ny+.6f*nx;
+        CHECK(AirAtThreshold());
+        AirEnter();
+        CHECK(fabsf(air.y-2.75f)<.001f && fabsf(dirX-.8f)<.001f && fabsf(dirY-.6f)<.001f);
+        quiet();
+        air.x=5.f;
+        monHunters[0]=(Monster){.active=1,.state=1,.speed=2,.x=posX,.y=posY};
+        AirTickAdmitted(.01f);
+        float x,y;
+        CHECK(AirFollowerAt(0,&x,&y) && x>1 && fabsf(y-2.75f)<.01f);
+        air.phase=AIR_SEAL;air.time=.4f;
+        lightBeasts[0]=monHunters[0];AirTickAdmitted(.01f);
+        CHECK(!AirFollowerAt(3,NULL,NULL));
+        air.phase=AIR_ENTRY;air.time=0;
+        AirTickAdmitted(.01f);CHECK(AirFollowerAt(3,NULL,NULL));
+        worldMap[14+ny][14+nx]=0;
+    }
+}
 int main(void){
     LoadSettings();CanitySetRuleVersion(CANITY_RULES_256_RC1);
     Config256SetSeedOverride(1,257071u);
     wallAndPursuit();
-    route(START_NORMAL,8);route(START_ENDLESS,6);
+    route(START_NORMAL,8);route(START_ENDLESS,11);
     portalSeeds();
     shutterFollowers();
+    transferFaces();
     printf("Airlock 257 PASS checks=%d\n",n);return 0;
 }

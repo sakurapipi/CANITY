@@ -51,10 +51,18 @@ static float dot3(V3 a,V3 b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 static V3 cross3(V3 a,V3 b){return v3(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x);}
 static V3 unit3(V3 a){return times3(a,1/sqrtf(fmaxf(1e-12f,dot3(a,a))));}
 static int gallery3;
+static int portalPreview3;
 static int near3(float x,float y,float radius){
     if(gallery3 && VHDeck((int)x,(int)y)!=VHDeck((int)posX,(int)posY) &&
        VHCourt((int)x,(int)y,3))return 1;
     float dx=x-posX,dy=y-posY;
+    if(portalPreview3){
+        AirDoor d;
+        if(AirGetDoor(air.phase>=AIR_OPEN,&d)){
+            float z=AirPortalDepth(d,x,y);
+            return z> -1.1f && z<radius && fabsf(AirPortalSide(d,x,y))<2.2f+fmaxf(0,z)*1.75f;
+        }
+    }
     return dx*dx+dy*dy<radius*radius && dx*dirX+dy*dirY> -1.6f;
 }
 static int reserve3(int n){

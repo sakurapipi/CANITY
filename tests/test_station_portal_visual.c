@@ -28,9 +28,25 @@ int main(int argc,char **argv){
     if(!AirGetDoor(0,&d) || !faceDoor(d))return 6;
     breakerOpen=0;capture("exit-closed.ppm");breakerOpen=1;capture("exit-open.ppm");
     posX=exitX;posY=exitY;AirEnter();air.x=3.6f;dirX=-1;dirY=0;ApplyFov();
+    monHunters[0].active=0;
+    RenderFrame();
+    size_t bytes=(size_t)renderW*renderH*sizeof *pixels;
+    unsigned *empty=malloc(bytes);
+    if(!empty)return 8;
+    memcpy(empty,pixels,bytes);
     monHunters[0].active=1;monHunters[0].x=exitX;monHunters[0].y=exitY;monHunters[0].stun=0;
     for(int i=0;i<25;i++)AirTickAdmitted(.02f);
     if(!AirFollowerAt(0,NULL,NULL))return 7;
     capture("station-follower.ppm");
+    /* Logical admission alone can pass while the cabin frustum hides the actor.
+       Compare the central view, excluding HUD, held tools and the screen edges. */
+    int changed=0;
+    for(int y=renderH/3;y<renderH*2/3;y++)for(int x=renderW*2/5;x<renderW*3/5;x++){
+        int idx=y*renderW+x;
+        if(abs((int)(empty[idx]&255)-(int)(pixels[idx]&255))>16)changed++;
+    }
+    free(empty);
+    printf("station follower changed %d centre pixels\n",changed);
+    if(changed<renderW*renderH/1500)return 9;
     printf("station-viz GPU=%d active=%d snapshots=4\n",gpu,UiFieldCombine());ShutdownWorkers();return 0;
 }

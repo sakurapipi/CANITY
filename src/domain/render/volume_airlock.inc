@@ -4,7 +4,7 @@ static void chamber3(void){
     const float ox=posX-air.x,oy=posY-air.y;
     const unsigned steel=0x555e5c,edge=0x282e30,brass=0xa7753f;
     const unsigned signal=air.phase>=AIR_READY?0x54e9b4:0xfa6e29;
-    const float west=air.phase==AIR_ENTRY?1:air.phase==AIR_SEAL?1-fminf(1,air.time/.85f):0;
+    const float west=AirEntryOpening();
     const float east=air.phase==AIR_LEAVE?1:air.phase==AIR_OPEN?fminf(1,air.time/.9f):0;
 #define AC(X,Y,Z) v3(ox+(X),oy+(Y),(Z))
 #define PL(X,Y,Z,W,D,H,C) slab3(AC(X,Y,Z),W,D,H,C,VOL_SOLID)
@@ -43,7 +43,7 @@ static void chamber3(void){
     }
     for(int side=0;side<2;side++){
         float x=side?6:1,s=side?-1:1,open=side?east:west;
-        if(!side || air.phase<AIR_OPEN){
+        if((!side && (west<=0 || !AirGetDoor(0,NULL))) || (side && air.phase<AIR_OPEN)){
             PL(x-s*.98f,2.5f,.73f,.05f,3,1.46f,0x121719);
         }
         for(int j=0;j<2;j++){

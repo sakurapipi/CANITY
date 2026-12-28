@@ -85,9 +85,14 @@ void AirEnter(void){
     air.level=currentLevel;
     memset(&followers,0,sizeof followers);
     calcDoorDistances();
-    air.x=1.32f;air.y=2.5f;
+    air.x=1.32f;air.y=transferY(posX,posY);
     isMapOpen=0;mapFullScreen=0;
-    held=1;step(AIR_ENTRY);faceEast();
+    held=1;step(AIR_ENTRY);
+    AirDoor d;
+    if(AirGetDoor(0,&d) && dirX*d.nx+dirY*d.ny>.25f){
+        float forward=dirX*d.nx+dirY*d.ny,right=dirY*d.nx-dirX*d.ny;
+        dirX=forward;dirY=right;ApplyFov();
+    }else faceEast();
     PlaySfx(SFX_GATE,.42f);
 }
 static void chamberDraft(void){
@@ -215,8 +220,14 @@ int AirTick(float dt){
         if(air.x>=6.5f){
             AirDoor d;
             if(AirGetDoor(1,&d)){
-                posX=d.x-d.nx*.51f;posY=d.y-d.ny*.51f;
-                dirX=(float)-d.nx;dirY=(float)-d.ny;ApplyFov();
+                float side=air.y-2.5f;
+                float x=d.x-d.nx*.51f,y=d.y-d.ny*.51f;
+                float lx=x+side*d.ny,ly=y-side*d.nx;
+                if(!Blocked(lx,ly)){posX=lx;posY=ly;}
+                else if(!Blocked(x,y)){posX=x;posY=y;}
+                else {air.x=5.74f;break;}
+                float dx=-d.nx*dirX+d.ny*dirY,dy=-d.ny*dirX-d.nx*dirY;
+                dirX=dx;dirY=dy;ApplyFov();
             }
             step(AIR_OUT);PlaySfx(SFX_GATE,.45f);
             memset(keyPressed,0,sizeof keyPressed);SaveGame();

@@ -627,7 +627,7 @@ static void scenery3(void){
     AirDoor door;
     if(AirGetDoor(1,&door) && near3(door.x,door.y,16) && air.phase<AIR_OPEN)wallPortal3(door,0,1);
     if(AirGetDoor(0,&door)){
-        if(near3(door.x,door.y,16))wallPortal3(door,breakerOpen && ProtocolExitReady(),0);
+        if(AirEntryOpening()<=0 && near3(door.x,door.y,16))wallPortal3(door,breakerOpen && ProtocolExitReady(),0);
     }else if(near3(exitX,exitY,16)&&Dist2(posX,posY,exitX,exitY)>.20f){
         int open=breakerOpen&&ProtocolExitReady();
         gate3(exitX,exitY,open,1,open?0x65ffac:0xdf5040);

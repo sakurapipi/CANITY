@@ -17,6 +17,9 @@ typedef struct { float x,y; int nx,ny; } AirDoor;
 int AirGetDoor(int previous,AirDoor *door);
 void AirPlanDoors(void);
 int AirAtThreshold(void);
+float AirEntryOpening(void);
+float AirPortalSide(AirDoor d,float x,float y);
+float AirPortalDepth(AirDoor d,float x,float y);
 #define AIR_THREAT_SLOTS 5
 typedef struct {int entered; float x,y,hit;} AirFollower;
 typedef struct {int floor,seed; AirFollower actors[AIR_THREAT_SLOTS];} AirFollowWire;

@@ -24,7 +24,7 @@ static AirDoor nearestFace(int sx,int sy){
         int cell=queue[head++],x=cell%MAP_WIDTH,y=cell/MAP_WIDTH;
         for(int i=0;i<4;i++){
             int nx=x+ax4[i],ny=y+ay4[i];
-            if(worldMap[ny][nx]){
+            if(worldMap[ny][nx] && !VHAperture(nx,ny) && !VerticalStair(x,y)){
                 float px=x+.5f+.235f*ax4[i],py=y+.5f+.235f*ay4[i];
                 if(!Blocked(px,py))return (AirDoor){x+.5f+.494f*ax4[i],y+.5f+.494f*ay4[i],ax4[i],ay4[i]};
             }
@@ -53,11 +53,28 @@ int AirGetDoor(int previous,AirDoor *out){
     if(out)*out=doors[previous];
     return 1;
 }
-int AirAtThreshold(void){
-    if(!AirGetDoor(0,NULL))return Dist2(posX,posY,exitX,exitY)<EXIT_ENTER_R2*EXIT_ENTER_R2;
-    AirDoor d=doors[0];float dx=d.x-posX,dy=d.y-posY;
-    float depth=dx*d.nx+dy*d.ny,lateral=dx*d.ny-dy*d.nx;
-    return depth>=-.01f && depth<=.32f && fabsf(lateral)<.35f;
+/* The door normal points out of the sector. Local +Y is to the
+   right of an observer walking into the station. */
+float AirPortalSide(AirDoor d,float x,float y){
+    return (y-d.y)*d.nx-(x-d.x)*d.ny;
+}
+float AirPortalDepth(AirDoor d,float x,float y){
+    return (d.x-x)*d.nx+(d.y-y)*d.ny;
+}
+float AirEntryOpening(void){
+    return air.phase==AIR_ENTRY?1.f:air.phase==AIR_SEAL?fmaxf(0,1-air.time/.85f):0.f;
+}
+static int inMouth(float x,float y){
+    if(!AirGetDoor(0,NULL))return Dist2(x,y,exitX,exitY)<EXIT_ENTER_R2*EXIT_ENTER_R2;
+    AirDoor d=doors[0];
+    float depth=AirPortalDepth(d,x,y);
+    return depth>=-.01f && depth<=.32f && fabsf(AirPortalSide(d,x,y))<.35f &&
+           (int)x==(int)d.x && (int)y==(int)d.y;
+}
+int AirAtThreshold(void){return inMouth(posX,posY);}
+static float transferY(float x,float y){
+    if(!AirGetDoor(0,NULL))return 2.5f;
+    return 2.5f+fmaxf(-.31f,fminf(.31f,AirPortalSide(doors[0],x,y)));
 }
 static void calcDoorDistances(void){
     /* Only actors that can really walk here may enter; a neighbouring wall is
@@ -71,7 +88,7 @@ static void calcDoorDistances(void){
     queue[tail++]=y*MAP_WIDTH+x;distanceToHatch[y][x]=0;
     while(head<tail){
         int cell=queue[head++];x=cell%MAP_WIDTH;y=cell/MAP_WIDTH;
-        if(distanceToHatch[y][x]>=12)continue;
+
         for(int i=0;i<4;i++){int nx=x+ax4[i],ny=y+ay4[i];
             if(floorCell(nx,ny)&&distanceToHatch[ny][nx]<0&&!Blocked(nx+.5f,ny+.5f) &&
                RoomNewNavEdgeOpen(barriers,barrierCount,x,y,nx,ny)){
@@ -118,8 +135,9 @@ void AirTickAdmitted(float dt){
                closed shutter. Its cell's centre is not the actor's position. */
             if(!AiAnchorCell(m->x,m->y,&x,&y))continue;
             int d=distanceToHatch[y][x];
-            if(d<0 || d>(m->state==1?12:3))continue;
-            if(air.phase==AIR_SEAL && air.time>=.45f)continue;
+            if(d<0 || (d>3 && m->state!=1))continue;
+            /* A closing leaf and its collision share the same travel. */
+            if(AirEntryOpening()*1.25f < (i<3?.92f:1.02f))continue;
             float tx=exitX,ty=exitY;
             if(d>0){
                 int k=0;
@@ -132,12 +150,17 @@ void AirTickAdmitted(float dt){
                    aligned to the next free edge. Never steer through leaf. */
                 tx=x+.5f+(k<4?ax4[k]:0);ty=y+.5f+(k<4?ay4[k]:0);
             }
-            if(d==0 && Dist2(m->x,m->y,tx,ty)<.22f*.22f && AiLaneClear(m->x,m->y,tx,ty)){
-                *v=(AirFollower){1,.83f,2.5f,.45f};
+            if(d==0 && inMouth(m->x,m->y) && AiLaneClear(m->x,m->y,tx,ty)){
+                /* Commit to the inner side immediately. The old sector copy is
+                   retained as a save anchor only, never drawn or simulated twice. */
+                *v=(AirFollower){1,1.19f,transferY(m->x,m->y),.45f};
+                PlaySfx(SFX_STEP,.43f);
             }else{
                 if(d==0 && !AiLaneClear(m->x,m->y,tx,ty)){
                     tx=x+.5f;ty=y+.5f;
                 }
+                m->facing=atan2f(ty-m->y,tx-m->x);
+                m->walkPhase+=travel*3.1f;
                 AIMoveToward(&m->x,&m->y,tx,ty,speed,fminf(dt,hypotf(tx-m->x,ty-m->y)/speed));
                 continue;
             }

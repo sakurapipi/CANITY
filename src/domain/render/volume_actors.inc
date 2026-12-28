@@ -140,7 +140,7 @@ static float leechFacing3(int i){
 static void walkers3(void){
     for(int i=0;i<5;i++){
         Monster *m=i<3?&monHunters[i]:&lightBeasts[i-3];
-        if(m->active)actor3(i<3?i:3,i,m->x,m->y,m->facing,m->walkPhase,m->stun>0?0:m->state==1?1:.35f,
+        if(m->active && !(air.phase<=AIR_SEAL && AirFollowerAt(i,NULL,NULL)))actor3(i<3?i:3,i,m->x,m->y,m->facing,m->walkPhase,m->stun>0?0:m->state==1?1:.35f,
                            i==0&&bossLevel?1.17f:i<3?.94f:1.035f,m->stun>0);
     }
     if(CollectorActive())actor3(4,EVO_COLLECTOR,CollectorX(),CollectorY(),initialFacing3(4,CollectorX(),CollectorY()),clock3,.6f,.88f,0);
