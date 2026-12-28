@@ -1,4 +1,5 @@
 #include "dossier_wire.h"
+#include "dossier_save.h"
 #include "system_256.h"
 #include "save_legacy.h"
 #include "event_runtime.h"
@@ -1449,46 +1450,11 @@ static void RestoreBountyRecovery(int fromCheckpoint) {
     }
 }
 
-static const unsigned char *FindDossierChunk(void) {
-    for(int i=0;i<s_carry.count;i++) {
-        const SaveCarryChunk *c=&s_carry.chunks[i];
-        if(c->id==SC_DOSSIER_256 && c->schema==1 && DossierWireValid(c->data,c->size))
-            return c->data;
-    }
-    return NULL;
-}
-static int CaptureDossierChunk(int keepPendingRun) {
-    unsigned char data[DOSSIER_WIRE_BYTES];
-    int index=-1, legacy=0;
-    for(int i=0;i<s_carry.count;i++) {
-        if(s_carry.chunks[i].id==SC_DOSSIER_256)index=i;
-        if(s_carry.chunks[i].id==SC_LEGACY29)legacy=1;
-    }
-    if(index>=0 && s_carry.chunks[index].schema!=1)return 0;
-    Sys256DossierExport(data,!keepPendingRun && g_save.hasRun && runInProgress && CanityRules256Active());
-    if(keepPendingRun && index>=0) {
-        const unsigned char *old=FindDossierChunk();
-        if(old)memcpy(data+DOSSIER_PROFILE_WORDS*4,old+DOSSIER_PROFILE_WORDS*4,
-                      DOSSIER_WIRE_BYTES-DOSSIER_PROFILE_WORDS*4);
-    }
-    /* A legacy profile without real evidence does not need a new chunk. */
-    int needed=0;
-    for(int i=0;i<DOSSIER_PROFILE_WORDS*4;i++) needed|=data[i]!=0;
-    if(!needed && index<0)return 1;
-    if(index<0 && s_carry.count+!legacy>=SAVE_MAX_CHUNKS)return 0;
-    unsigned char *copy=malloc(sizeof data);
-    if(!copy)return 0;
-    memcpy(copy,data,sizeof data);
-    if(index<0)index=s_carry.count++;
-    else free(s_carry.chunks[index].data);
-    s_carry.chunks[index]=(SaveCarryChunk){SC_DOSSIER_256,1,sizeof data,copy};
-    return 1;
-}
 static int CandidateRunValid(const SaveBlob *b);
 static void WriteSaveCandidates(int keepPendingRun) {
     if(!CaptureEvolutionChunks()){g_saveState=2;g_saveError=SaveCarriedSchemasSupported()?SAVE_ERR_CAPACITY:SAVE_ERR_PAYLOAD;return;}
     if (!CaptureFloorRules() || !CaptureRunProgress() || !CaptureEvents() || !CaptureBountyRecovery() ||
-        (captureStoryEntry && !CaptureStoryEntry()) || !CaptureDossierChunk(keepPendingRun)) {
+        (captureStoryEntry && !CaptureStoryEntry()) || !SaveDossierCapture(&s_carry,g_save.hasRun && runInProgress && CanityRules256Active(),keepPendingRun)) {
         g_saveState=2;g_saveError=SAVE_ERR_CAPACITY;return;
     }
     /* 逐个候选试写，第一个成功的就用它 */
@@ -1564,7 +1530,7 @@ void SaveGame(void) {
         /* First-play research survives a story retry; the old checkpoint's
            world, active episode identity and training isolation stay intact. */
         if(!trainingMode && !(protocolProfile.endings&PROTOCOL_STORY_COMPLETE) &&
-           !CaptureDossierChunk(1)){g_saveState=2;g_saveError=SAVE_ERR_CAPACITY;return;}
+           !SaveDossierCapture(&s_carry,0,1)){g_saveState=2;g_saveError=SAVE_ERR_CAPACITY;return;}
         SaveSettingsOnly();
         return;
     }
@@ -2145,7 +2111,7 @@ static void RestoreLoadedProgress(const LoadedSaveInfo* info) {
     RestoreSkillRanks();
     BestiaryLoad(g_save.bestiaryKnowledge);
     BestiaryLoadExtra(g_save.bestiaryExtraKnowledge);
-    Sys256DossierImportProfile(FindDossierChunk());
+    Sys256DossierImportProfile(SaveDossierFind(&s_carry));
     RestoreBankFromSave();
     { int da[15] = {g_save.dailyGoalId, g_save.dailyGoalParam, g_save.dailyProgress,
         g_save.dailyDone, g_save.dailyStreak, (int)g_save.dailyQuestDate,
@@ -2677,7 +2643,7 @@ static void ContinueSavedRun(int fromCheckpoint) {
     battery=isfinite(battery)?fminf((float)BatteryMax(),fmaxf(0,battery)):(float)BatteryMax();
     stamina=isfinite(stamina)?fminf(StaminaMax(),fmaxf(0,stamina)):StaminaMax();
     ResumeRestoredRun();
-    if(!fromCheckpoint)Sys256DossierImportLive(FindDossierChunk());
+    if(!fromCheckpoint)Sys256DossierImportLive(SaveDossierFind(&s_carry));
     if(protocolRun.story)LoopFenceStoryInput();
     RestoreRunProgress(fromCheckpoint);
     PrototypeRestore(&g_save.candidateRun.trial);
