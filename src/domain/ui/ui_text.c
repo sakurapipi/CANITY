@@ -305,6 +305,36 @@ void UiFitSettingLine(RECT box,const char* text,unsigned color,int align) {
     DrawUiTextRaw(px,py,text,color,scale);
 }
 
+/* Fit complete UTF-8 text into the available rows. Prefer word boundaries,
+ * but do not split a glyph or silently truncate a long translated label. */
+static int ReadingRows(RECT box,const char *p,int scale,unsigned color,int paint) {
+    const int width=(box.right-box.left)*renderW/winW, height=(box.bottom-box.top)*renderH/winH;
+    int y=0;
+    while(*p) {
+        char line[256];const char *end=p,*space=NULL;int w=0;
+        while(*end && *end!='\n'){
+            const char *next=end;unsigned cp=CjkDecodeOne(&next);
+            const int advance=TextCellW(cp)*scale;
+            if(w+advance>width || next-p>=(int)sizeof line)break;
+            if(cp==' ')space=end;
+            end=next;w+=advance;
+        }
+        if(*end && *end!=' ' && *end!='\n' && space && space>p)end=space;
+        if(end==p || y+FONT_H*scale>height)return 0;
+        memcpy(line,p,(size_t)(end-p));line[end-p]=0;
+        if(paint)UiDrawLiteralAtScale(box.left,box.top+(y*winH+renderH-1)/renderH,line,color,scale);
+        p=end;while(*p==' ')++p;if(*p=='\n')++p;
+        y+=(FONT_H+1)*scale;
+    }
+    return 1;
+}
+void UiFitReadingBlock(RECT box,const char *text,unsigned color){
+    if(!text || !*text || winW<=0 || winH<=0 || renderW<=0 || renderH<=0)return;
+    for(int s=TextScale();s>0;--s)if(ReadingRows(box,text,s,color,0)){
+        ReadingRows(box,text,s,color,1);return;
+    }
+}
+
 int TextSmallLiteralWidth(const char* text) { return TextBaseWidth(text)+2; }
 void DrawTextSmallLiteralWin(int x,int y,const char* text,unsigned int color) {
     if(!text || winW<=0 || winH<=0)return;

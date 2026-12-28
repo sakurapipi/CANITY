@@ -71,6 +71,7 @@ int BenchArchetype(int id);
 const char* BenchShortName(int id);
 int BenchNavNearest(int from, int dx, int dy);
 int BenchNodeAt(int x, int y);
+int BenchGraphBottom(void);
 void BenchBuyButtonRect(int* x0,int* y0,int* x1,int* y1);
 int BenchBuyButtonAt(int x,int y);
 void BenchNodeBoxSize(int* width, int* height);

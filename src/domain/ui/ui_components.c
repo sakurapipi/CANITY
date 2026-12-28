@@ -193,3 +193,33 @@ void UiLabel(int x, int y, unsigned int col, const char* s) {
 void UiHint(int cx, int y, const char* s) {
     DrawTextCenterWin(cx, y, s, UI_INK_DIM);
 }
+
+/* An original struck, oblique coin: stepped reeded edge, two concentric die
+   rims and an embossed aperture. Transparent outside the silhouette. */
+int UiWalletAt(int right,int top,int scale,int amount,int labelled){
+    char text[64];
+    if(!pixels || renderW<=0 || renderH<=0 || winW<=0 || winH<=0)return right;
+    if(labelled)snprintf(text,sizeof text,Tr("RUN GOLD %d","局内金币 %d"),amount);
+    else snprintf(text,sizeof text,"%d",amount);
+    const int h=(FONT_H*scale*winH+renderH-1)/renderH;
+    int w=((TextSmallLiteralWidth(text)-2)*scale*winW+renderW-1)/renderW;
+    int unit=h/12;if(unit<1)unit=1;
+    static const char* const die[]={
+      "    222211   ","  234444321  "," 23433334311 ","2343433334311",
+      "2433434334311","2434322334321","2434321234311","2334332234311",
+      " 23433334321 ","  2334333211 ","   22333211  ","     1111    "};
+    static const unsigned brass[]={0,0x604025,0xa16b37,0xdaab58,0xffdd8b};
+    const int x=right-w-unit*16,y=top+(h-unit*12)/2;
+    for(int row=0;row<12;row++)for(int col=0;die[row][col];col++){
+        int tone=die[row][col]-'0';
+        if(tone>0 && tone<5)
+            BlendRectWin(x+unit*col,y+unit*row,x+unit*(col+1),y+unit*(row+1),brass[tone],1);
+    }
+    UiTrack(x,y,13*unit,12*unit,"run wallet coin");
+    UiDrawFloatingText(right-w,top,text,UI_GOLD,scale);
+    return x;
+}
+int UiWalletBottom(void) {
+    if(renderH<=0)return UIS(44);
+    return UIS(12)+(FONT_H*TextScale()*winH+renderH-1)/renderH+UIS(6);
+}

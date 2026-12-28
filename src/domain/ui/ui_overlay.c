@@ -107,7 +107,7 @@ void DrawTutorialPanel(void) {
     if (!trainingMode && currentState==STATE_PLAYING && !calibActive && !lockActive &&
         !isMapOpen && !ProtocolCinematicActive() && ProtocolShowGuide()) {
         if (ProtocolStoryActive()) {
-            int boxW=winW*48/100, top=UIS(13),pad=UIS(7);
+            int boxW=winW*48/100, top=UiWalletBottom(),pad=UIS(7);
             const char *objective=ProtocolObjective();
             const char *title=Tr("CURRENT OBJECTIVE","当前目标");
             int width=boxW-2*pad;
@@ -158,7 +158,7 @@ void DrawTutorialPanel(void) {
         DrawTextSmallLiteralWin(x,UIS(17),sign,UI_INK);
         return;
     }
-    const int top=UIS(16),pad=UIS(9),gap=UIS(4);
+    const int top=UiWalletBottom(),pad=UIS(9),gap=UIS(4);
     const char *objective=TutorialObjective(),*hint=TutorialHint();
     const char *assist=TutorialNeedsHelp()
         ? Tr("STUCK? B: FREE PRACTICE", "卡住了？按 B 自由练习")

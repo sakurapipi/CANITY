@@ -19,6 +19,7 @@
 #include "present_api.h"
 #ifdef CANITY_FIELD_HUD_PROBE
 #include "ui_field_style.h"
+#include "airlock.h"
 #include "ui_text.h"
 #include "threat_tier.h"
 #include "tutorial.h"
@@ -26,7 +27,7 @@ static int route,disposition,nativeDevice;
 int __real_PlatGpuWallRoute(void);
 int __real_PlatGpuWallDisposition(void);
 static unsigned seenSearch,seenRepair;
-static RECT guideFrame,alertFrame;
+static RECT guideFrame,alertFrame,coinFrame,walletDigits;
 static int sawHeaderScale;
 static int inspectedMeters;static unsigned headerAccent;
 void __real_UiDrawFloatingText(int x,int y,const char *text,unsigned ink,int scale);
@@ -34,12 +35,13 @@ int __wrap_PlatGpuWallRoute(void){return nativeDevice?__real_PlatGpuWallRoute():
 int __wrap_PlatGpuWallDisposition(void){return nativeDevice?__real_PlatGpuWallDisposition():disposition;}
 static void InspectWords(const char *raw,int scale){
     const char *text=Transl(raw);
-    if(strstr(text,"HOLD F  SEARCH") || strstr(text,"长按 F 翻找"))seenSearch++;
-    if(strstr(text,"PRESS F - REPAIR") || strstr(text,"按 F 修理"))seenRepair++;
+    if(strstr(text,"HOLD F  SEARCH") || strstr(text,"长按 F 搜索"))seenSearch++;
+    if(strstr(text,"HOLD F / REPAIR") || strstr(text,"按住 F 修理") || strstr(text,"PRESS F - REPAIR") || strstr(text,"按 F 修理"))seenRepair++;
     if(strstr(text,"LEVEL ")||strstr(text," 层"))sawHeaderScale=scale;
 }
 void __wrap_UiDrawFloatingText(int x,int y,const char *t,unsigned c,int sc){
     InspectWords(t,sc);
+    if(!strcmp(t,"2345"))walletDigits=(RECT){x,y,x+(TextSmallLiteralWidth(t)-2)*sc*winW/renderW,y+FONT_H*sc*winH/renderH};
     if(strstr(t,"THREAT ") || strstr(t,"威胁 "))headerAccent=c;
     if(!strcmp(t,Tr("RUN","冲刺")) || !strcmp(t,Tr("LIGHT","手电"))) ++inspectedMeters;
     __real_UiDrawFloatingText(x,y,t,c,sc);
@@ -67,6 +69,7 @@ void __wrap_PlatPresentFrame(const PlatPresentRect *r,const unsigned int *p,int 
 void __wrap_UiTrack(int x,int y,int w,int h,const char* s){
     extern void __real_UiTrack(int,int,int,int,const char*);
 #ifdef CANITY_FIELD_HUD_PROBE
+    if(s&&!strcmp(s,"run wallet coin"))coinFrame=(RECT){x,y,x+w,y+h};
     if(s&&!strcmp(s,"training objective card"))guideFrame=(RECT){x,y,x+w,y+h};
     if(s&&!strcmp(s,"threat alert panel"))alertFrame=(RECT){x,y,x+w,y+h};
 #endif
@@ -222,7 +225,7 @@ int main(int argc,char **argv){
     Capture(out,"story-map");
     CanityKeyUp(VK_TAB);
 #ifdef CANITY_FIELD_HUD_PROBE
-    g_bindings[ACT_INTERACT]='F';protocolRun.story=0;hoverKind=1;mapFullScreen=0;isMapOpen=0;
+    g_bindings[ACT_INTERACT]='F';protocolRun.story=0;hoverKind=1;hoverIndex=0;containers[0].locked=0;mapFullScreen=0;isMapOpen=0;
     hideSpotNear=-1;seenSearch=seenRepair=0;sawHeaderScale=0;
     DrawHUD();CHECK(seenSearch>0);CHECK(sawHeaderScale==(UiFieldCombine()&&TextScale()>2?2:TextScale()));
     hoverKind=0;hideSpotNear=0;hideSpots[0].broken=1;hideRepairCount=0;carryGold=99999;
@@ -276,6 +279,34 @@ int main(int argc,char **argv){
             char name[32];snprintf(name,sizeof name,"horror-tier-%d",tier+1);Capture(out,name);
         }
     }
+#endif
+
+#ifdef CANITY_FIELD_HUD_PROBE
+    /* Read the *painted* objective in both languages on real and forced routes.
+       One floor can use a fuse counter, an unpowered breaker, three independent
+       feeder lines, or an open exit. Carry an amount unrelated to the bank. */
+    trainingMode=guideMode=protocolRun.story=isMapOpen=0;
+    protocolRun.flags=0;hudDetail=1;hiddenIn=-1;air.phase=AIR_OUT;air.enabled=1;
+    carryGold=2345;fusesHeld=1;fusesNeeded=3;breakerOpen=0;grid257=(Circuit257){0};
+    n=0;DrawHUD();CHECK(Find(Tr("FIND FUSES 1/3","搜集保险丝 1/3"),0)!=NULL);
+    CHECK(coinFrame.left>winW*3/4 && coinFrame.right<walletDigits.left && walletDigits.right<=winW);
+    CHECK(coinFrame.top<winH/8 && coinFrame.bottom<=winH);
+    int toneMask=0;const unsigned brass[]={0x604025,0xa16b37,0xdaab58,0xffdd8b};
+    for(int y=coinFrame.top*renderH/winH;y<coinFrame.bottom*renderH/winH;y++)
+        for(int x=coinFrame.left*renderW/winW;x<coinFrame.right*renderW/winW;x++)
+            for(int c=0;c<4;c++)if((pixels[(size_t)y*renderW+x]&0xffffff)==brass[c])toneMask|=1<<c;
+    CHECK(toneMask==15);
+    fusesHeld=3;n=0;DrawHUD();CHECK(Find(Tr("ACTIVATE BREAKER","接通配电箱"),0)!=NULL);
+    currentLevel=2;posX=spawnX;posY=spawnY;breaker.active=1;CircuitBuild();
+    CHECK(CircuitIndependent() && grid257.count==3);
+    if(grid257.count==3){
+        n=0;DrawHUD();CHECK(Find(Tr("CONNECT LINES 0/3","接通回路 0/3"),0)!=NULL);
+        CHECK(CircuitPull(2));n=0;DrawHUD();
+        CHECK(Find(Tr("CONNECT LINES 1/3","接通回路 1/3"),0)!=NULL);
+        CHECK(CircuitPanelDone(2) && !CircuitPanelDone(0));
+        CHECK(Find("1",0)!=NULL && Find("2",0)!=NULL && Find("3",0)!=NULL);
+    }
+    breakerOpen=1;n=0;DrawHUD();CHECK(Find(Tr("REACH EXIT","前往出口"),0)!=NULL);
 #endif
 
     printf("HUD %s window=%dx%d backing=%dx%d caption=%dpx: %d assertions, %d failures\n",
