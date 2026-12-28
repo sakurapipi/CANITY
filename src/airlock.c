@@ -31,6 +31,7 @@ static float actionTime;
 static int canExtract(void){return !isEndlessRun || !(currentLevel%5);}
 static int spanFor(int n){
     if(VerticalPlanned(n) || !air.enabled || (!isEndlessRun && n>=8))return 36;
+    n=VHSlot(n);
     return n==1 || n==2 || n==5 ? 28 : 32;
 }
 void AirForecast(char *line,int size){
@@ -39,7 +40,16 @@ void AirForecast(char *line,int size){
     int count=pending?CircuitPlan(level):grid257.count;
     int span=pending?spanFor(level):AirSpan();
     const char *goal=count?Tr("GRID","回路复电"):Tr("FUSES","保险丝");
-    if(VerticalPlanned(level))snprintf(line,size,"%02d   /   %dF   /   %s",level,level==6?3:2,goal);
+    if(VHSeries()){
+        const char *names[]={Tr("WELL","声源诱导井"),Tr("VAULT","债务密库"),Tr("BEACON","过载灯塔"),
+            Tr("WARD","生命转换舱"),Tr("GATE","双向空间门"),Tr("COVENANT","疯癫契约"),
+            Tr("HEART","借时心室"),isEndlessRun?Tr("RELAY","供电"):Tr("CONTAINMENT","最终收容区")};
+        int id=VHSlot(level);
+        char state[40];
+        if(count)snprintf(state,sizeof state,Tr("GRID %d/3","回路 %d/3"),pending?0:grid257.done);
+        else snprintf(state,sizeof state,"%s",goal);
+        snprintf(line,size,"%02d / %s / %dF / %s",level,names[id-1],VHStories(level),state);
+    }else if(VerticalPlanned(level))snprintf(line,size,"%02d   /   %dF   /   %s",level,VHStories(level),goal);
     else snprintf(line,size,"%02d   /   %d x %d   /   %s",level,span,span,goal);
     if(isEndlessRun && size>0){
         int ids[3];

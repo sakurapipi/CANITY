@@ -1,4 +1,6 @@
 #include "common.h"
+#include "entity.h"
+#include "present_api.h"
 #include "vertical258.h"
 #include "world_api.h"
 #include "state.h"
@@ -6,12 +8,58 @@
 #include "loop_api.h"
 
 static int generation,active,volume;
+static int browse=-1;
+VHMetrics vhMetrics;
+void VHRoute(unsigned nodes){vhMetrics.routes++;vhMetrics.nodes+=nodes;}
+void VHSoundVisit(void){vhMetrics.sound++;}
+void VHFrame(unsigned triangles,unsigned mask){
+    vhMetrics.frames++;
+    vhMetrics.deckMask=mask;
+    vhMetrics.lastTriangles=triangles;
+    if(triangles>vhMetrics.peakTriangles)vhMetrics.peakTriangles=triangles;
+    unsigned actors=0;
+    for(int i=0;i<MON_HUNTER_MAX;i++)actors+=!!monHunters[i].active;
+    for(int i=0;i<LIGHTBEAST_MAX;i++)actors+=!!lightBeasts[i].active;
+    if(actors>vhMetrics.peakActors)vhMetrics.peakActors=actors;
+}
+static int playerDeck(void){
+    return (int)floorf(VerticalHeight(posX,posY)/STORY_H+.5f);
+}
+int VHMapDeck(void){
+    return mapFullScreen && browse>=0 && browse<VHDeckCount()?browse:playerDeck();
+}
+void VHMapSelect(int delta){
+    int count=VHDeckCount();
+    if(!delta || count<=1){browse=-1;return;}
+    int d=VHMapDeck();
+    for(int n=1;n<count;n++){
+        int target=(d+n*delta+count)%count;
+        if(target==playerDeck()){browse=target;return;}
+        for(int y=1;y<MAP_HEIGHT-1;y++)for(int x=1;x<MAP_WIDTH-1;x++)
+            if(explored[y][x] && !worldMap[y][x] && !VerticalStair(x,y) &&
+               VHDeck(x,y)==target){browse=target;return;}
+    }
+}
+int VHMapCell(int x,int y){
+    if(!VerticalActive())return 1;
+    int flight=VerticalStair(x,y),view=VHMapDeck();
+    if(!flight)return VHDeck(x,y)==view;
+    int lower=flight>2;
+    return view==lower || view==lower+1;
+}
 void VHSetVolume(int on){volume=on;}
 int VHOpen(void){return generation>=2 && active>0;}
 int VHVolume(void){return VHOpen() && volume;}
 int VHTriple(void){return active==3;}
 int VHDeckCount(void){return active?active:1;}
+int VHSeries(void){return generation>=3;}
+static int slot(int level){return level>0?1+(level-1)%8:1;}
+int VHSlot(int level){return VHSeries()?slot(level):level;}
 static int planned(int gen,int level){
+    if(gen>=3){
+        static const int decks[]={1,1,2,2,1,3,2,3};
+        return decks[slot(level)-1];
+    }
     if(gen>=2 && level==6)return 3;
     return gen && level==3?2:1;
 }
@@ -36,9 +84,10 @@ int VHCourt(int x,int y,int apron){
     return x-a>=lo && x-a<=hi && y-b>=lo && y-b<=hi;
 }
 int VHAperture(int x,int y){return VHCourt(x,y,0) && VHDeck(x,y)>0;}
-void VerticalNewRun(int normal){generation=normal?2:0;active=0;}
+void VerticalNewRun(int normal){generation=normal?3:0;active=0;}
+int VHStories(int level){return planned(generation,level);}
 int VerticalPlanned(int level){return planned(generation,level)>1;}
-void VerticalSector(int level,int eligible){active=eligible && VerticalPlanned(level)?planned(generation,level):0;}
+void VerticalSector(int level,int eligible){browse=-1;vhMetrics=(VHMetrics){0};active=eligible && VerticalPlanned(level)?planned(generation,level):0;}
 int VerticalActive(void){return active!=0;}
 
 /* East runs south for four cells. West turns south on a level landing.
@@ -97,6 +146,8 @@ int VerticalReserved(int x,int y){
     if(VHCourt(x,y,1))return 1;
     if(VHTriple()){
         if(x<1||y<1||x>34||y>34)return 1;
+        if(VHSlot(currentLevel)==8 && ((x>=26 && x<=28 && y<=3) ||
+           (x>=30 && x<=34 && y>=25 && y<=29)))return 1;
         if(x>=15 && x<=20)return 1;
         if(x>=20 && y>=15 && y<=20)return 1;
         if(x<15 && y>=26)return 1;
@@ -179,6 +230,11 @@ static void tower(unsigned seed){
     worldMap[3][3]=worldMap[2][32]=worldMap[33][32]=1;
     /* Service corridor behind each panel stays traversable. */
     hall(1,13,4,13);hall(12,1,12,4);
+    if(VHSlot(currentLevel)==8){
+        hall(26,1,28,4);
+        hall(30,25,34,29);
+        worldMap[27][32]=1; /* 3F door rear, walkable approach from the atrium. */
+    }
 }
 void VerticalMaze(unsigned seed){
     for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++)worldMap[y][x]=1;
@@ -197,11 +253,36 @@ void VerticalMaze(unsigned seed){
     worldMap[22][13]=1;
     if(VHOpen()){atrium(0);atrium(1);}
 }
+void VHExit(void){
+    if(VHTriple() && VHSlot(currentLevel)==8){exitX=31.5f;exitY=27.5f;}
+    else{exitX=1.5f;exitY=VHTriple()?13.5f:19.5f;}
+}
+/* Keep the loot, lock and identity of each fuse. Only its physical site
+   may be exchanged with an ordinary cache before anchors are built. */
+static void ascentLoot(void){
+    for(int i=0;i<containerCount;i++){
+        Container *c=&containers[i];
+        if(!c->active || c->content!=1 || VHDeck((int)c->x,(int)c->y)!=2)continue;
+        int placed=0;
+        for(int k=0;k<containerCount;k++){
+            Container *d=&containers[k];
+            if(!d->active || d->content!=0 || d->mimicHost || VHDeck((int)d->x,(int)d->y)==2)continue;
+            float x=c->x,y=c->y;c->x=d->x;c->y=d->y;d->x=x;d->y=y;placed=1;break;
+        }
+        for(int y=5;y<=23 && !placed;y++)for(int x=1;x<=14;x++){
+            if(worldMap[y][x] || VerticalReserved(x,y) || !SpotClear(x+.5f,y+.5f,1.2f,1,i))continue;
+            c->x=x+.5f;c->y=y+.5f;placed=1;break;
+        }
+    }
+}
 void VerticalObjectives(void){
     if(!active)return;
     if(VHTriple()){
-        breaker.x=12.5f;breaker.y=1.5f;breaker.active=1;
-        exitX=1.5f;exitY=13.5f;return;
+        int top=VHSlot(currentLevel)==8;
+        breaker.x=top?27.5f:12.5f;breaker.y=1.5f;breaker.active=1;
+        VHExit();
+        if(top)ascentLoot();
+        return;
     }
     breaker.x=19.5f;breaker.y=1.5f;breaker.active=1;
     exitX=1.5f;exitY=19.5f;
@@ -249,13 +330,25 @@ StorySave258 VerticalCapture(int running,float x,float y){
 }
 int VerticalSaveValid(StorySave258 s,int level,float x,float y,const int *map){
     if(!s.generation)return !s.stories && !s.stair && s.height==0;
-    if(s.generation>2 || s.stories!=(unsigned)planned(s.generation,level))return 0;
+    if(level<1 || s.generation>3 || s.stories!=(unsigned)planned(s.generation,level))return 0;
     if(s.stories==1)return !s.stair && s.height==0;
     if(!isfinite(x)||!isfinite(y)||x<1||y<1||x>=35||y>=35||
        !isfinite(s.height)||fabsf(s.height-heightFor(s.stories,x,y))>.001f||
        s.stair!=(unsigned)stairFor(s.stories,(int)x,(int)y))return 0;
+    if(s.generation>=3){
+        int lo=s.stories==3?6:10,hi=s.stories==3?10:13;
+        int ox=s.stories==3?19:12;
+        for(int n=1;n<(int)s.stories;n++){
+            int oy=s.stories==3?(n==1?0:19):12;
+            for(int j=lo;j<=hi;j++)for(int i=lo;i<=hi;i++)
+                if(!map[(j+oy)*MAP_WIDTH+i+ox])return 0;
+        }
+        if(map[(int)y*MAP_WIDTH+(int)x])return 0;
+        for(int k=0;k<MAP_WIDTH;k++)
+            if(!map[k]||!map[(MAP_HEIGHT-1)*MAP_WIDTH+k]||!map[k*MAP_WIDTH]||!map[k*MAP_WIDTH+MAP_WIDTH-1])return 0;
+    }
     for(int j=1;j<35;j++)for(int i=1;i<35;i++)
         if(stairFor(s.stories,i,j) && map[j*MAP_WIDTH+i])return 0;
     return 1;
 }
-void VerticalRestore(StorySave258 s){generation=s.generation;active=s.stories>1?(int)s.stories:0;}
+void VerticalRestore(StorySave258 s){browse=-1;vhMetrics=(VHMetrics){0};generation=s.generation;active=s.stories>1?(int)s.stories:0;}

@@ -159,7 +159,8 @@ void RenderMap(void) {
     }
 
     const int field=UiFieldCombine();
-    int gridReveal=RoomThemeMapRevealed();
+    int gridReveal=RoomThemeMapRevealed() && (!VerticalActive() ||
+        VHMapDeck()==(int)floorf(VerticalHeight(posX,posY)/STORY_H+.5f));
     for (int y = 0; y < MAP_HEIGHT; y++) {
         for (int x = 0; x < MAP_WIDTH; x++) {
             unsigned int color = 0;
@@ -171,11 +172,11 @@ void RenderMap(void) {
                 else { color = 0x00000000; alpha = 0.3f; }
             }
             int stair=VerticalStair(x,y);
-            if(VerticalActive() && !mapFullScreen && !stair && !VerticalContact(posX,posY,x+.5f,y+.5f)){
+            if(!VHMapCell(x,y)){
                 color=0x00050505;alpha=.95f;
             }
-            if(stair && (explored[y][x] || gridReveal)){
-                color=stair==VH_EAST?0xffb754:0x65d9d4;alpha=.97f;
+            else if(stair && (explored[y][x] || gridReveal)){
+                color=stair%2?0xffb754:0x65d9d4;alpha=.97f;
             }
             int bx = mapStartX + x * cellSize, by = mapStartY + y * cellSize;
             for (int dy = 0; dy < cellSize - 1; dy++)
@@ -185,6 +186,24 @@ void RenderMap(void) {
     }
 
     DrawMapMarkers(mapStartX,mapStartY,cellSize);
+    int here=(int)floorf(VerticalHeight(posX,posY)/STORY_H+.5f);
+    if(VerticalActive() && mapFullScreen){
+        unsigned marked=0;
+        for(int y=1;y<MAP_HEIGHT-1;y++)for(int x=1;x<MAP_WIDTH-1;x++){
+            int id=VerticalStair(x,y);
+            if(!id || !explored[y][x] || !VHMapCell(x,y) || (marked&(1u<<id)))continue;
+            marked|=1u<<id;
+            int bx=mapStartX+x*cellSize,by=mapStartY+y*cellSize;
+            int up=VHMapDeck()==(id>2);
+            char label[12];
+            snprintf(label,sizeof label,"%c%d %dF",up?'^':'v',id,up?VHMapDeck()+2:VHMapDeck());
+            int w=TextWidthRaw(label);
+            if(bx+w>mapStartX+mapW)bx=mapStartX+mapW-w;
+            for(int j=-1;j<=FONT_H;j++)for(int i=-1;i<=w;i++)PutPixelBlend(bx+i,by+j,0x10171e,.93f);
+            PutTextRaw(bx,by,label,id%2?0xffb754:0x65d9d4);
+        }
+    }
+    if(!VerticalActive() || VHMapDeck()==here){
     /* Player is last, but remains inside its own cell instead of masking neighbours. */
     int pmX=mapStartX+(int)(posX*cellSize);
     int pmY=mapStartY+(int)(posY*cellSize);
@@ -192,6 +211,7 @@ void RenderMap(void) {
     for(int dy=-radius;dy<=radius;dy++)for(int dx=-radius;dx<=radius;dx++)
         if(dx*dx+dy*dy<=radius*radius)PutPixel(pmX+dx,pmY+dy,field?UI_FIELD_ACCENT:0x30FF60);
     for(float t=0;t<.5f;t+=.1f)PutPixel(pmX+(int)(dirX*t*cellSize),pmY+(int)(dirY*t*cellSize),0xFFFFFF);
+    }
     UiTrack(mapStartX*winW/renderW,mapStartY*winH/renderH,
             mapW*winW/renderW,mapH*winH/renderH,"map panel");
 
@@ -222,6 +242,10 @@ void RenderMap(void) {
         MapStatusText(label,sizeof(label),mapFullScreen);
         if(TextWidthRaw(label)>renderW-4)
             MapStatusTextMode(label,sizeof(label),mapFullScreen,1);
+        if(VerticalActive()){
+            snprintf(label,sizeof label,Tr("YOU %dF   < VIEW %dF >   /   LEFT  RIGHT","当前 %dF   < 地图 %dF >   /   左  右"),here+1,VHMapDeck()+1);
+            if(TextWidthRaw(label)>renderW-6)snprintf(label,sizeof label,"%dF   < %dF >",here+1,VHMapDeck()+1);
+        }
         int tw = TextWidthRaw(label);
         int tx = mapFullScreen ? mapStartX+(mapW-tw)/2 : mapStartX;
         /* 小地图在右下角，标题从左往右排会顶出窗口 —— 夹回来 */

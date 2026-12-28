@@ -63,6 +63,21 @@ static const HelpLesson fieldGuide[] = {
     {"Bank and modes", "结算与模式", "Extract to bank your gains, or stay for a deeper floor. Higher tiers return less gold on defeat.",
      "撤离会把收益存入银行，也可继续深入。威胁档越高，失败返还越少。",
      "Today's challenge only advances on today's Daily Run map.", "今日挑战只在当天的每日挑战地图推进。"},
+    {"Stairs and sound","楼梯与声音",
+     "Look up through an opening to throw a stone. Solid floors muffle running. The metal stairs are louder than the dark stairs.",
+     "从开口抬头投石。楼板会降低跑步声。金属楼梯比暗色楼梯更响。",
+     "Flat view uses marked stair doors. Both routes take time. Enemies keep moving while you climb.",
+     "平面视角从标记的楼梯门通过。上下楼需要时间，怪物仍会行动。"},
+    {"Wrist and map","腕表与地图",
+     "Hold L for the target floor and remaining distance. Tap twice for auto. Left and right on the full map show explored floors.",
+     "长按 L 查看目标楼层和距离，双击回到自动。打开大地图后按左右查看已探索楼层。",
+     "Gamepad: press left stick for the map, D-pad left/right to browse. Hold right stick for the wrist.",
+     "手柄按下左摇杆打开地图，方向键左右换层。按住右摇杆查看腕表。"},
+    {"Last ascent","最后上楼",
+     "06 has one line on each floor. Return to 1F. In 08 collect fuses below, power the breaker on 2F and leave on 3F.",
+     "06 区每层接通一路后回到 1F。08 区先找保险丝，在 2F 复电，从 3F 离开。",
+     "Endless repeats the eight sectors. At every fifth exit you can bank your gains.",
+     "无尽模式每八关重复一次布局，每五关可以撤离结算。"},
 };
 
 /* Survival techniques are equipment- and route-focused; the Codex
@@ -89,6 +104,7 @@ static const char *tabEn[]={"CONTROLS","ROUTES","SKILLS","SURVIVAL","TOOLS"};
 static const char *tabZh[]={"基础操作","探索手册","局外技能","求生技巧","局内工具"};
 
 static int Count(void) {
+    if (category==1) return (int)(sizeof fieldGuide/sizeof fieldGuide[0]);
     if (category==2) return SKILL_PLAYER_COUNT;
     if (category==3) return (int)(sizeof safety/sizeof safety[0]);
     if (category==4) return TOOL_COUNT+BENCH_COUNT+INRUN_COUNT;

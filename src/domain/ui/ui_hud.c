@@ -411,11 +411,11 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
         else if(obj.done>=obj.total && obj.total>0)snprintf(buf,sizeof buf,"%s",Tr("ACTIVATE BREAKER","接通配电箱"));
         else snprintf(buf,sizeof buf,Tr("FIND FUSES %d/%d","搜集保险丝 %d/%d"),obj.done,obj.total);
         if(VerticalActive() && !air.phase){
-            if(obj.kind==FLOOR_OBJ_EXIT)snprintf(buf,sizeof buf,"%s",Tr("EXIT  /  1F","出口  /  1F"));
+            if(obj.kind==FLOOR_OBJ_EXIT)snprintf(buf,sizeof buf,Tr("EXIT  /  %dF","出口  /  %dF"),1+VHDeck((int)exitX,(int)exitY));
             else if(obj.kind==FLOOR_OBJ_CIRCUIT)
                 snprintf(buf,sizeof buf,Tr("FEEDERS %d/3  /  1F-3F","接通回路 %d/3  /  1F-3F"),obj.done);
             else if(obj.done>=obj.total && obj.total>0)
-                snprintf(buf,sizeof buf,"%s",Tr("BREAKER  /  1F","配电箱  /  1F"));
+                snprintf(buf,sizeof buf,Tr("BREAKER  /  %dF","配电箱  /  %dF"),1+VHDeck((int)breaker.x,(int)breaker.y));
             else snprintf(buf,sizeof buf,Tr("FUSES %d/%d  /  1F + 2F","保险丝 %d/%d  /  1F + 2F"),obj.done,obj.total);
         }
         /* Same colours/IDs as physical cables. Distinguish complete by fill as
@@ -1635,6 +1635,11 @@ void DrawHUD(void) {
     if(WristLift257()>.1f){
         char wrist[120];
         snprintf(wrist,sizeof wrist,"%s   /   L x2  %s",WristMode257(),Tr("AUTO","自动"));
+        if(VHOpen() && VHWristGoal()>=0){
+            if(VHLine()>=0)snprintf(wrist,sizeof wrist,Tr("LINE %d  %d/3   /   %dF   /   %d m","回路 %d  %d/3   /   %dF   /   %d m"),
+                VHLine()+1,grid257.done,VHWristGoal()+1,VHWristSteps());
+            else snprintf(wrist,sizeof wrist,"%s   /   %dF   /   %d m",WristMode257(),VHWristGoal()+1,VHWristSteps());
+        }
         FieldFittedLabel(winW/4,winH*3/4,winW/2,UIS(32),wrist,0x8de6c7,1);
     }
     int effDetail = keys[VK_TAB] ? 2 : hudDetail;

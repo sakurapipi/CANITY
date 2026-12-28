@@ -557,14 +557,16 @@ static void GenerateMazeTopology(void) {
         for (int x = 0; x < MAP_WIDTH; x++) { worldMap[y][x] = 1; explored[y][x] = 0; }
 
     if(VerticalActive()){
-        unsigned seed=(unsigned)g_c256.floorSeed256;
+        unsigned seed=isEndlessRun?rng_world_next()^(unsigned)currentLevel*2654435761u:(unsigned)g_c256.floorSeed256;
         VerticalMaze(seed);
         roomCount=0;roomSeedUsed=RoomLayoutSeed(rng_world_next());
         rng_world_seed((unsigned)roomSeedUsed);
         (void)GenerateThemeRooms(1);
         if(!VerticalConnected()){
             CellMetaReset();RoomPropReset();HatchReset();roomCount=0;
-            VerticalMaze(seed);RoomThemeBind();
+            VerticalMaze(seed);
+            if(VHSeries())(void)GenerateThemeRooms(1);
+            else RoomThemeBind();
         }
         return;
     }
@@ -719,7 +721,10 @@ static void CollectFloorCandidates(LevelBuildWorkspace* work) {
     for (int y = 1; y <= 3; y++)
         for (int x = 1; x <= 3; x++) worldMap[y][x] = 0;
 
-    if(VerticalActive()){exitX=1.5f;exitY=VHTriple()?13.5f:19.5f;}
+    if(VerticalActive()){
+        VHExit();
+        if(VHSeries() && VHTriple())worldMap[3][3]=1;
+    }
     /* 出口门：固定在出生点正前方（右侧），锁死等待配电箱通电 */
     /* 生成迷宫时保证出生点右侧有通路 */
     worldMap[1][2] = 0; worldMap[1][3] = 0;  /* 确保右侧有路 */
@@ -1595,7 +1600,10 @@ static void GenerateLevelOnce(LevelBuildWorkspace* work, int rebuild) {
     CollectFloorCandidates(work);
     if(work->emptyCount==0 && VerticalActive()){
         CellMetaReset();RoomPropReset();roomCount=0;HatchReset();
-        VerticalMaze(0x258u);RoomThemeBind();CollectFloorCandidates(work);
+        VerticalMaze(0x258u);
+        if(VHSeries())(void)GenerateThemeRooms(1);
+        else RoomThemeBind();
+        CollectFloorCandidates(work);
     }
     if(work->emptyCount==0 && !VerticalActive()){
         CellMetaReset();RoomPropReset();HatchReset();roomCount=0;RoomThemeBind();
@@ -1651,7 +1659,8 @@ static void GenerateLevelOnce(LevelBuildWorkspace* work, int rebuild) {
 }
 
 void GenerateLevel(void) {
-    VerticalSector(currentLevel,IsClassic256Floor() && air.enabled);
+    VerticalSector(currentLevel,air.enabled && (IsClassic256Floor() ||
+        (VHSeries() && isEndlessRun && !dailyMode && !campaignMode && !trainingMode && !protocolRun.story)));
     if(VerticalActive())air.span=36;
     grid257=(Circuit257){0};
     static LevelBuildWorkspace work;

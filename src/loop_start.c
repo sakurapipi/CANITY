@@ -440,7 +440,7 @@ void StartGame(void) {
         if (!lo && !hi) lo = 1u;
         Config256ResetRun(lo, hi);
         AirNewRun(startMode==START_NORMAL || startMode==START_ENDLESS);
-        VerticalNewRun(startMode==START_NORMAL);
+        VerticalNewRun(startMode==START_NORMAL || startMode==START_ENDLESS);
         /* Map-generation policy belongs to the actual accepted entry, not
            the offline rules/config module or a resumed run. */
         if(startMode==START_NORMAL || startMode==START_ENDLESS)

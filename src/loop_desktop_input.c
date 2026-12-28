@@ -1139,7 +1139,14 @@ static void KeyHandleAchievements(const MenuKeyInput* key) {
 }
 
 #include "airlock.h"
+#include "vertical258.h"
 static void KeyHandlePlaying(const MenuKeyInput* key) {
+    if(VerticalActive() && isMapOpen && mapFullScreen &&
+       (key->vk==VK_LEFT || key->vk==VK_RIGHT) &&
+       key->vk!=g_bindings[ACT_MAP] && key->vk!=g_bindings[ACT_PAUSE]){
+        if(!key->repeat)VHMapSelect(key->vk==VK_RIGHT?1:-1);
+        uiDirty=1;return;
+    }
     if(air.phase){
         if(key->vk==g_bindings[ACT_PAUSE] && !key->repeat){autoPaused=0;PauseGame();}
         return;
@@ -1199,6 +1206,7 @@ static void KeyHandlePlaying(const MenuKeyInput* key) {
                     mapFullScreen = 0;
                 } else {
                     isMapOpen = 1;
+                    VHMapSelect(0);
                     mapFullScreen = 1;
                     TutorialRecordMapOpened();
                 }

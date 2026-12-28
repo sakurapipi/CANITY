@@ -89,9 +89,11 @@ static int Cell(float x,float y,int* cx,int* cy) {
 #include "vertical258.h"
 #include "present_api.h"
 static void Mark(unsigned int grid[MAP_HEIGHT][MAP_WIDTH],float x,float y,int kind,int reveal) {
-    if(VerticalActive() && !mapFullScreen && !VerticalContact(posX,posY,x,y))return;
+    if(VerticalActive() && (!VHMapCell((int)x,(int)y)))return;
     int gridReveal=RoomThemeMapRevealed();
     int cx,cy;if(!Cell(x,y,&cx,&cy) || (!reveal && !gridReveal && !explored[cy][cx]))return;
+    if(VerticalActive() && mapFullScreen && VHMapDeck()!=(int)floorf(VerticalHeight(posX,posY)/STORY_H+.5f)
+       && (!explored[cy][cx] || kind==MAP_ICON_THREAT))return;
     grid[cy][cx]|=1u<<kind;
 }
 static void Glyph(int x,int y,int size,int kind) {

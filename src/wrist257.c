@@ -11,9 +11,12 @@
 #include "wallet.h"
 #include "lang.h"
 #include "plat.h"
+#include "lockbox.h"
 
 enum { CHEST, SWITCH, ESCAPE, NOISE, PRESSURE, PAY };
-static int stairDirection,walkSteps;
+static int stairDirection,walkSteps,goalDeck=-1,line=-1;
+int VHWristGoal(void){return goalDeck;}
+int VHLine(void){return line;}
 static int field[MAP_HEIGHT*MAP_WIDTH],fieldOrigin=-1;
 int VHWristDelta(void){return stairDirection;}
 int VHWristSteps(void){return walkSteps;}
@@ -35,11 +38,14 @@ int VHWalkDistance(float x,float y){
                 field[j]=field[i]+1;q[t++]=j;
             }
         }
+        VHRoute((unsigned)t);
     }
     return field[(int)y*MAP_WIDTH+(int)x];
 }
 static int manual=-1,wasDown,route=-1,lastLevel;
 static float lift,held,tap,noise,refresh;
+static int stairHint;
+static const char *stairTip;
 void WristWorldSound(float x,float y,float vol,float radius){
     if(!air.enabled || air.phase || radius<=0)return;
     float strength=vol*(1-hypotf(x-posX,y-posY)/radius);
@@ -56,6 +62,8 @@ static int nextCell(float goalX,float goalY){
     while(head<tail){
         int i=q[head++],x=i%MAP_WIDTH,y=i/MAP_WIDTH;
         if(i==end){
+            VHRoute((unsigned)head);
+            goalDeck=VHDeck(end%MAP_WIDTH,end/MAP_WIDTH);
             if(start==end)return start;
             stairDirection=VHOpen()?VHDeck(end%MAP_WIDTH,end/MAP_WIDTH)-VHDeck(start%MAP_WIDTH,start/MAP_WIDTH):0;
             walkSteps=1;
@@ -89,12 +97,25 @@ static int modeNow(void){
 }
 void WristTick257(float dt){
     if(dt<0 || !air.enabled || lastLevel!=currentLevel){
-        fieldOrigin=-1;stairDirection=walkSteps=0;
+        fieldOrigin=goalDeck=line=-1;stairDirection=walkSteps=0;
         lastLevel=currentLevel;manual=route=-1;refresh=held=lift=noise=tap=0;wasDown=0;
+        stairHint=0;stairTip=NULL;
         if(dt<0 || !air.enabled)return;
     }
     noise=fmaxf(0,noise-dt*.85f);tap=fmaxf(0,tap-dt);
-    int down=keys['L'] && PlatFocused() && !LoopGameplayKeyBound('L');
+    if((isMapOpen && mapFullScreen) || lockActive){wasDown=0;held=0;lift=0;return;}
+    int down=PlatFocused() && (GamepadWristDown() ||
+        (PlatKeyDown('L') && !LoopGameplayKeyBound('L')));
+    if(VHSeries() && currentLevel==3 && !air.phase && hiddenIn<0 && !lockActive){
+        if(!stairHint && !down && pickupMsgTimer<=0 &&
+           (Dist2(posX,posY,21.5f,11.5f)<4.f || Dist2(posX,posY,11.5f,20.5f)<4.f)){
+            stairTip=Tr("WALK UP / HOLD L FOR ROUTE","向前上楼 / 长按 L 查看路线");
+            pickupMsg=stairTip;pickupMsgTimer=3.f;stairHint=1;
+        }
+        if(stairTip && pickupMsg==stairTip && (down || VerticalStair((int)posX,(int)posY))){
+            pickupMsg=NULL;pickupMsgTimer=0;stairTip=NULL;
+        }
+    }
     if(down)held+=dt;
     else{
         if(wasDown && held<.35f && !air.phase && hiddenIn<0 && PlatFocused()){
@@ -113,11 +134,20 @@ void WristTick257(float dt){
         if(refresh<=0 || lastStep!=grid257.done || lastMode!=m || origin!=here){
             fieldOrigin=-1;
             float x=exitX,y=exitY;
-            if(m==SWITCH && !CircuitGuide(&x,&y)){x=breaker.x;y=breaker.y;}
-            route=nextCell(x,y);refresh=.18f;
+            goalDeck=-1;
+            if(m==SWITCH && grid257.count && VHTriple()){
+                if(!CircuitPanelReady(line) || VHWalkDistance(grid257.panel[line].x,grid257.panel[line].y)<0)
+                    line=CircuitNextPanel();
+                if(line>=0){x=grid257.panel[line].x;y=grid257.panel[line].y;}
+            }else{
+                line=-1;
+                if(m==SWITCH && !CircuitGuide(&x,&y)){x=breaker.x;y=breaker.y;}
+            }
+            route=m==SWITCH && grid257.count && VHTriple() && line<0?-1:nextCell(x,y);
+            refresh=.18f;
             lastStep=grid257.done;lastMode=m;origin=here;
         }
-    }else{route=-1;refresh=0;stairDirection=walkSteps=0;}
+    }else{route=goalDeck=line=-1;refresh=0;stairDirection=walkSteps=0;}
 }
 float WristLift257(void){return lift*lift*(3-2*lift);}
 const char *WristMode257(void){
@@ -140,7 +170,8 @@ int WristRead257(float *angle,unsigned *pilot,int *number){
             *pilot=0x634c37;*number=-1;return m;
         }
         float tx=m==SWITCH?breaker.x:exitX,ty=m==SWITCH?breaker.y:exitY;
-        if(m==SWITCH)CircuitGuide(&tx,&ty);
+        if(m==SWITCH && CircuitPanelReady(line)){tx=grid257.panel[line].x;ty=grid257.panel[line].y;}
+        else if(m==SWITCH)CircuitGuide(&tx,&ty);
         int bend=route>=0 && route!=(int)posY*MAP_WIDTH+(int)posX;
         float dx=(bend?route%MAP_WIDTH+.5f:tx)-posX;
         float dy=(bend?route/MAP_WIDTH+.5f:ty)-posY;

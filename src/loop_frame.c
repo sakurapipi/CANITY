@@ -927,7 +927,10 @@ static void UpdatePhaseAndCrank(float dt) {
      * ================================================================ */
     if (IsActionPressed(ACT_PHASE_TELE)) {
         keyPressed[g_bindings[ACT_PHASE_TELE]] = 0;
-        if(hiddenIn>=0){
+        if(VHSeries() && VHSlot(currentLevel)==7){
+            pickupMsg=Tr("HEART / BEACON DISABLED","心室 / 相位信标不可用");
+            pickupMsgTimer=1.4f;
+        }else if(hiddenIn>=0){
             pickupMsg=Tr("LEAVE COVER BEFORE TELEPORTING","先离开藏身点再传送");
             pickupMsgTimer=1.4f;
         }else if (!phaseOwned || phaseCharges <= 0) {
@@ -1581,6 +1584,11 @@ static int UpdateThrowInput(float dt) {
                 /* v2.7：先投，真生成了才扣。原来先扣再投，
                    池子满时 ThrowItem 静默不生成，东西凭空消失。 */
                 if(sel==6 && CanityRules256Active()){
+                    if(VHSeries() && VHSlot(currentLevel)==7){
+                        pickupMsg=Tr("HEART / BEACON DISABLED","心室 / 相位信标不可用");
+                        pickupMsgTimer=1.4f;
+                        mouseCharge=0;mouseLeftPrev=mouseLeftNow;mouseRightPrev=mouseRightNow;return 0;
+                    }
                     int busy=Tact256PhaseCasting();
                     for(int i=0;i<MAX_SHOTS;i++)if(shot[i].active && shot[i].kind==12)busy=1;
                     if(busy){mouseCharge=0;mouseLeftPrev=mouseLeftNow;mouseRightPrev=mouseRightNow;return 0;}
@@ -1640,6 +1648,10 @@ static void UpdatePlayerAudio(float dt, const PlayerFrameInput* movement) {
         float noiseMul = SkillNoiseMul() * RunNoiseMul() * ghost
                        * (decoySelfTimer > 0.0f ? DECOY_SELF_MUL : 1.0f);
 
+        if(VHSeries() && VerticalActive() && !air.phase){
+            int flight=VerticalStair((int)posX,(int)posY);
+            if(flight)noiseMul*=flight%2?1.24f:.85f;
+        }
         if (movement->moving && sprinting && !holdingNow && !cranking) {
             /* 冲刺：每 0.3 秒一次比较响的脚步 */
             stepTimer += dt;
@@ -1648,6 +1660,8 @@ static void UpdatePlayerAudio(float dt, const PlayerFrameInput* movement) {
             if (stepTimer >= 0.30f) {
                 stepTimer = 0.0f;
                 PlaySfx(SFX_STEP, 0.50f);
+                if(VHSeries() && !air.phase && VerticalStair((int)posX,(int)posY)%2)
+                    PlaySfx(SFX_METAL_SCRAPE,.11f);
                 /* v3.0：keystone SILENT RUN —— 冲刺完全不产生噪音 */
                 /* 第 7 轮「影步」：在烟里冲刺不发声（烟雾本来就该掩声） */
                 {

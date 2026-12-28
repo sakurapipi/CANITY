@@ -1,3 +1,4 @@
+#include "vertical258.h"
 #include "system_256.h"
 #include "common.h"
 #include "sound_event.h"
@@ -164,6 +165,8 @@ static void BuildSpatialGateForFloor(float anchorX, float anchorY) {
         for (int x = 2; x < MAP_WIDTH - 2; x++) {
             if (worldMap[y][x] || PropBlocksAt(x, y)) continue;
             float wx = x + 0.5f, wy = y + 0.5f;
+            if(VerticalActive() && (VerticalReserved(x,y) ||
+               VHDeck(x,y)!=VHDeck(ax,ay)))continue;
             if (Blocked(wx, wy)) continue;
             if (Dist2(wx, wy, exitX, exitY) < 9.0f) continue;
             if (breaker.active && Dist2(wx, wy, breaker.x, breaker.y) < 4.0f) continue;
@@ -334,6 +337,8 @@ int Env256F8TriggerController(EnvF8ControlKind kind, char *reason, int cap) {
         for (int y = 2; y < MAP_HEIGHT - 2 && !found; y++) {
             for (int x = 2; x < MAP_WIDTH - 2 && !found; x++) {
                 float wx = x + 0.5f, wy = y + 0.5f;
+                if(VerticalActive() && (VerticalReserved(x,y) ||
+                   VHDeck(x,y)!=VHDeck((int)posX,(int)posY)))continue;
                 if (worldMap[y][x] || !Pred256CellSafeForHazard(wx, wy)) continue;
                 if (Dist2(wx, wy, posX, posY) < 4.0f || Dist2(wx, wy, posX, posY) > 100.0f) continue;
                 int openN = (!worldMap[y][x+1]) + (!worldMap[y][x-1]) + (!worldMap[y+1][x]) + (!worldMap[y-1][x]);
@@ -790,7 +795,7 @@ void Env256BuildFloor(int level, int roomThemeId) {
         if(FixtureTryDensePocket(kind,seed,i,cx,cy))continue;
         float best=-1.f,bx=0,by=0,dx=1,dy=0;
         for(int y=1;y<MAP_HEIGHT-1;y++)for(int x=1;x<MAP_WIDTH-1;x++){
-            if(worldMap[y][x])continue;
+            if(worldMap[y][x] || (VerticalActive() && VerticalReserved(x,y)))continue;
             float wx=x+.5f,wy=y+.5f;
             float mountDx=1.f,mountDy=0.f;
             int wallMounted=0,panelQuality=0;

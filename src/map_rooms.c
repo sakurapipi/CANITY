@@ -732,9 +732,41 @@ static int GenerateLegacyThemeRooms(int wantCount) {
     return placed;
 }
 
+/* Multi-level facilities open directly onto a gallery. Reserve an existing
+   bay instead of forcing a random sealed template across shaft/stair cells.
+   Room identity, action targets, saved controls and inventory stay native. */
+static int GalleryBay(void){
+    int slot=VHSlot(currentLevel),x=0,y=0,w=5,h=4;
+    switch(slot){
+    case 3:x=17;y=22;break; /* frozen west gallery, upstairs */
+    case 4:x=5;y=10;break;  /* ground ward, visible from the balcony */
+    case 6:x=5;y=18;break;  /* optional annex */
+    case 7:x=26;y=22;break; /* east heart chamber */
+    case 8:x=30;y=6;w=4;h=5;break; /* 2F overlooking the departure gate */
+    default:return 0;
+    }
+    int material=RoomThemeMaterialForFloor(currentLevel);
+    int kind=slot==8?HATCH_POWER:RoomThemeForMaterial(material);
+    if(kind<0)return 0;
+    for(int j=y;j<y+h;j++)for(int i=x;i<x+w;i++)
+        if(VerticalStair(i,j)||VHAperture(i,j)||VHDeck(i,j)!=VHDeck(x,y))return 0;
+    for(int j=y;j<y+h;j++)for(int i=x;i<x+w;i++)worldMap[j][i]=0;
+    CellMetaFillRoom(x,y,w,h,1,material,ACOUSTIC_DEFAULT,CELLFLAG_ROOM_V2);
+    for(int j=y;j<y+h;j++)for(int i=x;i<x+w;i++)
+        cellMeta[j][i].flags|=CELLFLAG_ROOM_V2;
+    float cx=x+w/2+.5f,cy=y+h/2+.5f;
+    if(HatchAdd(cx,cy,kind,material)<0)return 0;
+    RoomPropAdd(cx,cy,ROOMPROP_LANDMARK_FIRST+kind);
+    RoomPropAdd(x+.5f,y+1.5f,ROOMPROP_CONTROL_FIRST+kind*2);
+    RoomPropAdd(x+w-.5f,y+h-1.5f,ROOMPROP_CONTROL_FIRST+kind*2+1);
+    roomCount=1;
+    RoomThemeBind();
+    return 1;
+}
 static int GenerateCurrentThemeRooms(int wantCount) {
     RoomPropReset();HatchReset();roomCount=0;
     if(wantCount<=0 || collapsedLevel || s_collapseGen){RoomThemeBind();return 0;}
+    if(VHSeries() && VerticalActive() && GalleryBay())return 1;
     int version=RoomLayoutVersion(roomSeedUsed);
     int theme=version>=ROOM_LAYOUT_CURRENT?RoomThemeForMaterial(RoomThemeMaterialForFloor(currentLevel)):RoomThemeForFloor(currentLevel);
     int variant=RoomLayoutVariant(roomSeedUsed);

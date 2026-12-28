@@ -368,6 +368,12 @@ static void DrawMonsterArchive(MenuGeo g) {
         if(stage>=2){float hear=entry->getHear?entry->getHear():0;ADD_ARCHIVE("%s: %s",Tr("PRIMARY SENSE","主要感知"),Tr(entry->tagEn,entry->tagZh));if(hear>0)ADD_ARCHIVE(Tr(" / rule hearing %.1f cells","／当前规则听觉 %.1f 格"),(double)hear);ADD_ARCHIVE("\n");}
         if(stage>=3&&t>=0)ADD_ARCHIVE("%s\n%s\n",Tr("BEHAVIOR / WARNING","行为与预警"),EvolutionGuideText(id,t));
         else ADD_ARCHIVE("%s\n",Tr("Behavior unlocks after 3 effective encounters.","累计3次有效遭遇解锁行为和预警。"));
+        if(stage>=3 && t>=0 && id==BST_ID_HUNTER)
+            ADD_ARCHIVE("%s\n",Tr("A floor muffles running. Throw through the opening to make noise on another floor, then take the other stair.",
+                                   "楼板会降低脚步声。从开口向另一层投石，再走另一座楼梯。"));
+        if(stage>=3 && t>=0 && id==BST_ID_LIGHT)
+            ADD_ARCHIVE("%s\n",Tr("The upper rail leaves a clear sight line. Switch off the light and retreat behind a wall before changing floors.",
+                                   "楼上可以从开口看到灯光。先关灯退到墙后，再换层。"));
         if(stage>=4)ADD_ARCHIVE("%s\n%s\n",Tr("COUNTERMEASURE","完整反制"),Tr(entry->counterEn,entry->counterZh));
         else ADD_ARCHIVE("%s\n",Tr("Full countermeasures unlock after 5 effective encounters.","累计5次有效遭遇解锁完整反制。"));
         if(modern&&d&&d->counterMask){ADD_ARCHIVE("%s",Tr("DISCOVERED COUNTERS: ","已验证反制："));for(int m=0;m<16;m++)if(d->counterMask&(1u<<m))ADD_ARCHIVE("%s / ",Tr(methodEn[m],methodZh[m]));ADD_ARCHIVE("\n");}
@@ -427,6 +433,19 @@ static int RoomGuideBody(int theme,int x,int y,int width,int top,int bottom,int 
         else if(theme==HATCH_STORAGE)risk=Tr("40% loss / 60% profit. Recover rewards from all exclusive vault chests; unclaimed gold is lost on leaving the floor. Fuse chests are excluded.","四成亏损、六成盈利。开完全部专属箱才能取齐回款；提前离层会放弃未取金币。保险丝箱不参与奖池。");
         else if(theme==HATCH_WARD)risk=Tr("Choose either side exchange or central emergency stabilization. A full destination resource cannot accept another transfer.","可选两侧转换之一或中央应急稳定。目标资源已满时无法继续转换。");
         else if(theme==HATCH_BRICK)risk=Tr("The fixed linked pad must be free when transit completes. An occupied destination refuses the transfer without consuming a use. Only two trips; 12-second cooldown.","固定双向空间门的落点必须空闲。落点被占时拒绝传送且不扣次数；共两次，每次冷却12秒。");
+    }
+    if(CanityRules256Active()){
+        const char *routes[]={
+            Tr("01 / 1F   Use the well to lead pursuit away from the exit.","01 / 1F   用诱导井把怪物引离出口。"),
+            Tr("02 / 1F   Restore the three lines in any order. Vault crates are optional.","02 / 1F   三路可自由选择先后，密库可选。"),
+            Tr("03 / 2F   Find the beacon above the opening. Return to 1F for the breaker.","03 / 2F   在开口上层找到灯塔，回 1F 接通配电箱。"),
+            Tr("04 / 1F   Look down from 2F to plan your approach to the ward.","04 / 1F   从 2F 观察下层，选择前往病区的路线。"),
+            Tr("05 / 1F   Both ends of the spatial gate are on this floor.","05 / 1F   空间门两端在同一层。"),
+            Tr("06 / 1F   The covenant is optional. Restore one line per floor. Return to 1F.","06 / 1F   契约可选。每层接通一路，再回到 1F。"),
+            Tr("07 / 2F   The phase beacon is disabled. Use the heart to cover your descent.","07 / 2F   相位信标不可用。启动心室后下楼。")};
+        if((unsigned)theme<7)y=ArchiveDetailText(routes[theme],x,y,width,top,bottom,UI_ACCENT,draw)+UIS(4);
+        if(theme==HATCH_POWER)y=ArchiveDetailText(Tr("08 / Classic   Choose one control on 2F. Power the breaker and leave on 3F.",
+            "08 / 经典   在 2F 选择一项控制，接通配电箱，从 3F 离开。"),x,y,width,top,bottom,UI_INK,draw)+UIS(4);
     }
     y=ArchiveDetailText(Tr("EFFECT / COST","效果与代价"),x,y,width,top,bottom,UI_ACCENT,draw);
     y=ArchiveDetailText(RoomThemeGuideEffect(theme),x,y,width,top,bottom,UI_INK,draw)+UIS(6);

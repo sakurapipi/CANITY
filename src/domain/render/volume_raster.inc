@@ -360,8 +360,9 @@ static int scene3(int lightOn){
                      ((unsigned)((rgb>>8&255u)*district)<<8) |
                      (unsigned)((rgb&255u)*district);
     }
-    walkers3();effects3();supportObjects3(sceneryStart);projectGallery3();
+    walkers3();effects3();supportObjects3(sceneryStart);projectGallery3();sectorMark3();
     }
+    VHFrame((unsigned)vertCount/3,air.phase?0u:gallery3?(1u<<VHDeckCount())-1u:1u<<VHDeck((int)posX,(int)posY));
     hands3();
     if(!sceneFailed&&vertCount>0){
         ensureWear3();

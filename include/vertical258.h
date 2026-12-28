@@ -31,6 +31,23 @@ void VerticalRestore(StorySave258 s);
 /* RC2. A portal projects a local deck into a different atlas region without
    changing its walkable graph. A stair is a walkable edge, never a portal. */
 int VHOpen(void);
+int VHSeries(void);
+int VHSlot(int level);
+int VHStories(int level);
+void VHExit(void);
+void VHMapSelect(int delta);
+int VHMapDeck(void);
+int VHMapCell(int x,int y);
+int VHWristGoal(void);
+int VHLine(void);
+int GamepadWristDown(void);
+typedef struct {
+    unsigned routes,nodes,sound,frames,peakTriangles,lastTriangles,peakActors,deckMask;
+} VHMetrics;
+extern VHMetrics vhMetrics;
+void VHFrame(unsigned triangles,unsigned mask);
+void VHRoute(unsigned nodes);
+void VHSoundVisit(void);
 int VHDeckCount(void);
 int VHDeck(int x,int y);
 int VHAperture(int x,int y);

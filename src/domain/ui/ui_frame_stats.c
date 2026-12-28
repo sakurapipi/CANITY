@@ -1,3 +1,4 @@
+#include "vertical258.h"
 #include "ui_frame_stats.h"
 #include "common.h"
 #include "ui.h"
@@ -50,6 +51,16 @@ void UiDrawFrameStats(void) {
         height+=wallH+pad;
     }
 #endif
+    char detail[112]={0};
+    if(VerticalActive() && winW>=800){
+        snprintf(detail,sizeof detail,"TRI %u  AI %u  BFS %u/%u  SND %u",
+            vhMetrics.lastTriangles,vhMetrics.peakActors,vhMetrics.routes,vhMetrics.nodes,vhMetrics.sound);
+        int w=DrawTextSmallWidth(detail)+pad*2;
+        if(w<winW/2){
+            if(w>width)width=w;
+            height+=FONT_H+pad;
+        }else detail[0]=0;
+    }
     int x=winW-UIS(9)-width,y;
     if(!UiFindFreeBand(x,UIS(18),width,height,winH-height,&y))y=winH-height;
     BlendRectWin(x,y,x+width,y+height,0x101922,.84f);
@@ -60,5 +71,6 @@ void UiDrawFrameStats(void) {
         UiFitSettingLine((RECT){x+pad,y0,x+width-pad,y0+wallH},wall.text,wall.color,-1);
     }
 #endif
+    if(detail[0])DrawTextSmallLiteralWin(x+pad,y+height-pad-FONT_H,detail,0x92bdb7);
     UiTrack(x,y,width,height,"frame stats");
 }

@@ -274,6 +274,7 @@ static int MonPathFor(Monster* m, int sx, int sy, int tx, int ty) {
             queue[tail++] = ny * MAP_WIDTH + nx;
         }
     }
+    VHRoute((unsigned)head);
     if (g_prev[ty][tx] == -1) return 0;
 
     int origin=sy*MAP_WIDTH+sx,goal=ty*MAP_WIDTH+tx;

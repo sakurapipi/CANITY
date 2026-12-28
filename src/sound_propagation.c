@@ -1,3 +1,4 @@
+#include "vertical258.h"
 /* CANITY — 声学传播实现（v2.4-beta B03）
  *
  * 4 向 BFS，代价 = 步数。576 个格子，一次 BFS 是微秒级。
@@ -53,6 +54,7 @@ static void BuildFrom(int scx, int scy) {
     queue[tail++] = si;
 
     while (head < tail) {
+        VHSoundVisit();
         int idx = queue[head++];
         int cx = idx % MAP_WIDTH;
         int cy = idx / MAP_WIDTH;

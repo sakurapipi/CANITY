@@ -26,6 +26,7 @@ static void aimThrow258(Shot *s){
 void ThrowItem(int type, float charge) {
     {  HintOnce(0); }   /* v7 B4: 第一次投掷 */
     g_throwOk = 0;
+    if(type==6 && VHSeries() && VHSlot(currentLevel)==7)return;
     if (charge < 0.1f) charge = 0.1f;
     if (charge > 1.0f) charge = 1.0f;
 

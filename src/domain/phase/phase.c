@@ -1,3 +1,4 @@
+#include "vertical258.h"
 /* src/domain/phase/phase.c —— 相位信标
  *
  * 第 3 轮（2026-11-08）从 game.c 原样搬过来，逻辑一行没改。
@@ -87,6 +88,7 @@ void PhaseReset(void) {
  * 信标设为无效、锚直接不传送，绝不能把玩家塞进几何体。
  * ================================================================ */
 void PhaseOnThrowLanded(int kind, float lx, float ly) {
+    if(kind==12 && VHSeries() && VHSlot(currentLevel)==7)return;
     /* ==================================================================
      * 2026-11-06（用户实测）：**信标丢出去炸掉，坐标不生效**
      * ------------------------------------------------------------------
@@ -180,6 +182,7 @@ void PhaseResetPlacement(void) {
    保留是为了测试与将来的"原地放置"。语义必须和新规则一致：
    放一个 = 一次传送。 */
 int PhaseTryPlace(void) {
+    if(VHSeries() && VHSlot(currentLevel)==7)return 0;
     if (!phaseOwned || phaseCharges <= 0) return 0;
     /* 场上只允许一个：重复按 C 就挪到脚下，不叠第二个 */
     phaseX = posX;
@@ -190,6 +193,7 @@ int PhaseTryPlace(void) {
 }
 
 int PhaseTryTeleport(void) {
+    if(VHSeries() && VHSlot(currentLevel)==7)return 0;
     if (hiddenIn>=0 || !phaseOwned || phaseCharges<=0 || !phasePlaced) return 0;
     if (CanityRules256Active() && ControlActive()) return 0; /* 8.1: forbidden while fully bound */
     if (CanityRules256Active() && Tact256PhaseCooldownLeft() > 0.0f) return 0;

@@ -1,6 +1,7 @@
 #include "event_runtime.h"
 /* Theme-room runtime owns identity, ambience and expiring effects.
  * Costs and control interactions live in domain/rooms/room_actions.c. */
+#include "vertical258.h"
 #include "common.h"
 #include "sound_event.h"
 #include "room_theme.h"
@@ -38,9 +39,10 @@ int RoomThemeMaterialForFloor(int level) {
     int material;
     if(campaignMode)material=CampaignThemeNow();
     else if(dailyMode)material=DailyVisualThemeNow();
-    else if(Env256IsFinalContainmentFloor(level))material=1; /* F8 Final Containment Sector (no F1 mine wrap) */
+    else if(Env256IsFinalContainmentFloor(level))material=1;
+    else if(VHSeries() && VHSlot(level)==8)material=4; /* F8 Final Containment Sector (no F1 mine wrap) */
     else {
-        const RoomArchetype* identity=RoomArchetypeGet(((level>0?level:1)-1)%ROOM_ARCHETYPE_COUNT);
+        const RoomArchetype* identity=RoomArchetypeGet(((level>0?VHSlot(level):1)-1)%ROOM_ARCHETYPE_COUNT);
         material=identity?identity->materialId:5;
     }
     return material>=0 && material<THEME_COUNT?material:5;

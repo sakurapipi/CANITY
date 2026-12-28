@@ -1846,6 +1846,8 @@ static int CandidateRunValid(const SaveBlob *b) {
     const RoleRuntimeWire emptyRole={0};
     if(!VerticalSaveValid(b->v50.spatial,b->level,b->posX,b->posY,&b->worldMap[0][0]))return 0;
     const Airlock257 *a=&b->v49;
+    if(b->v50.spatial.generation==3 && (!a->enabled || b->dailyMode ||
+       (b->v50.spatial.stories>1 && a->span!=36)))return 0;
     if((unsigned)a->enabled>1 || (unsigned)a->phase>AIR_LEAVE ||
        (a->span && a->span!=28 && a->span!=32 && a->span!=36) ||
        (a->phase && (!a->enabled || !isfinite(a->x) || !isfinite(a->y) || !isfinite(a->time) ||

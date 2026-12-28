@@ -11,7 +11,7 @@ static void stairCell3(int x,int y,int id){
     int east=VHTriple()?id<3:id==VH_WEST && x<14;
     float rise=landing?0:STORY_H*.25f;
     float base=VerticalHeight(x+.5f,y+.5f)-rise*.5f;
-    unsigned stripe=id==VH_EAST?0xffb754:0x65d9d4;
+    unsigned stripe=id%2?0xffb754:0x65d9d4;
     const int count=landing?1:5;
     /* The camera rides the continuous support plane through the centre
        of each tread. Edge caps seal each step against the following one. */
@@ -101,7 +101,8 @@ static void landingMark3(int x,int y){
         vx=east?(up?1:-1):0;vy=west?(up?1:-1):0;
     }
     if(!east && !west)return;
-    unsigned stripe=east?0xffb754:0x65d9d4;
+    int flight=VerticalStair(x+(int)vx,y+(int)vy);
+    unsigned stripe=flight%2?0xffb754:0x65d9d4;
     V3 p=v3(x+.5f,y+.5f,.014f),f=v3(vx,vy,0),s=v3(-vy,vx,0);
     for(int n=0;n<2;n++){
         V3 tip=plus3(p,times3(f,.08f+n*.24f));
@@ -112,6 +113,16 @@ static void landingMark3(int x,int y){
     }
     V3 head=plus3(plus3(p,times3(f,.45f)),v3(0,0,1.27f));
     slab3(head,vx?.045f:.86f,vx?.86f:.045f,.138f,0x252b30,VOL_SOLID);
+    if(VHSeries()){
+        /* Punch marks repeat the map flight number at both thresholds. */
+        for(int j=0;j<flight;j++){
+            V3 hole=plus3(plus3(head,times3(s,-.355f+j*.064f)),times3(f,-.032f));
+            slab3(hole,.034f,.034f,.053f,stripe,VOL_LAMP);
+        }
+        V3 leg=plus3(head,times3(s,.39f));
+        slab3(plus3(leg,v3(0,0,-.59f)),.055f,.055f,1.27f,
+              flight%2?0xb9c0bf:0x473b33,VOL_SOLID);
+    }
     for(int i=0;i<1+up;i++){
         V3 c=plus3(plus3(head,times3(s,up?.093f*(2*i-1):0)),times3(f,-.028f));
         slab3(c,.042f,.042f,.09f,stripe,VOL_LAMP);
@@ -152,6 +163,91 @@ static void projectGallery3(void){
         for(int j=i;j<i+3;j++){
             verts[j].p.x+=a-u;
             verts[j].p.y+=b-v;
+        }
+    }
+}
+
+/* Emblems are built in the observer's space after deck projection. Keep
+   struts on the rim and hardware above head height, never in the main path. */
+static void storyGlyph3(float x,float y,float z,int digit,float r,unsigned ink){
+    static const unsigned bits[]={63,6,91,79,102,109,125,7,127,111};
+    static const int seg[][4]={{-1,2,1,2},{1,2,1,0},{1,0,1,-2},{1,-2,-1,-2},{-1,-2,-1,0},{-1,0,-1,2},{-1,0,1,0}};
+    for(int k=0;k<7;k++)if(bits[digit]&(1u<<k)){
+        const int *s=seg[k];
+        bar3(v3(x,y-r*s[0],z+r*s[1]),v3(x,y-r*s[2],z+r*s[3]),r*.15f,r*.15f,ink,VOL_LAMP,5);
+    }
+}
+static void sectorMark3(void){
+    if(!gallery3 || !VHSeries() || air.phase)return;
+    float x,y;
+    VHCenter(VHDeck((int)posX,(int)posY),&x,&y);
+    float edge=VHTriple()?2.5f:2.f;
+    float top=VHDeckCount()*STORY_H-.24f;
+    int slot=VHSlot(currentLevel);
+    /* No bright decoy silhouettes. Depth is resolved by the ordinary solid mesh. */
+    if(slot==3){
+        float cx=x-edge+.16f,cy=y+edge-.16f;
+        bar3(v3(cx,cy,STORY_H-.16f),v3(cx,cy,top),.095f,.065f,0x425359,VOL_SOLID,8);
+        for(int i=0;i<7;i++){
+            float t=i*tau3/7.f;
+            unsigned lit=cosf(t-clock3*1.3f)>.62f;
+            float a=cx+.135f*cosf(t),b=cy+.135f*sinf(t);
+            bar3(v3(a,b,1.64f),v3(a,b,2.32f),.055f,.041f,
+                 lit?0xbbf6ff:0x597582,lit?VOL_LAMP:VOL_SOLID,6);
+            bar3(v3(a,b,1.61f),v3(a,b,1.35f-.08f*(i%3)),.041f,.003f,0xbad0d6,VOL_SOLID,5);
+        }
+        for(int i=0;i<2;i++)slab3(v3(cx,cy,1.60f+.76f*i),.48f,.48f,.085f,0x59747d,VOL_SOLID);
+    }else if(slot==4){
+        for(int i=0;i<3;i++){
+            float cy=y-edge+.22f+i*.23f,cx=x-edge+.14f;
+            bar3(v3(cx,cy,1.45f),v3(cx,cy,top),.073f,.073f,i?0x879592:0x954e35,VOL_SOLID,8);
+            bar3(v3(cx,cy,1.45f),v3(cx-.78f,cy,1.36f),.074f,.074f,0x849391,VOL_SOLID,8);
+            for(int k=0;k<4;k++)slab3(v3(cx,cy,1.52f+k*.35f),.17f,.18f,.047f,k==2?0x8fd9d1:0xd8d6c5,k==2?VOL_LAMP:VOL_SOLID);
+        }
+        for(int i=0;i<10;i++){
+            V3 a=v3(x-edge+.06f+.045f*(i%2),y+.52f+i*.117f,1.43f);
+            V3 b=plus3(a,v3(.045f*(i%2?1:-1),.118f,0));
+            panel3(a,b,.89f+.025f*(i%3),1.43f,i%2?0x617879:0x99a9a3,VOL_SOLID);
+        }
+    }else if(slot==6){
+        for(int i=0;i<3;i++){
+            float cy=y-edge+.24f+.19f*i,cx=x+edge-.11f;
+            int done=CircuitPanelDone(i);
+            unsigned ink=CircuitWireColor(i);
+            bar3(v3(cx,cy,1.41f),v3(cx,cy,top),.058f,.058f,done?ink:0x43392d,done?VOL_LAMP:VOL_SOLID,7);
+            for(int j=0;j<2;j++){
+                float h=STORY_H*(j+1);
+                for(int n=0;n<=i;n++)slab3(v3(cx,cy,h+.079f*n),.16f,.16f,.036f,ink,VOL_LAMP);
+            }
+        }
+        for(int n=0;n<3;n++){
+            float z=top-n*STORY_H-.08f;
+            slab3(v3(x,y-edge+.09f,z),edge*2,.16f,.15f,0x674630,VOL_SOLID);
+            for(int i=-1;i<=1;i+=2)bar3(v3(x+i*edge,y-edge+.09f,z-.48f),
+                 v3(x+i*(edge-.67f),y-edge+.09f,z),.083f,.083f,0x795037,VOL_SOLID,4);
+        }
+    }else if(slot==7){
+        float pulse=powf(.5f+.5f*sinf(clock3*tau3*Env256F7HeartBpm()/60.f),5.f);
+        for(int i=0;i<7;i++){
+            float dy=y-1.53f+.47f*i,wide=.23f+.18f*sinf(i*.54f)+.05f*pulse;
+            V3 a=v3(x+edge,dy,top),b=v3(x+edge-wide,dy+.07f,top-.42f),c=v3(x+edge-.06f,dy+.19f,1.85f+.047f*i);
+            bar3(a,b,.107f,.081f,0xa58c6d,VOL_SOLID,7);
+            bar3(b,c,.081f,.022f,0x815045,VOL_SOLID,7);
+        }
+        float size=.15f+.046f*pulse;
+        bar3(v3(x+edge-.23f,y,2.02f),v3(x+edge-.23f,y,2.68f),size*.6f,size,
+             mixPaint3(0x6c1e21,0xf6573c,(int)(pulse*100)),VOL_LAMP,9);
+    }else if(slot==8){
+        float cx=x+edge-.085f,h=2*STORY_H+.25f;
+        int effect=Env256F8Remaining()>0?Env256F8UsedController():0;
+        unsigned ink=effect==F8_CTRL_LURE?0xffbf58:effect==F8_CTRL_LOCKDOWN?0xff7457:
+            effect==F8_CTRL_POWER?0x98dfff:breakerOpen?0x6ddab3:0xc7c0ac;
+        slab3(v3(cx,y,h),.10f,1.02f,.51f,0x272d32,VOL_SOLID);
+        storyGlyph3(cx-.066f,y+.26f,h,0,.09f,ink);
+        storyGlyph3(cx-.066f,y,h,8,.09f,ink);
+        for(int k=-1;k<=1;k+=2){
+            bar3(v3(cx-.07f,y-.30f,h+.12f),v3(cx-.07f,y-.30f+k*.094f,h),.018f,.018f,ink,VOL_LAMP,5);
+            slab3(v3(cx,y+k*.54f,h+.37f),.08f,.057f,.84f,ink,VOL_LAMP);
         }
     }
 }

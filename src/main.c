@@ -195,7 +195,9 @@ static int SelectCandidateProfile(void){
     if (!GetEnvironmentVariableW(L"CANITY_DATA_DIR",NULL,0)) {
         DWORD count=GetEnvironmentVariableW(L"LOCALAPPDATA",localData,MAX_PATH);
         if(!count || count>=MAX_PATH-30)return 70;
-#if defined(CANITY_LOCAL_258_RC2)
+#if defined(CANITY_LOCAL_258_RC3)
+        const wchar_t* candidateDir=L"CANITY-258-RC3-Local";
+#elif defined(CANITY_LOCAL_258_RC2)
         const wchar_t* candidateDir=L"CANITY-258-RC2-Local";
 #elif defined(CANITY_LOCAL_258_RC1)
         const wchar_t* candidateDir=L"CANITY-258-RC1-Local";
