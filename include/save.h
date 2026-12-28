@@ -387,6 +387,7 @@ typedef struct {
         int settleCommitted;
     } v48;
     Airlock257 v49; /* Independent chamber pose; world position remains on a legal tile. */
+    unsigned serviceFlags257, serviceFloor257;
 } SaveBlob;
 
 #define CANITY_256_TAIL_MAGIC 0x32353631u

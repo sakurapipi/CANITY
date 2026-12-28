@@ -115,7 +115,8 @@ static void effects3(void){
 }
 #include "volume_wrist.inc"
 static void hands3(void){
-    if(hiddenIn>=0)return;
+    float watch=WristLift257();
+    if(hiddenIn>=0 && watch<=0)return;
     float bob=sinf(bobPhase)*.005f;
     float t=fmaxf(0,1-wrenchSwingFxT/(WRENCH_SWING_TIME*1.9f));
     float push=sinf(fminf(1,t*1.8f)*3.14159f);
@@ -123,6 +124,8 @@ static void hands3(void){
     float inset=fmaxf(0,.85f-1.f/camera3.tone[0])*.255f;
     V3 elbow=v3(.24f-inset,-.31f+lift,.29f);
     V3 grip=v3(.184f-inset+bob-.052f*push,-.159f+lift+fabsf(bob)+.041f*push,.41f+.067f*push);
+    elbow=plus3(elbow,v3(-.025f*watch,.134f*watch,-.084f*watch));
+    grip=plus3(grip,v3(-.148f*watch,.10f*watch,-.107f*watch));
     V3 axis=unit3(v3(.16f-.3f*push,.81f-.46f*push,.41f+push));
     V3 side=unit3(cross3(axis,v3(0,0,1)));
     V3 top=plus3(grip,times3(axis,.154f));

@@ -322,7 +322,9 @@ void PlaySfx(int id, float vol) { if(!(vol*volumeF>0))return; if(id==SFX_SCREAM 
 
 /* 世界音效：先按听者朝向算声像与距离衰减，再交给合成器。
    这样"背后的脚步"和"正前方的脚步"听起来不一样。 */
+#include "airlock.h"
 void AudioPlayWorld(int id, float x, float y, float vol, float maxDist, int priority) {
+    WristWorldSound(x,y,vol,maxDist);
     if(!(vol*volumeF>0))return;
     if(priority>=2 && Dist2(x,y,posX,posY)<36){
         if(id==SFX_HUNTER_VOICE || id==SFX_LIGHT_LAUGH)MusicDuck(1.18f,.24f);

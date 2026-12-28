@@ -1,0 +1,115 @@
+#include "common.h"
+#include "airlock.h"
+#include "state.h"
+#include "world_api.h"
+#include "player_api.h"
+#include "present_api.h"
+#include "loop_api.h"
+#include "loop_private.h"
+#include "wallet.h"
+#include "lang.h"
+#include "plat.h"
+
+enum { CHEST, SWITCH, ESCAPE, NOISE, PRESSURE, PAY };
+static int manual=-1,wasDown,route=-1,lastLevel;
+static float lift,held,tap,noise,refresh;
+void WristWorldSound(float x,float y,float vol,float radius){
+    if(!air.enabled || air.phase || radius<=0)return;
+    float strength=vol*(1-hypotf(x-posX,y-posY)/radius);
+    noise=fminf(1,fmaxf(noise,strength));
+}
+/* Point down the next open corridor. Do not light up unexplored map cells. */
+static int nextCell(void){
+    enum { N=MAP_WIDTH*MAP_HEIGHT };
+    int q[N],prev[N],head=0,tail=0;
+    if(posX<0 || posY<0 || exitX<0 || exitY<0 || posX>=MAP_WIDTH || posY>=MAP_HEIGHT || exitX>=MAP_WIDTH || exitY>=MAP_HEIGHT)return -1;
+    int start=(int)posY*MAP_WIDTH+(int)posX,end=(int)exitY*MAP_WIDTH+(int)exitX;
+    memset(prev,-1,sizeof prev);prev[start]=start;q[tail++]=start;
+    while(head<tail){
+        int i=q[head++],x=i%MAP_WIDTH,y=i/MAP_WIDTH;
+        if(i==end){
+            while(prev[i]!=start)i=prev[i];
+            return i;
+        }
+        const int dx[]={1,-1,0,0},dy[]={0,0,1,-1};
+        for(int k=0;k<4;k++){
+            int a=x+dx[k],b=y+dy[k],j=b*MAP_WIDTH+a;
+            if((unsigned)a>=MAP_WIDTH || (unsigned)b>=MAP_HEIGHT || prev[j]!=-1 || worldMap[b][a])continue;
+            prev[j]=i;q[tail++]=j;
+        }
+    }
+    return -1;
+}
+static int switchKnown(void){
+    int x=(int)breaker.x,y=(int)breaker.y;
+    return breaker.active && !breakerOpen && (unsigned)x<MAP_WIDTH && (unsigned)y<MAP_HEIGHT &&
+        (explored[y][x] || (abs(x-(int)posX)<=6 && abs(y-(int)posY)<=6));
+}
+static int modeNow(void){
+    if(!air.enabled)return CHEST;
+    if(air.phase)return CounterRow()>=0?PAY:PRESSURE;
+    if(hiddenIn>=0)return NOISE;
+    if(manual>=0)return manual;
+    if(breakerOpen)return ESCAPE;
+    if(fusesHeld>=fusesNeeded && switchKnown())return SWITCH;
+    return CHEST;
+}
+void WristTick257(float dt){
+    if(dt<0 || !air.enabled || lastLevel!=currentLevel){
+        lastLevel=currentLevel;manual=route=-1;refresh=held=lift=noise=tap=0;wasDown=0;
+        if(dt<0 || !air.enabled)return;
+    }
+    noise=fmaxf(0,noise-dt*.85f);tap=fmaxf(0,tap-dt);
+    int down=keys['L'] && PlatFocused() && !LoopGameplayKeyBound('L');
+    if(down)held+=dt;
+    else{
+        if(wasDown && held<.35f && !air.phase && hiddenIn<0 && PlatFocused()){
+            if(tap>0){manual=-1;tap=0;}
+            else{manual=(modeNow()+1)%4;tap=.32f;}
+        }
+        held=0;
+    }
+    wasDown=down;
+    lift=fminf(1,fmaxf(0,lift+(held>=.35f?6:-7)*dt));
+    refresh-=dt;
+    if(modeNow()==ESCAPE && breakerOpen){
+        if(refresh<=0){route=nextCell();refresh=.18f;}
+    }else{route=-1;refresh=0;}
+}
+float WristLift257(void){return lift*lift*(3-2*lift);}
+const char *WristMode257(void){
+    switch(modeNow()){
+    case SWITCH:return Tr("BREAKER","电闸");
+    case ESCAPE:return Tr("EXIT","出口");
+    case NOISE:return Tr("SOUND","声音");
+    case PRESSURE:return Tr("PRESSURE","气压");
+    case PAY:return Tr("GOLD","金币");
+    default:return Tr("CHEST","宝箱");
+    }
+}
+int WristRead257(float *angle,unsigned *pilot,int *number){
+    int m=modeNow();
+    if(!m)return 0;
+    float value=0;
+    *pilot=0x61ece1;
+    if(m==SWITCH || m==ESCAPE){
+        if((m==SWITCH && !switchKnown()) || (m==ESCAPE && route<0)){
+            *pilot=0x634c37;*number=-1;return m;
+        }
+        float dx=(m==SWITCH?breaker.x:route%MAP_WIDTH+.5f)-posX;
+        float dy=(m==SWITCH?breaker.y:route/MAP_WIDTH+.5f)-posY;
+        float front=dx*dirX+dy*dirY;
+        *angle=.66f*fmaxf(-1,fminf(1,atan2f(dy*dirX-dx*dirY,front)/1.5707963f));
+        *pilot=front<0?0xee7646:m==SWITCH?0xffcd4b:0x5eeeb5;
+        *number=(int)ceilf(hypotf((m==SWITCH?breaker.x:exitX)-posX,(m==SWITCH?breaker.y:exitY)-posY));
+        return m;
+    }
+    if(m==NOISE){value=noise;if(value>.56f)*pilot=0xfd7e42;}
+    if(m==PRESSURE){value=AirPressure();if(air.phase<AIR_READY)*pilot=0xff9731;}
+    if(m==PAY){
+        *number=WalletRun();*pilot=0xffc767;
+        value=CounterRow()==4?battery/BatteryMax():fminf(1,WalletRun()/500.f);
+    }else *number=(int)(value*100+.5f);
+    *angle=1.32f*value-.66f;
+    return m;
+}

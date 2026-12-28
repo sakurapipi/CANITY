@@ -187,7 +187,8 @@ int AttachPrice(int id) {
 }
 
 /* 商店报价：3 个不重复的配件 */
-int ShopCanOpen(void) {return hiddenIn>=0;}
+#include "airlock.h"
+int ShopCanOpen(void) {return hiddenIn>=0 || air.phase==AIR_READY;}
 
 static int ShopItemFits(int kind);
 
@@ -854,10 +855,13 @@ void ShopLeave(void) {
 
 
 void ShopRefresh(void) {
+    if(air.enabled && (air.phase!=AIR_READY || (shopRefreshFloor==currentLevel && shopRefreshUsed))){
+        pickupMsg=Tr("One refresh per airlock","每次气闸只可刷新一次");pickupMsgTimer=1.3f;return;
+    }
     static char message[100];
     if(refreshCooldown>0){snprintf(message,sizeof(message),Tr("REFRESH IN %ds","刷新冷却剩余%d秒"),(int)ceilf(refreshCooldown));pickupMsg=message;pickupMsgTimer=1.5f;return;}
-    refreshCooldown=60;shopRefreshFloor=currentLevel;shopRefreshUsed=1;shopRollLevel=-1;ShopOpen(currentLevel);
-    pickupMsg=Tr("SUPPLIES REFRESHED: 60s COOLDOWN","补给已刷新，冷却60秒");pickupMsgTimer=1.5f;uiDirty=1;
+    refreshCooldown=air.enabled?0:60;shopRefreshFloor=currentLevel;shopRefreshUsed=1;shopRollLevel=-1;ShopOpen(currentLevel);
+    pickupMsg=air.enabled?Tr("Stock refreshed","补给已刷新"):Tr("SUPPLIES REFRESHED: 60s COOLDOWN","补给已刷新，冷却60秒");pickupMsgTimer=1.5f;uiDirty=1;
 }
 int ShopRestPrice(void) {return ShopServicePrice(0);}
 float ShopRestCooldown(void) {return restCooldown;}

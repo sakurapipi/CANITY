@@ -29,6 +29,8 @@ int AirSpan(void){return air.enabled && air.span ? air.span : 36;}
 void AirNewRun(int enabled){
     air=(Airlock257){.enabled=enabled};
     air.span=spanFor(1);
+    WristTick257(-1);
+    airServices=0;CounterReset();
     held=0;actionTime=0;
 }
 int AirDraft(void){return air.phase==AIR_DRAFT;}
@@ -62,6 +64,7 @@ static void chamberDraft(void){
 }
 void AirAfterSwap(void){
     air.level=currentLevel;
+    airServices=0;CounterReset();
     chamberDraft();
     SaveGame();
 }
@@ -69,6 +72,7 @@ void AirResume(void){
     held=1;actionTime=0;
     if(!air.phase)return;
     if(air.level!=currentLevel){step(AIR_OUT);return;}
+    if(air.phase==AIR_READY)CounterReady();
     if(AirDraft())chamberDraft();
     else if(air.phase==AIR_ENTRY || air.phase==AIR_SEAL)step(AIR_PRESSURE);
 }
@@ -76,6 +80,26 @@ static int terminal(void){
     if(air.y>2.83f || dirY>-.23f)return -1;
     float at=air.x+(air.y-1.12f)*dirX/(-dirY);
     return at>=2 && at<5 ? (int)at-2 : -1;
+}
+int AirOption(int i,char *title,int n,char *detail,int cap){
+    if(i<0 || i>2)return 0;
+    if(AirDraft()){
+        int id=skillPickOptions[i];
+        if(id<0)return 0;
+        if(title)snprintf(title,n,"%d/%d   %s",skillPickRound,skillPickTotal,
+            pickMode?Tr(relicDefs[id].nameEn,relicDefs[id].nameZh):Tr(inRunDefs[id].name,inRunDefs[id].nameZh));
+        if(detail)snprintf(detail,cap,"%s",pickMode?Tr(relicDefs[id].descEn,relicDefs[id].descZh):Tr(inRunDefs[id].desc,inRunDefs[id].descZh));
+        return 1;
+    }
+    int ids[3];
+    if(air.phase!=AIR_READY || i>=Sys256EndlessOffer(currentLevel,ids,NULL))return 0;
+    if(title)snprintf(title,n,"%s",Sys256EndlessBoonName(ids[i]));
+    if(detail)snprintf(detail,cap,"%s",Tr("Endless boon","无尽奖励"));
+    return 1;
+}
+int AirTarget(void){
+    int i=terminal();
+    return AirOption(i,NULL,0,NULL,0)?i:-1;
 }
 static void walk(float dt){
     float f=ActionIsDown(ACT_MOVE_FWD)-ActionIsDown(ACT_MOVE_BACK);
@@ -85,7 +109,7 @@ static void walk(float dt){
     float maxX=(air.phase==AIR_LEAVE && fabsf(y-2.5f)<.33f)?6.66f:5.76f;
     if(air.x>5.76f)y=fminf(2.82f,fmaxf(2.18f,y));
     air.x=fminf(maxX,fmaxf(1.24f,x));
-    air.y=fminf(3.68f,fmaxf(1.32f,y));
+    air.y=fminf(3.28f,fmaxf(1.32f,y));
 }
 int AirTick(float dt){
     if(!PlatFocused())return 0;
@@ -105,9 +129,10 @@ int AirTick(float dt){
             PlaySfx(SFX_GATE,.72f);SaveGame();
         }break;
     case AIR_PRESSURE:
-        if(air.time>=1.2f){step(AIR_READY);PlaySfx(SFX_POWER,.45f);}
+        if(air.time>=1.2f){step(AIR_READY);CounterReady();SaveGame();PlaySfx(SFX_POWER,.45f);}
         break;
     case AIR_READY:{
+        if(CounterTick(dt,press,use)){actionTime=0;break;}
         if(canExtract() && air.x<2.2f && dirX<-.35f && use){
             actionTime+=dt;
             if(actionTime>=1.15f){step(AIR_OUT);AirExtract();}
@@ -145,8 +170,12 @@ int AirTick(float dt){
     return 0;
 }
 void AirLabel(char *line,int size){
+    if(CounterLabel(line,size))return;
     const char *label="";
     int k=g_bindings[ACT_INTERACT],t=terminal(),ids[3],n=0;
+    if(air.phase==AIR_READY && canExtract() && air.x<2.2f && dirX<-.35f){
+        snprintf(line,size,Tr("Hold to extract  %d%%","长按撤离  %d%%"),(int)(actionTime*100/1.15f));return;
+    }
     if(air.phase==AIR_READY)n=Sys256EndlessOffer(currentLevel,ids,NULL);
     if(AirDraft() || n){
         if(t>=0 && n && t<n)label=Sys256EndlessBoonName(ids[t]);
@@ -154,7 +183,7 @@ void AirLabel(char *line,int size){
             int id=skillPickOptions[t];
             label=pickMode?Tr(relicDefs[id].nameEn,relicDefs[id].nameZh):Tr(inRunDefs[id].name,inRunDefs[id].nameZh);
         }else label=Tr("Face the three amber terminals on the north wall","面向左侧三台终端选择奖励");
-        if(t<0 || (!n && skillPickOptions[t]<0)){
+        if(t<0 || (n?t>=n:skillPickOptions[t]<0)){
             snprintf(line,size,"%02d   /   %s",currentLevel,Tr("Face the three terminals on the north wall","面向左侧三台终端选择奖励"));
             return;
         }
@@ -164,7 +193,7 @@ void AirLabel(char *line,int size){
     case AIR_PRESSURE:label=Tr("Equalizing","气压平衡");break;
     case AIR_READY:
         if(actionTime>0){snprintf(line,size,Tr("Hold to extract  %d%%","长按撤离  %d%%"),(int)(actionTime*100/1.15f));return;}
-        label=canExtract()?Tr("East: continue   /   West: hold to extract","向前开门深入   /   返回入口长按撤离"):Tr("Open the east door","向前开门深入");break;
+        label=canExtract()?Tr("East: continue   /   South: trade   /   West: extract","向前深入   /   右侧商店   /   入口长按撤离"):Tr("Open the east door","向前开门深入");break;
     case AIR_OPEN:label=Tr("Opening","正在开启");break;
     case AIR_LEAVE:label=Tr("Walk through the green door","走过绿色出口");break;
     }

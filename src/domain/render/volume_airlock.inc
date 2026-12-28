@@ -59,10 +59,65 @@ static void chamber3(void){
         PL(x,1.13f,.78f,.58f,.035f,.58f,steel);
         PL(x,1.16f,.78f,.45f,.04f,.43f,0x12191a);
         for(int k=0;k<=i;k++)LT(x+(k-i*.5f)*.095f,1.19f,.78f,.041f,.024f,.2f,
-           AirDraft() || air.phase==AIR_READY?0xe6ae58:0x3d4238);
+           AirTarget()==i?0x68ffd5:AirOption(i,NULL,0,NULL,0)?0xe6ae58:0x3d4238);
         PL(x,1.16f,.45f,.71f,.19f,.08f,brass);
+        float latch=AirTarget()==i?1:0;
+        for(int j=-1;j<=1;j+=2)
+            bar3(AC(x+j*.16f,1.17f,.52f),AC(x+j*.16f,1.23f,.55f+latch*.05f),.018f,.018f,steel,VOL_SOLID,6);
+        bar3(AC(x-.18f,1.23f,.55f+latch*.05f),AC(x+.18f,1.23f,.55f+latch*.05f),.026f,.026f,brass,VOL_SOLID,8);
     }
-    for(int i=0;i<12;i++)LT(3.5f+(i-5.5f)*.14f,3.96f,.84f,.10f,.04f,.23f,
+    PL(3.5f,3.78f,.21f,3,.41f,.42f,edge);
+    PL(3.5f,3.76f,.425f,3,.48f,.035f,steel);
+    float reach=0,slide=0;
+    for(int i=0;i<4;i++){
+        float x=2.375f+i*.75f,d=CounterDrawer(i),y=3.66f-d*.13f;
+        if(d>reach){reach=d;slide=(x-3.5f)*.26f*d;}
+        PL(x,y,.446f,.62f,.32f,.04f,brass);
+        PL(x,y,.47f,.59f,.29f,.02f,edge);
+        LT(x,y-.166f,.443f,.42f,.012f,.015f,CounterRow()==i?0x7afee7:0xbb8650);
+        int id=CounterItem(i);
+        if(id==14 || id==15){
+            PL(x,y,.56f,.175f,.11f,.16f,id==14?0x404746:0x823225);
+            if(id==14){
+                PL(x,y,.65f,.08f,.05f,.026f,brass);
+                for(int k=0;k<3;k++)LT(x,y-.06f,.52f+.04f*k,.105f,.012f,.021f,0x7dd39c);
+            }else{
+                PL(x,y-.06f,.56f,.103f,.014f,.028f,0xeee8cb);
+                PL(x,y-.06f,.56f,.028f,.014f,.103f,0xeee8cb);
+            }
+        }else if(id>=0)item3(id,AC(x,y,.585f),.097f,0,0);
+    }
+    float breath=.009f*sinf(clock3*2.8f),z=.925f+breath+(CounterMenu()?.043f:0);
+    bulb3(AC(3.5f,3.87f,.635f+breath),.242f,.126f,.254f,0x525441,VOL_SOLID);
+    bulb3(AC(3.5f,3.85f,z),.142f,.123f,.164f,edge,VOL_SOLID);
+    for(int k=-1;k<=1;k+=2){
+        float x=3.5f+k*.064f;
+        bar3(AC(x,3.765f,z+.032f),AC(x,3.71f,z+.032f),.052f,.044f,brass,VOL_SOLID,10);
+        glow3(AC(x,3.704f,z+.032f),.034f,0x91bea8);
+        bar3(AC(x,3.744f,z-.065f),AC(3.5f+.164f*k,3.757f,.683f),.021f,.028f,edge,VOL_SOLID,8);
+        float hand=3.5f+.29f*k+slide,hy=3.75f-.175f*reach;
+        bar3(AC(3.5f+.18f*k,3.85f,.72f+breath),AC(hand,hy,.568f),.082f,.048f,0x55523e,VOL_SOLID,8);
+        bulb3(AC(hand,hy,.566f),.065f,.061f,.043f,0x302c25,VOL_SOLID);
+        PL(3.5f+k*.453f,3.69f,.863f,.036f,.06f,.78f,steel);
+    }
+    bar3(AC(3.5f,3.75f,z-.059f),AC(3.5f,3.656f,z-.059f),.062f,.052f,steel,VOL_SOLID,10);
+    for(int k=0;k<4;k++)PL(3.5f,3.653f,z-.087f+k*.018f,.066f,.01f,.008f,edge);
+    for(int k=0;k<2;k++){
+        float x=k?5.43f:1.57f;
+        PL(x,3.83f,.6f,.69f,.32f,1.12f,edge);
+        PL(x,3.66f,.665f,.56f,.04f,.74f,steel);
+        LT(x,3.621f,.948f,.39f,.04f,.026f,CounterRow()==4+k?0xffea96:(airServices&(1u<<k))?0x663122:signal);
+        if(k){
+            PL(x,3.625f,.83f,.33f,.038f,.06f,0x171718);
+            bar3(AC(x,3.63f,.601f),AC(x,3.55f,.601f),.145f,.12f,brass,VOL_SOLID,14);
+            PL(x,3.533f,.601f,.028f,.036f,.16f,edge);
+        }else{
+            for(int j=0;j<5;j++)LT(x,3.622f,.51f+j*.076f,.18f,.04f,.052f,0x6daa91);
+            bar3(AC(x+.19f,3.6f,.72f),AC(x+.21f,3.56f,.29f),.023f,.023f,edge,VOL_SOLID,6);
+            bar3(AC(x+.21f,3.56f,.29f),AC(x,3.59f,.405f),.023f,.037f,edge,VOL_SOLID,6);
+        }
+    }
+    for(int i=0;i<12;i++)LT(3.5f+(i-5.5f)*.14f,3.68f,1.19f,.10f,.04f,.065f,
         AirPressure()*12>i?0xff9030:signal);
 #undef PL
 #undef LT

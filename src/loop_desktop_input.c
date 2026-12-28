@@ -1400,7 +1400,7 @@ static int KeyPrepareInput(int* code, int repeat) {
          * 这里和「切投掷槽位」一样，在消息里立即处理，
          * 不依赖 Update 走到哪一行。
          * ================================================================ */
-        if (currentState == STATE_PLAYING && vk == 'T' && !LoopGameplayKeyBound(vk) && !repeat) {
+        if (!air.phase && currentState == STATE_PLAYING && vk == 'T' && !LoopGameplayKeyBound(vk) && !repeat) {
             if(!ShopCanOpen()){pickupMsg=Tr("HIDE BEFORE OPENING SUPPLIES","进入藏身点后才能打开局内商店");pickupMsgTimer=1.6f;return 1;}
             /* v7 第 ㊿ 轮：**改回切状态**
                崩溃的真正原因是 ShopPriceAt() 无限递归（已修），

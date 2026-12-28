@@ -1,3 +1,4 @@
+#include "airlock.h"
 #include "ui_field_style.h"
 #include "audio.h"
 #include "events.h"
@@ -1483,7 +1484,8 @@ static void DrawSafehousePage(void) {
              balance,UI_ACCENT,ShopReadScale(),1);
     if(shopPage==SHP_SHOP){RECT r;char refresh[96];ShopRefreshButtonRect(&r);
         UiRow(r.left,r.top,r.right,r.bottom,UI_ROW_NORMAL,1);
-        if(ShopRefreshCooldown()>0)snprintf(refresh,sizeof(refresh),Tr("RESTOCK IN %ds  [F5]","刷新剩余 %d秒 [F5]"),(int)ceilf(ShopRefreshCooldown()));
+        if(air.enabled)snprintf(refresh,sizeof(refresh),"%s",Tr("RESTOCK AT AIRLOCK","在气闸刷新"));
+        else if(ShopRefreshCooldown()>0)snprintf(refresh,sizeof(refresh),Tr("RESTOCK IN %ds  [F5]","刷新剩余 %d秒 [F5]"),(int)ceilf(ShopRefreshCooldown()));
         else snprintf(refresh,sizeof(refresh),"%s",Tr("REFRESH STOCK [F5]","刷新补给 [F5]"));
         r.left+=UIS(6);r.right-=UIS(6);
         ShopBlock(r,refresh,ShopRefreshCooldown()>0?UI_INK_DIM:UI_ACCENT,ShopReadScale());

@@ -30,7 +30,7 @@ static size_t MinimumBlobBytes(int version) {
     case 46: return offsetof(SaveBlob,migratedFromV47);
     case 47: return offsetof(SaveBlob,v48);
     case 48: return offsetof(SaveBlob,v49);
-    case 49: return sizeof(SaveBlob);
+    case 49: return offsetof(SaveBlob,serviceFlags257); /* RC1 did not store service receipts. */
     default: return SIZE_MAX;
     }
 }

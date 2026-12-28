@@ -1494,14 +1494,39 @@ void DrawHUD(void) {
     /* Keep this order: later units intentionally overlay earlier drawing. */
     if (currentState == STATE_PLAYING && !isMapOpen) DrawCrosshair();
     if(air.phase && currentState==STATE_PLAYING){
-        char line[192];
-        AirLabel(line,sizeof line);
-        HudCenter(winW/2,winH-UIS(86),line,0xffdfad);
+        char line[256],detail[256];
+        int h=UIS(32),w=winW/4,x=winW-w-UIS(14),y=winH/3;
+        if(CounterRow()==4){
+            snprintf(line,sizeof line,Tr("Battery %.0f / %d   LEFT / RIGHT   20%%   50%%   FULL","电量 %.0f / %d   左右选择   20%%   50%%   充满"),battery,BatteryMax());
+            FieldFittedLabel(0,winH-3*h,winW,h,line,0x8de6c7,1);
+        }
+        if(CounterMenu()){
+            BlendRectWin(x,y,x+w,y+5*h,0x101817,.87f);
+            for(int i=0;i<5;i++){
+                CounterText(i,line,sizeof line);
+                if(i==CounterRow())BlendRectWin(x,y+i*h,x+w,y+(i+1)*h,0x785430,.64f);
+                FieldFittedLabel(x+UIS(8),y+h*i,w-UIS(16),h,line,i==CounterRow()?0xffdfad:0xb7d4c9,0);
+            }
+        }
+        if(CounterRow()==5)snprintf(line,sizeof line,Tr("Carry %dG   Bank %dG   Extraction estimate %+dG","携带 %dG   银行 %dG   撤离预计 %+dG"),WalletRun(),WalletBank(),BankPreviewGain(1));
+        else snprintf(line,sizeof line,Tr("Sector %02d    %dG","区域 %02d    %dG"),currentLevel,WalletRun());
+        FieldFittedLabel(0,h,winW,h,line,0xffdfad,1);
+        if(AirOption(AirTarget(),line,sizeof line,detail,sizeof detail)){
+            FieldFittedLabel(0,winH-4*h,winW,h,line,0xffdfad,1);
+            FieldFittedLabel(0,winH-3*h,winW,h,detail,0xc7e0d6,1);
+            snprintf(line,sizeof line,"[%c]",g_bindings[ACT_INTERACT]>=32 && g_bindings[ACT_INTERACT]<127?g_bindings[ACT_INTERACT]:'*');
+        }else AirLabel(line,sizeof line);
+        FieldFittedLabel(0,winH-2*h,winW,h,line,0xffdfad,1);
         if(air.phase==AIR_SEAL || air.phase==AIR_PRESSURE){
             snprintf(line,sizeof line,"P   %03d %%",(int)(100*AirPressure()));
             HudCenter(winW/2,winH-UIS(58),line,0x7fddcf);
         }
         return;
+    }
+    if(WristLift257()>.1f){
+        char wrist[120];
+        snprintf(wrist,sizeof wrist,"%s   /   L x2  %s",WristMode257(),Tr("AUTO","自动"));
+        FieldFittedLabel(winW/4,winH*3/4,winW/2,UIS(32),wrist,0x8de6c7,1);
     }
     int effDetail = keys[VK_TAB] ? 2 : hudDetail;
     const int vitalsY=DrawHudRunHeader(effDetail);

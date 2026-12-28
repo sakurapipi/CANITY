@@ -43,9 +43,11 @@ static void wristMeter3(V3 elbow,V3 grip){
             if(RoomThemeVaultChest(i))vaultMask |= 1u<<i;
     const unsigned needleKey=(unsigned)roomSeedUsed^g_c256.runUidLo^(unsigned)currentLevel*2654435761u;
     const float response=Sys256BoonScale(END_BOON_MECH_INSTINCT,.15f);
-    int id=air.phase ? -1 : WristSelectResponsive(containers,containerCount,currentLevel,posX,posY,live,vaultMask,
+    float reading=0;unsigned lamp=0;int digits=-1;
+    int mode=WristRead257(&reading,&lamp,&digits);
+    int id=mode ? -1 : WristSelectResponsive(containers,containerCount,currentLevel,posX,posY,live,vaultMask,
                        roomTheme.spent,floorTime,needleKey,.6f/response);
-    bar3(MP(0,0,.03f),MP(0,0,.052f),r*.886f,r*.886f,0x938966,id>=0?VOL_HAND_LIT:VOL_HAND,24);
+    bar3(MP(0,0,.03f),MP(0,0,.052f),r*.886f,r*.886f,0x938966,(mode || id>=0)?VOL_HAND_LIT:VOL_HAND,24);
     for(int j=0;j<4;j++){
         float a=j*tau3/4+.7854f,x=.996f*cosf(a),y=.996f*sinf(a);
         bar3(MP(x,y,0),MP(x,y,.056f),r*.054f,r*.046f,0x454039,VOL_HAND,6);
@@ -71,13 +73,21 @@ static void wristMeter3(V3 elbow,V3 grip){
     if(live)angle=WristNeedleResponse(&needle,angle,floorTime,needleKey,response,id>=0);
     else needle.valid=0; /* old wrist remains immediate and geometrically accurate */
     V3 pivot=MP(0,-.39f,.107f);
-    if(air.phase){
-        angle=AirPressure()*1.32f-.66f;
-        pilot=air.phase>=AIR_READY?0x60efbc:0xff9731;
-    }
-    if(id>=0 || air.phase)bar3(pivot,MP(1.12f*sinf(angle),1.12f*cosf(angle)-.39f,.108f),
+    if(mode){angle=reading;pilot=lamp;}
+    if(id>=0 || (mode && digits>=0))bar3(pivot,MP(1.12f*sinf(angle),1.12f*cosf(angle)-.39f,.108f),
          .046f*r,.019f*r,0xac1810,VOL_HAND_LIT,6);
     bar3(pivot,MP(0,-.39f,.163f),r*.136f,r*.108f,0x29221e,VOL_HAND,9);
+    if(mode && digits>=0){
+        static const unsigned masks[]={63,6,91,79,102,109,125,7,127,111};
+        static const float seg[][4]={{-1,2,1,2},{1,2,1,0},{1,0,1,-2},{1,-2,-1,-2},{-1,-2,-1,0},{-1,0,-1,2},{-1,0,1,0}};
+        int count=1;
+        for(int n=digits;n>=10;n/=10)count++;
+        if(count<=5)for(int j=0;j<count;j++,digits/=10){
+            float u=(.5f*(count-1)-j)*.195f;
+            for(int k=0;k<7;k++)if(masks[digits%10]&(1u<<k))
+                bar3(MP(u+seg[k][0]*.061f,.10f+seg[k][1]*.065f,.08f),MP(u+seg[k][2]*.061f,.10f+seg[k][3]*.065f,.08f),r*.018f,r*.018f,0x152320,VOL_HAND_LIT,4);
+        }
+    }
     bar3(MP(0,-.69f,.066f),MP(0,-.69f,.105f),r*.095f,r*.083f,pilot,VOL_HAND_LIT,8);
 }
 #undef MP

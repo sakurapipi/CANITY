@@ -2226,6 +2226,7 @@ void Update(float dt) {
     int inSafe;
     TickFrameBegin();
     UiArchiveTick(dt);
+    if(currentState==STATE_PLAYING)WristTick257(dt);
     if(air.phase && currentState==STATE_PLAYING){
         if(AirTick(dt)){exitGoDeeper=1;UpdateExitProgression(0);}
         return;

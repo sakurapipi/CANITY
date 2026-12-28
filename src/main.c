@@ -200,7 +200,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     if (!GetEnvironmentVariableW(L"CANITY_DATA_DIR",NULL,0)) {
         DWORD count=GetEnvironmentVariableW(L"LOCALAPPDATA",localData,MAX_PATH);
         if(!count || count>=MAX_PATH-30)return 70;
-#if defined(CANITY_LOCAL_257_RC1)
+#if defined(CANITY_LOCAL_257_RC2)
+        const wchar_t* candidateDir=L"CANITY-257-RC2-Local";
+#elif defined(CANITY_LOCAL_257_RC1)
         const wchar_t* candidateDir=L"CANITY-257-RC1-Local";
 #elif defined(CANITY_LOCAL_256_RC5)
         const wchar_t* candidateDir=L"CANITY-256-RC5-Local";

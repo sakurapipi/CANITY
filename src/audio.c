@@ -352,7 +352,9 @@ static void AudioStartVoice(const short* data, int len, float vol,
 
 /* 世界音效：带位置、带距离衰减、带优先级。
    maxDist 之外完全听不见（内部按平方衰减）。 */
+#include "airlock.h"
 void AudioPlayWorld(int id, float x, float y, float vol, float maxDist, int priority) {
+    WristWorldSound(x,y,vol,maxDist);
     const short* data = NULL;
     int len = 0;
     if (volumeF<=0 || !AudioBankLookup(id, &data, &len)) return;
