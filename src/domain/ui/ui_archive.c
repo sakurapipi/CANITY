@@ -77,17 +77,18 @@ int UiArchiveSelection(void){
 static void saveScroll(void){int i=UiArchiveSelection();if(archiveTab>=0&&archiveTab<ARCHIVE_TAB_COUNT&&i>=0&&i<128)rememberedScroll[archiveTab][i]=detailScroll;}
 static void restoreScroll(void){int i=UiArchiveSelection();detailScroll=archiveTab>=0&&archiveTab<ARCHIVE_TAB_COUNT&&i>=0&&i<128?rememberedScroll[archiveTab][i]:0;detailScrollMax=0;}
 void UiArchiveSelect(int entry){
-    if(entry<0||entry>UiArchiveEntryCount())return;
-    if(UiArchiveSelection()==entry){if(archiveTab==ARCHIVE_MONSTERS&&entry<BESTIARY_COUNT)newMonsterRecords&=~(1u<<entry);return;}
-    if(entry<UiArchiveEntryCount())lastValidEntry[archiveTab]=entry;
-    if(UiArchiveSelection()!=entry){saveScroll();if(archiveTab==ARCHIVE_MONSTERS){
+    const int tab=archiveTab;
+    if(tab<0 || tab>=ARCHIVE_TAB_COUNT || entry<0 || entry>UiArchiveEntryCount())return;
+    if(UiArchiveSelection()==entry){if(tab==ARCHIVE_MONSTERS&&entry<BESTIARY_COUNT)newMonsterRecords&=~(1u<<entry);return;}
+    if(entry<UiArchiveEntryCount())lastValidEntry[tab]=entry;
+    if(UiArchiveSelection()!=entry){saveScroll();if(tab==ARCHIVE_MONSTERS){
         if(bestiarySel>=0&&bestiarySel<BESTIARY_COUNT)rememberedTier[bestiarySel]=portraitTier;
         resetPreview();clearPreviewHit();
     }}
-    if(archiveTab==ARCHIVE_ROOMS)roomSelection=entry;
-    else if(archiveTab==ARCHIVE_EVENTS)eventSelection=entry;
-    else if(archiveTab==ARCHIVE_MONSTERS){bestiarySel=entry;if(entry>=0&&entry<BESTIARY_COUNT){portraitTier=rememberedTier[entry];newMonsterRecords&=~(1u<<entry);}}
-    else if(archiveTab>=0&&archiveTab<ARCHIVE_TAB_COUNT)extraTabSelection[archiveTab]=entry;
+    if(tab==ARCHIVE_ROOMS)roomSelection=entry;
+    else if(tab==ARCHIVE_EVENTS)eventSelection=entry;
+    else if(tab==ARCHIVE_MONSTERS){bestiarySel=entry;if(entry>=0&&entry<BESTIARY_COUNT){portraitTier=rememberedTier[entry];newMonsterRecords&=~(1u<<entry);}}
+    else extraTabSelection[tab]=entry;
     restoreScroll();uiDirty=1;
 }
 void UiArchiveSetTab(int tab){
@@ -98,7 +99,7 @@ void UiArchiveOpen(void){
     if(!archiveVisited){archiveVisited=1;for(int i=0;i<BESTIARY_COUNT;i++)rememberedTier[i]=-1;resetPreview();}
     updateArchiveDiscovery();stopPreview();clearPreviewHit();restoreScroll();previewWasOpen=1;uiDirty=1;
 }
-void UiArchiveClose(void){saveScroll();if(UiArchiveSelection()>=UiArchiveEntryCount())UiArchiveSelect(lastValidEntry[archiveTab]);stopPreview();clearPreviewHit();previewWasOpen=0;}
+void UiArchiveClose(void){const int tab=archiveTab;saveScroll();if(tab>=0&&tab<ARCHIVE_TAB_COUNT&&UiArchiveSelection()>=UiArchiveEntryCount())UiArchiveSelect(lastValidEntry[tab]);stopPreview();clearPreviewHit();previewWasOpen=0;}
 void UiArchiveTick(float dt){
     int open=currentState==STATE_BESTIARY;
     if(!open){if(previewWasOpen)UiArchiveClose();return;}
@@ -303,6 +304,21 @@ static const char *const basicEn[7]={"Quiet movement and changing direction help
 static const char *const basicZh[7]={"降低脚步声，改变方向脱离危险。","遮断视线，必要时熄灭手电。","保持距离，为自己留另一条退路。","不要为了追回金币贸然进入死路。","及时转移，不要反复进入同一藏身处。","警卫发出预警时停止位移。","警惕形迹可疑的物资箱。"};
 static const char *const methodEn[16]={"Natural escape","Wrench","Sling","Flare","Smoke","Glue","Echo","Decoy","Beacon","Dampener","Reveal dust","Trace eraser","Prism","Solvent","Magnet","Pulse"};
 static const char *const methodZh[16]={"自然脱离","扳手","投石","荧光棒","烟雾弹","黏胶","回声","诱饵","信标","吸声器","显影粉","清痕剂","棱镜","溶剂","磁力牵引","脉冲弹"};
+/* Append a complete dossier fragment or leave the existing UTF-8 text
+   untouched. The larger body fits every current biography and counter list;
+   a future oversized fragment cannot leave a partial multibyte glyph. */
+static void ArchiveAppend(char *body,size_t capacity,size_t *used,const char *format,...){
+    if(!capacity || *used>=capacity-1)return;
+    va_list args,probe;
+    va_start(args,format);va_copy(probe,args);
+    int required=vsnprintf(NULL,0,format,probe);va_end(probe);
+    if(required>=0 && (size_t)required<capacity-*used){
+        int written=vsnprintf(body+*used,capacity-*used,format,args);
+        if(written==required)*used+=(size_t)written;
+        else body[*used]='\0';
+    }
+    va_end(args);
+}
 static void DrawMonsterArchive(MenuGeo g) {
     int th=TextHeightWin(),pad=UIS(16),split=ArchiveSplit(g),x=split+pad,right=g.panel.right-pad;
     UiPanel(g.panel.left,g.panel.top,g.panel.right,g.panel.bottom,UI_PANEL_NORMAL);DrawTextCenterWin(winW/2,g.titleY,Tr("CONTAINMENT ARCHIVE","收容档案"),UI_ACCENT);
@@ -343,8 +359,8 @@ static void DrawMonsterArchive(MenuGeo g) {
     const char *buttonNames[8]={Tr("IDLE","待机"),Tr("MOVE","移动"),Tr("WARNING","预警"),Tr("SPECIAL","特殊"),v->audioPlaying?Tr("STOP","停止"):Tr("LISTEN","试听"),variantLabel,Tr("TOOLS","工具"),Tr("PRACTICE","练习")};
     for(int b=0;b<8;b++){RECT r={x+b*bw,by,x+(b+1)*bw-UIS(3),by+buttonH};previewButtons[b]=r;archiveButton(r,buttonNames[b],b<4&&v->animState==b,t>=0&&(b!=2||stage>=3)&&(b!=3||stage>=4)&&(b!=5||id==BST_ID_HUNTER)&&(b!=6||archiveRelatedTool(id)>=0));}
     y=by+buttonH+UIS(7);if(y>=bottom)return;
-    char body[1600]={0};int used=0;
-#define ADD_ARCHIVE(...) do{if((size_t)used<sizeof body){int n=snprintf(body+used,sizeof body-(size_t)used,__VA_ARGS__);if(n>0)used+=(size_t)n>=sizeof body-(size_t)used?(int)(sizeof body-(size_t)used)-1:n;}}while(0)
+    char body[4096]={0};size_t used=0;
+#define ADD_ARCHIVE(...) ArchiveAppend(body,sizeof body,&used,__VA_ARGS__)
     if(!active)ADD_ARCHIVE("%s",Tr("Legacy record; excluded from completion.","旧版记录，不计入全图鉴。"));
     else if(!seen)ADD_ARCHIVE("%s",Tr("Encounter this creature in a run to discover it. Each form is discovered separately.","在正式对局遭遇这类生物；每种威胁形态独立解锁。"));
     else{
