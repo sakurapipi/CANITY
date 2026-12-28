@@ -77,7 +77,7 @@ static void RenderWallSurfaceLegacy246(int x, int halfH, const WallRay* ray) {
 
     float ambientMul=levelEvent==EV_BLACKOUT?.60f:1;
     unsigned eventFog=EventFogAmount(perpWallDist);
-    float lit = (amb * (lightOnW?.26f:.045f)*ambientMul + torch) * smokeDim;
+    float lit = (amb * (lightOnW?.045f+.215f*SmokeTorchMul():.045f)*ambientMul + torch) * smokeDim;
     if (side == 1) lit *= 0.62f;
 
     float cone = flash - 0.35f;

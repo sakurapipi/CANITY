@@ -1597,7 +1597,10 @@ static void GenerateLevelOnce(LevelBuildWorkspace* work, int rebuild) {
                 tactical.inventory[TOOL_ACOUSTIC]=1;
             }
         }
-        modNoiseMul *= Sys256EndlessNoiseMul();
+        /* Preserve the old RC endless economy/acoustics until that run
+           finishes. New layout 258 applies these to actual footstep events. */
+        if(g_c256.mapGenVersion!=CANITY_MAPGEN_256_DENSE)
+            modNoiseMul *= Sys256EndlessNoiseMul();
         modShardMul *= Sys256EndlessBaseGoldMul();
         /* New rules apply box-only bonuses at the ordinary payout, not every
            exit/open-lock/mimic reward. Old serialized expedition keeps its prior multiplier. */

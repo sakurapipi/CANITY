@@ -9,6 +9,7 @@
 #include "wrist_target.h"
 #include "lockbox.h"
 #include "tactical_256.h"
+#include "item_effects.h"
 #include "world_api.h"
 #include "player_api.h"
 #include "present_api.h"
@@ -186,7 +187,7 @@ static void save_layout(int marker,int floor,unsigned seed){
     static Container savedBoxes[MAX_CONTAINERS];
     static HideSpot savedHides[HIDESPOT_MAX];
     int hcount=hideSpotCount,ccount=containerCount;
-    if(marker==CANITY_MAPGEN_256_ALCOVE){
+    if(CanityMapGenUsesAlcoves(marker)){
         quiet_area();
         /* This test warps to the stand-off pose without the usual walking
            time. Let the existing post-lock/search hide cooldown elapse
@@ -205,6 +206,11 @@ static void save_layout(int marker,int floor,unsigned seed){
     }
     const int savedHidden=hiddenIn;
     float x=posX,y=posY;
+    SpawnSmoke(x,y);UpdateSmokes(.20f);
+    const SmokeCloud savedSmoke=smokes[0];
+    CHECK(savedSmoke.active && savedSmoke.life>0 &&
+          (!CanityRules256Active() || savedSmoke.life>SMOKE_LIFE),
+          "isolated disk fixture includes a real early RC cloud or legacy cloud");
     memcpy(savedMap,worldMap,sizeof savedMap);
     memcpy(savedBoxes,containers,sizeof savedBoxes);
     memcpy(savedHides,hideSpots,sizeof savedHides);
@@ -214,6 +220,7 @@ static void save_layout(int marker,int floor,unsigned seed){
     CHECK(g_saveState==1,"isolated floor writes to disk");
     ResetRunModeFlags();currentState=STATE_MAIN_MENU;runInProgress=0;
     memset(worldMap,1,sizeof worldMap);memset(containers,0,sizeof containers);memset(hideSpots,0,sizeof hideSpots);
+    memset(smokes,0,sizeof smokes);
     containerCount=hideSpotCount=0;g_c256.mapGenVersion=-1;posX=posY=2.f;
     CHECK(LoadSettings() && SaveHasPendingRun(),"isolated disk profile finds pending run");
     ContinueRun();
@@ -223,8 +230,11 @@ static void save_layout(int marker,int floor,unsigned seed){
     for(int i=0;i<ccount && i<containerCount;i++)CHECK(same(savedBoxes[i].x,containers[i].x)&&same(savedBoxes[i].y,containers[i].y),"Continue preserves container coordinate");
     for(int i=0;i<hcount && i<hideSpotCount;i++)CHECK(same(savedHides[i].x,hideSpots[i].x)&&same(savedHides[i].y,hideSpots[i].y),"Continue preserves hide coordinate");
     CHECK(same(posX,x)&&same(posY,y),"Continue preserves valid player coordinate");
+    CHECK(smokes[0].active && same(savedSmoke.life,smokes[0].life) &&
+          same(savedSmoke.x,smokes[0].x) && same(savedSmoke.y,smokes[0].y),
+          "Continue retains the correct remaining smoke lifetime, even above the old five seconds");
     CHECK(hiddenIn==savedHidden,"Continue preserves intended hidden state");
-    if(marker==CANITY_MAPGEN_256_ALCOVE){
+    if(CanityMapGenUsesAlcoves(marker)){
         int n=0;
         for(int i=0;i<SpatialAnchorCount();i++)if(SpatialAnchorAt(i)->recess)n++;
         CHECK(n>0,"Continue reconstructs real alcoves from saved coordinates and terrain");
@@ -244,7 +254,7 @@ static void future_refusal(void) {
     SaveGame();CHECK(g_saveState==1,"fixture writes current valid native save");
     CHECK(LoadSettings(),"native future fixture sources a valid pending blob");
     static SaveBlob future;
-    future=*SaveTestBlob();future.v48.mapGenVersion=CANITY_MAPGEN_256_ALCOVE+1;
+    future=*SaveTestBlob();future.v48.mapGenVersion=CANITY_MAPGEN_256_DENSE+1;
     unsigned char *payload=NULL;int n=SaveTestSerialize(&future,&payload);
     CHECK(n>0 && payload,"encode unknown map version for input rejection test");
     if(n<=0 || !payload)return;
@@ -288,6 +298,7 @@ int main(void){
     CHECK(hides && boxes && locked,"generated alcoves include reachable cover, container, and a solved lock");
     save_layout(0,1,43);save_layout(CANITY_RULES_256_RC1,1,43);
     save_layout(CANITY_MAPGEN_256_ALCOVE,saveFloor,saveSeed);
+    save_layout(CANITY_MAPGEN_256_DENSE,saveFloor,saveSeed);
     future_refusal();
     printf("Alcove interaction native: %d passed / %d failed\n",assertions-failures,failures);
     return failures?1:0;

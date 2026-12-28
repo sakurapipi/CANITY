@@ -34,6 +34,7 @@
 #include "warden.h"
 #include "mimic.h"
 #include "wallet.h"
+#include "shop.h"
 #include "lockbox.h"
 #include "suspicion.h"
 #include "entity.h"
@@ -179,10 +180,18 @@ static void VerifyBase7Tools(void) {
     /* 03 Smoke 3-phase timing */
     SpawnSmoke(12.5f, 12.5f);
     RC3_CHECK(fabsf(smokes[0].life - 10.65f) < 0.05f, "smoke 0.65+8+2s total");
+    RC3_CHECK(!PointInSmoke(12.5f,12.5f) && SmokeCloudRadius(&smokes[0])<.01f,
+              "freshly released cloud does not instantly block visual sensors");
     UpdateSmokes(0.32f);
     float visSpread = Tact256SmokeVisibilityMul(12.5f, 12.5f);
     UpdateSmokes(1.0f);
     float visFull = Tact256SmokeVisibilityMul(12.5f, 12.5f);
+    RC3_CHECK(PointInSmoke(12.5f,12.5f) && PointInSmoke(15.1f,12.5f) &&
+              !PointInSmoke(15.51f,12.5f) && SegmentInSmoke(8.f,12.5f,17.f,12.5f),
+              "actual sight path uses 3-cell field and not the old 3.6 radius");
+    worldMap[12][14]=1;
+    RC3_CHECK(SmokeDensityAt(15.1f,12.5f)<.001f,"solid wall stops cloud density spreading to its other side");
+    worldMap[12][14]=0;
     UpdateSmokes(8.5f);
     float visFade = Tact256SmokeVisibilityMul(12.5f, 12.5f);
     RC3_CHECK(visSpread > 0.2f && visSpread < 0.8f && visFull < 0.05f && visFade > 0.2f,
@@ -244,6 +253,7 @@ static void VerifySpecialist7AndCombos(void) {
     SetupArena(4, 2, DIFF_NORMAL);
     TacticalImpact(TOOL_SHOT_FIRST + TOOL_ACOUSTIC, 12.5f, 12.5f);
     SpawnSmoke(12.5f, 12.5f);
+    UpdateSmokes(.66f);
     int c1 = fabsf(TacticalFootstepMul(12.5f, 12.5f, 1.0f) - 0.10f) < 0.01f &&
              fabsf(TacticalNoiseMul(12.5f, 12.5f) - 0.25f) < 0.01f &&
              PlayerInSmoke() &&
@@ -695,11 +705,55 @@ static void TestAllItemInput(void){
         RC3_CHECK(ok,"real bind/charge/release dispatch uses selected tool once (beacon charges on teleport)");
     }
 }
+static void TestShopStock256(void){
+    SetupArena(2,1,DIFF_NORMAL);
+    hiddenIn=0;carryGold=1000;sanity=SanityMax()-12.f;battery=(float)BatteryMax()-12.f;
+    flares=bottles=smokeBombs=gluePots=echoBolts=decoys=phaseBeacons=0;
+    SafeLevelReset();ShopOpen(currentLevel);
+    int useful=0;
+    for(int i=0;i<SHOP_OFFERS;i++){
+        int kind=shopOffer[i];
+        RC3_CHECK(kind!=8 && ((kind>=0 && kind<SHOP_ITEM_KINDS) ||
+            ToolDefinition(kind-TOOL_SHOP_FIRST)!=NULL),"early RC shop contains only legal nonrare offers");
+        for(int j=0;j<i;j++)RC3_CHECK(kind!=shopOffer[j],"weighted draws never duplicate an offer");
+        useful+=ShopCanBuyProduct(i);
+    }
+    RC3_CHECK(useful>0,"at least one actually buyable stocked item if a legal affordable candidate exists");
+    /* Full-state draws must still have real distinct IDs, but cannot sell
+       beyond current capacity or take money for a no-op resource fill. */
+    flares=bottles=smokeBombs=gluePots=echoBolts=decoys=BottleCap();
+    for(int i=0;i<TOOL_COUNT;i++)tactical.inventory[i]=ToolCapacity(i);
+    battery=(float)BatteryMax();sanity=SanityMax();
+    SafeLevelReset();ShopOpen(currentLevel);
+    int gold=WalletRun();
+    for(int i=0;i<SHOP_OFFERS;i++){
+        RC3_CHECK(!ShopCanBuyProduct(i),"full inventory/state disables purchase");
+        shopPage=SHP_SHOP;shopRow=i;ShopActivate();
+        RC3_CHECK(WalletRun()==gold,"unusable stocked item does not charge");
+    }
+    hiddenIn=-1;
+}
+
+static void TestSmokeAudibleWarden(void){
+    SetupArena(7,3,DIFF_NORMAL);
+    WalletAddRun(3000);breakerOpen=1;WardenSpawnIfPowered();
+    WardenSnapshot w;WardenCapture(&w);
+    w.active=1;w.state=4;w.x=posX+2.f;w.y=posY;
+    w.tx=w.x;w.ty=w.y;w.stateT=0;w.coolT=0;
+    RC3_CHECK(WardenRestore(&w),"warden acoustic regression owns a real chase snapshot");
+    SpawnSmoke(posX+1.f,posY);UpdateSmokes(.66f);
+    RC3_CHECK(SegmentInSmoke(w.x,w.y,posX-1.f,posY),"smoke lies across the real footstep path");
+    WardenHearFootstep(posX-1.f,posY,8.f,1);UpdateWarden(.02f);WardenCapture(&w);
+    RC3_CHECK(w.state==4 && fabsf(w.tx-(posX-1.f))<.01f && fabsf(w.ty-posY)<.01f,
+              "Warden hears the valid step through smoke; no false optical-only escape");
+}
+
 static void TestComboVariations(void){
     for(int rev=0;rev<2;rev++){
         SetupArena(4,2,DIFF_NORMAL);Env256ResetFloor();
         if(rev){SpawnSmoke(posX,posY);TacticalImpact(TOOL_SHOT_FIRST+TOOL_ACOUSTIC,posX,posY);}
         else{TacticalImpact(TOOL_SHOT_FIRST+TOOL_ACOUSTIC,posX,posY);SpawnSmoke(posX,posY);}
+        UpdateSmokes(.66f);
         RC3_CHECK(PlayerInSmoke() && TacticalFootstepMul(posX,posY,1)<.11f,"silent escape: both orders");
         SetupArena(4,2,DIFF_NORMAL);Env256ResetFloor();flashlightOn=0;
         memset(&lightBeasts[0],0,sizeof lightBeasts[0]);
@@ -794,6 +848,8 @@ int main(int argc, char **argv) {
     TestWorldFixtureInput();
     TestDustRendering();
     TestAllItemInput();
+    TestShopStock256();
+    TestSmokeAudibleWarden();
     TestComboVariations();
     TestServiceTargets();
     WriteReport(reportPath);

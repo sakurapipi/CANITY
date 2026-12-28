@@ -133,7 +133,7 @@ static void prepare3(int part){
         if(camera3.light[l][3]>0)lights[lightCount++]=camera3.light[l];
         float *sm=camera3.smoke[l];
         if(sm[3]>0){
-            smokeOffset[smokeCount]=minus3(v3(sm[0],sm[1],sm[2]),eye);
+            smokeOffset[smokeCount]=minus3(v3(sm[0],sm[1],sm[2]<0?0:sm[2]),eye);
             smokesActive[smokeCount++]=sm;
         }
     }
@@ -183,8 +183,19 @@ static void prepare3(int part){
                 }
                 if(!hand)for(int l=0;l<smokeCount;l++){
                     V3 s=smokeOffset[l];
-                    V3 off=minus3(s,times3(d,sat3(dot3(s,d)/(r*r))));
-                    float opacity=sat3(smokesActive[l][3]*(1-.24f*dot3(off,off)));
+                    float *cloud=smokesActive[l],opacity;
+                    if(cloud[2]<0){
+                        float sr=-cloud[2],dd=fmaxf(.0001f,d.x*d.x+d.y*d.y);
+                        float t=sat3((s.x*d.x+s.y*d.y)/dd);
+                        float ox=s.x-d.x*t,oy=s.y-d.y*t;
+                        float feather=fminf(.35f,sr), core=sr-feather, d2=ox*ox+oy*oy;
+                        float edge=d2<=core*core?1.f:d2>=sr*sr?0.f:(sr-sqrtf(d2))/feather;
+                        float height=fmaxf(0,eye.z+d.z*t);
+                        opacity=cloud[3]*edge*(1.f-.55f*sat3(height/1.6f));
+                    }else{
+                        V3 off=minus3(s,times3(d,sat3(dot3(s,d)/(r*r))));
+                        opacity=sat3(cloud[3]*(1-.24f*dot3(off,off)));
+                    }
                     gain+=(.11f-gain)*opacity;
                 }
                 in[k].g=gain;
@@ -285,7 +296,7 @@ static int scene3(int lightOn){
     camera3=(VolView){
         .eye={posX,posY,.704f,clock3},
         .lens={dirX,dirY,cosf(theta),sinf(theta)},
-        .tone={1/plane,renderW/(plane*renderH),lightOn?perception.flicker*(levelEvent==EV_BLACKOUT?.55f:1):0,
+        .tone={1/plane,renderW/(plane*renderH),lightOn?perception.flicker*(levelEvent==EV_BLACKOUT?.55f:1)*SmokeTorchMul():0,
                1/fmaxf(.65f,fminf(1.6f,gammaValue))},
         .haze={blood?.24f:.036f,blood?.035f:.057f,blood?.044f:.072f,levelEvent==EV_FOG?.24f:.068f}
     };

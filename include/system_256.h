@@ -174,7 +174,8 @@ int Sys256Salvage(int depth);
 int  Sys256EndlessHasAnomaly(SysEndlessAnomaly a);
 /* Extra effects only in newly versioned expeditions; old in-progress rules stay stable. */
 int Sys256ExpandedAnomaly(SysEndlessAnomaly a);
-float Sys256EndlessNoiseMul(void);
+float Sys256EndlessNoiseMul(void); /* legacy RC global curve / 258 footprint anomaly factor */
+float Sys256EndlessFootstepMul(int walking); /* silent-stride rank affects walking only */
 float Sys256EndlessBatteryAnomalyMul(void);
 float Sys256EndlessCrateGoldMul(void);
 float Sys256EndlessBaseGoldMul(void);

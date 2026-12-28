@@ -44,7 +44,7 @@ static int RoomDeviceVisible(float x,float y) {
 int InteractionCanFocus(int anchorKind,int slot,float x,float y,float maxRange,float minFacing) {
     const float dx=x-posX,dy=y-posY,d2=dx*dx+dy*dy;
     if (!(d2<maxRange*maxRange) || !HasLOS(posX,posY,x,y))return 0;
-    if (g_c256.mapGenVersion==CANITY_MAPGEN_256_ALCOVE) {
+    if (CanityMapGenUsesAlcoves(g_c256.mapGenVersion)) {
         const SpatialAnchor *a=anchorKind?SpatialAnchorFind(anchorKind,slot):NULL;
         /* Rebuilt anchors always share their entity position. Never apply an
            old anchor to a replaced or newly moved object. */
@@ -75,7 +75,7 @@ void InteractionRefreshTargets(void) {
             if(!roomProps[p].active||!roomProps[p].searchLeft||CampaignOpAtProp(p)<0)continue;
             float d=Dist2(posX,posY,roomProps[p].x,roomProps[p].y);
             if(d<best&&RoomDeviceVisible(roomProps[p].x,roomProps[p].y) &&
-               (g_c256.mapGenVersion!=CANITY_MAPGEN_256_ALCOVE ||
+               (!CanityMapGenUsesAlcoves(g_c256.mapGenVersion) ||
                 InteractionCanFocus(0,p,roomProps[p].x,roomProps[p].y,INTERACT_RANGE,-1.f))){hoverKind=3;hoverIndex=p;best=d;}
         }
         if(hoverKind)return;
@@ -85,7 +85,7 @@ void InteractionRefreshTargets(void) {
     for(int i=0;i<hatchCount;i++)if(RoomThemeIsCurrent(i) && hatches[i].state==HATCH_SEALED && RoomDeviceVisible(hatches[i].x,hatches[i].y)) {
         float d=Dist2(posX,posY,hatches[i].x,hatches[i].y);
         if(d<deviceDistance &&
-           (g_c256.mapGenVersion!=CANITY_MAPGEN_256_ALCOVE ||
+           (!CanityMapGenUsesAlcoves(g_c256.mapGenVersion) ||
             InteractionCanFocus(0,i,hatches[i].x,hatches[i].y,INTERACT_RANGE,-1.f))){
             deviceDistance=d;hoverKind=4;hoverIndex=i;
         }
@@ -97,7 +97,7 @@ void InteractionRefreshTargets(void) {
         hatches[0].state==HATCH_SEALED && RoomDeviceVisible(roomProps[i].x,roomProps[i].y))) continue;
         float d=Dist2(posX,posY,roomProps[i].x,roomProps[i].y);
         if(d<deviceDistance &&
-           (g_c256.mapGenVersion!=CANITY_MAPGEN_256_ALCOVE ||
+           (!CanityMapGenUsesAlcoves(g_c256.mapGenVersion) ||
             InteractionCanFocus(0,i,roomProps[i].x,roomProps[i].y,INTERACT_RANGE,-1.f))){
             deviceDistance=d;hoverKind=3;hoverIndex=i;
         }
@@ -146,7 +146,7 @@ void InteractionRefreshTargets(void) {
     /* 2026-11-06：舱门（主题控制器）—— **排在最后**，不抢箱子和家具的 E */
     if (hoverKind == 0) {
         int hi = HatchNearest(posX, posY, INTERACT_RANGE * INTERACT_RANGE);
-        if(g_c256.mapGenVersion==CANITY_MAPGEN_256_ALCOVE) {
+        if(CanityMapGenUsesAlcoves(g_c256.mapGenVersion)) {
             hi=-1;float best=INTERACT_RANGE*INTERACT_RANGE;
             for(int i=0;i<hatchCount;i++) {
                 if(!hatches[i].active || hatches[i].state!=HATCH_SEALED ||
@@ -174,7 +174,7 @@ void InteractionRefreshTargets(void) {
                 !RoomDeviceVisible(roomProps[i].x,roomProps[i].y)))continue;
             float d = Dist2(posX, posY, roomProps[i].x, roomProps[i].y);
             if (d >= INTERACT_RANGE * INTERACT_RANGE ||
-                (g_c256.mapGenVersion==CANITY_MAPGEN_256_ALCOVE &&
+                (CanityMapGenUsesAlcoves(g_c256.mapGenVersion) &&
                  !InteractionCanFocus(0,i,roomProps[i].x,roomProps[i].y,INTERACT_RANGE,-1.f))) continue;
             if (d < bestD) { bestD = d; hoverKind = 3; hoverIndex = i; }
         }

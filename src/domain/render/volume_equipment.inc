@@ -81,7 +81,12 @@ static void effects3(void){
     }
     for(int i=0;i<MAX_SMOKE&&i<4;i++)if(smokes[i].active){
         float *s=camera3.smoke[i];
-        s[0]=smokes[i].x;s[1]=smokes[i].y;s[2]=.62f;s[3]=fminf(.95f,smokes[i].life*.44f);
+        s[0]=smokes[i].x;s[1]=smokes[i].y;
+        if(CanityRules256Active()){
+            /* Negative z denotes RC footprint radius. Positive z keeps the
+               historical spherical fog path and constant-buffer ABI. */
+            s[2]=-SmokeCloudRadius(&smokes[i]);s[3]=.95f*SmokeCloudDensity(&smokes[i]);
+        }else{s[2]=.62f;s[3]=fminf(.95f,smokes[i].life*.44f);}
     }
     for(int i=0;i<MAX_GLUE;i++)if(glues[i].active){
         V3 p=v3(glues[i].x,glues[i].y,.007f);

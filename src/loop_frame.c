@@ -133,6 +133,9 @@ static void UpdateTrainingPad(float dt) {
 /* 烟里的怪丢失目标 —— 这才是"遮蔽视线"该有的效果。
  * 第 4 轮从 Update() 抽出来 —— 只碰全局（monster / lightBeast / monHunters / smokes）。 */
 static void UpdateSmokeBlindness(void) {
+    /* New smoke interrupts optical sensors through SegmentInSmoke. Neither
+       acoustic pursuits nor an already earned last-light memory are erased. */
+    if(CanityRules256Active())return;
     /* v2.2：烟幕原来**只压暗玩家自己**（怪完全不看烟），等于自伤道具。
        现在：烟里的怪丢失目标 —— 这才是"遮蔽视线"该有的效果。 */
     for(int i=0;i<MON_HUNTER_MAX;i++){
@@ -515,7 +518,7 @@ static int UpdateCoverInput(void) {
                 if (CanityRules256Active()) {
                     float x=posX,y=posY;
                     if(!Env256FindSafeExitSpot(prevSpot,&x,&y) &&
-                       g_c256.mapGenVersion==CANITY_MAPGEN_256_ALCOVE) {
+                       CanityMapGenUsesAlcoves(g_c256.mapGenVersion)) {
                         pickupMsg=Tr("EXIT BLOCKED","藏点出口受阻");
                         pickupMsgTimer=1.3f;
                         keyPressed[g_bindings[ACT_INTERACT]]=0;
@@ -1394,7 +1397,7 @@ static void CompleteHeldBreaker(void) {
 
 static void UpdateHeldInteraction(float dt) {
     static int previousKind, previousIndex;
-    if(holdingNow && g_c256.mapGenVersion==CANITY_MAPGEN_256_ALCOVE) {
+    if(holdingNow && CanityMapGenUsesAlcoves(g_c256.mapGenVersion)) {
         const int kind=hoverKind,index=hoverIndex;
         /* Movement and world fixtures have been updated after the initial
            input selection. Recheck before giving even the last search tick. */
@@ -1624,7 +1627,7 @@ static void UpdatePlayerAudio(float dt, const PlayerFrameInput* movement) {
                 {
 
                     int inSmoke = 0;
-                    if (SkillGhostStepOwned()) {
+                    if (!CanityRules256Active() && SkillGhostStepOwned()) {
 
                         inSmoke = PlayerInSmoke();
                     }
@@ -1696,7 +1699,7 @@ static void UpdateWorldThreats(float dt, const PlayerFrameInput* movement) {
     /* v1.18：站在烟里 → **只把光压暗**（用户要求，不再收窄视野） */
     /* v1.21: in smoke go nearly black (like the old 0.09 ambient build) */
     /* v2.1：0.10 等于把画面关掉。要的是「看不清」不是「看不见」。 */
-    smokeDim = PlayerInSmoke() ? .90f : 1.0f;
+    smokeDim = CanityRules256Active()?1.f-.10f*SmokeDensityAt(posX,posY):(PlayerInSmoke() ? .90f : 1.0f);
 
     UpdateSmokeBlindness();   /* 第 4 轮：抽成函数，位置不变 */
 

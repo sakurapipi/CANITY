@@ -125,10 +125,9 @@ static int ValidateV48Tail(const SaveBlob* b) {
     if (b->v48.tailMagic != CANITY_256_TAIL_MAGIC) return 0;
     if (b->v48.ruleVersion != CANITY_RULES_LEGACY &&
         b->v48.ruleVersion != CANITY_RULES_256_RC1) return 0;
-    if (b->v48.mapGenVersion != 0 &&
-        b->v48.mapGenVersion != CANITY_RULES_256_RC1 &&
-        !(b->v48.mapGenVersion == CANITY_MAPGEN_256_ALCOVE &&
-          b->v48.ruleVersion == CANITY_RULES_256_RC1)) return 0;
+    if(!CanityMapGenSupported(b->v48.mapGenVersion) ||
+       (CanityMapGenUsesAlcoves(b->v48.mapGenVersion) &&
+        b->v48.ruleVersion!=CANITY_RULES_256_RC1))return 0;
     if (b->v48.noDirectSupplyStreak < 0 || b->v48.noDirectSupplyStreak > 1000) return 0;
     if (b->v48.repairUsesRun < 0 || b->v48.repairUsesRun > HIDESPOT_REPAIR_MAX) return 0;
     if (b->v48.stagedFloorBonus < 0) return 0;
@@ -1333,7 +1332,7 @@ static void RestoreRunProgress(int fromCheckpoint) {
         ApplyHunterSlow(progress.hunterSlow.strength,progress.hunterSlow.remain);
     for(int i=0;i<MAX_SMOKE;i++) {
         const SmokeCloud *cloud=&progress.smoke[i];
-        if(cloud->active==1 && cloud->life>0 && cloud->life<=SMOKE_LIFE &&
+        if(cloud->active==1 && cloud->life>0 && cloud->life<=SmokeLifetimeMax() &&
            SavedFloorPosition(cloud->x,cloud->y))
             smokes[i]=*cloud;
     }
@@ -2293,6 +2292,11 @@ static void RestoreRunInventory(void) {
     if (!(modShardMul > 0.0f)) modShardMul = 1.0f;
     modNoiseMul = g_save.modNoiseMul;
     if (!(modNoiseMul > 0.0f)) modNoiseMul = 1.0f;
+    /* Previous RC endless snapshots keep their stored global factor.
+       Only new layout-258 saves take the type-specific footstep factors
+       from the restored anomaly and boon ranks, never from this field. */
+    if(CanityRules256Active() && g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE &&
+       g_save.isEndlessRunSaved==1)modNoiseMul=1.f;
     /* 读档后 Boss 状态要重建：已清的 Boss 不能再站起来 */
     if (flares < 0) flares = 0;
     if (bottles < 0) bottles = 0;

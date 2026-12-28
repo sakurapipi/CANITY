@@ -277,11 +277,21 @@ void ApplyFov(void) {
    审计发现同一件事有 4 份拷贝（箱子 / 怪 / 偷电怪 / 光敏怪），
    衰减曲线和下限（0.10 / 0.12 / 0.14）都不一样 —— 调一处另三处不动。
    现在全部走这一个函数。 */
+/* Keep the old binary lamp/shadow policy for legacy games. RC smoke
+   continuously attenuates the source and its silhouettes instead. */
+static float SmokeTorchMul(void) {
+    if(!CanityRules256Active())return 1.f;
+    return 1.f-.78f*fminf(1.f,fmaxf(0.f,(1.f-smokeDim)*10.f));
+}
+static int SmokeTorchOn(void) {
+    return flashlightOn && battery>0.f && (CanityRules256Active() || smokeDim>=1.f);
+}
 static float SpriteShade(float ty, float minK) {
     float k = 1.0f - ty / 16.0f;
     if (k < minK) k = minK;
     if (k > 1.0f) k = 1.0f;
-    if(!flashlightOn || battery<=0 || smokeDim<1)k*=.22f;
+    if(!SmokeTorchOn())k*=.22f;
+    else k*=SmokeTorchMul();
     return k;
 }
 
@@ -1103,7 +1113,7 @@ static void DrawSmokePuff(float x, float y, float height, float scale, float opa
 
 static void DrawSmokeCloud(void) {
     spriteLight=1;
-    if (smokeDim < 1) return; /* Inside: use the same world shading as an unlit flashlight. */
+    if (!CanityRules256Active() && smokeDim < 1) return; /* Legacy inside shading. */
     static const float offsets[][3]={
         {-1.24f,0,.00f},{.95f,.48f,.10f},{0,-1.2f,.05f},
         {.28f,.85f,.35f},{-.55f,-.50f,.47f},{0,.05f,.7f}
@@ -1114,6 +1124,14 @@ static void DrawSmokeCloud(void) {
         float age=SMOKE_LIFE-smokes[i].life;
         float growth=.68f+.32f*fminf(1,age*2.5f);
         float opacity=.84f*fminf(1,remaining*3);
+        if(CanityRules256Active()){
+            age=fmaxf(0,SMOKE256_LIFE-smokes[i].life);
+            growth=1.24f*SmokeCloudRadius(&smokes[i])/SMOKE256_RADIUS;
+            /* Continuous spread/fade, dense below the beam but keep nearby
+               figures visible. Do not paint a full black screen at close range. */
+            opacity=.78f*SmokeCloudDensity(&smokes[i])*(.55f+.45f*SmokeTorchMul());
+            if(growth<.025f || opacity<.01f)continue;
+        }
         for (int part=0;part<6;part++) {
             float x=smokes[i].x+growth*offsets[part][0]+.16f*sinf(age*1.9f+part);
             float y=smokes[i].y+growth*offsets[part][1]+.14f*cosf(age*1.6f+part);
@@ -1663,7 +1681,7 @@ static void RenderFloorBand(int y0, int y1) {
 }
 static void RenderFloorRows(int y0, int y1) {
     if(!pitchLookEnabled) { RenderFloorBandLegacy246(y0,y1); return; }
-    int lightOnF = (flashlightOn && battery > 0.0f && smokeDim >= 1);
+    int lightOnF = SmokeTorchOn();
     /* Fade in spatial filtering while looking down, instead of snapping between
        2-texel blocks as the horizon moves. OFF/level retains the original texture. */
     unsigned int floorFilter=pitchLookEnabled ? (unsigned int)(fmaxf(0,fminf(1,-pitchRatio))*256) : 0;
@@ -1705,7 +1723,7 @@ static void RenderFloorRows(int y0, int y1) {
         float ambientMul=(levelEvent==EV_BLACKOUT?.60f:1) * s_frameAmbient256;
         float dimF = s_frameDim256;
         unsigned eventFog=EventFogAmount(rowDistance);
-        float shadow = (ambF * (lightOnF?.28f:.055f)*ambientMul + (lightOnF ? reachF * 0.95f * dimF : 0.0f)) * smokeDim;
+        float shadow = (ambF * (lightOnF?.055f+.225f*SmokeTorchMul():.055f)*ambientMul + (lightOnF ? reachF * 0.95f * dimF*SmokeTorchMul() : 0.0f)) * smokeDim;
         int shadowI = (int)(shadow * 256.0f);
         if (shadowI < 0) shadowI = 0;
         if (shadowI > 1023) shadowI = 1023;
@@ -1979,7 +1997,7 @@ static void RenderWallSurface(int x, const WallRay* ray) {
          环境光 amb：永远很暗（开灯 0.42 倍，关灯更暗）
          手电项   ：有效距离 8 格，按 (1-d/8)² 衰减，超出即 0
        所以光照范围由"手电照到哪"决定，不再是"整条走廊"。 */
-    int lightOnW = (flashlightOn && battery > 0.0f && smokeDim >= 1);
+    int lightOnW = SmokeTorchOn();
     float amb = 1.0f / (1.0f + perpWallDist * (lightOnW ? 0.70f : 0.50f));
     /* v1.12：手电换成和荧光棒同一套光效 ——
        锥形（横向 flashTab）× 平方距离衰减，再叠一层暖色加色。
@@ -1993,7 +2011,7 @@ static void RenderWallSurface(int x, const WallRay* ray) {
 
     float ambientMul=(levelEvent==EV_BLACKOUT?.60f:1) * s_frameAmbient256;
     unsigned eventFog=EventFogAmount(perpWallDist);
-    float lit = (amb * (lightOnW?.26f:.045f)*ambientMul + torch) * smokeDim;
+    float lit = (amb * (lightOnW?.045f+.215f*SmokeTorchMul():.045f)*ambientMul + torch) * smokeDim;
     if (side == 1) lit *= 0.62f;
 
     float cone = flash - 0.35f;
@@ -2367,7 +2385,7 @@ void Render3D(void) {
 
     /* Stable illumination: no periodic low-charge or enemy-proximity strobe. */
     const float flick=perception.flicker * s_frameDim256;
-    int lightOn=(flashlightOn && battery>0.0f && smokeDim >= 1);
+    int lightOn=SmokeTorchOn();
     for (int x = 0; x < renderW; x++) {
         float f;
         if (lightOn) {
@@ -2376,7 +2394,7 @@ void Render3D(void) {
             if (t > 1.0f) t = 1.0f;
             float core = 1.0f - t * t * 0.75f;
             f = 0.40f + core * 0.75f;      /* 0.40 .. 1.15 */
-            f *= flick;
+            f *= flick*SmokeTorchMul();
         } else {
             /* v1.9：手电熄了就该「几乎看不见」。
                原来 0.32 太亮 —— 关灯还能看清走廊，手电就没意义了。 */

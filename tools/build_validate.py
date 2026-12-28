@@ -69,6 +69,10 @@ sys.path.insert(0, str(root / 'tools'))
 from build_sources import game_sources, test_canity_sources  # noqa: E402
 from run_plan20_trials import ARMS as PLAN20_ARMS, has_arm_receipt, isolated_env as plan20_env
 from build_cache import file_digest, inputs_digest, include_digest, tool_identity, read_profile, write_profile, validation_digest, native_resource_digest  # noqa: E402
+from ensure_volume_shader import ensure_volume_shader  # noqa: E402
+
+# The generated include identity is part of the native compile profile.
+ensure_volume_shader(root)
 
 cache = root / 'work' / 'codex-build'
 cache.mkdir(parents=True, exist_ok=True)

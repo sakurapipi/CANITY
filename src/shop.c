@@ -26,6 +26,9 @@
 #include "music.h"
 #include "run_economy.h"
 #include "config_256.h"
+#include "system_256.h"
+#include "monster_rules.h"
+#include "threat_tier.h"
 
 static float restCooldown=0,refreshCooldown=0;
 static int serviceUses[3]={0};
@@ -186,6 +189,119 @@ int AttachPrice(int id) {
 /* 商店报价：3 个不重复的配件 */
 int ShopCanOpen(void) {return hiddenIn>=0;}
 
+static int ShopItemFits(int kind);
+
+/* RC stock is chosen by category, not by the size of a flat candidate
+   array. A hidden monster's live position/state is never a shop input:
+   use this floor's public spawn eligibility and announced anomalies. */
+enum { STOCK_BASIC, STOCK_THROW, STOCK_COUNTER, STOCK_RARE, STOCK_CATEGORY_COUNT };
+static int StockCounterEligible(int tool,int level){
+    static const int family[TOOL_COUNT]={SPAWN_HUNTER,SPAWN_LIGHT,SPAWN_SPIDER,
+        SPAWN_COLLECTOR,SPAWN_MIMIC,SPAWN_SCAVENGER,SPAWN_WARDEN};
+    if(tool<0 || tool>=TOOL_COUNT || !SaveEvolutionCanPersist())return 0;
+    if(tool==TOOL_TRACE && !MonsterTierAtLeast(1))return 0;
+    return MonsterEligible(family[tool],level) && MonsterFloorChance(family[tool],level)>0;
+}
+static int StockCategory(int kind,int level){
+    if(kind==6 || kind==7)return STOCK_BASIC;
+    if(kind>=0 && kind<6)return STOCK_THROW;
+    if(kind==8)return level>=3?STOCK_RARE:-1;
+    return StockCounterEligible(kind-TOOL_SHOP_FIRST,level)?STOCK_COUNTER:-1;
+}
+static int StockMemberWeight(int kind){
+    int w=1;
+    const int expanded=g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE;
+    if(expanded && kind==6 && Sys256EndlessHasAnomaly(END_ANOM_POWER_FAIL))w*=2;
+    if(kind==TOOL_SHOP_FIRST+TOOL_SOLVENT &&
+       ((expanded && Sys256EndlessHasAnomaly(END_ANOM_SPIDER_NEST)) || Sys256DailyActive(DAILY_TPL_SPIDER_WEEK)))w*=2;
+    /* Keep a noisy tool available as an option, but favor silence inside
+       each category when the announced pact is active. */
+    if(expanded && Sys256EndlessHasAnomaly(END_ANOM_SILENT_PACT) &&
+       kind!=0 && kind!=5 && kind!=TOOL_SHOP_FIRST+TOOL_JAMMER)w*=2;
+    return w;
+}
+static int StockAlreadyOffered(int kind,int n){
+    for(int j=0;j<n;j++)if(shopOffer[j]==kind)return 1;
+    return 0;
+}
+static int StockPick256(int level,int n,int fitting){
+    static const int categoryWeight[STOCK_CATEGORY_COUNT]={30,30,30,10};
+    int total[STOCK_CATEGORY_COUNT]={0},members[SHOP_ITEM_KINDS+TOOL_COUNT];
+    int categories[SHOP_ITEM_KINDS+TOOL_COUNT],weights[SHOP_ITEM_KINDS+TOOL_COUNT];
+    int count=0;
+    for(int i=0;i<SHOP_ITEM_KINDS+TOOL_COUNT;i++){
+        int kind=i<SHOP_ITEM_KINDS?i:TOOL_SHOP_FIRST+i-SHOP_ITEM_KINDS;
+        int cat=StockCategory(kind,level);
+        if(cat<0 || StockAlreadyOffered(kind,n) || (fitting && !ShopItemFits(kind)))continue;
+        members[count]=kind;categories[count]=cat;weights[count]=StockMemberWeight(kind);
+        total[cat]+=weights[count++];
+    }
+    int sum=0;for(int cat=0;cat<STOCK_CATEGORY_COUNT;cat++)if(total[cat])sum+=categoryWeight[cat];
+    if(!sum)return -1;
+    int roll=(int)(DailyCandidateLootRandom()%(unsigned)sum),category=-1;
+    for(int cat=0;cat<STOCK_CATEGORY_COUNT;cat++)if(total[cat]){
+        if(roll<categoryWeight[cat]){category=cat;break;}
+        roll-=categoryWeight[cat];
+    }
+    if(category<0)return -1;
+    roll=(int)(DailyCandidateLootRandom()%(unsigned)total[category]);
+    for(int i=0;i<count;i++)if(categories[i]==category){
+        if(roll<weights[i])return members[i];
+        roll-=weights[i];
+    }
+    return -1;
+}
+static int StockSurvivalKind(int kind){
+    return kind==1 || kind==2 || kind==3 || kind==6 || kind==7;
+}
+static void StockRoll256(int level){
+    for(int row=0;row<SHOP_OFFERS;row++){
+        int kind=StockPick256(level,row,1);
+        /* A fully stocked player still sees valid future purchases, never
+           duplicate rows or fictitious free items. The common buy guard
+           continues to refuse a full inventory until actual capacity opens. */
+        if(kind<0)kind=StockPick256(level,row,0);
+        shopOffer[row]=kind;
+    }
+    int survival=0;
+    for(int row=0;row<SHOP_OFFERS;row++)survival|=StockSurvivalKind(shopOffer[row])&&ShopItemFits(shopOffer[row]);
+    if(!survival){
+        int safe[5],n=0;
+        for(int kind=1;kind<=7;kind++)if(StockSurvivalKind(kind) &&
+            ShopItemFits(kind) && !StockAlreadyOffered(kind,SHOP_OFFERS))safe[n++]=kind;
+        if(n){
+            /* Exceptional survival floor. Preserve a drawn rare beacon;
+               replace a nonrare row only if all accepted draws lacked
+               a usable surviving item. */
+            int row=SHOP_OFFERS-1;
+            if(shopOffer[row]==8)row--;
+            shopOffer[row]=safe[DailyCandidateLootRandom()%(unsigned)n];
+        }
+    }
+    /* Guarantee one purchase within the current purse if any legal
+       candidate is actually affordable. The quotation is evaluated with
+       the very same row/discount function used by the purchase handler. */
+    int affordable=0;
+    for(int row=0;row<SHOP_OFFERS;row++)
+        affordable|=ShopItemFits(shopOffer[row]) && WalletCanPayRun(ShopPriceAt(row));
+    if(!affordable){
+        int row=SHOP_OFFERS-1,old=shopOffer[row];
+        if(old==8){row--;old=shopOffer[row];}
+        int feasible[SHOP_ITEM_KINDS+TOOL_COUNT],n=0;
+        for(int i=0;i<SHOP_ITEM_KINDS+TOOL_COUNT;i++){
+            int kind=i<SHOP_ITEM_KINDS?i:TOOL_SHOP_FIRST+i-SHOP_ITEM_KINDS;
+            if(StockCategory(kind,level)<0 || StockAlreadyOffered(kind,SHOP_OFFERS) || !ShopItemFits(kind))continue;
+            shopOffer[row]=kind;
+            if(WalletCanPayRun(ShopPriceAt(row)))feasible[n++]=kind;
+            shopOffer[row]=old;
+        }
+        if(n)shopOffer[row]=feasible[DailyCandidateLootRandom()%(unsigned)n];
+    }
+    if(shopDiscountRow>=0 && shopOffer[shopDiscountRow]==8){
+        for(int row=0;row<SHOP_OFFERS;row++)if(shopOffer[row]!=8){shopDiscountRow=row;break;}
+    }
+}
+
 void ShopOpen(int level) {
     if(!ShopCanOpen())return;
     shopOverlayOpen=0;
@@ -236,7 +352,14 @@ void ShopOpen(int level) {
        原来这里抽的是 attachDefs 的 id（武器配件，早废了），
        而购买逻辑用的是行号 —— 两套 id 完全不相干，
        等于抽了半天没用上，每层卖的永远是同样 8 样。 */
-    {
+    if(CanityRules256Active()){
+        StockRoll256(level);
+        for(int k=0;k<SHOP_COOLDOWN_ROWS;k++)shopCooldown[k]=0;
+        for(int k=0;k<SHOP_OFFERS;k++){
+            int kind=shopOffer[k];const ToolDef *t=ToolDefinition(kind-TOOL_SHOP_FIRST);
+            shopPrice[k]=t?t->price:(kind>=0 && kind<SHOP_ITEM_KINDS?kItemPrice[kind]:0);
+        }
+    }else{
         /* 2026-11-06：相位信标不进常规池（它太贵，每层都刷会让商店失去意义）。
            只在**第 3 层以后**、且 25% 概率时把它塞进候选池。 */
         int used[SHOP_ITEM_KINDS]={0};
@@ -791,6 +914,12 @@ const char* ShopProductDescription(int row) {
     static const char* en[SHOP_ITEM_KINDS]={"One stone for a distant distraction.","One throwable light source.","Break sight with a smoke cloud.","Slow pursuing creatures.","Reveal nearby routes and hidden threats.","Divert a hunter from your route.","Restore up to 35 battery charge.","Restore up to 25 sanity.","Rare: costs 5% of your current carried gold; place a return anchor."};
     static const char* zh[SHOP_ITEM_KINDS]={"增加一枚投石，用声音引开追捕者。","增加一个可投掷的光源。","利用烟雾遮断视线，争取脱身空间。","减速经过黏胶区域的追捕者。","利用回声揭示附近路径与可疑目标。","放置玩偶，将听声鬼引向别处。","立即恢复最多35点电量。","立即恢复最多25点理智。","稀有补给，价格为当前携带金币的5%，布置一次性返回锚点。"};
     int kind=row>=0 && row<SHOP_OFFERS?shopOffer[row]:-1;
+    if(CanityRules256Active() && kind==8){
+        static char beacon[160];
+        snprintf(beacon,sizeof beacon,Tr("Rare: %d%% of current carried gold. Two successful returns.",
+            "稀有补给：当前携金的%d%%。最多两次成功返回。"),ShopBeaconPercentAt(row));
+        return beacon;
+    }
     const ToolDef* t=ToolDefinition(kind-TOOL_SHOP_FIRST);
     if(t)return ToolDetail(kind-TOOL_SHOP_FIRST);
     return kind>=0 && kind<SHOP_ITEM_KINDS?Tr(en[kind],zh[kind]):"";

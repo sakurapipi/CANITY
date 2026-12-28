@@ -1,3 +1,4 @@
+#include "system_256.h"
 #include "training_drills_256.h"
 #include "daily_candidate.h"
 #include "event_runtime.h"
@@ -440,7 +441,8 @@ void MakeActionNoise(float x,float y,float radius,NoiseKind kind) {
     float sourceRadius = radius;
 
     if (footsteps)
-        radius *= TacticalFootstepMul(x, y, 1) * RoomThemeNoiseMul();
+        radius *= TacticalFootstepMul(x, y, 1) * RoomThemeNoiseMul()
+                  * Sys256EndlessFootstepMul(kind==NOISE_WALK);
     else {
         if ((kind==NOISE_SEARCH || kind==NOISE_CRANK || sourceRadius<=14) && Dist2(x,y,posX,posY)<.16f)
             radius *= RoomThemeNoiseMul();

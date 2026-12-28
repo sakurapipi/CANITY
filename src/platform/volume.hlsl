@@ -114,9 +114,24 @@ float4 ps(Out i):SV_Target {
     [unroll] for(int k=0;k<4;k++){
         float3 l=lights[k].xyz-i.world;
         light+=float3(1,.47,.21)*lights[k].w/(.24+dot(l,l));
-        float3 s=smoke[k].xyz-eye.xyz;
-        float3 off=s-D*saturate(dot(s,D)/(r*r));
-        fog=lerp(fog,1,saturate(smoke[k].w*(1-dot(off,off)*.24)));
+        float opacity=0;
+        if(smoke[k].w>0){
+            if(smoke[k].z<0){
+                // Negative z packs the new RC horizontal radius; legacy z
+                // remains a height. CPU and GPU use the same edge/height fade.
+                float sr=-smoke[k].z;
+                float2 s=smoke[k].xy-eye.xy;
+                float t=saturate(dot(s,D.xy)/max(.0001,dot(D.xy,D.xy)));
+                float edge=saturate((sr-length(s-D.xy*t))/min(.35,sr));
+                float height=max(0,eye.z+D.z*t);
+                opacity=smoke[k].w*edge*(1-.55*saturate(height/1.6));
+            }else{
+                float3 s=smoke[k].xyz-eye.xyz;
+                float3 off=s-D*saturate(dot(s,D)/(r*r));
+                opacity=saturate(smoke[k].w*(1-dot(off,off)*.24));
+            }
+        }
+        fog=lerp(fog,1,opacity);
     }
     float3 result=color*light*grain;
     if(i.mat==22) result=color*(1.32+grain*.15);

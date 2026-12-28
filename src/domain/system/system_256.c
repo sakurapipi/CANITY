@@ -287,8 +287,18 @@ float Sys256EndlessNoiseMul(void) {
     float m = 1.0f;
     if (Sys256EndlessHasAnomaly(END_ANOM_METAL_ECHO)) m *= 1.25f;
     if (Sys256EndlessHasAnomaly(END_ANOM_MUTE_ZONE))  m *= 0.80f;
-    if (s_sys.boonRanks[END_BOON_SILENT_STEP] > 0)    m *= (1.0f - 0.15f * s_sys.boonRanks[END_BOON_SILENT_STEP]);
-    return m < 0.45f ? 0.45f : m;
+    /* Previous RC endless runs retain their committed global noise curve
+       until completion. New dense-layout runs use event-specific scaling. */
+    if(g_c256.mapGenVersion!=CANITY_MAPGEN_256_DENSE)
+        m*=1.0f-.15f*s_sys.boonRanks[END_BOON_SILENT_STEP];
+    return fmaxf(.45f,m);
+}
+float Sys256EndlessFootstepMul(int walking){
+    if(!CanityRules256Active() || !isEndlessRun || g_c256.mapGenVersion!=CANITY_MAPGEN_256_DENSE)
+        return 1.f;
+    float m=Sys256EndlessNoiseMul();
+    if(walking)m*=1.f-.15f*s_sys.boonRanks[END_BOON_SILENT_STEP];
+    return fmaxf(.45f,m);
 }
 float Sys256EndlessBatteryAnomalyMul(void) {
     return Sys256EndlessHasAnomaly(END_ANOM_POWER_FAIL) ? 1.25f : 1.00f;

@@ -217,20 +217,17 @@ float Tact256StoneNoiseRadius(TactSurfaceKind surface) {
 }
 
 float Tact256SmokeVisibilityMul(float x, float y) {
-    /* 8.1 Smoke: 0.65s spread + 8.0s active + 2.0s fade = 10.65s total */
-    float densest = 0.0f;
-    for (int i = 0; i < MAX_SMOKE; i++) {
-        if (!smokes[i].active) continue;
-        float d2 = Dist2(x, y, smokes[i].x, smokes[i].y);
-        if (d2 > 9.0f) continue; /* 3.0-cell radius */
-        float total = CanityRules256Active() ? 10.65f : SMOKE_LIFE;
-        float age = total - smokes[i].life;
-        float density = 1.0f;
-        if (age < 0.65f) density = fmaxf(0.0f, age / 0.65f);
-        else if (smokes[i].life < 2.0f) density = fmaxf(0.0f, smokes[i].life / 2.0f);
-        if (density > densest) densest = density;
+    if(CanityRules256Active())return 1.f-SmokeDensityAt(x,y);
+    /* Preserve the legacy auxiliary query; actual old visibility is binary. */
+    float densest=0.f;
+    for(int i=0;i<MAX_SMOKE;i++){
+        if(!smokes[i].active || Dist2(x,y,smokes[i].x,smokes[i].y)>9.f)continue;
+        float age=SMOKE_LIFE-smokes[i].life, density=1.f;
+        if(age<.65f)density=fmaxf(0.f,age/.65f);
+        else if(smokes[i].life<2.f)density=fmaxf(0.f,smokes[i].life/2.f);
+        densest=fmaxf(densest,density);
     }
-    return 1.0f - densest;
+    return 1.f-densest;
 }
 
 float Tact256GlueSpeedMulFor(int monsterFamily, float x, float y) {

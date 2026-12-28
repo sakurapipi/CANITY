@@ -42,6 +42,17 @@ int main(void){
     boxes[1].searched=1;
     assert(PICK(4)==-1);
 #undef PICK
-    puts("Wrist meter: 19 range, priority, transition and reset checks passed");
+    WristNeedleState a={0},b={0};
+    assert(WristNeedleResponse(&a,0,0,8,1,1)==0);
+    assert(WristNeedleResponse(&b,0,0,8,1.30f,1)==0);
+    float base=WristNeedleResponse(&a,.66f,.04f,8,1,1);
+    float fast=WristNeedleResponse(&b,.66f,.04f,8,1.30f,1);
+    assert(fast>base && fast<.66f);
+    for(int i=2;i<=60;i++){
+        base=WristNeedleResponse(&a,.66f,i*.04f,8,1,1);
+        fast=WristNeedleResponse(&b,.66f,i*.04f,8,1.30f,1);
+    }
+    assert(fabsf(base-.66f)<.001f && fabsf(fast-.66f)<.001f);
+    puts("Wrist meter: range, priority, transition, reset and calibrated response checks passed");
     return 0;
 }

@@ -10,6 +10,7 @@
 #include "control_effect.h"
 #include "config_256.h"
 #include "environment_256.h"
+#include "system_256.h"
 /*
  * Canity — THE WARDEN 守门人（v2.4.42 机制修缮）
  *
@@ -464,7 +465,9 @@ void WardenCapture(WardenSnapshot *out) {
         .stateT=warden.stateT,.spotT=warden.spotT};
 }
 
+static int s_wardenLastCue; /* 1 sight, 2 hearing; transient archive provenance */
 int WardenRestore(const WardenSnapshot *saved) {
+    s_wardenLastCue=0;
     if(saved->active!=1 || saved->state<WD_PATROL || saved->state>WD_LOST ||
        saved->blockCount<0 || saved->blockCount>WARDEN_MAX_BLOCKS ||
        !(saved->x>=0 && saved->x<MAP_WIDTH && saved->y>=0 && saved->y<MAP_HEIGHT &&
@@ -502,6 +505,7 @@ static int TrialPassage(void){
 int   WardenBlocking(void){ return warden.state == WD_BLOCK && warden.blockT > 0.0f && !TrialPassage(); }
 
 void WardenReset(void) {
+    s_wardenLastCue=0;
     wdPBOK = 0;
     wdPBRebuildT = 0.0f;
     caughtOnFloor=0;
@@ -739,7 +743,7 @@ float WardenSpotFrac(void) {
 }
 /* The same physical sensors admit initial lock and refresh a confirmed chase;
    only the contact test reads the live player without an optical/acoustic cue. */
-static int WardenCue(float *x,float *y){
+static int WardenVisualCue(float *x,float *y){
     float dx=posX-warden.x,dy=posY-warden.y;
     float sight=(playerMoveSpeedNow>=WARDEN_SPRINT_SPEED?WARDEN_SIGHT_SPRINT:WARDEN_SIGHT_WALK)
                  +.35f*CurrentRunThreatTier();
@@ -750,8 +754,11 @@ static int WardenCue(float *x,float *y){
        !(CanityRules256Active() && Env256SightBlockedBySteamOrCurtain(warden.x,warden.y,posX,posY))){
         *x=posX;*y=posY;return 1;
     }
+    return 0;
+}
+static int WardenAudibleCue(float *x,float *y){
     warden.hearNow=footstepTime>0?footstepRadius:0;
-    if(warden.hearNow>0 && !SegmentInSmoke(warden.x,warden.y,footstepX,footstepY) &&
+    if(warden.hearNow>0 && (CanityRules256Active() || !SegmentInSmoke(warden.x,warden.y,footstepX,footstepY)) &&
        Dist2(warden.x,warden.y,footstepX,footstepY)<warden.hearNow*warden.hearNow){
         SoundPropBuild(warden.x,warden.y);
         int steps=SoundPropCostAt(footstepX,footstepY);
@@ -759,6 +766,11 @@ static int WardenCue(float *x,float *y){
             *x=footstepX;*y=footstepY;return 1;
         }
     }
+    return 0;
+}
+static int WardenCue(float *x,float *y){
+    if(WardenVisualCue(x,y)){s_wardenLastCue=1;return 1;}
+    if(WardenAudibleCue(x,y)){s_wardenLastCue=2;return 2;}
     return 0;
 }
 static int WardenCanTouchPlayer(void) {
@@ -806,8 +818,15 @@ static int WardenPreflight(float dt) {
        没有它的话「被锁定 = 必被抓」，烟就是废的。 */
     {
 
-        if (PointInSmoke(warden.x, warden.y) &&
-            (warden.state == WD_CHASE || warden.state == WD_RUSH)) {
+        float heardX,heardY;
+        int obscured=PointInSmoke(warden.x,warden.y);
+        if(CanityRules256Active() && hiddenIn<0 && HasLOS(warden.x,warden.y,posX,posY))
+            obscured|=SegmentInSmoke(warden.x,warden.y,posX,posY);
+        if(obscured && (warden.state==WD_CHASE || warden.state==WD_RUSH) &&
+           (!CanityRules256Active() || !WardenAudibleCue(&heardX,&heardY))) {
+            if(CanityRules256Active() && s_wardenLastCue==1)
+                Sys256DossierCounterActor(EVO_WARDEN,BST_COUNTER_SMOKE);
+            s_wardenLastCue=0;
             warden.state = WD_PATROL;
             warden.stateT = 0.0f;
             warden.sightHold = 0.0f;
