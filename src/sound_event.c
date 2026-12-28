@@ -33,7 +33,11 @@ static const SoundKindDef kKindDefs[SK_COUNT] = {
     /* SK_VOICE   */ { SUSP_DECOY,   4.0f, 8.0f, 80.0f, "voice"   },
     /* SK_MONSTER */ { SUSP_SEARCH,  8.0f, 5.0f, 40.0f, "monster" },
     /* SK_SCAN    */ { SUSP_THROW,   6.0f, 6.0f, 45.0f, "scan"    },
-    /* SK_LURE    */ { SUSP_THROW,   8.0f, 6.0f, 52.0f, "lure"    }
+    /* SK_LURE    */ { SUSP_THROW,   8.0f, 6.0f, 52.0f, "lure"    },
+    { SUSP_PIPE,   8, 6, 78, "pipe" },
+    { SUSP_ALARM,  8, 6, 86, "alarm" },
+    { SUSP_WELL,   8, 6, 90, "well" },
+    { SUSP_REMOTE, 8, 6, 94, "remote siren" }
 };
 
 static const SoundKindDef* KindDef(SoundKind k) {
@@ -107,6 +111,12 @@ float SoundEventLastTtl(void)      { return s_lastTtl; }
 /* ==================================================================
  * 提交
  * ================================================================ */
+void SoundFixturePulse(SoundKind kind,float x,float y) {
+    if(kind<SK_PIPE || kind>SK_REMOTE)return;
+    SoundEvent ev={0};ev.kind=kind;ev.x=x;ev.y=y;ev.sourceEntityId=-1;
+    (void)SoundEmit(&ev);
+}
+
 int SoundEmit(const SoundEvent* ev) {
     if (!ev) return 0;
 

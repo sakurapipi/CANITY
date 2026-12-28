@@ -21,6 +21,8 @@ void LoopToggleRunReplacement(void);
 void LoopResolveRunReplacement(int approve);
 extern int g_forceMod;
 void Update(float dt);
+int LoopRunClockLive(void);
+void LoopTickStationWorld(float dt);
 extern int autoPaused;
 extern int trainingMode, trainingTotal, trainingLast, trainingCount, trainingDps;
 const char* TutorialObjective(void);

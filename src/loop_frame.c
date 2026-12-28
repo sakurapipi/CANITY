@@ -155,18 +155,25 @@ static void UpdateSmokeBlindness(void) {
 }
 
 /* Private update stages: return 0 to stop the current tick. */
+int LoopRunClockLive(void) {
+    return currentState == STATE_PLAYING || (currentState == STATE_SAFEHOUSE && runInProgress);
+}
+
 static int UpdatePreflight(float dt) {
+    const int live = LoopRunClockLive();
     const int fullMapPaused = currentState == STATE_PLAYING && isMapOpen && mapFullScreen;
 
     if(calibActive && (currentState==STATE_PLAYING || currentState==STATE_SAFEHOUSE)){
         CalibTick(dt);CalibHandleInput(0);return 0;
     }
-    if(currentState==STATE_SAFEHOUSE){ShopTickCooldown(dt);CalibTick(dt);if(pickupMsgTimer>0)pickupMsgTimer=fmaxf(0,pickupMsgTimer-dt);}
-    if(calibActive && currentState==STATE_SAFEHOUSE)return 0;
+    if(!live && currentState==STATE_SAFEHOUSE){
+        ShopTickCooldown(dt);CalibTick(dt);
+        if(pickupMsgTimer>0)pickupMsgTimer=fmaxf(0,pickupMsgTimer-dt);
+    }
     {  playerMoveSpeedNow = 0.0f; }   /* v8: 守门人判断「在动/冲刺」用 */
     /* v7：可疑点表每帧衰减 / 过期 */
     {  gameTime += dt; }   /* v2.4.3 全局秒表 */
-    if (!fullMapPaused) SuspicionTick(dt);
+    if (live && !fullMapPaused) SuspicionTick(dt);
     /* v2.4-beta B01：清掉"本帧已见的 eventId"去重表。
        放在 Update 的帧首，和 DailyTick 同一处 —— 两者都是"每帧一次"的簿记。 */
     {  SoundEventTick(); }
@@ -176,7 +183,7 @@ static int UpdatePreflight(float dt) {
       AudioUpdateListener(posX, posY, dirX, dirY); }
     DailyTick();   /* Calendar rollover also applies while in menus. */
     if(currentState==STATE_PLAYING && exitChoiceOpen){RunExitChoiceTick(dt);return 0;}
-    if(currentState==STATE_PLAYING && !trainingMode && !fullMapPaused) {
+    if(live && !trainingMode && !fullMapPaused) {
         unsigned int chasing=0u; int soundHunters=0;
         for(int i=0;i<MON_HUNTER_MAX;i++) {
             Monster* actor=&monHunters[i];
@@ -202,16 +209,16 @@ static int UpdatePreflight(float dt) {
     /* The full-screen route map pauses floor simulation just like the main
        playable stage below. Keep daily, UI and mini-map behavior unchanged. */
     if (!fullMapPaused) {
-        if(currentState==STATE_PLAYING && !exitChoiceOpen && !ProtocolStoryActive() && !PracticeFrozen()) UpdateCollector(dt);
-        if(currentState==STATE_PLAYING) { floorTime += dt; if(!exitChoiceOpen)EventTick(dt); }
-        if(currentState==STATE_PLAYING && !exitChoiceOpen && !ProtocolStoryActive()) {
+        if(live && !exitChoiceOpen && !ProtocolStoryActive() && !PracticeFrozen()) UpdateCollector(dt);
+        if(live) { floorTime += dt; if(!exitChoiceOpen)EventTick(dt); }
+        if(live && !exitChoiceOpen && !ProtocolStoryActive()) {
             if(!PracticeFrozen()){ScavengerTickTrigger(dt); UpdateScavenger(dt);}
         }
-        if(currentState==STATE_PLAYING && wrenchCd > 0.0f) {
+        if(live && wrenchCd > 0.0f) {
             wrenchCd -= dt*SkillCounterCooldownRate();
             if(wrenchCd < 0.0f) wrenchCd = 0.0f;
         }
-        if (CanityRules256Active() && currentState == STATE_PLAYING &&
+        if (CanityRules256Active() && live &&
             Tact256WrenchReadyCueCheck(wrenchCd)) {
             PlaySfx(SFX_PICKUP, 0.32f); /* 13.3: single mechanical ready click */
         }
@@ -247,7 +254,7 @@ static int UpdatePreflight(float dt) {
     /* 2026-11-05 用户要求：
        · **大地图不耗电**（全屏规划路线是免费的）
        · 小地图耗电，且可以被局内强化「小地图省电」降低（10 → 4 /秒） */
-    if (CanityRules256Active() && currentState == STATE_PLAYING && !ProtocolPeacefulStory()) {
+    if (CanityRules256Active() && live && !ProtocolPeacefulStory()) {
         float drain = Config256MapDrainStep(&g_c256.mapDrainElapsed, &g_c256.mapDrainCool,
                                             isMapOpen && !mapFullScreen, dt,
                                             RoomThemeFreeMapRemaining(),
@@ -264,7 +271,7 @@ static int UpdatePreflight(float dt) {
                 uiDirty = 1;
             }
         }
-    } else if (isMapOpen && !mapFullScreen && currentState == STATE_PLAYING && !ProtocolPeacefulStory()) {
+    } else if (isMapOpen && !mapFullScreen && live && !ProtocolPeacefulStory()) {
         float billedTime=fmaxf(0,dt-RoomThemeFreeMapRemaining());
         battery -= RunUpgMapDrainPct()*billedTime;
         if (billedTime>0 && battery<=0.0f) {
@@ -281,7 +288,7 @@ static int UpdatePreflight(float dt) {
         }
     }
 
-    if (currentState != STATE_PLAYING || (isMapOpen && mapFullScreen)) return 0;
+    if (!live || (isMapOpen && mapFullScreen)) return 0;
     if (flashTime > 0.0f) return 0;
 
     /* 2026-11-06（子代理审计·中 8）：这三个只在真正游玩时推进 */
@@ -330,23 +337,9 @@ static int UpdatePlayableTimers(float dt, int* safe) {
         if (exitChoiceOpen) inSafe = 1;
     }
 
-    /* v3.0：**开锁盘时暂停理智流失** ——
-       用户实测「开锁装置导致精神崩溃」：
-       锁盘是模态层，玩家不能动也不能跑，理智却照扣。
-       解一把弦线锁要 30~60 秒，按第 1 层 0.5/秒算是 15~30 点理智，
-       到了第 10 层就是 30~60 点 —— 解谜变成自杀。
-       现在把开锁当作和暂停同等的状态：理智冻结。 */
-    /* 2026-11-05：过载 / 锯锁是**按住不放**的，需要逐帧推进。
-       必须在下面的 if (lockActive) return 之前调用，否则永远不动。 */
-    {  LockTick(dt); }
-    if (lockActive) return 0;
-
-    /* v3.3 **藏身回电** ——
-       用户要求：「在隐藏点的时候，手电自动充电」。
-       躲在藏身点里、且手电关着时回电最快；
-       开着手电也回（毕竟在充电），但慢一半 —— 这样「藏起来充电」
-       和「开着灯继续看」之间有取舍。 */
-
+    /* A lock owns input, not the clock. The final successful input frame
+       also belongs to the lock; capture that fact before calling LockTick. */
+    LockTick(dt);
     *safe = inSafe;
 
     return 1;
@@ -1045,8 +1038,7 @@ static void UpdatePhaseAndCrank(float dt) {
 
 }
 
-static int UpdateMovementAndHatches(float dt, const PlayerFrameInput* movement) {
-    PlayerApplyMovement(dt, movement);
+static int UpdateHatches(float dt) {
 
     /* ==================================================================
      * 2026-11-06：**舱门推进 + 效果计时器**
@@ -1690,7 +1682,7 @@ static void UpdatePlayerAudio(float dt, const PlayerFrameInput* movement) {
     UpdateShots(dt);
 }
 
-static void UpdateWorldThreats(float dt, const PlayerFrameInput* movement) {
+static void UpdateWorldThreats(float dt, const PlayerFrameInput* movement, int acceptInput) {
     (void)movement;
     /* v1.17 训练场：无限道具、不掉理智、标本固定不动 */
     if (trainingMode && !guideMode) UpdateTrainingPad(dt);   /* 第 4 轮：抽成函数 */
@@ -1757,8 +1749,8 @@ static void UpdateWorldThreats(float dt, const PlayerFrameInput* movement) {
 
         static float heldEscape=0;
         if (ControlActive()) {
-            if(tactical.assistEscape && ActionIsDown(ACT_DODGE)){heldEscape+=dt;if(heldEscape>=.5f){ControlPress();heldEscape-=.5f;}}else heldEscape=0;
-            if (IsActionPressed(ACT_DODGE)) {
+            if(acceptInput && tactical.assistEscape && ActionIsDown(ACT_DODGE)){heldEscape+=dt;if(heldEscape>=.5f){ControlPress();heldEscape-=.5f;}}else heldEscape=0;
+            if (acceptInput && IsActionPressed(ACT_DODGE)) {
                 ControlPress();
                 /* ================================================================
                  * 2026-11-06（子代理审计·高 1）：**必须把边沿清掉**
@@ -1797,7 +1789,7 @@ static void UpdateWorldThreats(float dt, const PlayerFrameInput* movement) {
 
 static void UpdateThreatsAndAudio(float dt, const PlayerFrameInput* movement) {
     UpdatePlayerAudio(dt, movement);
-    UpdateWorldThreats(dt, movement);
+    UpdateWorldThreats(dt, movement, 1);
 }
 
 static void UpdateWorldParticles(float dt) {
@@ -2226,12 +2218,52 @@ static void UpdateExitProgression(float dt) {
 
 }
 
+/* Cabin AI belongs to AirTick, in cabin coordinates. Never simulate actors
+   against the sector position left behind at the door. The counter also
+   has its own ShopTickCooldown while READY. */
+void LoopTickStationWorld(float dt) {
+    if(!(dt>0) || !isfinite(dt))return;
+    gameTime+=dt;runTime+=dt;floorTime+=dt;
+    SoundEventTick();SuspicionTick(dt);EventTick(dt);
+    RoomThemeTick(dt);UpdateTimers(dt);CalibTick(dt);HushTick(dt);
+    if(air.phase!=AIR_READY || currentState==STATE_SAFEHOUSE)ShopTickCooldown(dt);
+    PlayerTickBattery(dt);
+}
+
+/* No player movement, aiming, charge, throw or exit interaction while the
+   panel consumes input. Simulation uses the same room, actor and timer
+   functions as play, not a UI clock or a scaled approximation. */
+static void UpdateLiveModal(float dt,int inSafe,int shopping) {
+    const PlayerFrameInput idle=PlayerModalIdle(dt);
+    sprinting=cranking=0;holdingNow=0;holdTimer=0;playerInSafe=inSafe;
+    if(!PracticeFrozen())EvolutionTick(dt);
+    TacticalTick(dt);UpdateTimers(dt);
+    UpdateLegacyEffects(dt);
+    decoySelfTimer=fmaxf(0,decoySelfTimer-dt);
+    s_decoyKeyCd=fmaxf(0,s_decoyKeyCd-dt);
+    if(!UpdateHatches(dt))return;
+    UpdatePlayerAudio(dt,&idle);UpdateWorldThreats(dt,&idle,0);
+    if(campaignMode)CampaignOpsTick(dt);
+    UpdateWorldParticles(dt);RunEconomyTick(dt);
+    /* Eviction or destruction of a hiding spot ends the shop immediately. */
+    if(shopping && currentState==STATE_SAFEHOUSE && !ShopCanOpen()) {
+        currentState=STATE_PLAYING;LoopClearPurchaseConfirmations();
+        ForceCursor(0);firstMouseMove=1;uiDirty=1;
+    }
+}
+
 void Update(float dt) {
     int inSafe;
     TickFrameBegin();
     UiArchiveTick(dt);
     if(currentState==STATE_PLAYING)WristTick257(dt);
+    /* The cabin already owns an interactive shop. A stale sector overlay
+       cannot suppress cabin AI by replacing its play state. */
+    if(air.phase && currentState==STATE_SAFEHOUSE && runInProgress){
+        currentState=STATE_PLAYING;LoopClearPurchaseConfirmations();uiDirty=1;
+    }
     if(air.phase && currentState==STATE_PLAYING){
+        if(PlatFocused())LoopTickStationWorld(dt);
         if(AirTick(dt)){exitGoDeeper=1;UpdateExitProgression(0);}
         return;
     }
@@ -2259,10 +2291,16 @@ void Update(float dt) {
         return;
     }
     if (TacticalPanelOpen()) return;
+    const int shopping=currentState==STATE_SAFEHOUSE && runInProgress;
+    const int modal=shopping || (currentState==STATE_PLAYING && lockActive);
     if (!UpdatePreflight(dt)) return;
     float beforeThreats=sanity;
     if (!UpdatePlayableTimers(dt, &inSafe)) return;
-    if (!UpdateSurvival(dt, inSafe)) return;
+    if (!UpdateSurvival(dt, inSafe)){
+        if(lockActive && currentState==STATE_GAMEOVER){CloseLockOverlay();ForceCursor(1);}
+        return;
+    }
+    if(modal){UpdateLiveModal(dt,inSafe,shopping);return;}
     if (PlatFocused()) ProtocolTickAbilityInput();
     if (!UpdateCoverInput()) return;
     if (!UpdateEarlyActions(dt)) return;
@@ -2275,7 +2313,8 @@ void Update(float dt) {
     if (!UpdateRestAndShop(dt, inSafe)) return;
     UpdateLegacyEffects(dt);
     UpdatePhaseAndCrank(dt);
-    if (!UpdateMovementAndHatches(dt, &movement)) return;
+    PlayerApplyMovement(dt, &movement);
+    if (!UpdateHatches(dt)) return;
     UpdateHeldInteraction(dt);
     if (!UpdateThrowInput(dt)) return;
     UpdateThreatsAndAudio(dt, &movement);

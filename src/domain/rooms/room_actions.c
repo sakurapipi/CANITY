@@ -5,6 +5,7 @@
 #include "save.h"
 /* Room controls prepare a choice; only the special hatch charges and commits it. */
 #include "common.h"
+#include "sound_event.h"
 #include "room_theme.h"
 #include "room_archetype.h"
 #include "map_rooms.h"
@@ -233,7 +234,7 @@ int RoomThemeActivate(int idx) {
     switch(hatch->kind) {
     case HATCH_BOILER:
         battery -= CanityRules256Active() ? 15.0f : 20.0f;
-        RoomThemeStartEvent(0,45);MakeNoise(roomTheme.landmarkX,roomTheme.landmarkY,28);break;
+        RoomThemeStartEvent(0,45);SoundFixturePulse(SK_WELL,roomTheme.landmarkX,roomTheme.landmarkY);break;
     case HATCH_STORAGE: {
         int stake=RoomThemeGoldCost(hatch->kind,carryGold);
         if(!WalletCanPayRun(stake))return 0;

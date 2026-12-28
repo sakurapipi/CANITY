@@ -139,7 +139,15 @@ static float AcousticScore(int i,float x,float y,float radius,float penalty,floa
     int steps=SoundPropCostAt(susp[i].x,susp[i].y);
     if(steps==PROP_UNREACHABLE)return -1;
     float reach,dist=(float)steps;
-    if(susp[i].source==SUSP_DECOY){
+    if(susp[i].source>=SUSP_PIPE && susp[i].source<=SUSP_REMOTE){
+        /* The 18/26/28/30-cell device ranges refer to reachable acoustic paths.
+           Unlike a footstep, an active siren remains intelligible at its edge. */
+        const float ranges[]={18,26,28,30};
+        const float limit=ranges[susp[i].source-SUSP_PIPE];
+        dist=fmaxf(dist,sqrtf(Dist2(x,y,susp[i].x,susp[i].y)));
+        if(dist>limit)return -1;
+        reach=1.f-.32f*dist/limit;
+    }else if(susp[i].source==SUSP_DECOY){
         float direct=sqrtf(Dist2(x,y,susp[i].x,susp[i].y));
         if(direct>=DECOY_SHOUT_R)return -1;
         /* Decoys are louder around bends, but cannot shortcut a winding hall. */

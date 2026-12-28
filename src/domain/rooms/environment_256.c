@@ -1,5 +1,6 @@
 #include "system_256.h"
 #include "common.h"
+#include "sound_event.h"
 #include "environment_256.h"
 #include "mimic.h"
 #include "echo_marks.h"
@@ -320,7 +321,7 @@ int Env256F8TriggerController(EnvF8ControlKind kind, char *reason, int cap) {
             }
         }
         s_e.f8LurePulseT = 1.0f;
-        MakeNoise(s_e.f8LureX, s_e.f8LureY, 30.0f);
+        SoundFixturePulse(SK_REMOTE,s_e.f8LureX,s_e.f8LureY);
         AudioPlayWorld(SFX_ECHO, s_e.f8LureX, s_e.f8LureY, 0.80f, 30.0f, 3);
         return 1;
     }
@@ -905,7 +906,7 @@ int Env256InteractObject(int index, float px, float py, char *feedback, int cap)
     case ENV_OBJ_METAL_PIPE:
         /* ★ Pipe knock: 18-cell far echo */
         o->cooldown = 2.0f;
-        MakeNoise(o->x, o->y, 18.0f);
+        SoundFixturePulse(SK_PIPE,o->x,o->y);
         AudioPlayWorld(SFX_METAL_SCRAPE, o->x, o->y, 0.72f, 18.0f, 3);
         if (feedback && cap > 0) snprintf(feedback, (size_t)cap, "%s", Tr("PIPE ECHO (18 CELLS)", "敲管远距回声（18格）"));
         return 1;
@@ -959,7 +960,7 @@ int Env256InteractObject(int index, float px, float py, char *feedback, int cap)
         if (o->usesLeft <= 0) return 0;
         o->usesLeft--;
         o->state = 1; o->timer = 10.0f; o->cooldown = 20.0f;
-        MakeNoise(o->x, o->y, 26.0f);
+        SoundFixturePulse(SK_ALARM,o->x,o->y);
         AudioPlayWorld(SFX_SCREAM, o->x, o->y, 0.65f, 26.0f, 3);
         if (feedback && cap > 0) snprintf(feedback, (size_t)cap, "%s", Tr("FIRE ALARM ACTIVE FOR 10 SECONDS","火警铃已启动，持续10秒"));
         return 1;
@@ -1109,7 +1110,7 @@ int Env256StoneHitObject(float x, float y) {
         EnvWorldObject *o = &s_e.objs[i];
         if (!o->active || Dist2(x, y, o->x, o->y) > 2.25f) continue;
         if (o->kind == ENV_OBJ_METAL_PIPE) {
-            MakeNoise(o->x, o->y, 18.0f);
+            SoundFixturePulse(SK_PIPE,o->x,o->y);
             AudioPlayWorld(SFX_METAL_SCRAPE, o->x, o->y, 0.78f, 18.0f, 3);
             return 1;
         }
@@ -1177,7 +1178,8 @@ void Env256Tick(float dt) {
             s_e.f8LurePulseT -= dt;
             if (s_e.f8LurePulseT <= 0.0f) {
                 s_e.f8LurePulseT = 2.5f;
-                MakeNoise(s_e.f8LureX, s_e.f8LureY, 30.0f);
+                SoundFixturePulse(SK_REMOTE,s_e.f8LureX,s_e.f8LureY);
+                AudioPlayWorld(SFX_ECHO,s_e.f8LureX,s_e.f8LureY,.62f,30.f,2);
             }
         }
         if (s_e.f8Timer <= 0.0f) s_e.f8LockActive = 0;
@@ -1199,11 +1201,19 @@ void Env256Tick(float dt) {
         if (o->cooldown > 0.0f) o->cooldown = fmaxf(0.0f, o->cooldown - dt);
         if (o->sway > 0.0f) o->sway = fmaxf(0.0f, o->sway - dt * 1.5f);
         if (o->timer > 0.0f) {
+            float previous=o->timer;
             o->timer -= dt;
+            /* Real 10s alarm, not a single start click: 8/6/4/2s remaining.
+               Derive phase from the saved timer; no duplicate pulse on load. */
+            if(o->kind==ENV_OBJ_FIRE_ALARM && o->state && o->timer>0 &&
+               (int)ceilf(o->timer*.5f)<(int)ceilf(previous*.5f)) {
+                SoundFixturePulse(SK_ALARM,o->x,o->y);
+                AudioPlayWorld(SFX_SCREAM,o->x,o->y,.55f,26.f,2);
+            }
             if (o->timer <= 0.0f) {
                 o->timer = 0.0f;
                 if (o->kind == ENV_OBJ_MECH_CLOCK && o->state) {
-                    MakeNoise(o->x, o->y, 18.0f);
+                    SoundFixturePulse(SK_PIPE,o->x,o->y);
                     AudioPlayWorld(SFX_ECHO, o->x, o->y, 0.65f, 18.0f, 2);
                 }
                 if (o->kind == ENV_OBJ_STEAM_VALVE || o->kind == ENV_OBJ_ROLL_SHUTTER ||

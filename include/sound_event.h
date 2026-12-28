@@ -38,6 +38,7 @@ typedef enum {
     SK_MONSTER,     /* 怪物自己发出的声音 */
     SK_SCAN,        /* 回声弹的扫描脉冲 */
     SK_LURE,         /* Stone landing: same acoustics, typed bait cue */
+    SK_PIPE, SK_ALARM, SK_WELL, SK_REMOTE,
     SK_COUNT
 } SoundKind;
 
@@ -51,6 +52,8 @@ typedef struct {
     float ttl;                 /* <=0 表示用类别默认值 */
     int   sourceEntityId;      /* -1 = 环境/玩家；用于排障与未来 AI 记忆 */
 } SoundEvent;
+/* Source remains the physical device even after the operator walks away. */
+void SoundFixturePulse(SoundKind kind, float x, float y);
 
 /* 类别元数据（只读） */
 int   SoundKindSusSource(SoundKind k);   /* → SUSP_* */
