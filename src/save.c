@@ -769,6 +769,7 @@ static void CaptureSaveWorld(void) {
         BalanceGhostCapture(g_save.candidateRun.ghost);
     }
     CaptureV48Tail(&g_save, runInProgress);
+    g_save.v50.spatial=VerticalCapture(runInProgress,posX,posY);
     g_save.v49=runInProgress ? air : (Airlock257){0};
     g_save.serviceFlags257=runInProgress && air.enabled ? airServices : 0;
     g_save.circuit257=runInProgress && air.enabled ? grid257 : (Circuit257){0};
@@ -1628,10 +1629,12 @@ int SaveRetryStory(void) {
     int legacy46=chunk->size==offsetof(SaveBlob,migratedFromV47) && g_save.migratedFromV47==46;
     int legacy47=chunk->size==offsetof(SaveBlob,v48);
     int legacy48=chunk->size==offsetof(SaveBlob,v49);
-    if(!legacy46 && !legacy47 && !legacy48 && chunk->size!=offsetof(SaveBlob,circuit257) && chunk->size!=offsetof(SaveBlob,serviceFlags257) && chunk->size!=sizeof g_save) return 0;
+    int legacy49=chunk->size==offsetof(SaveBlob,v50) || chunk->size==offsetof(SaveBlob,circuit257) ||
+                 chunk->size==offsetof(SaveBlob,serviceFlags257);
+    if(!legacy46 && !legacy47 && !legacy48 && !legacy49 && chunk->size!=sizeof g_save) return 0;
     SaveBlob entry={0};
     memcpy(&entry,chunk->data,chunk->size);
-    if((legacy46 && entry.version==46) || (legacy47 && entry.version==47) || (legacy48 && entry.version==48)) entry.version=SAVE_VERSION;
+    if((legacy46 && entry.version==46) || (legacy47 && entry.version==47) || (legacy48 && entry.version==48) || (legacy49 && entry.version==49)) entry.version=SAVE_VERSION;
     if (entry.magic!=SAVE_MAGIC || entry.version!=SAVE_VERSION || !entry.hasRun ||
         entry.saveSlot!=g_saveSlot || !(entry.protocolRunSave.flags&PROTOCOL_MISSIONS) ||
         entry.protocolRunSave.story!=protocolRun.story ||
@@ -1642,6 +1645,7 @@ int SaveRetryStory(void) {
     memcpy(&g_save.roomSeed,&entry.roomSeed,offsetof(SaveBlob,rngVersion)+sizeof(int)-offsetof(SaveBlob,roomSeed));
     memcpy(&g_save.roomEventSpent,&entry.roomEventSpent,offsetof(SaveBlob,protocolProfileSave)-offsetof(SaveBlob,roomEventSpent));
     g_save.candidateRun=entry.candidateRun;
+    g_save.v50=entry.v50;
     g_save.v48=entry.v48;
     g_save.threatSave=entry.threatSave;
     g_save.isEndlessRunSaved=0;
@@ -1810,6 +1814,7 @@ static int ReadSettingsCandidate(LoadedSaveInfo* info) {
         int i=StoryCheckpointIndex(),from=g_save.saveSlot;
         if(i>=0 && s_carry.chunks[i].schema==1 &&
            (s_carry.chunks[i].size==sizeof g_save ||
+            s_carry.chunks[i].size==offsetof(SaveBlob,v50) ||
             s_carry.chunks[i].size==offsetof(SaveBlob,circuit257) ||
             s_carry.chunks[i].size==offsetof(SaveBlob,serviceFlags257) ||
             s_carry.chunks[i].size==offsetof(SaveBlob,v49) ||
@@ -1818,7 +1823,7 @@ static int ReadSettingsCandidate(LoadedSaveInfo* info) {
             unsigned char *at=s_carry.chunks[i].data;
             int version,slot;memcpy(&version,at+offsetof(SaveBlob,version),sizeof version);
             memcpy(&slot,at+offsetof(SaveBlob,saveSlot),sizeof slot);
-            if((version==SAVE_VERSION || version==48 || version==47 || version==46) && slot==from) memcpy(at+offsetof(SaveBlob,saveSlot),&g_saveSlot,sizeof g_saveSlot);
+            if((version==SAVE_VERSION || version==49 || version==48 || version==47 || version==46) && slot==from) memcpy(at+offsetof(SaveBlob,saveSlot),&g_saveSlot,sizeof g_saveSlot);
         }
         g_save.saveSlot=g_saveSlot;
     }
@@ -1839,6 +1844,7 @@ static int CandidateRunValid(const SaveBlob *b) {
     const int migrated=!SaveUsesPreviewProfile() && b->migratedFromV47>=25 &&
                        b->migratedFromV47<SAVE_VERSION;
     const RoleRuntimeWire emptyRole={0};
+    if(!VerticalSaveValid(b->v50.spatial,b->level,b->posX,b->posY,&b->worldMap[0][0]))return 0;
     const Airlock257 *a=&b->v49;
     if((unsigned)a->enabled>1 || (unsigned)a->phase>AIR_LEAVE ||
        (a->span && a->span!=28 && a->span!=32 && a->span!=36) ||
@@ -1879,9 +1885,13 @@ static int CommitCandidateProfile(LoadedSaveInfo *info,int source) {
     }
     g_save.gameVersion=CANITY_VERSION_NUM;
     /* Migrated pre-v48 runs keep legacy 2.55 rules; fresh runs start on 2.56. */
-    memset(&g_save.v49,0,sizeof g_save.v49);
-    g_save.serviceFlags257=g_save.serviceFloor257=0;
-    g_save.circuit257=(Circuit257){0};
+    /* v49 already owns the chamber, receipts and radial circuits. */
+    memset(&g_save.v50,0,sizeof g_save.v50);
+    if(source<49){
+        memset(&g_save.v49,0,sizeof g_save.v49);
+        g_save.serviceFlags257=g_save.serviceFloor257=0;
+        g_save.circuit257=(Circuit257){0};
+    }
     if(source<48){
     memset(&g_save.v48,0,sizeof g_save.v48);
     g_save.v48.tailMagic=CANITY_256_TAIL_MAGIC;
@@ -1945,7 +1955,7 @@ static int MigrateSettingsCandidate(LoadedSaveInfo* info) {
     if (g_save.version == 37 || g_save.version == 38 || g_save.version == 39 ||
         g_save.version == 40 || g_save.version == 41 || g_save.version == 42 ||
         g_save.version == 43 || g_save.version == 44 || g_save.version == 45 ||
-        g_save.version == 46 || g_save.version == 47 || g_save.version == 48) g_save.version = SAVE_VERSION;
+        g_save.version == 46 || g_save.version == 47 || g_save.version == 48 || g_save.version == 49) g_save.version = SAVE_VERSION;
     if(originalVersion>=25 && originalVersion<40){
         g_save.archivedJumperKnowledge[0]=(g_save.seenMonsters>>2)&1;
         for(int i=0;i<3;i++){g_save.archivedJumperKnowledge[i+1]=g_save.bestiaryKnowledge[i*6+2];g_save.bestiaryKnowledge[i*6+2]=0;}
@@ -2535,6 +2545,7 @@ static void ContinueSavedRun(int fromCheckpoint) {
     ResetRunModeFlags();
     RestoreV48Tail(&g_save);
     air=g_save.v49;
+    VerticalRestore(g_save.v50.spatial);
     airServices=air.enabled && g_save.serviceFloor257==(unsigned)g_save.level ? g_save.serviceFlags257&3u : 0;
     Sys256ResetRun(g_c256.runUidLo);
     Env256ResetRun();

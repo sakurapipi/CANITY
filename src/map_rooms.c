@@ -14,6 +14,7 @@
  *   配电箱/容器那时还没放置，所以不在检查范围 —— 由 C4 的资源规划
  *   反过来避让房间（房间更"硬"，先放）。
  * ================================================================ */
+#include "vertical258.h"
 #include "airlock.h"
 #include "common.h"
 #include "room_theme.h"
@@ -358,6 +359,7 @@ static int CarveDoorTunnel(int doorX, int doorY, int stepX, int stepY) {
     for (int i = 0; i < ROOM_DOOR_MAX; i++) {
         cx += stepX; cy += stepY;
         if (cx < 1 || cy < 1 || cx >= MAP_WIDTH - 1 || cy >= MAP_HEIGHT - 1) break;
+        if(VerticalActive() && !VerticalRoomCell(cx,cy))break;
         if (!worldMap[cy][cx]) return 1;      /* 本来就是空地 = 已经接上迷宫 */
         ClearCell(cx, cy);
         carvedX[carvedN] = cx;
@@ -541,9 +543,9 @@ static int CarveRoomBordered(const RoomTemplate* t, int fx, int fy, int roomId, 
     /* 家具放在连通性检查**之后**：它会读 worldMap 找地板格，
        而这里已经确认房间是通的。 */
     int exitsOk=spacious?(okA && okB):(okA || okB);
-    int routesOk=exitsOk && (!spacious || FloorRoutesConnect(24));
-    if(spacious && routesOk)FloorRoutesBraid(3);
-    if (!routesOk || (spacious && !FloorRoutesWithinDeadEndLimit(3)) || !RoomReachable()) {
+    int routesOk=exitsOk && (VerticalActive() ? VerticalConnected() : (!spacious || FloorRoutesConnect(24)));
+    if(!VerticalActive() && spacious && routesOk)FloorRoutesBraid(3);
+    if (!routesOk || (!VerticalActive() && spacious && !FloorRoutesWithinDeadEndLimit(3)) || !RoomReachable()) {
         memcpy(worldMap, savedMap, sizeof(savedMap));
         memcpy(cellMeta, savedMeta, sizeof(savedMeta));
         memcpy(explored, savedExplored, sizeof(savedExplored));
@@ -590,6 +592,7 @@ static int ReservationsOk(int fx, int fy, int fw, int fh) {
 
     for (int y = fy; y < fy + fh; y++) {
         for (int x = fx; x < fx + fw; x++) {
+            if(!VerticalRoomCell(x,y))return 0;
             /* 出生区 1..3 外扩到 4 */
             if (x < 4 && y < 4) return 0;
             /* 出口 3 格内 */

@@ -1,5 +1,6 @@
 /* CANITY 2.53. World-space triangle builder shared by the hardware and CPU paths.
    Player coordinates and deterministic game RNG are never modified here. */
+#include "vertical258.h"
 #include "volume.h"
 typedef VolPoint V3;
 static VolVertex *verts;
@@ -162,11 +163,15 @@ void VolumeBeacon(float x,float y){
 #include "volume_wall_finish.inc"
 #endif
 #include "volume_families.inc"
+#include "volume_stairs258.inc"
 static void architecture3(void){
     const float roof=1.46f;
     const int dx[]={1,0,-1,0},dy[]={0,1,0,-1};
     for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++){
         if(worldMap[y][x]>0||!near3(x+.5f,y+.5f,21))continue;
+        int stair=VerticalStair(x,y);
+        if(stair){stairCell3(x,y,stair);continue;}
+        int firstVertex=vertCount;
         int mat=SceneMaterialAt(x,y)*3;
         V3 pts[]={v3(x+1,y,0),v3(x+1,y+1,0),v3(x,y+1,0),v3(x,y,0)};
         int wet=levelEvent==EV_FLOOD&&EventWetCell(x,y);
@@ -278,6 +283,10 @@ static void architecture3(void){
             int route=storyFloorTrail[y*MAP_WIDTH+x];
             for(int k=0;k<4;k++)if(route&(1<<k))
                 slab3(v3(x+.5f+dx[k]*.25f,y+.5f+dy[k]*.25f,.009f),dx[k]?.51f:.052f,dy[k]?.51f:.052f,.006f,0x43869a,VOL_LAMP);
+        }
+        if(VerticalActive()){
+            landingMark3(x,y);
+            if(VerticalUpper(x,y))liftDeck3(firstVertex,STORY_H);
         }
     }
 }

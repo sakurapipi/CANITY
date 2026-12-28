@@ -309,6 +309,7 @@ static int scene3(int lightOn){
                1/fmaxf(.65f,fminf(1.6f,gammaValue))},
         .haze={blood?.24f:.036f,blood?.035f:.057f,blood?.044f:.072f,levelEvent==EV_FOG?.24f:.068f}
     };
+    if(!air.phase)camera3.eye[2]+=VerticalHeight(posX,posY);
     if(!storyMaterialActive&&!blood&&levelEvent!=EV_FOG&&levelEvent!=EV_BLACKOUT)
         familyAir3(&camera3,SceneMaterialAt((int)posX,(int)posY));
     if(air.phase){
@@ -316,7 +317,7 @@ static int scene3(int lightOn){
         if(air.phase>=AIR_OPEN){
             /* Draw the next playable sector through the open hatch. Translate
                only world vertices. Equipment and camera stay in the cabin. */
-            architecture3();scenery3();walkers3();
+            architecture3();int sceneryStart=vertCount;scenery3();walkers3();supportObjects3(sceneryStart);
             /* Place actual next-sector geometry beyond the east threshold.
                Omit the back face of its arrival wall ONLY in this preview;
                outside, the exact same face carries the sealed return door. */
@@ -341,7 +342,7 @@ static int scene3(int lightOn){
         chamber3();
     }else{
     for(int x=0;x<renderW;x++)CastWallRay(x);
-    architecture3();scenery3();
+    architecture3();int sceneryStart=vertCount;scenery3();
     /* Keep facility outage/active steam apparent on both CPU and GPU meshes
        without changing the shader ABI, actor colors, or the portable light. */
     const float district=CampaignAmbientMulAt(posX,posY)*(DailyPowerLostAt(posX,posY)?.60f:1.f);
@@ -351,7 +352,7 @@ static int scene3(int lightOn){
                      ((unsigned)((rgb>>8&255u)*district)<<8) |
                      (unsigned)((rgb&255u)*district);
     }
-    walkers3();effects3();
+    walkers3();effects3();supportObjects3(sceneryStart);
     }
     hands3();
     if(!sceneFailed&&vertCount>0){

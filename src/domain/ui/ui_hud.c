@@ -1,3 +1,4 @@
+#include "vertical258.h"
 #include "airlock.h"
 #include "training_drills_256.h"
 #include "campaign_ops.h"
@@ -210,7 +211,12 @@ static int DrawHudRunHeader(int effDetail) {
     const int walletLeft=UiWalletAt(winW-UIS(16),UIS(12),HudScale(),WalletRun(),0);
     const int left=UIS(20),right=guide ? winW*47/100-UIS(10) : walletLeft-UIS(12),top=UIS(18);
     HudHeaderLayout g={left,right,left,top,fontH+UIS(4)};
-    snprintf(buf,sizeof buf,Tr("LEVEL %d","第 %d 层"),currentLevel);
+    if(VerticalActive() && !air.phase){
+        StoryCell258 loc=VerticalCell(posX,posY);
+        if(loc.stair)snprintf(buf,sizeof buf,Tr("03   %s   1F / 2F   %d%%","03 区   %s   1F / 2F   %d%%"),
+            loc.stair==VH_EAST?Tr("EAST","东梯"):Tr("WEST","西梯"),(int)(loc.height*100/STORY_H+.5f));
+        else snprintf(buf,sizeof buf,Tr("SECTOR 03   %dF / 2F","03 区   %dF / 2F"),loc.story+1);
+    }else snprintf(buf,sizeof buf,Tr("LEVEL %d","第 %d 层"),currentLevel);
     HudHeaderField(&g,buf,UI_FIELD_INK);
     if(campaignMode) {
         snprintf(buf,sizeof buf,Tr("CAMPAIGN %d/5 %s","战役 %d/5 %s"),
@@ -402,6 +408,12 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
             snprintf(buf,sizeof buf,Tr("CONNECT LINES %d/%d","接通回路 %d/%d"),obj.done,obj.total);
         else if(obj.done>=obj.total && obj.total>0)snprintf(buf,sizeof buf,"%s",Tr("ACTIVATE BREAKER","接通配电箱"));
         else snprintf(buf,sizeof buf,Tr("FIND FUSES %d/%d","搜集保险丝 %d/%d"),obj.done,obj.total);
+        if(VerticalActive() && !air.phase){
+            if(obj.kind==FLOOR_OBJ_EXIT)snprintf(buf,sizeof buf,"%s",Tr("EXIT  /  1F","出口  /  1F"));
+            else if(obj.done>=obj.total && obj.total>0)
+                snprintf(buf,sizeof buf,"%s",Tr("BREAKER  /  1F","配电箱  /  1F"));
+            else snprintf(buf,sizeof buf,Tr("FUSES %d/%d  /  1F + 2F","保险丝 %d/%d  /  1F + 2F"),obj.done,obj.total);
+        }
         /* Same colours/IDs as physical cables. Distinguish complete by fill as
            well as hue; never turn this into a waypoint or reveal map positions. */
         const int lines=obj.kind==FLOOR_OBJ_CIRCUIT && obj.independent ? 3 : 0;

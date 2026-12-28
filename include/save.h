@@ -28,7 +28,8 @@
 /* v28: 末尾追加 Dynamic Res + 通关记录；v25/v26/v27 都按前缀迁移。
    v27 及更早的存档没有这两个字段，读档时按文件长度取默认值。 */
 /* v38 appends isolated mimic knowledge; all v37 field offsets stay unchanged. */
-#define SAVE_VERSION 49   /* v48: 2.56 RC1 append-only tail (rule/map version, staged bonus, segmented timers, anonymous run UID).
+#include "vertical258.h"
+#define SAVE_VERSION 50   /* v48: 2.56 RC1 append-only tail (rule/map version, staged bonus, segmented timers, anonymous run UID).
                            *   （0 = 老档 → 按标准难度；1/2/3 = 轻松/标准/硬核）
                            * v35：末尾追加 rngVersion（v34 及更早按旧 rand 序列重放）
                            * v34：末尾追加投掷物/信标/爆脸怪计数（v33 短档仍然可读） */
@@ -389,6 +390,8 @@ typedef struct {
     Airlock257 v49; /* Independent chamber pose; world position remains on a legal tile. */
     unsigned serviceFlags257, serviceFloor257;
     Circuit257 circuit257;
+    /* v50: 8-byte boundary preserves any trailing v49 struct padding. */
+    union { StorySave258 spatial; uint64_t alignment; } v50;
 } SaveBlob;
 
 #define CANITY_256_TAIL_MAGIC 0x32353631u

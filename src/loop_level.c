@@ -1,3 +1,4 @@
+#include "vertical258.h"
 #include "airlock.h"
 #include "decoy_runtime.h"
 #include "daily_candidate.h"
@@ -555,6 +556,18 @@ static void GenerateMazeTopology(void) {
     for (int y = 0; y < MAP_HEIGHT; y++)
         for (int x = 0; x < MAP_WIDTH; x++) { worldMap[y][x] = 1; explored[y][x] = 0; }
 
+    if(VerticalActive()){
+        unsigned seed=(unsigned)g_c256.floorSeed256;
+        VerticalMaze(seed);
+        roomCount=0;roomSeedUsed=RoomLayoutSeed(rng_world_next());
+        rng_world_seed((unsigned)roomSeedUsed);
+        (void)GenerateThemeRooms(1);
+        if(!VerticalConnected()){
+            CellMetaReset();RoomPropReset();HatchReset();roomCount=0;
+            VerticalMaze(seed);RoomThemeBind();
+        }
+        return;
+    }
     /* DFS 递归回溯（数组栈） */
     int stackX[MAP_WIDTH * MAP_HEIGHT], stackY[MAP_WIDTH * MAP_HEIGHT], top = 0;
     const int span=AirSpan();
@@ -706,10 +719,11 @@ static void CollectFloorCandidates(LevelBuildWorkspace* work) {
     for (int y = 1; y <= 3; y++)
         for (int x = 1; x <= 3; x++) worldMap[y][x] = 0;
 
+    if(VerticalActive()){exitX=1.5f;exitY=19.5f;}
     /* 出口门：固定在出生点正前方（右侧），锁死等待配电箱通电 */
     /* 生成迷宫时保证出生点右侧有通路 */
     worldMap[1][2] = 0; worldMap[1][3] = 0;  /* 确保右侧有路 */
-    if(!campaignMode)FindFarthestCell(&exitX, &exitY);   /* v2.1：离出生点最远的空格 */
+    if(!campaignMode && !VerticalActive())FindFarthestCell(&exitX, &exitY);   /* v2.1：离出生点最远的空格 */
 
     /* ==================================================================
      * 2026-11-06（v2.4-rc）：**容器候选必须从出生点可达**
@@ -751,7 +765,7 @@ static void CollectFloorCandidates(LevelBuildWorkspace* work) {
     work->emptyCount = 0;
     for (int y = 1; y < MAP_HEIGHT - 1; y++) {
         for (int x = 1; x < MAP_WIDTH - 1; x++) {
-            if (worldMap[y][x] == 0 && reach[y][x] &&
+            if (worldMap[y][x] == 0 && reach[y][x] && !VerticalReserved(x,y) &&
                 Dist2(x+.5f,y+.5f,posX,posY) > 16.0f) {
                 work->cells[work->emptyCount][0] = x;
                 work->cells[work->emptyCount][1] = y;
@@ -770,7 +784,7 @@ static void CollectFloorCandidates(LevelBuildWorkspace* work) {
      * ================================================================ */
     {
         if (!(CampaignExitDistNow() > 1.01f)) {
-            if(!campaignMode)FindFarthestCell(&exitX, &exitY);
+            if(!campaignMode && !VerticalActive())FindFarthestCell(&exitX, &exitY);
         }
     }
     /* ==================================================================
@@ -1573,13 +1587,17 @@ static void GenerateLevelOnce(LevelBuildWorkspace* work, int rebuild) {
         for(int y=1;y<MAP_HEIGHT;y++)for(int x=1;x<MAP_WIDTH;x++)
             if(x>=end || y>=end)worldMap[y][x]=1;
     }
-    if(!MapTopologyAccepts(MapTopologyMeasure(&worldMap[0][0],MAP_WIDTH,MAP_HEIGHT))){
+    if(!VerticalActive() && !MapTopologyAccepts(MapTopologyMeasure(&worldMap[0][0],MAP_WIDTH,MAP_HEIGHT))){
         for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++)worldMap[y][x]=(x==0 || y==0 || x>=AirSpan()-1 || y>=AirSpan()-1)?1:0;
         CellMetaReset();RoomPropReset();roomCount=0;HatchReset();RoomThemeBind();
     }
     if(air.enabled){worldMap[1][1]=worldMap[1][2]=worldMap[1][3]=0;}
     CollectFloorCandidates(work);
-    if(work->emptyCount==0){
+    if(work->emptyCount==0 && VerticalActive()){
+        CellMetaReset();RoomPropReset();roomCount=0;HatchReset();
+        VerticalMaze(0x258u);RoomThemeBind();CollectFloorCandidates(work);
+    }
+    if(work->emptyCount==0 && !VerticalActive()){
         CellMetaReset();RoomPropReset();HatchReset();roomCount=0;RoomThemeBind();
         for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++)worldMap[y][x]=(x==0 || y==0 || x>=AirSpan()-1 || y>=AirSpan()-1);
         posX=3.5f;posY=18.5f;exitX=32.5f;exitY=18.5f;
@@ -1620,7 +1638,8 @@ static void GenerateLevelOnce(LevelBuildWorkspace* work, int rebuild) {
            exit/open-lock/mimic reward. Old serialized expedition keeps its prior multiplier. */
         if(g_c256.mapGenVersion!=CANITY_MAPGEN_256_DENSE)modShardMul*=Sys256EndlessCrateGoldMul();
     } else if(isEndlessRun && currentLevel>10){float pressure=fminf(.65f,(currentLevel-10)*.025f);modSanityMul*=1+pressure;modBatteryMul*=1+pressure*.6f;modNoiseMul*=1+pressure*.4f;}
-    PlaceFloorBreaker(work);
+    if(VerticalActive()){safeRoom.active=0;VerticalObjectives();}
+    else PlaceFloorBreaker(work);
     if(CampaignExitDistNow()>1.01f && breaker.active)
         FindFarthestFromCell((int)breaker.x,(int)breaker.y,&exitX,&exitY);
     RoomThemePlaceVault(roomContainerLimit);
@@ -1632,6 +1651,8 @@ static void GenerateLevelOnce(LevelBuildWorkspace* work, int rebuild) {
 }
 
 void GenerateLevel(void) {
+    VerticalSector(currentLevel,IsClassic256Floor() && air.enabled);
+    if(VerticalActive())air.span=36;
     grid257=(Circuit257){0};
     static LevelBuildWorkspace work;
     if (protocolRun.story) currentLevel=protocolRun.story;

@@ -1,3 +1,4 @@
+#include "vertical258.h"
 #include "ui_field_style.h"
 #include "room_theme.h"
 /* 2026-11-16：从 render.c 拆出的**地图渲染**（域内解耦，行为不变）。
@@ -168,6 +169,13 @@ void RenderMap(void) {
                 if (worldMap[y][x] == 1) color = gridReveal?UI_FIELD_EDGE:0x00888888;
                 else if (gridReveal) { color = 0x00214657; alpha = .8f; }
                 else { color = 0x00000000; alpha = 0.3f; }
+            }
+            int stair=VerticalStair(x,y);
+            if(VerticalActive() && !mapFullScreen && !stair && !VerticalContact(posX,posY,x+.5f,y+.5f)){
+                color=0x00050505;alpha=.95f;
+            }
+            if(stair && (explored[y][x] || gridReveal)){
+                color=stair==VH_EAST?0xffb754:0x65d9d4;alpha=.97f;
             }
             int bx = mapStartX + x * cellSize, by = mapStartY + y * cellSize;
             for (int dy = 0; dy < cellSize - 1; dy++)

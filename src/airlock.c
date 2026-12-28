@@ -1,5 +1,6 @@
 /* The cabin has its own 7x5 coordinate frame. The sector player remains
    on a valid tile throughout, even if a save happens between two ticks. */
+#include "vertical258.h"
 #include "airlock.h"
 #include "common.h"
 #include "state.h"
@@ -29,7 +30,7 @@ static float actionTime;
 #include "domain/rooms/airlock_portal.inc"
 static int canExtract(void){return !isEndlessRun || !(currentLevel%5);}
 static int spanFor(int n){
-    if(!air.enabled || (!isEndlessRun && n>=8))return 36;
+    if(VerticalPlanned(n) || !air.enabled || (!isEndlessRun && n>=8))return 36;
     return n==1 || n==2 || n==5 ? 28 : 32;
 }
 void AirForecast(char *line,int size){
@@ -38,7 +39,8 @@ void AirForecast(char *line,int size){
     int count=pending?CircuitPlan(level):grid257.count;
     int span=pending?spanFor(level):AirSpan();
     const char *goal=count?Tr("GRID","回路复电"):Tr("FUSES","保险丝");
-    snprintf(line,size,"%02d   /   %d x %d   /   %s",level,span,span,goal);
+    if(VerticalPlanned(level))snprintf(line,size,"%02d   /   24 x 24   /   2F   /   %s",level,goal);
+    else snprintf(line,size,"%02d   /   %d x %d   /   %s",level,span,span,goal);
     if(isEndlessRun && size>0){
         int ids[3];
         int n=Sys256EndlessRollAnomalies(g_c256.runUidLo?g_c256.runUidLo:0x2565u,Sys256EndlessStageFor(level),ids);
@@ -47,6 +49,7 @@ void AirForecast(char *line,int size){
 }
 int AirSpan(void){return air.enabled && air.span ? air.span : 36;}
 void AirNewRun(int enabled){
+    VerticalNewRun(0);
     resetPortal();
     grid257=(Circuit257){0};
     air=(Airlock257){.enabled=enabled};

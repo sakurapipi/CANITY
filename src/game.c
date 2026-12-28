@@ -563,11 +563,14 @@ void CanityMouseLook(int dx, int dyv) {
     RenderAddPitchInput(-(float)dyv * (float)MOUSE_BASE_SENS * mouseSens / VOLUME_LOOK_RADIANS);
 #endif
 }
+#include "vertical258.h"
 void UpdateExplored(void) {
     int radius = 4, px = (int)posX, py = (int)posY;
     for (int y = py - radius; y <= py + radius; y++) {
         for (int x = px - radius; x <= px + radius; x++) {
             if (x >= 0 && x < MAP_WIDTH && y >= 0 && y < MAP_HEIGHT &&
+                (!VerticalActive() || VerticalStair(x,y) ||
+                 VerticalContact(posX,posY,x+.5f,y+.5f)) &&
                 (x - posX) * (x - posX) + (y - posY) * (y - posY) <= radius * radius)
                 explored[y][x] = 1;
         }

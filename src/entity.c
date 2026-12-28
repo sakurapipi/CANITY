@@ -1,3 +1,4 @@
+#include "vertical258.h"
 #include "system_256.h"
 #include "training_drills_256.h"
 #include "system_256.h"
@@ -344,6 +345,7 @@ void CatchCountRestore(int run,int floor) {
 }
 
 static int SpawnOccupied(const Monster *self,float x,float y) {
+    if(VerticalReserved((int)x,(int)y))return 1;
     for(int i=0;i<MON_HUNTER_MAX;i++){
         const Monster *actor=&monHunters[i];
         if(actor!=self && actor->active && Dist2(x,y,actor->x,actor->y)<1)return 1;
@@ -765,6 +767,7 @@ static void UpdateOneLightBeast(Monster* L, float dt) {
 
 LightContact: ;
     float pd2 = Dist2(L->x, L->y, posX, posY);
+    if(!VerticalContact(L->x,L->y,posX,posY))pd2=1e9f;
     /* v3.3：诱饵同样能替玩家挡追光鬼这一下 */
     if (DecoyHitNear(L->x,L->y)) {
         L->hitCooldown = HIT_COOLDOWN_BASE;
@@ -1294,6 +1297,7 @@ static int HunterResolveContact(Monster* M, float dt) {
     /* 靠近时发出低吼（也是给玩家的听觉提示） */
     if(!M->active || hiddenIn>=0 || playerInSafe || M->stun>0)return 1;
     float pd2 = Dist2(M->x, M->y, posX, posY);
+    if(!VerticalContact(M->x,M->y,posX,posY))pd2=1e9f;
     if(pd2<MONSTER_CATCH_R*MONSTER_CATCH_R && !HasLOS(M->x,M->y,posX,posY))return 1;
 
 
@@ -1419,7 +1423,7 @@ static void UpdateOneHunter(Monster* M, float dt) {
     if(CanityRules256Active() && HunterIndex(M)==0 && M->active && Pred256GetAction(HunterIndex(M))==PRED_ACT_WINDUP){
         int id=HunterIndex(M);
         if(hiddenIn>=0 || playerInSafe || PlayerInsidePoweredExitSafety() || M->stun>0 ||
-           M->hitCooldown>0 || Dist2(posX,posY,M->x,M->y)>=MONSTER_CATCH_R*MONSTER_CATCH_R ||
+           M->hitCooldown>0 || !VerticalContact(posX,posY,M->x,M->y) || Dist2(posX,posY,M->x,M->y)>=MONSTER_CATCH_R*MONSTER_CATCH_R ||
            !HasLOS(M->x,M->y,posX,posY)){
             M->hitCooldown=fmaxf(M->hitCooldown,.45f);
             Pred256SetAction(id,PRED_ACT_SEARCH,.45f);

@@ -45,7 +45,16 @@ static void wristMeter3(V3 elbow,V3 grip){
     const float response=Sys256BoonScale(END_BOON_MECH_INSTINCT,.15f);
     float reading=0;unsigned lamp=0;int digits=-1;
     int mode=WristRead257(&reading,&lamp,&digits);
-    int id=mode ? -1 : WristSelectResponsive(containers,containerCount,currentLevel,posX,posY,live,vaultMask,
+    const Container *targets=containers;
+    Container nearby[MAX_CONTAINERS];
+    if(!mode && VerticalActive()){
+        int deck=VerticalCell(posX,posY).story;
+        memcpy(nearby,containers,sizeof nearby);
+        for(int k=0;k<containerCount && k<MAX_CONTAINERS;k++)
+            if(deck<0 || VerticalCell(nearby[k].x,nearby[k].y).story!=deck)nearby[k].active=0;
+        targets=nearby;
+    }
+    int id=mode ? -1 : WristSelectResponsive(targets,containerCount,currentLevel,posX,posY,live,vaultMask,
                        roomTheme.spent,floorTime,needleKey,.6f/response);
     bar3(MP(0,0,.03f),MP(0,0,.052f),r*.886f,r*.886f,0x938966,(mode || id>=0)?VOL_HAND_LIT:VOL_HAND,24);
     for(int j=0;j<4;j++){

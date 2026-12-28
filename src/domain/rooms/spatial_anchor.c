@@ -1,3 +1,4 @@
+#include "vertical258.h"
 #include "common.h"
 #include "spatial_anchor.h"
 #include "world_api.h"
@@ -158,6 +159,7 @@ static void SpatialLayoutPlaceAlcoves257(void){
 /* 258: choose all legal recesses, not a percentage cap. A failed
  * placement is non-destructive and the original object still exists. */
 static int NeutralTerrain(int cx,int cy){
+    if(VerticalReserved(cx,cy))return 0;
     if(cx<2||cy<2||cx>=MAP_WIDTH-2||cy>=MAP_HEIGHT-2)return 0;
     const CellMeta* c=CellMetaAt(cx,cy);
     return !c->roomId && !(c->flags&CELLFLAG_ROOMWALL);
@@ -301,6 +303,7 @@ static void DensePlaceContainers(void){
     for(int required=1;required>=0;required--)for(int j=0;j<containerCount;j++){
         int i=(j+(int)((unsigned)roomSeedUsed%(unsigned)containerCount))%containerCount;
         Container* c=&containers[i];
+        if(VerticalActive() && c->content==1)continue;
         if(!c->active||c->mimicShell||c->mimicHost||c->content==EVENT_CACHE_CONTENT||
            RoomThemeVaultChest(i)||((c->content==1)!=required))continue;
         c->active=0;
@@ -317,7 +320,7 @@ void SpatialLayoutPlaceAlcoves(void){
        A breaker is guaranteed before this pass; don't move vaults/hatches or
        the theme's authored control/landmark geometry. */
     DensePlaceHideSpots();
-    if(breaker.active){
+    if(breaker.active && !VerticalActive()){
         breaker.active=0;
         (void)PickDensePocket(&breaker.x,&breaker.y,9.f);
         breaker.active=1;

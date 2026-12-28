@@ -86,7 +86,10 @@ static int Cell(float x,float y,int* cx,int* cy) {
     if(!isfinite(x) || !isfinite(y) || x<0 || y<0 || x>=MAP_WIDTH || y>=MAP_HEIGHT)return 0;
     *cx=(int)x;*cy=(int)y;return 1;
 }
+#include "vertical258.h"
+#include "present_api.h"
 static void Mark(unsigned int grid[MAP_HEIGHT][MAP_WIDTH],float x,float y,int kind,int reveal) {
+    if(VerticalActive() && !mapFullScreen && !VerticalContact(posX,posY,x,y))return;
     int gridReveal=RoomThemeMapRevealed();
     int cx,cy;if(!Cell(x,y,&cx,&cy) || (!reveal && !gridReveal && !explored[cy][cx]))return;
     grid[cy][cx]|=1u<<kind;
