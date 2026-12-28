@@ -2257,10 +2257,13 @@ static void RestoreRunGeometry(void) {
 }
 
 static void RestoreRunInventory(void) {
-    const int capacity=BottleCap();
+    /* Keep valid RC stacks up to the historical limit. Only stones gained
+       space. New purchases and pickups always use the slot-specific limit. */
+    int capacity=RunItemCap(1);
     #define CLAMP_ITEM(v) do { if ((v) < 0) (v) = 0; if ((v) > capacity) (v) = capacity; } while (0)
-    flares = g_save.flares;      CLAMP_ITEM(flares);
     bottles = g_save.bottles;    CLAMP_ITEM(bottles);
+    capacity=BottleCap();
+    flares = g_save.flares;      CLAMP_ITEM(flares);
     /* v13：v2.0 新系统（不读回来 = 中途退出丢光遗物/Boss 状态/每日战役） */
     for (int i = 0; i < RELIC_COUNT; i++) relicOwned[i] = g_save.relicOwned[i]<0?0:g_save.relicOwned[i]>99?99:g_save.relicOwned[i];
     relicTotal=0;for(int i=0;i<RELIC_COUNT;i++)relicTotal+=relicOwned[i];

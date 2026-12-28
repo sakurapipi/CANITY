@@ -244,10 +244,10 @@ int EventCacheAt(float *x,float *y) {
 
 int EventClaimCache(void) {
     if(levelEvent!=EV_SUPPLY || (runtime.flags&CACHE_CLAIMED))return 0;
-    if (smokeBombs<BottleCap()) smokeBombs++;
+    if (smokeBombs<RunItemCap(2)) smokeBombs++;
     else if (battery<(float)BatteryMax()-.1f) battery=fminf(BatteryMax(),battery+25);
-    else if (flares<BottleCap()) flares++;
-    else if (bottles<BottleCap()) bottles++;
+    else if (flares<RunItemCap(0)) flares++;
+    else if (bottles<RunItemCap(1)) bottles++;
     else return 0;
     runtime.flags|=CACHE_CLAIMED;
     MakeNoise(posX,posY,20);

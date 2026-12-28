@@ -91,11 +91,11 @@ int RewardCandidateUsable(int id) {
     switch(id) {
     case IR_BATTERYPACK: case IR_FIELDREPAIR: return battery<(float)BatteryMax();
     case IR_MEDKIT: case IR_NERVESHOT: return sanity<SanityMax();
-    case IR_BOTTLE: return bottles<BottleCap();
-    case IR_FLARE: return flares<BottleCap();
+    case IR_BOTTLE: return bottles<RunItemCap(1);
+    case IR_FLARE: return flares<RunItemCap(0);
     case IR_LUCKYFUSE: return !breakerOpen && fusesHeld<fusesNeeded;
     case IR_SHARDBAG: return WalletRun()<INT_MAX;
-    case IR_PACKRAT: return bottles<BottleCap() || WalletRun()<INT_MAX;
+    case IR_PACKRAT: return bottles<RunItemCap(1) || WalletRun()<INT_MAX;
     case IR_OILCAN: return battery<(float)BatteryMax() || stamina<StaminaMax();
     case IR_TOOLCOOLING: return RunUpgWrenchCooldown()>5.00001f;
     case IR_LIGHTFUSE: return !breakerOpen && fusesNeeded>2;
@@ -233,9 +233,9 @@ static void ApplyInstantSkill(int id) {
         if (battery > (float)BatteryMax()) battery = (float)BatteryMax();
         break;
     case IR_BOTTLE:
-        if (bottles < BottleCap()) bottles++;
+        if (bottles < RunItemCap(1)) bottles++;
         break;
-    case IR_FLARE: if(flares<BottleCap())flares++; break;
+    case IR_FLARE: if(flares<RunItemCap(0))flares++; break;
     case IR_MEDKIT:
         sanity += 25.0f*RunSanityGainMul();
         if (sanity > SanityMax()) sanity = SanityMax();
@@ -257,8 +257,8 @@ static void ApplyInstantSkill(int id) {
         battery -= 10.0f; if (battery < 0.0f) battery = 0.0f;
         break;
     case IR_PACKRAT: {
-        if (bottles < BottleCap()) bottles++;
-        if (bottles < BottleCap()) bottles++;
+        if (bottles < RunItemCap(1)) bottles++;
+        if (bottles < RunItemCap(1)) bottles++;
         int before=WalletRun();WalletAddRun(30);
         int gained=WalletRun()-before;
         totalGoldEarned+=gained<=INT_MAX-totalGoldEarned?gained:INT_MAX-totalGoldEarned;

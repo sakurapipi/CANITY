@@ -1367,8 +1367,9 @@ static void test_full_supply_search_does_not_replay_old_pickup(void) {
     prepare_ordinary_search_fixture();
     containerCount=1;
     containers[0]=(Container){.active=1,.content=4,.x=11.3f,.y=10.5f};
-    const int cap=BottleCap(),interact=g_bindings[ACT_INTERACT];
-    flares=bottles=smokeBombs=echoBolts=gluePots=decoys=cap;
+    const int cap=RunItemCap(1),interact=g_bindings[ACT_INTERACT];
+    flares=RunItemCap(0);bottles=RunItemCap(1);smokeBombs=RunItemCap(2);
+    gluePots=RunItemCap(3);echoBolts=RunItemCap(4);decoys=RunItemCap(5);
     CanityKeyDown(interact,0);
     const float complete=HeldInteractionSeconds(1);
     for(int i=0;i<240 && holdTimer<complete-.04f&&!containers[0].searched;i++)Update(.008f);

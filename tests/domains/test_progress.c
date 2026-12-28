@@ -206,8 +206,8 @@ static void test_shop_full_bag_no_charge(void) {
     shopRow = 0;
     shopOffer[0] = 6;            /* kind 6 = 电池 */
     shopPrice[0] = 40;
-    flares = cap; bottles = cap; smokeBombs = cap;
-    gluePots = cap; echoBolts = cap; decoys = cap;
+    flares=RunItemCap(0);bottles=RunItemCap(1);smokeBombs=RunItemCap(2);
+    gluePots=RunItemCap(3);echoBolts=RunItemCap(4);decoys=RunItemCap(5);
     /* 2026-11-09：电池用例原来只把背包塞满，没管电池本身 ——
        而 ShopItemFits(6) 会拒绝"电池已满"（提示"状态已满"），
        那是设计如此。要让这条用例验的是"背包满不挡电池"，
@@ -1183,7 +1183,7 @@ static void test_coin_cards_match_their_wallet_copy(void) {
         int id=ids[i];
         currentState=STATE_PLAYING;currentLevel=6;
         RunSkillsReset();runSkillMask=((1u<<INRUN_COUNT)-1u) & ~(1u<<id);runSkillCount=INRUN_COUNT-1;
-        carryGold=100;bankGold=900;bottles=BottleCap()-1;
+        carryGold=100;bankGold=900;bottles=RunItemCap(1)-1;
         CHECK(RewardCandidateUsable(id) && RunSkillPickable(id,currentLevel),"coin card is eligible");
         OpenSkillPick();
         CHECK(currentState==STATE_SKILL_PICK && skillPickOptions[0]==id && skillPickOptions[1]==-1,
@@ -1197,7 +1197,7 @@ static void test_coin_cards_match_their_wallet_copy(void) {
         CloseSkillPick();
         CHECK(WalletRun()==100+amount[i] && WalletBank()==900 && RunSkillOwned(id),
               "draft grants the advertised carried coins, not bank funds");
-        CHECK(bottles==BottleCap()-1+i,"only Pack Rat grants bottles, capped at capacity");
+        CHECK(bottles==RunItemCap(1)-1+i,"only Pack Rat grants bottles, capped at capacity");
         CloseSkillPick();
         CHECK(WalletRun()==100+amount[i] && WalletBank()==900,"reconfirm cannot duplicate coins");
     }

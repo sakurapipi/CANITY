@@ -288,6 +288,7 @@ extern const char* campaignName(int stage);   /* 本层 Boss 已击杀 */
 void CloseSkillPick(void);
 float SanityDrainRate(void);
 int   BottleCap(void);
+int RunItemCap(int slot);
 float SanityMax(void);   /* v2.0 理智上限 */
 float StaminaMax(void);   /* 体力上限（LONG WIND 会 +25） */
 extern float energy;      /* v2.3：武器能量 */

@@ -16,6 +16,7 @@
 #include "upgrade_run.h"
 #include "config_256.h"
 #include "system_256.h"
+#include "tactical_256.h"
 
 int FlashlightUseAllowed(void) {
     /* ==================================================================
@@ -88,6 +89,14 @@ int BottleCap(void) {
        25 个调用点（商店 6 个货位、箱子掉落、技能判定）都拿它当上限，
        返回垃圾值会造成「钱扣了但东西没给」或「上限形同虚设」。 */
     return cap;
+}
+
+/* Slots are inventory indices, not shop offer IDs. The beacon is unique. */
+int RunItemCap(int slot) {
+    if ((unsigned)slot >= 7u) return 0;
+    if (!CanityRules256Active()) return BottleCap();
+    if (slot == 6) return 1;
+    return Tact256ToolCap(slot) + (BottleCap() - 4);
 }
 
 float StaminaMax(void) {

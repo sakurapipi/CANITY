@@ -23,7 +23,7 @@
     <g font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#c5d7e8">
       <text x="18" y="80">› 7 wall decay styles + D3D11 shadows</text>
       <text x="18" y="102">› 40 3D hunters (30 high-tier revised)</text>
-      <text x="18" y="124">› ±80° vertical look + CPU HUD/post-FX</text>
+      <text x="18" y="124">› Vertical look + CPU HUD/post-FX</text>
     </g>
   </g>
 
@@ -46,8 +46,8 @@
     <text x="18" y="52" fill="#a5b4fc" font-family="ui-monospace, Consolas, monospace" font-size="10.5" font-weight="700">EMSCRIPTEN · SINGLE HTML / STATIC ZIP</text>
     <g font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#c5d7e8">
       <text x="18" y="80">› Offline single HTML · click for audio</text>
-      <text x="18" y="102">› 14 wheel-switch throwables + v47 save</text>
-      <text x="18" y="124">› 165 C99 files · 272 CI stages passing</text>
+      <text x="18" y="102">› 14 wheel-switch throwables + v48 save</text>
+      <text x="18" y="124">› 179 C99 files · 7 hunters × 4 tiers</text>
     </g>
   </g>
 

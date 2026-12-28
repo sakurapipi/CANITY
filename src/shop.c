@@ -405,20 +405,19 @@ const char* ShopPageTitle(void) {
 /* ==================================================================
  * 2026-11-06（v2.4.1 第 2 轮）：**这一格物品还装得下吗**
  * ------------------------------------------------------------------
- * 投掷物都受 BottleCap() 限制；电池（6）与理智（default）没有容量，
+ * 投掷物都受 RunItemCap() 限制；电池（6）与理智（default）没有容量，
  * 恒为"装得下"。判定与真正入包用的是**同一个上限**，避免"能买但进不去"。
  * ================================================================== */
 static int ShopItemFits(int kind) {
     if(kind>=TOOL_SHOP_FIRST && kind<TOOL_SHOP_FIRST+TOOL_COUNT)return tactical.inventory[kind-TOOL_SHOP_FIRST]<ToolCapacity(kind-TOOL_SHOP_FIRST);
-    int cap = BottleCap();
     switch (kind) {
-    case 0: return bottles    < cap;
-    case 1: return flares     < cap;
-    case 2: return smokeBombs < cap;
-    case 3: return gluePots   < cap;
-    case 4: return echoBolts  < cap;
-    case 5: return decoys     < cap;
-    case 8: { return phaseBeacons < (CanityRules256Active()?1:cap); }
+    case 0: return bottles    < RunItemCap(1);
+    case 1: return flares     < RunItemCap(0);
+    case 2: return smokeBombs < RunItemCap(2);
+    case 3: return gluePots   < RunItemCap(3);
+    case 4: return echoBolts  < RunItemCap(4);
+    case 5: return decoys     < RunItemCap(5);
+    case 8: { return phaseBeacons < RunItemCap(6); }
     case 6: return isfinite(battery) && battery < (float)BatteryMax() - 0.01f;
     case 7: return isfinite(sanity) && sanity < SanityMax() - 0.01f;
     default: return 0;
@@ -745,17 +744,17 @@ void ShopActivate(void) {
         /* 2026-11-06：kind 已经在上面的容量判定里算好了，这里不再重复声明 */
         if(kind>=TOOL_SHOP_FIRST){ToolReceive(kind-TOOL_SHOP_FIRST);pickupMsg=InventoryName(kind-TOOL_SHOP_FIRST+TOOL_FIRST_ITEM);}
         else switch (kind) {
-        case 0: if (bottles < BottleCap()) bottles++;
+        case 0: if (bottles < RunItemCap(1)) bottles++;
                 pickupMsg = Tr("+1 SLING", "+1 投石"); break;
-        case 1: if (flares < BottleCap()) flares++;
+        case 1: if (flares < RunItemCap(0)) flares++;
                 pickupMsg = Tr("+1 FLARE", "+1 光球"); break;
-        case 2: if (smokeBombs < BottleCap()) smokeBombs++;
+        case 2: if (smokeBombs < RunItemCap(2)) smokeBombs++;
                 pickupMsg = Tr("+1 SMOKE", "+1 烟雾"); break;
-        case 3: if (gluePots < BottleCap()) gluePots++;
+        case 3: if (gluePots < RunItemCap(3)) gluePots++;
                 pickupMsg = Tr("+1 GLUE", "+1 胶水"); break;
-        case 4: if (echoBolts < BottleCap()) echoBolts++;
+        case 4: if (echoBolts < RunItemCap(4)) echoBolts++;
                 pickupMsg = Tr("+1 ECHO", "+1 回声"); break;
-        case 5: if (decoys < BottleCap()) decoys++;
+        case 5: if (decoys < RunItemCap(5)) decoys++;
                 pickupMsg = Tr("+1 DECOY", "+1 诱饵"); break;
         case 6: case 7: {
                     float *value=kind==6?&battery:&sanity;
@@ -770,7 +769,7 @@ void ShopActivate(void) {
         case 8: {
                     /* 2026-11-06：改成投掷物，可以叠加数量 */
 
-                    if (phaseBeacons < BottleCap()) phaseBeacons++;
+                    if (phaseBeacons < RunItemCap(6)) phaseBeacons++;
                     pickupMsg = Tr("+1 PHASE BEACON", "+1 相位信标");
                 } break;
         }

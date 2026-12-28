@@ -150,6 +150,7 @@ static void VerifyCatalogAndMatrix(void) {
     for (int i = 0; i < ITEM_SLOT_COUNT; i++) {
         RC3_CHECK(Tact256ToolPrice(i) == expPrice[i], "2.56 tool price matches Ch.8");
         RC3_CHECK(Tact256ToolCap(i) == expCap[i], "2.56 tool cap matches Ch.8");
+        if (i < 7) RC3_CHECK(RunItemCap(i) == expCap[i], "live bag matches catalog");
         const char *role = Tact256ToolRoleShort(i);
         RC3_CHECK(role && role[0], "tool short role text non-empty");
         int primaryCount = 0;
@@ -732,7 +733,8 @@ static void TestShopStock256(void){
     RC3_CHECK(useful>0,"at least one actually buyable stocked item if a legal affordable candidate exists");
     /* Full-state draws must still have real distinct IDs, but cannot sell
        beyond current capacity or take money for a no-op resource fill. */
-    flares=bottles=smokeBombs=gluePots=echoBolts=decoys=BottleCap();
+    flares=RunItemCap(0);bottles=RunItemCap(1);smokeBombs=RunItemCap(2);
+    gluePots=RunItemCap(3);echoBolts=RunItemCap(4);decoys=RunItemCap(5);
     for(int i=0;i<TOOL_COUNT;i++)tactical.inventory[i]=ToolCapacity(i);
     battery=(float)BatteryMax();sanity=SanityMax();
     SafeLevelReset();ShopOpen(currentLevel);
@@ -939,7 +941,10 @@ static int completionSlot(int kind){
 static void completionStockReset(int fullBasic,int fullNormal,int gold){
     hiddenIn=0;carryGold=gold;
     battery=(float)BatteryMax()-(fullBasic?0:12);sanity=SanityMax()-(fullBasic?0:12);
-    flares=bottles=smokeBombs=gluePots=echoBolts=decoys=fullNormal?BottleCap():0;
+    if(fullNormal){
+        flares=RunItemCap(0);bottles=RunItemCap(1);smokeBombs=RunItemCap(2);
+        gluePots=RunItemCap(3);echoBolts=RunItemCap(4);decoys=RunItemCap(5);
+    }else flares=bottles=smokeBombs=gluePots=echoBolts=decoys=0;
     phaseBeacons=0;memset(tactical.inventory,0,sizeof tactical.inventory);
     SafeLevelReset();ShopOpen(currentLevel);
 }

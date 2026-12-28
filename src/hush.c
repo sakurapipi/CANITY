@@ -26,7 +26,7 @@ static void RecoverEscapeSupply(void) {
     unsigned paid;
     RunEconomyCapture(&floor,&paid,&rhythmGold);
     if (floor!=currentLevel || !(paid&((1u<<(MON_HUNTER_MAX+LIGHTBEAST_MAX))-1))) return;
-    int stone=bottles<BottleCap(), light=SkillOwned(SK_HUSH_ECHO) && flares<BottleCap();
+    int stone=bottles<RunItemCap(1), light=SkillOwned(SK_HUSH_ECHO) && flares<RunItemCap(0);
     float charge=SkillOwned(SK_ECHO_MAPPING)?fminf(8,(float)BatteryMax()-battery):0;
     if (!stone && !light && charge<=0) return;
     bottles+=stone;flares+=light;battery+=fmaxf(0,charge);

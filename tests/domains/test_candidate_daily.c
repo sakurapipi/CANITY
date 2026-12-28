@@ -200,7 +200,7 @@ void TestCandidateDaily(void) {
     currentState=STATE_MAIN_MENU;runInProgress=0;CHECK(LoadSettings(),"completed draft persisted");ContinueRun();
     CloseSkillPick();runInProgress=0;
     CHECK(currentState==STATE_PLAYING && relicTotal==t+1 && runSkillCount==count,"redundant confirm cannot grant twice");
-    battery=(float)BatteryMax();sanity=SanityMax();stamina=StaminaMax();bottles=BottleCap();carryGold=0;
+    battery=(float)BatteryMax();sanity=SanityMax();stamina=StaminaMax();bottles=RunItemCap(1);carryGold=0;
     DailyCandidateCapture(&a);
     CHECK(!RewardCandidateUsable(IR_BATTERYPACK) && !RewardCandidateUsable(IR_FIELDREPAIR) && !RewardCandidateUsable(IR_NERVESHOT) && !RewardCandidateUsable(IR_OILCAN),"capped recovery and penalty-only cards excluded");
     breakerOpen=0;fusesNeeded=3;

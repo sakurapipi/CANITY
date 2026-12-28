@@ -430,6 +430,7 @@ static void TestSaveMigrationV48(const char* tempDir) {
     RC1_CHECK(!CanityRules256Active() && BankPreviewGain(1) == 2340,
               "migrated v47 in-progress run preserves legacy 2.55 rules and 2340 payout");
 
+    RC1_CHECK(RunItemCap(1)==BottleCap() && RunItemCap(5)==BottleCap(), "v47 keeps shared stock limit");
     /* 2. Fresh 2.56 RC1 run saves v48 tail and restores identically after cold reload */
     ResetRunModeFlags(); currentState = STATE_MAIN_MENU;
     StartGame();
@@ -443,6 +444,7 @@ static void TestSaveMigrationV48(const char* tempDir) {
     unsigned lo = g_c256.runUidLo, hi = g_c256.runUidHi;
     int expectedBonus = g_c256.stagedFloorBonus;
     phaseBeacons = phaseOwned = phaseCharges = 1;
+    bottles=RunItemCap(1); decoys=BottleCap();
     Tact256RestorePhaseCooldown(3250);
     SaveGame();
     RC1_CHECK(g_saveState == 1 && SaveTestBlob()->version == SAVE_VERSION, "v48 save committed");
@@ -454,6 +456,7 @@ static void TestSaveMigrationV48(const char* tempDir) {
     CanitySetRuleVersion(CANITY_RULES_LEGACY);
     RC1_CHECK(LoadSettings() && SaveHasPendingRun(), "v48 save loads cleanly");
     ContinueRun();
+    RC1_CHECK(bottles==RunItemCap(1) && decoys==BottleCap() && decoys>RunItemCap(5), "v48 preserves new stone stack and pre-final decoys");
     RC1_CHECK(CanityRules256Active() && g_c256.stagedFloorBonus == expectedBonus &&
               Approx(g_c256.hideSegmentTime, 14.5f, 1e-3f) &&
               Approx(g_c256.mapDrainElapsed, 2.25f, 1e-3f) &&

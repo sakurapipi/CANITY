@@ -1159,9 +1159,9 @@ static void CompleteVaultChest(Container* c,int vaultReward) {
     static char vaultMessage[128];
     snprintf(vaultMessage,sizeof(vaultMessage),Tr("VAULT CHEST: +%d GOLD / EXCLUSIVE POOL", "密库宝箱：金币+%d / 独立奖池"),vaultReward);
     int bonus=RoomThemeVaultBonus(hoverIndex),supply=0;
-    if((bonus&1) && flares<BottleCap()){flares++;supply=1;}
-    if((bonus&2) && bottles<BottleCap()){bottles++;supply=1;}
-    if((bonus&4) && smokeBombs<BottleCap()){smokeBombs++;supply=1;}
+    if((bonus&1) && flares<RunItemCap(0)){flares++;supply=1;}
+    if((bonus&2) && bottles<RunItemCap(1)){bottles++;supply=1;}
+    if((bonus&4) && smokeBombs<RunItemCap(2)){smokeBombs++;supply=1;}
     if(bonus&8){battery=fminf((float)BatteryMax(),battery+8);supply=1;}
     if(bonus&16){fusesHeld++;fusesCollectedRun++;supply=1;}
     int stake=0,total=0;
@@ -1259,15 +1259,15 @@ static void CompleteHeldContainer(void) {
                    玩家会看到 “+ACID” 却什么都没有（用户报告）。
                    权重重新分配给现有 6 种。 */
                 int roll = DailyCandidateLootRandom() % 100;
-                if (roll < 22) { if (flares < BottleCap()) { flares++; pickupMsg = "+FLARE"; } }
+                if (roll < 22) { if (flares < RunItemCap(0)) { flares++; pickupMsg = "+FLARE"; } }
                 else if (roll < 44) {
                     /* v2.7：走 BottleCap()，否则 RUST KNIFE 的 cap=1 代价能被箱子刷开 */
-                    if (bottles < BottleCap()) { bottles++; pickupMsg = "+BOTTLE"; }
+                    if (bottles < RunItemCap(1)) { bottles++; pickupMsg = "+BOTTLE"; }
                 }
-                else if (roll < 64) { if (smokeBombs < BottleCap()) { smokeBombs++; pickupMsg = "+SMOKE"; } }
-                else if (roll < 78) { if (echoBolts < BottleCap()) { echoBolts++; pickupMsg = "+ECHO"; } }
-                else if (roll < 90) { if (gluePots < BottleCap()) { gluePots++; pickupMsg = "+GLUE"; } }
-                else                { if (decoys < BottleCap()) { decoys++; pickupMsg = "+DECOY"; } }
+                else if (roll < 64) { if (smokeBombs < RunItemCap(2)) { smokeBombs++; pickupMsg = "+SMOKE"; } }
+                else if (roll < 78) { if (echoBolts < RunItemCap(4)) { echoBolts++; pickupMsg = "+ECHO"; } }
+                else if (roll < 90) { if (gluePots < RunItemCap(3)) { gluePots++; pickupMsg = "+GLUE"; } }
+                else                { if (decoys < RunItemCap(5)) { decoys++; pickupMsg = "+DECOY"; } }
             }
                 else if (c->content == 2) {
                     battery += BATTERY_PICKUP;
@@ -1283,10 +1283,10 @@ static void CompleteHeldContainer(void) {
                     pickupMsg = "+MEDKIT";
                 }
                 /* v3.3：新掉落表的四种投掷物 */
-                else if (c->content == 6) { if (smokeBombs < BottleCap()) { smokeBombs++; pickupMsg = "+SMOKE"; } }
-                else if (c->content == 7) { if (gluePots < BottleCap()) { gluePots++; pickupMsg = "+GLUE"; } }
-                else if (c->content == 8) { if (echoBolts < BottleCap()) { echoBolts++; pickupMsg = "+ECHO"; } }
-                else if (c->content == 9) { if (decoys < BottleCap()) { decoys++; pickupMsg = "+DECOY"; } }
+                else if (c->content == 6) { if (smokeBombs < RunItemCap(2)) { smokeBombs++; pickupMsg = "+SMOKE"; } }
+                else if (c->content == 7) { if (gluePots < RunItemCap(3)) { gluePots++; pickupMsg = "+GLUE"; } }
+                else if (c->content == 8) { if (echoBolts < RunItemCap(4)) { echoBolts++; pickupMsg = "+ECHO"; } }
+                else if (c->content == 9) { if (decoys < RunItemCap(5)) { decoys++; pickupMsg = "+DECOY"; } }
                 /* v3.4：箱子现在是主要金币来源（掉落表 35%） */
                 else if (c->content == 10) {
                     int gld = (int)(GoldSearchAt(currentLevel) * SkillScavengerShardMul() * SkillCrateGoldMul() * BenchCrateGoldMul()
@@ -1304,12 +1304,12 @@ static void CompleteHeldContainer(void) {
         if (SkillScavenger()) {
             /* v3.3：6 选 1，对应新的六个槽位 */
             int r2 = DailyCandidateLootRandom() % 6;
-            if (r2 == 0) { if (flares < BottleCap()) { flares++; pickupMsg = "+FLARE"; } }
-            else if (r2 == 1) { if (bottles < BottleCap()) { bottles++; pickupMsg = "+SLING"; } }
-            else if (r2 == 2) { if (smokeBombs < BottleCap()) { smokeBombs++; pickupMsg = "+SMOKE"; } }
-            else if (r2 == 3) { if (gluePots < BottleCap()) { gluePots++; pickupMsg = "+GLUE"; } }
-            else if (r2 == 4) { if (echoBolts < BottleCap()) { echoBolts++; pickupMsg = "+ECHO"; } }
-            else { if (decoys < BottleCap()) { decoys++; pickupMsg = "+DECOY"; } }
+            if (r2 == 0) { if (flares < RunItemCap(0)) { flares++; pickupMsg = "+FLARE"; } }
+            else if (r2 == 1) { if (bottles < RunItemCap(1)) { bottles++; pickupMsg = "+SLING"; } }
+            else if (r2 == 2) { if (smokeBombs < RunItemCap(2)) { smokeBombs++; pickupMsg = "+SMOKE"; } }
+            else if (r2 == 3) { if (gluePots < RunItemCap(3)) { gluePots++; pickupMsg = "+GLUE"; } }
+            else if (r2 == 4) { if (echoBolts < RunItemCap(4)) { echoBolts++; pickupMsg = "+ECHO"; } }
+            else { if (decoys < RunItemCap(5)) { decoys++; pickupMsg = "+DECOY"; } }
             if(c->content==1)pickupMsg="+FUSE";
         }
         /* ============================================================
@@ -1337,12 +1337,12 @@ static void CompleteHeldContainer(void) {
 
             {   /* 再给一件道具（沿用箱子那套权重） */
                 int r = DailyCandidateLootRandom() % 100;
-                if      (r < 20) { if (bottles   < BottleCap()) bottles++;   }
-                else if (r < 38) { if (flares    < BottleCap()) flares++;    }
-                else if (r < 54) { if (smokeBombs< BottleCap()) smokeBombs++; }
-                else if (r < 70) { if (gluePots  < BottleCap()) gluePots++;  }
-                else if (r < 85) { if (echoBolts < BottleCap()) echoBolts++; }
-                else             { if (decoys     < BottleCap()) decoys++;   }
+                if      (r < 20) { if (bottles   < RunItemCap(1)) bottles++;   }
+                else if (r < 38) { if (flares    < RunItemCap(0)) flares++;    }
+                else if (r < 54) { if (smokeBombs< RunItemCap(2)) smokeBombs++; }
+                else if (r < 70) { if (gluePots  < RunItemCap(3)) gluePots++;  }
+                else if (r < 85) { if (echoBolts < RunItemCap(4)) echoBolts++; }
+                else             { if (decoys     < RunItemCap(5)) decoys++;   }
             }
 
             PlaySfx(SFX_POWER, 1.0f);
