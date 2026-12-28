@@ -2,6 +2,7 @@
 /* Theme-room runtime owns identity, ambience and expiring effects.
  * Costs and control interactions live in domain/rooms/room_actions.c. */
 #include "common.h"
+#include "sound_event.h"
 #include "room_theme.h"
 #include "room_archetype.h"
 #include "cell_meta.h"
@@ -181,7 +182,7 @@ static void RoomThemeAmbience(float dt) {
     /* The lure keeps working after the player has escaped its audible radius. */
     if(eventKind==HATCH_BOILER && eventTime>0 && d>196) {
         roomTheme.ambientClock-=dt;
-        if(roomTheme.ambientClock<=0){MakeNoise(roomTheme.landmarkX,roomTheme.landmarkY,28);roomTheme.ambientClock=2.2f;}
+        if(roomTheme.ambientClock<=0){SoundFixturePulse(SK_WELL,roomTheme.landmarkX,roomTheme.landmarkY);roomTheme.ambientClock=2.2f;}
         return;
     }
     if(d>196)return;
@@ -197,7 +198,7 @@ static void RoomThemeAmbience(float dt) {
     else if(CanityRules256Active() && roomTheme.theme==HATCH_FLESH) period=60.0f/(float)Env256F7HeartBpm();
     if(eventKind==HATCH_BOILER && eventTime>0) {
         sound=SFX_STEP;period=2.2f;volume=.25f;
-        MakeNoise(roomTheme.landmarkX,roomTheme.landmarkY,28);
+        SoundFixturePulse(SK_WELL,roomTheme.landmarkX,roomTheme.landmarkY);
     }
     /* Mute only incidental environment ambience, not functional lure pulses,
        heartbeat/expiry signals or any monster/interaction warning. */

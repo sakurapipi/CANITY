@@ -23,7 +23,7 @@ static unsigned paidMask=0;
 static void BindFloor(void){if(ledgerFloor!=currentLevel){ledgerFloor=currentLevel;paidMask=0;rhythmPaid=0;memset(credit,0,sizeof(credit));}}
 void RunEconomyReset(void){ledgerFloor=0;paidMask=0;rhythmPaid=0;memset(credit,0,sizeof(credit));}
 void RunEconomyTick(float dt){
-    if(trainingMode || currentState!=STATE_PLAYING || !(dt>0))return;
+    if(trainingMode || !LoopRunClockLive() || !(dt>0))return;
     BindFloor();
     for(int i=0;i<MON_HUNTER_MAX+LIGHTBEAST_MAX;i++){
         Monster* m=i<MON_HUNTER_MAX?&monHunters[i]:&lightBeasts[i-MON_HUNTER_MAX];

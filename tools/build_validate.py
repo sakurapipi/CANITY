@@ -510,6 +510,15 @@ if objects_ok and run([GCC,'tests/test_rc5_modes_route_native.c',*objects,*flags
             cwd=directory,timeout=150,evidence_type='gameplay input and persisted profile with scripted positions, not human play',
             required_output=(b'failures=0',))
 
+realtime_test=cache/'test_realtime_fixtures_native.exe'
+if objects_ok and run([GCC,'tests/test_realtime_fixtures_native.c',*objects,*flags,'-Wl,--wrap=PlatFocused',*libs,'-o',realtime_test],
+                      label='compile live modal and lure-device acceptance'):
+    with tempfile.TemporaryDirectory(prefix='native-realtime-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        run([realtime_test],env,label='shop and locks tick real actors; environmental lure behavior',
+            cwd=directory,timeout=90,evidence_type='scripted native input, structured test floor and live production AI',
+            required_output=(b'Realtime fixtures PASS',))
+
 airlock_test=cache/'test_airlock257_native.exe'
 if objects_ok and run([GCC,'tests/test_airlock257_native.c',*objects,*flags,'-Wl,--wrap=PlatFocused',*libs,'-o',airlock_test],
                       label='compile native 2.57 airlock'):

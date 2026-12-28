@@ -177,11 +177,11 @@ static void TickSecondWind(float dt, int recovered) {
     /* This benefit waives drain, not the exhaustion lock. */
 }
 
-PlayerFrameInput PlayerPrepareMovement(float dt) {
+static PlayerFrameInput MovementIntent(float dt,int acceptInput) {
 
-    int wantSprint = ActionIsDown(ACT_SPRINT) && !DailyForbidSprint();
-    int inF = ActionIsDown(ACT_MOVE_FWD) - ActionIsDown(ACT_MOVE_BACK);
-    int inS = ActionIsDown(ACT_MOVE_RIGHT) - ActionIsDown(ACT_MOVE_LEFT);
+    int wantSprint = acceptInput && ActionIsDown(ACT_SPRINT) && !DailyForbidSprint();
+    int inF = acceptInput ? ActionIsDown(ACT_MOVE_FWD) - ActionIsDown(ACT_MOVE_BACK) : 0;
+    int inS = acceptInput ? ActionIsDown(ACT_MOVE_RIGHT) - ActionIsDown(ACT_MOVE_LEFT) : 0;
     /* ==================================================================
      * 2026-11-06（用户要求）：**被爆脸怪抓住后 10 秒动不了**
      * 在读完输入之后直接清零，比在每个调用点加判断安全 ——
@@ -232,6 +232,9 @@ PlayerFrameInput PlayerPrepareMovement(float dt) {
     PlayerFrameInput input = { inF, inS, moving };
     return input;
 }
+
+PlayerFrameInput PlayerPrepareMovement(float dt){return MovementIntent(dt,1);}
+PlayerFrameInput PlayerModalIdle(float dt){return MovementIntent(dt,0);}
 
 void PlayerApplyMovement(float dt, const PlayerFrameInput* input) {
     int inF = input->forward, inS = input->strafe;
@@ -335,7 +338,7 @@ void PlayerTickBatteryWarning(float dt) {
     static int warned=0,lastFloor=-1;
     static float previous=100,rearm=0;
     if(!(dt>0) || !isfinite(dt))return;
-    if(currentState!=STATE_PLAYING || trainingMode)return;
+    if(!LoopRunClockLive() || trainingMode)return;
     if(currentLevel!=lastFloor){warned=0;rearm=0;previous=100;lastFloor=currentLevel;}
     if(!isfinite(battery))return;
     if(battery>24){rearm+=dt;if(rearm>=3)warned=0;}

@@ -16,6 +16,8 @@
 #define SUSP_HIDE    5    /* 藏身点被用过 */
 #define SUSP_GOLD    6    /* 地上的钱袋（v7） */
 
+/* Fixed-range, powered fixtures are distinct from footsteps or thrown bait. */
+enum { SUSP_PIPE=7, SUSP_ALARM, SUSP_WELL, SUSP_REMOTE };
 typedef struct {
     float x, y;
     float strength;   /* 0~100 */

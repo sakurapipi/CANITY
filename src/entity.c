@@ -986,7 +986,7 @@ void TestSummonAllHunters(void) {
 }
 
 void TickSecondSpawn(float dt) {
-    if (currentState != STATE_PLAYING) return;
+    if (!LoopRunClockLive()) return;
     if (trainingMode) return;
 
     /* 玩家在出口附近时不刷 —— 别在过门的瞬间糊一只到脸上 */
