@@ -1,3 +1,4 @@
+#include "system_256.h"
 #include "common.h"
 #include "monster_evolution.h"
 #include "threat_tier.h"
@@ -8,6 +9,14 @@
 #include "config_256.h"
 #include "predatory_256.h"
 #include "daily_candidate.h"
+#include "sound_propagation.h"
+static int RelayReachable(const Monster *from,const Monster *to) {
+    if(!CanityRules256Active()) return 1;
+    if(Pred256HunterRelayBlocked(to->x,to->y))return 0;
+    SoundPropBuild(from->x,from->y);
+    int cost=SoundPropCostAt(to->x,to->y);
+    return cost!=PROP_UNREACHABLE && cost<=10;
+}
 static int Shared(unsigned event) {
     for (int i = 0; i < SUSP_MAX; i++)
         if (evolution.sharedEvents[i] == event)
@@ -40,14 +49,8 @@ void EvolutionHunterHeard(int index, int source) {
         int isBait = (susp[source].source == SUSP_THROW || susp[source].source == SUSP_DECOY);
         Pred256HunterRememberSound(index, a->x, a->y, isFoot, isBait, event);
         Pred256SetAction(index, PRED_ACT_ALERT, 0.6f);
-        /* III-tier Echo Hunter: repeated bait decay (100/75/45/35%) & max 2-cell footstep extrapolation. */
-        if (MonsterTierAtLeast(2) && isBait) {
-            float w = Pred256HunterBaitWeight(index, a->x, a->y);
-            if (w < 0.99f && susp[source].strength * w < 14.0f) {
-                /* Decayed below threshold: treat as mild search rather than full sprint override. */
-                a->flags |= 1u;
-            }
-        }
+        /* Bait weighting now belongs to actual acoustic selection, before
+           this accepted event enters the memory. */
         if (MonsterTierAtLeast(2) && isFoot) {
             float ex = a->x, ey = a->y;
             if (Pred256HunterExtrapolate(index, &ex, &ey)) {
@@ -67,7 +70,7 @@ void EvolutionHunterHeard(int index, int source) {
         for (int i = 0; i < MON_HUNTER_MAX; i++)
             if (i != index && monHunters[i].active && monHunters[i].state == 0 &&
                 Dist2(monHunters[i].x, monHunters[i].y, monHunters[index].x, monHunters[index].y) <=
-                    relayRange2)
+                    relayRange2 && RelayReachable(&monHunters[index],&monHunters[i]))
                 other = 1;
         int pending = 0;
         for (int i = 0; i < MON_HUNTER_MAX; i++)
@@ -76,7 +79,9 @@ void EvolutionHunterHeard(int index, int source) {
             /* The delayed relay must not become a different sound when this
                actor learns a newer footstep before broadcasting. Existing Evo
                wire fields retain the original position and ring slot. */
-            a->aimX=a->x; a->aimY=a->y; a->count=evolution.sharedCursor+1;
+            a->aimX=CanityRules256Active()?susp[source].x:a->x;
+            a->aimY=CanityRules256Active()?susp[source].y:a->y;
+            a->count=evolution.sharedCursor+1;
             a->aux = relayWindup;
             a->signal = relayWindup;
             a->flags |= 2u;
@@ -102,6 +107,7 @@ int EvolutionHunterOverride(Monster *actor, float dt) {
     float sensePause  = CanityRules256Active() ? 1.5f : 0.9f;
     if (a->aux > 0) {
         if (CanityRules256Active() && Pred256HunterRelayBlocked(actor->x, actor->y)) {
+            Sys256DossierCounterActor(id,BST_COUNTER_DAMPENER);
             a->aux = 0;
             a->flags &= ~2u;
             Pred256ReleaseSpecial(id);
@@ -113,7 +119,7 @@ int EvolutionHunterOverride(Monster *actor, float dt) {
             for (int i = 0; i < MON_HUNTER_MAX; i++)
                 if (i != id && monHunters[i].active && monHunters[i].state == 0 &&
                     Dist2(actor->x, actor->y, monHunters[i].x, monHunters[i].y) <= relayRange2 &&
-                    (CanityRules256Active() || HasLOS(actor->x, actor->y, monHunters[i].x, monHunters[i].y))) {
+                    (CanityRules256Active() ? RelayReachable(actor,&monHunters[i]) : HasLOS(actor->x, actor->y, monHunters[i].x, monHunters[i].y))) {
                     /* count==0 is an existing v2.5.3 in-flight relay. */
                     int slot=a->count-1;
                     int latched=(unsigned)slot<SUSP_MAX && evolution.sharedEvents[slot]!=0;
@@ -150,7 +156,7 @@ int EvolutionHunterOverride(Monster *actor, float dt) {
         AudioPlayWorld(SFX_ECHO, actor->x, actor->y, .22f, 8, 1);
     }
     if (a->phase == 1) {
-        int source = SuspicionFreshAudible(actor->x,actor->y,EvolutionHearingRange(22),
+        int source = SuspicionFreshAudibleForHunter(id,actor->x,actor->y,EvolutionHearingRange(22),
                                            40.f,a->event,-1,0,1);
         if (source >= 0) {
             actor->state = 1;

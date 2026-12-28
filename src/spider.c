@@ -1,3 +1,4 @@
+#include "item_effects.h"
 #include "system_256.h"
 #include "daily_candidate.h"
 #include "world_api.h"
@@ -72,6 +73,7 @@ void SpiderDispel(void) {
     }
     EvolutionRelease(EVO_SPIDER);
     if (!s_spider.active) return;
+    Sys256DossierEscapeActor(EVO_SPIDER);
     BestiaryMarkEscaped(BST_ID_SPIDER);
     s_spider.active = 0;
     s_respawnCd = SPIDER_RESPAWN_COOLDOWN;
@@ -145,7 +147,7 @@ int SpiderTrySpawn(int level) {
     s_spider.state  = SPIDER_PATROL;
     s_spider.x = x; s_spider.y = y;
     s_spider.tx = x; s_spider.ty = y;
-    BestiaryMarkSeen(BST_ID_SPIDER);BestiaryNoteFloor(BST_ID_SPIDER,level);
+    if(!CanityRules256Active()){BestiaryMarkSeen(BST_ID_SPIDER);BestiaryNoteFloor(BST_ID_SPIDER,level);}
     return 1;
 }
 
@@ -216,6 +218,9 @@ int SpiderSpawnNearPlayer(void) {
     return 1;
 }
 
+static int SpiderVisualLOS(float x,float y,float a,float b) {
+    return AiVisualLOS(x,y,a,b) && (!CanityRules256Active() || !SegmentInSmoke(x,y,a,b));
+}
 void SpiderTick(float dt) {
     if (s_respawnCd > 0.0f) {
         s_respawnCd -= dt;
@@ -263,7 +268,11 @@ void SpiderTick(float dt) {
                     int hit = !playerHidden && !PlayerInsidePoweredExitSafety() &&
                               Pred256CanForceMove() &&
                               Dist2(posX, posY, ceil->targetX, ceil->targetY) <= 1.21f &&
-                              HasLOS(ceil->targetX, ceil->targetY, posX, posY);
+                              SpiderVisualLOS(ceil->x,ceil->y,posX,posY);
+                    if(!hit && !playerHidden && Dist2(posX,posY,ceil->targetX,ceil->targetY)<=1.21f &&
+                       AiVisualLOS(ceil->x,ceil->y,posX,posY) &&
+                       SegmentInSmoke(ceil->x,ceil->y,posX,posY))
+                        Sys256DossierCounterActor(EVO_SPIDER,BST_COUNTER_SMOKE);
                     /* A shutter may close during the windup. Resolve on the
                        current side instead of teleporting the lunging actor. */
                     if(!CanityMapGenUsesAlcoves(g_c256.mapGenVersion)||AiMoveAllowed(s_spider.x,s_spider.y,ceil->targetX,ceil->targetY)){
@@ -278,7 +287,7 @@ void SpiderTick(float dt) {
                         float perPress = SPIDER_WEB_REDUCE * (SkillCounterFreeOwned() ? 1.5f : 1.0f);
                         if (ControlBeginTimed(CTRL_SPIDER_WEB, webWin, perPress, SPIDER_WEB_MIN)) {
                             CatchCountBumpRun();
-                            BestiaryMarkCaught(BST_ID_SPIDER);
+                            Sys256DossierCaughtActor(EVO_SPIDER); BestiaryMarkCaught(BST_ID_SPIDER);
                             PlaySfx(SFX_GLUE, 0.9f);
                         }
                         Pred256SetAction(EVO_SPIDER, PRED_ACT_ATTACK, 0.8f);
@@ -296,7 +305,7 @@ void SpiderTick(float dt) {
             }
             if (!playerHidden && s_spider.state == SPIDER_PATROL && ceil->cooldown <= 0.0f &&
                 Dist2(s_spider.x, s_spider.y, posX, posY) <= 4.0f &&
-                AiVisualLOS(s_spider.x, s_spider.y, posX, posY) &&
+                SpiderVisualLOS(s_spider.x, s_spider.y, posX, posY) &&
                 Pred256CanForceMove() &&
                 Pred256AcquireSpecial(EVO_SPIDER, PRED_SPEC_LUNGE | PRED_SPEC_FORCE_MOVE, 1.4f)) {
                 ceil->active = 1;
@@ -336,11 +345,11 @@ void SpiderTick(float dt) {
         if (!playerHidden && (!CanityRules256Active() || Pred256CanForceMove())) {
             float d2 = Dist2(s_spider.x, s_spider.y, posX, posY);
             if (d2 <= SPIDER_RANGE * SPIDER_RANGE * MonsterThreatScale(SPAWN_SPIDER)*MonsterThreatScale(SPAWN_SPIDER) &&
-                AiVisualLOS(s_spider.x, s_spider.y, posX, posY)) {
+                SpiderVisualLOS(s_spider.x, s_spider.y, posX, posY)) {
                 s_spider.state = SPIDER_AIM;
                 s_spider.aimT  = SPIDER_AIM_TIME;
                 EvoActor* a=&evolution.actors[EVO_SPIDER];a->count++;a->phase=0;a->aimX=posX;a->aimY=posY;
-                if(MonsterTierAtLeast(3) && a->count%3==0 && !Blocked(posX-1,posY) && !Blocked(posX+1,posY) && !Blocked(posX,posY-1) && !Blocked(posX,posY+1) && EvolutionPermit(EVO_SPIDER,s_spider.x,s_spider.y,3.8f)){a->phase=1;s_spider.aimT=1;a->signal=1;}
+                if(!CanityRules256Active() && MonsterTierAtLeast(3) && a->count%3==0 && !Blocked(posX-1,posY) && !Blocked(posX+1,posY) && !Blocked(posX,posY-1) && !Blocked(posX,posY+1) && EvolutionPermit(EVO_SPIDER,s_spider.x,s_spider.y,3.8f)){a->phase=1;s_spider.aimT=1;a->signal=1;}
 
                 s_spider.aimT *= DiffQteWindowMul(); /* pre-shot reaction window only */
                 s_spider.aimStart=s_spider.aimT;
@@ -356,12 +365,18 @@ void SpiderTick(float dt) {
         {
             float d2 = Dist2(s_spider.x, s_spider.y, posX, posY);
             if (playerHidden || d2 > SPIDER_RANGE * SPIDER_RANGE * MonsterThreatScale(SPAWN_SPIDER)*MonsterThreatScale(SPAWN_SPIDER) ||
-                !AiVisualLOS(s_spider.x, s_spider.y, posX, posY)) {
+                !SpiderVisualLOS(s_spider.x, s_spider.y, posX, posY)) {
+                if(CanityRules256Active() && !playerHidden &&
+                   d2<=SPIDER_RANGE*SPIDER_RANGE*MonsterThreatScale(SPAWN_SPIDER)*MonsterThreatScale(SPAWN_SPIDER) &&
+                   AiVisualLOS(s_spider.x,s_spider.y,posX,posY) &&
+                   SegmentInSmoke(s_spider.x,s_spider.y,posX,posY))
+                    Sys256DossierCounterActor(EVO_SPIDER,BST_COUNTER_SMOKE);
                 EvoActor* a=&evolution.actors[EVO_SPIDER];
                 EvolutionRelease(EVO_SPIDER);a->phase=0;
                 s_spider.releaseLift=SpiderForelegLift();s_spider.releaseT=.16f;
                 s_spider.state = SPIDER_COOLDOWN;
                 s_spider.cdT   = SPIDER_COOLDOWN_TIME * 0.5f;
+                if(CanityRules256Active())Pred256SetAction(EVO_SPIDER,PRED_ACT_WHIFF,.5f);
                 break;
             }
         }
@@ -373,7 +388,7 @@ void SpiderTick(float dt) {
         float d2 = Dist2(s_spider.x, s_spider.y, posX, posY);
         int hit = (!playerHidden) &&
                   (d2 <= SPIDER_RANGE * SPIDER_RANGE * MonsterThreatScale(SPAWN_SPIDER)*MonsterThreatScale(SPAWN_SPIDER)) &&
-                  AiVisualLOS(s_spider.x, s_spider.y, posX, posY);
+                  SpiderVisualLOS(s_spider.x, s_spider.y, posX, posY);
         EvoActor* a=&evolution.actors[EVO_SPIDER];
         int dualAnchor = a->phase == 1;
         if (dualAnchor) {
@@ -391,7 +406,7 @@ void SpiderTick(float dt) {
             if (!PlayerInsidePoweredExitSafety() &&
                 ControlBeginTimed(CTRL_SPIDER_WEB, webWin, perPress, SPIDER_WEB_MIN)) {
                 CatchCountBumpRun();
-                BestiaryMarkCaught(BST_ID_SPIDER);
+                Sys256DossierCaughtActor(EVO_SPIDER); BestiaryMarkCaught(BST_ID_SPIDER);
                 PlaySfx(SFX_GLUE, 0.9f);
                 /* 2026-11-06（用户要求）：命中时屏幕上给明确提示 */
 
@@ -401,8 +416,14 @@ void SpiderTick(float dt) {
                 (void)0; /* No encounter-toast timer. */
             }
         }
-        else if (HasLOS(s_spider.x, s_spider.y, a->aimX, a->aimY))
-            EvolutionWebMiss(a->aimX, a->aimY, dualAnchor);
+        else if (HasLOS(s_spider.x,s_spider.y,a->aimX,a->aimY) && !CanityRules256Active())
+            EvolutionWebMiss(a->aimX,a->aimY,dualAnchor);
+        /* Modern ground webs are owned by the single Pred256 2+4 patch
+           budget above, not a second hidden legacy patch pool. */
+        if(!hit && CanityRules256Active() && !playerHidden &&
+           AiVisualLOS(s_spider.x,s_spider.y,posX,posY) && SegmentInSmoke(s_spider.x,s_spider.y,posX,posY))
+            Sys256DossierCounterActor(EVO_SPIDER,BST_COUNTER_SMOKE);
+        if(CanityRules256Active())Pred256SetAction(EVO_SPIDER,hit?PRED_ACT_ATTACK:PRED_ACT_WHIFF,.5f);
         s_spider.releaseLift=1;s_spider.releaseT=.16f;
         s_spider.state = SPIDER_COOLDOWN;
         s_spider.cdT   = MonsterTierAtLeast(2)?7.5f:SPIDER_COOLDOWN_TIME;

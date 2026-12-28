@@ -94,6 +94,7 @@ typedef struct {
     float lightDimT;
     float eclipseT;
     float eclipseFade;
+    float eclipseAge, eclipseRestoreAge;
     float eclipseX, eclipseY;
     int   lightAuditEligible, lightAuditChance, lightAuditSpawned;
 
@@ -141,6 +142,12 @@ void Pred256ResetRun(void) {
 void Pred256SetAction(int evoId, PredActionPhase phase, float duration) {
     if (evoId < 0 || evoId >= EVO_ACTORS) return;
     ActionSlot* slot = &s_p.actions[evoId];
+    /* Continuous locomotion presentations are sampled every actor tick.
+       Do not continually rewind their pose; explicit wind-ups/attacks retain
+       event semantics, including perfect-counter windows. */
+    int looping=phase==PRED_ACT_IDLE || phase==PRED_ACT_BREATHE ||
+        phase==PRED_ACT_PATROL || phase==PRED_ACT_CHASE;
+    if(slot->phase==phase && looping && slot->duration>0.0f)return;
     if (slot->phase != phase || duration > 0.0f) {
         slot->phase = phase;
         slot->elapsed = 0.0f;
@@ -234,6 +241,9 @@ int Pred256AcquireSpecial(int evoId, unsigned kindFlags, float duration) {
     if (s_p.activeSpecOwner == evoId && s_p.activeSpecTtl > 0.0f) return 1;
     /* Conflict checks: never force relocation while Warden scans or web binds. */
     if ((kindFlags & PRED_SPEC_FORCE_MOVE) && !Pred256CanForceMove()) return 0;
+    /* An eclipse remains an active IV special even after its casting actor
+       can move again; another tier-IV ability must not overwrite its lamps. */
+    if ((kindFlags & PRED_SPEC_TIER4) && s_p.eclipseT>0.0f) return 0;
     /* Global IV-tier exclusivity & 3.0s minimum spacing between specials. */
     if (s_p.activeSpecOwner >= 0 && s_p.activeSpecTtl > 0.0f) return 0;
     if (s_p.specialGlobalCd > 0.0f) return 0;
@@ -361,7 +371,8 @@ int Pred256HunterExtrapolate(int hunterIdx, float* outX, float* outY) {
     if (hunterIdx < 0 || hunterIdx >= MON_HUNTER_MAX) return 0;
     const HunterBrain256* hb = &s_p.hunters[hunterIdx];
     if (!hb->steps[0].valid || !hb->steps[1].valid) return 0;
-    if (hb->steps[0].age > 3.0f || hb->steps[1].age > 4.5f) return 0;
+    if (hb->steps[0].age > 3.0f || hb->steps[1].age > 4.5f ||
+        hb->steps[1].age-hb->steps[0].age>2.0f) return 0;
     float dx = hb->steps[0].x - hb->steps[1].x;
     float dy = hb->steps[0].y - hb->steps[1].y;
     float len = hypotf(dx, dy);
@@ -417,15 +428,36 @@ float Pred256LightDimFactor(void) {
 }
 
 void Pred256TriggerEclipse(float x, float y, float duration) {
+    if(!(duration>0.0f) || s_p.eclipseT>0.0f)return;
     s_p.eclipseX = x;
     s_p.eclipseY = y;
-    s_p.eclipseT = fmaxf(s_p.eclipseT, duration);
+    s_p.eclipseT = duration;
+    s_p.eclipseAge=0;
+    s_p.eclipseRestoreAge=0;
+    s_p.eclipseFade=0;
 }
 int Pred256EclipseActive(void) { return s_p.eclipseT > 0.0f; }
 float Pred256EclipseRemaining(void) { return s_p.eclipseT; }
 void Pred256ShortenEclipse(float seconds) {
-    if (seconds > 0.0f && s_p.eclipseT > 0.0f)
+    if (seconds > 0.0f && s_p.eclipseT > 0.0f) {
         s_p.eclipseT = fmaxf(0.0f, s_p.eclipseT - seconds);
+        if(s_p.eclipseT<=0)s_p.specialGlobalCd=fmaxf(3,s_p.specialGlobalCd);
+    }
+}
+/* Stable near-to-far extinction: fixture identity breaks equal-distance
+       ties without gameplay RNG. Restoration is the same staggered sequence,
+       leaving player light, flares, switches and naturally failed fittings
+       unchanged. A shortened effect only relights lamps already darkened. */
+float Pred256EclipseLampMul(float x,float y,unsigned stableId) {
+    if(!CanityRules256Active() || (s_p.eclipseT<=0 && s_p.eclipseRestoreAge>=1.6f))return 1;
+    float d2=Dist2(x,y,s_p.eclipseX,s_p.eclipseY);
+    if(d2>25 || s_p.eclipseAge<=0)return 1;
+    float rank=fminf(1.0f,sqrtf(d2)/5.0f);
+    float start=rank*1.05f + (float)(stableId&255u)*(.23f/255.0f);
+    float blackout=fminf(1,fmaxf(0,(s_p.eclipseAge-start)/.18f));
+    float restored=s_p.eclipseT>0 ? 0 :
+        fminf(1,fmaxf(0,(s_p.eclipseRestoreAge-start)/.18f));
+    return 1-blackout*(1-restored);
 }
 float Pred256EclipseAmbientMul(float x, float y) {
     if (!CanityRules256Active() || s_p.eclipseFade <= 0.001f) return 1.0f;
@@ -515,9 +547,13 @@ int Pred256ClearWebs(float x, float y, float radius) {
             cleared++;
         }
     }
-    if (s_p.ceiling.active && Dist2(x, y, s_p.ceiling.x, s_p.ceiling.y) <= r2) {
+    if (s_p.ceiling.active && Dist2(x,y,s_p.ceiling.x,s_p.ceiling.y)<=r2 &&
+        HasLOS(x,y,s_p.ceiling.x,s_p.ceiling.y)) {
         s_p.ceiling.active = 0;
         s_p.ceiling.phase = 0;
+        s_p.ceiling.cooldown=fmaxf(25,s_p.ceiling.cooldown);
+        Pred256ReleaseSpecial(EVO_SPIDER);
+        Pred256SetAction(EVO_SPIDER,PRED_ACT_STAGGER,.6f);
         cleared++;
     }
     return cleared;
@@ -808,10 +844,14 @@ void Pred256Tick(float dt) {
 
     if (s_p.lightDimT > 0.0f) s_p.lightDimT = fmaxf(0.0f, s_p.lightDimT - dt);
     if (s_p.eclipseT > 0.0f) {
-        s_p.eclipseT = fmaxf(0.0f, s_p.eclipseT - dt);
-        s_p.eclipseFade = fminf(1.0f, s_p.eclipseFade + dt * 2.5f);
-    } else if (s_p.eclipseFade > 0.0f) {
-        s_p.eclipseFade = fmaxf(0.0f, s_p.eclipseFade - dt * 1.5f);
+        s_p.eclipseAge+=fminf(dt,s_p.eclipseT);
+        s_p.eclipseT=fmaxf(0,s_p.eclipseT-dt);
+        s_p.eclipseFade=fminf(1,s_p.eclipseFade+dt*1.2f);
+        if(s_p.eclipseT<=0)s_p.specialGlobalCd=fmaxf(3,s_p.specialGlobalCd);
+    } else if (s_p.eclipseAge>0 && s_p.eclipseRestoreAge<1.6f) {
+        s_p.eclipseRestoreAge=fminf(1.6f,s_p.eclipseRestoreAge+dt);
+        s_p.eclipseFade=fmaxf(0,s_p.eclipseFade-dt*.75f);
+        if(s_p.eclipseRestoreAge>=1.6f)s_p.eclipseFade=0;
     }
 
     for (int i = 0; i < PRED_WEB_MAX; i++) {

@@ -16,6 +16,8 @@
 #include "state.h"
 #include "loop_api.h"
 #include "system_256.h"
+#include "config_256.h"
+#include "protocol.h"
 
 int bestiarySel = 0;
 int bestiarySeen = 0;
@@ -69,6 +71,7 @@ void BestiaryRegister(void) {
 void BestiaryMarkSeen(int id) {
     if (id < 0 || id >= BESTIARY_COUNT) return;
     if (trainingMode) { Sys256TrainingRecordEncounter(id); return; } /* 11.6 zero save pollution */
+    if (CanityRules256Active() && protocolRun.story && (protocolProfile.endings&PROTOCOL_STORY_COMPLETE)) return;
     bestiarySeen |= (1 << id);
 }
 
@@ -103,14 +106,16 @@ int BestiarySeenAll(void) {
 void BestiaryMarkEscaped(int id) {
     if (id < 0 || id >= BESTIARY_COUNT) return;
     if (trainingMode) { Sys256TrainingRecordEncounter(id); return; }
+    if (CanityRules256Active() && protocolRun.story && (protocolProfile.endings&PROTOCOL_STORY_COMPLETE)) return;
     BestiaryMarkSeen(id);
     if (bestiaryEscapes[id] < INT_MAX) bestiaryEscapes[id]++;
-    Sys256DossierRecordEscape(id);
+    /* New-rule episode credit belongs to the observed actor, not this legacy counter. */
 }
 
 void BestiaryMarkCaught(int id) {
     if (id < 0 || id >= BESTIARY_COUNT) return;
     if (trainingMode) { Sys256TrainingRecordEncounter(id); return; }
+    if (CanityRules256Active() && protocolRun.story && (protocolProfile.endings&PROTOCOL_STORY_COMPLETE)) return;
     BestiaryMarkSeen(id);
     if (bestiaryCaught[id] < INT_MAX) bestiaryCaught[id]++;
 }
@@ -137,6 +142,7 @@ static int s_lastFloor[BESTIARY_COUNT];
 void BestiaryNoteFloor(int id, int level) {
     if (id < 0 || id >= BESTIARY_COUNT) return;
     if (trainingMode) { Sys256TrainingRecordEncounter(id); return; }
+    if (CanityRules256Active() && protocolRun.story && (protocolProfile.endings&PROTOCOL_STORY_COMPLETE)) return;
     if (s_lastFloor[id] == level) return;      /* 同一层只记一次 */
     s_lastFloor[id] = level;
     if (s_floorsSeen[id] < INT_MAX) s_floorsSeen[id]++;
@@ -163,6 +169,10 @@ int BestiaryStage(int id) {
     /* 两条路取更快的那条 */
     int doubledEscapes = e >= 3 ? 6 : e * 2;
     int progress = doubledEscapes > f ? doubledEscapes : f;   /* 逃 1 次 ≈ 遇到 2 层 */
+    if (CanityRules256Active() && Sys256DossierRecorded(id)) {
+        int stage=Sys256DossierStage(id);
+        return stage>=4?BST_COUNTER:stage>=3?BST_BEHAVED:BST_NAMED;
+    }
     if (progress >= 5) return BST_COUNTER;
     if (progress >= 3) return BST_BEHAVED;
     return BST_NAMED;

@@ -1,3 +1,4 @@
+#include "dossier_wire.h"
 #include "system_256.h"
 #include "save_legacy.h"
 #include "event_runtime.h"
@@ -1448,11 +1449,46 @@ static void RestoreBountyRecovery(int fromCheckpoint) {
     }
 }
 
+static const unsigned char *FindDossierChunk(void) {
+    for(int i=0;i<s_carry.count;i++) {
+        const SaveCarryChunk *c=&s_carry.chunks[i];
+        if(c->id==SC_DOSSIER_256 && c->schema==1 && DossierWireValid(c->data,c->size))
+            return c->data;
+    }
+    return NULL;
+}
+static int CaptureDossierChunk(int keepPendingRun) {
+    unsigned char data[DOSSIER_WIRE_BYTES];
+    int index=-1, legacy=0;
+    for(int i=0;i<s_carry.count;i++) {
+        if(s_carry.chunks[i].id==SC_DOSSIER_256)index=i;
+        if(s_carry.chunks[i].id==SC_LEGACY29)legacy=1;
+    }
+    if(index>=0 && s_carry.chunks[index].schema!=1)return 0;
+    Sys256DossierExport(data,!keepPendingRun && g_save.hasRun && runInProgress && CanityRules256Active());
+    if(keepPendingRun && index>=0) {
+        const unsigned char *old=FindDossierChunk();
+        if(old)memcpy(data+DOSSIER_PROFILE_WORDS*4,old+DOSSIER_PROFILE_WORDS*4,
+                      DOSSIER_WIRE_BYTES-DOSSIER_PROFILE_WORDS*4);
+    }
+    /* A legacy profile without real evidence does not need a new chunk. */
+    int needed=0;
+    for(int i=0;i<DOSSIER_PROFILE_WORDS*4;i++) needed|=data[i]!=0;
+    if(!needed && index<0)return 1;
+    if(index<0 && s_carry.count+!legacy>=SAVE_MAX_CHUNKS)return 0;
+    unsigned char *copy=malloc(sizeof data);
+    if(!copy)return 0;
+    memcpy(copy,data,sizeof data);
+    if(index<0)index=s_carry.count++;
+    else free(s_carry.chunks[index].data);
+    s_carry.chunks[index]=(SaveCarryChunk){SC_DOSSIER_256,1,sizeof data,copy};
+    return 1;
+}
 static int CandidateRunValid(const SaveBlob *b);
-static void WriteSaveCandidates(void) {
+static void WriteSaveCandidates(int keepPendingRun) {
     if(!CaptureEvolutionChunks()){g_saveState=2;g_saveError=SaveCarriedSchemasSupported()?SAVE_ERR_CAPACITY:SAVE_ERR_PAYLOAD;return;}
     if (!CaptureFloorRules() || !CaptureRunProgress() || !CaptureEvents() || !CaptureBountyRecovery() ||
-        (captureStoryEntry && !CaptureStoryEntry())) {
+        (captureStoryEntry && !CaptureStoryEntry()) || !CaptureDossierChunk(keepPendingRun)) {
         g_saveState=2;g_saveError=SAVE_ERR_CAPACITY;return;
     }
     /* 逐个候选试写，第一个成功的就用它 */
@@ -1525,6 +1561,10 @@ void SaveGame(void) {
     /* 训练场不是正式进度：写进去的话 Continue 会读出一张走廊图。
        但设置项仍然要落盘，否则在教程里改完设置重开就白改了。 */
     if (trainingMode || (currentState==STATE_GAMEOVER && protocolRun.story && !gameWon)) {
+        /* First-play research survives a story retry; the old checkpoint's
+           world, active episode identity and training isolation stay intact. */
+        if(!trainingMode && !(protocolProfile.endings&PROTOCOL_STORY_COMPLETE) &&
+           !CaptureDossierChunk(1)){g_saveState=2;g_saveError=SAVE_ERR_CAPACITY;return;}
         SaveSettingsOnly();
         return;
     }
@@ -1573,7 +1613,7 @@ void SaveGame(void) {
     if(!CandidateRunValid(&g_save)){
         g_save=prev;g_saveState=2;g_saveError=SAVE_ERR_CANDIDATE;return;
     }
-    WriteSaveCandidates();
+    WriteSaveCandidates(keepPendingRun);
     if(g_saveState!=1 && g_saveError)g_save=prev;
 }
 
@@ -2105,6 +2145,7 @@ static void RestoreLoadedProgress(const LoadedSaveInfo* info) {
     RestoreSkillRanks();
     BestiaryLoad(g_save.bestiaryKnowledge);
     BestiaryLoadExtra(g_save.bestiaryExtraKnowledge);
+    Sys256DossierImportProfile(FindDossierChunk());
     RestoreBankFromSave();
     { int da[15] = {g_save.dailyGoalId, g_save.dailyGoalParam, g_save.dailyProgress,
         g_save.dailyDone, g_save.dailyStreak, (int)g_save.dailyQuestDate,
@@ -2122,6 +2163,7 @@ int LoadSettings(void) {
     LoadedSaveInfo info;
     memset(&info, 0, sizeof(info));
     if (!ReadSettingsCandidate(&info)) {
+        Sys256DossierImportProfile(NULL);
         memset(&protocolProfile,0,sizeof protocolProfile);
         for (int i=0;i<SAVE_CAND_COUNT;i++) {
             char path[MAX_PATH];
@@ -2575,6 +2617,7 @@ static void ContinueSavedRun(int fromCheckpoint) {
     ThreatRestoreTotal(g_save.threatSave);
     BestiaryLoad(g_save.bestiaryKnowledge);
     BestiaryLoadExtra(g_save.bestiaryExtraKnowledge);
+    Sys256DossierApplyKnown();
     ShopRestoreCooldowns(g_save.restCooldownSave,g_save.refreshCooldownSave);
     HushRestoreRuntime(g_save.commonRuntimeFloor,g_save.commonRuntimeMask);
     RestoreBankFromSave();
@@ -2634,6 +2677,7 @@ static void ContinueSavedRun(int fromCheckpoint) {
     battery=isfinite(battery)?fminf((float)BatteryMax(),fmaxf(0,battery)):(float)BatteryMax();
     stamina=isfinite(stamina)?fminf(StaminaMax(),fmaxf(0,stamina)):StaminaMax();
     ResumeRestoredRun();
+    if(!fromCheckpoint)Sys256DossierImportLive(FindDossierChunk());
     if(protocolRun.story)LoopFenceStoryInput();
     RestoreRunProgress(fromCheckpoint);
     PrototypeRestore(&g_save.candidateRun.trial);

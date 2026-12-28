@@ -1,3 +1,4 @@
+#include "system_256.h"
 #include "daily_candidate.h"
 #include "event_runtime.h"
 #include "progression.h"
@@ -271,7 +272,7 @@ void CollectorSpawnIfEligible(void) {
     collector.active = 1;
     runEncounters++;
     colBfsBuild();
-    {  BestiaryMarkSeen(BST_ID_COLLECTOR); BestiaryNoteFloor(BST_ID_COLLECTOR, currentLevel); }
+    if(!CanityRules256Active()) {  BestiaryMarkSeen(BST_ID_COLLECTOR); BestiaryNoteFloor(BST_ID_COLLECTOR, currentLevel); }
     (void)0; /* Enemy encounter narration removed. */
     (void)0; /* No encounter-toast timer. */
 }
@@ -486,6 +487,7 @@ static void UpdateCollectorMotion(float dt) {
     }
 
     if (collector.lifeT >= COLLECTOR_LIFE_MAX && collector.bounty <= 0) {
+        Sys256DossierEscapeActor(EVO_COLLECTOR);
         collector.active = 0;
         return;
     }
@@ -541,6 +543,7 @@ static void UpdateCollectorMotion(float dt) {
             if (CanityRules256Active() && steal > 2000) steal = 2000;
             if (steal < 1 && carryGold > 0) steal = 1;
             if (steal > 0) {
+                Sys256DossierCaughtActor(EVO_COLLECTOR);
                 {  WalletStealRun(steal); }
                 collector.bounty += steal;
                 AddHitFlash(0.55f);

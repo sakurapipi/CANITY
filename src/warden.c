@@ -1,3 +1,4 @@
+#include "system_256.h"
 #include "training_drills_256.h"
 #include "map_rooms.h"
 #include "sound_propagation.h"
@@ -631,7 +632,7 @@ void WardenSpawnIfPowered(void) {
     warden.lastY = oy;
     wdBfsBuild();
 
-    {  BestiaryMarkSeen(BST_ID_WARDEN); BestiaryNoteFloor(BST_ID_WARDEN, currentLevel); }
+    if(!CanityRules256Active()) {  BestiaryMarkSeen(BST_ID_WARDEN); BestiaryNoteFloor(BST_ID_WARDEN, currentLevel); }
     if (CanityRules256Active()) AudioPlayWorld(SFX_METAL_SCRAPE, warden.x, warden.y, .55f, 18, 2);
     AudioPlayWorld(SFX_STEP,warden.x,warden.y,.5f,10,2);
 }
@@ -649,6 +650,7 @@ void WardenSpawnIfPowered(void) {
 
    不是死亡、不掉理智，只是把你搬到最远的地方。 */
 static void SendPlayerToStart(void) {
+    Sys256DossierCaughtActor(EVO_WARDEN);
     caughtOnFloor=1;
 
 

@@ -1,3 +1,4 @@
+#include "system_256.h"
 #include "plan20_prototypes.h"
 #include "daily_candidate.h"
 #include "event_runtime.h"
@@ -139,6 +140,7 @@ void MimicTrySpawn(int level, int containerTotal) {
 static void MimicRecordCaught(Mimic* m) {
     if (!m->caughtRecorded) {
         m->caughtRecorded = 1;
+        Sys256DossierCaughtActor(EVO_MIMIC+(int)(m-mimics));
         BestiaryMarkCaught(BST_ID_MIMIC);
     }
 }
@@ -154,6 +156,7 @@ static void MimicReveal(Mimic* m, int bitten) {
     BestiaryMarkSeen(BST_ID_MIMIC);
     BestiaryNoteFloor(BST_ID_MIMIC, currentLevel);
     m->state = MIM_ANGRY;
+    Sys256DossierEncounterActor(EVO_MIMIC+idx);
     if(m->containerIdx>=0 && m->containerIdx<containerCount)
         containers[m->containerIdx].active=0;
     m->timer = 0.0f;
@@ -186,7 +189,7 @@ static void MimicReveal(Mimic* m, int bitten) {
 static void MimicVanish(Mimic* m, int escaped) {
     if (!m || m->state == MIM_GONE) return;
     int idx = MimicSlotIndex(m);
-    if (escaped) BestiaryMarkEscaped(BST_ID_MIMIC);
+    if (escaped) { Sys256DossierEscapeActor(EVO_MIMIC+idx); BestiaryMarkEscaped(BST_ID_MIMIC); }
     else MimicRecordCaught(m);
     m->state = MIM_GONE;
     if (CanityRules256Active()) {
@@ -244,6 +247,7 @@ void MimicOnEchoHit(int containerIdx) {
         if (m->state != MIM_DISGUISED && m->state != MIM_SEEN) continue;
         if (m->containerIdx != containerIdx) continue;
         m->marked = 1;
+        Sys256DossierCounterActor(EVO_MIMIC+i,BST_COUNTER_ECHO);
         BestiaryMarkSeen(BST_ID_MIMIC);
         BestiaryNoteFloor(BST_ID_MIMIC, currentLevel);
         PlaySfx(SFX_PICKUP, 0.5f);
@@ -276,6 +280,7 @@ int MimicWrenchArc(float px,float py,float facing,float range,float minDot,int t
             if (dot < (minDot < -1.f ? -0.15f*range : minDot*sqrtf(d2))) continue;
         }
 
+        Sys256DossierCounterActor(EVO_MIMIC+i,BST_COUNTER_WRENCH);
         if (m->state == MIM_DISGUISED) {
             MimicReveal(m, 0);             /* 不挨咬 */
         } else {
@@ -302,6 +307,7 @@ void MimicOnGlue(float x, float y) {
         float dx = m->x - x, dy = m->y - y;
         if (dx*dx+dy*dy>2.2f*2.2f || !HasLOS(x,y,m->x,m->y))continue;
         m->stun=fmaxf(m->stun,2.0f);
+        Sys256DossierCounterActor(EVO_MIMIC+i,BST_COUNTER_GLUE);
         uiDirty = 1;
     }
 }

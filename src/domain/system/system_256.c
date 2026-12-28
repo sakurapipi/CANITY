@@ -50,8 +50,6 @@ typedef struct {
     unsigned int storyChapterPaidMask;
 
     /* 13.1 Containment Archive 7-monster incremental dossier & anti-farm */
-    SysMonsterDossier dossier[7];
-    int lastChaseSession[7];
     SysArchivePreview preview;
 
     /* 13.2 Migration refund receipts (idempotent) */
@@ -74,7 +72,7 @@ void Sys256ResetAll(void) {
     s_sys.rememberedDiff = DIFF_NORMAL;
     s_sys.train.monsterCount = 1;
     s_sys.train.activeDrill = -1;
-    for (int i = 0; i < 7; i++) s_sys.lastChaseSession[i] = -1;
+    Sys256DossierResetAll();
     s_sys.preview.zoom = 1.0f;
 }
 
@@ -86,7 +84,7 @@ void Sys256ResetRun(unsigned int runSeed) {
     s_sys.lastBoonStagePicked = -1;
     s_sys.elevatorT = 0.0f;
     s_sys.breathDepth=s_sys.salvageDepth=0;
-    for (int i = 0; i < 7; i++) s_sys.lastChaseSession[i] = -1;
+    Sys256DossierResetLive();
 }
 
 /* ================================================================== */
@@ -577,7 +575,7 @@ const char *Sys256TrainingDrillName(SysTrainDrill drill) {
 void Sys256TrainingRecordEncounter(int monsterId) {
     if (monsterId >= 0 && monsterId < 7) {
         s_sys.trainEncounters[monsterId]++;
-        s_sys.dossier[monsterId].trainingOnlyCount++;
+        Sys256DossierTrainingEncounter(monsterId);
     }
 }
 
@@ -638,43 +636,6 @@ const char *Sys256ArchiveTabName(int tab) {
     case ARCHIVE_ACHIEVEMENTS: return Tr("ACHIEVEMENTS", "成就");
     default:                   return "";
     }
-}
-
-void Sys256DossierBeginChase(int monsterId, int tier, int chaseSessionId) {
-    if (monsterId < 0 || monsterId >= 7) return;
-    if (trainingMode) {
-        Sys256TrainingRecordEncounter(monsterId);
-        return; /* Never pollute live dossier from training */
-    }
-    if (tier >= 0 && tier < 4) s_sys.dossier[monsterId].seenTierMask |= (1u << (unsigned)tier);
-    /* 13.1 anti-farm: one continuous chase counts at most once. */
-    if (chaseSessionId >= 0 && s_sys.lastChaseSession[monsterId] == chaseSessionId) return;
-    s_sys.lastChaseSession[monsterId] = chaseSessionId;
-    s_sys.dossier[monsterId].effectiveEncounters++;
-}
-
-void Sys256DossierRecordEscape(int monsterId) {
-    if (monsterId < 0 || monsterId >= 7 || trainingMode) return;
-    s_sys.dossier[monsterId].escapes++;
-}
-
-void Sys256DossierRecordCounter(int monsterId, int methodBit) {
-    if (monsterId < 0 || monsterId >= 7 || methodBit < 0 || methodBit >= 30 || trainingMode) return;
-    s_sys.dossier[monsterId].counterMask |= (1u << (unsigned)methodBit);
-}
-
-const SysMonsterDossier *Sys256DossierGet(int monsterId) {
-    return (monsterId >= 0 && monsterId < 7) ? &s_sys.dossier[monsterId] : NULL;
-}
-
-int Sys256DossierStage(int monsterId) {
-    if (monsterId < 0 || monsterId >= 7) return 0;
-    const SysMonsterDossier *d = &s_sys.dossier[monsterId];
-    if (d->seenTierMask == 0u && d->effectiveEncounters == 0 && d->escapes == 0) return 0;
-    if (d->effectiveEncounters >= 5) return 4; /* Full counter matrix & high-tier tips */
-    if (d->effectiveEncounters >= 3) return 3; /* Behavior phases, telegraph & common mistakes */
-    if (d->escapes >= 1) return 2;             /* Primary sense & danger distance */
-    return 1;                                  /* Name, model & seen tier only */
 }
 
 const char *Sys256DossierCode(int monsterId) {

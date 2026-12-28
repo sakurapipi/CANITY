@@ -233,7 +233,27 @@ const char *Sys256ArchiveTabName(int tab);
 void Sys256DossierBeginChase(int monsterId, int tier, int chaseSessionId);
 void Sys256DossierRecordEscape(int monsterId);
 void Sys256DossierRecordCounter(int monsterId, int methodBit);
+typedef enum {
+    BST_COUNTER_NATURAL=0, BST_COUNTER_WRENCH, BST_COUNTER_SLING,
+    BST_COUNTER_FLARE, BST_COUNTER_SMOKE, BST_COUNTER_GLUE,
+    BST_COUNTER_ECHO, BST_COUNTER_DECOY, BST_COUNTER_BEACON,
+    BST_COUNTER_DAMPENER, BST_COUNTER_DUST, BST_COUNTER_ERASER,
+    BST_COUNTER_PRISM, BST_COUNTER_SOLVENT, BST_COUNTER_MAGNET,
+    BST_COUNTER_PULSE
+} SysDossierCounter;
 const SysMonsterDossier *Sys256DossierGet(int monsterId);
+int Sys256DossierTierSeen(int monsterId,int tier);
+int Sys256DossierRecorded(int monsterId);
+void Sys256DossierResetAll(void);
+void Sys256DossierResetLive(void);
+void Sys256DossierApplyKnown(void);
+void Sys256DossierTrainingEncounter(int monsterId);
+void Sys256DossierObserveLive(float dt);
+void Sys256DossierEncounterActor(int evoId);
+void Sys256DossierCounterActor(int evoId,int method);
+void Sys256DossierCounterType(int monsterId,int method);
+void Sys256DossierCaughtActor(int evoId);
+void Sys256DossierEscapeActor(int evoId);
 int  Sys256DossierStage(int monsterId); /* 0=hidden, 1=seen, 2=escape(sense), 3=3+enc(behavior), 4=5+enc(full) */
 const char *Sys256DossierCode(int monsterId);
 SysArchivePreview *Sys256ArchivePreviewState(void);

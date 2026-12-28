@@ -494,7 +494,7 @@ void MakeActionNoise(float x,float y,float radius,NoiseKind kind) {
     {
         SoundEvent ev;
         memset(&ev, 0, sizeof(ev));
-        ev.kind  = footsteps ? SK_WALK : SK_SEARCH;
+        ev.kind  = footsteps ? SK_WALK : (kind==NOISE_LURE ? SK_LURE : SK_SEARCH);
         ev.x = x; ev.y = y;
         ev.strength = radius * 2.6f;          /* 半径 14 → 36；半径 20 → 52 */
         ev.maxRadius = radius;
@@ -506,7 +506,7 @@ void MakeActionNoise(float x,float y,float radius,NoiseKind kind) {
     {
         float st = radius * 2.6f;              /* 半径 14 → 36；半径 20 → 52 */
         if (st > 100.0f) st = 100.0f;
-        int srcS = footsteps ? SUSP_WALK : SUSP_SEARCH;
+        int srcS = footsteps ? SUSP_WALK : (kind==NOISE_LURE ? SUSP_THROW : SUSP_SEARCH);
         /* 走路噪音衰减快、寿命短；翻箱/敲击衰减慢、寿命长 */
         float decS = (srcS == SUSP_WALK) ? 14.0f : 8.0f;
         float ttlS = (srcS == SUSP_WALK) ? 3.0f : 6.0f;
@@ -657,6 +657,11 @@ static void UpdateOneLightBeast(Monster* L, float dt) {
     if (!has && ProtocolOpticalTarget(&tx,&ty) && Dist2(tx,ty,L->x,L->y)<144 &&
         HasLOS(L->x,L->y,tx,ty) && !SegmentInSmoke(L->x,L->y,tx,ty) &&
         !(CanityRules256Active() && Env256SightBlockedBySteamOrCurtain(L->x,L->y,tx,ty))) has=1;
+    if(CanityRules256Active() && has && L->state==1 &&
+       Dist2(L->tx,L->ty,posX,posY)<4.0f) {
+        if(lightSource>=100)Sys256DossierCounterActor(EVO_LIGHT+(int)(L-lightBeasts),BST_COUNTER_DECOY);
+        else if(lightSource>=2)Sys256DossierCounterActor(EVO_LIGHT+(int)(L-lightBeasts),BST_COUNTER_FLARE);
+    }
     int observedLight=has;
     int evolutionAction=EvolutionLightUpdate(L,&has,lightSource,&tx,&ty,dt);
     if(evolutionAction==1)return;
@@ -754,6 +759,7 @@ LightContact: ;
         float lightDmg = 14.0f * Pred256TierDamageMul(CurrentRunThreatTier());
         sanity -= ProtocolContactLoss(lightDmg, lightDmg);
         if (CanityRules256Active()) Pred256NotePlayerCaught();
+        Sys256DossierCaughtActor(EVO_LIGHT+(int)(L-lightBeasts));
         BestiaryMarkCaught(BST_ID_LIGHT);
         BestiaryNoteFloor(BST_ID_LIGHT,currentLevel);
         CatchCountBumpRun();
@@ -1064,6 +1070,8 @@ void MonsterSearchAround(Monster* m, float cx, float cy) {
     for (int k = 0; k < 12; k++) {
         float ang = (float)((base + (unsigned int)k * 29u) % 360u) * 0.01745329f;
         float rad = 1.5f + (float)((base + (unsigned int)k * 11u) % 30u) * 0.1f;
+        if(CanityRules256Active() && MonsterTierAtLeast(1))
+            rad=1.0f+(float)((base+(unsigned)k*11u)%11u)*.1f; /* 2-cell search at last cue */
         float nx = cx + cosf(ang) * rad;
         float ny = cy + sinf(ang) * rad;
 
@@ -1082,7 +1090,7 @@ void MonsterSearchAround(Monster* m, float cx, float cy) {
 
 static void HunterClearPath(Monster *m){m->pathLen=m->pathIdx=0; m->repath=0;}
 static void HunterStartSearch(Monster *m,float seconds){
-    m->state=2; m->stateTimer=seconds; m->memAge=0;
+    m->state=2; m->stateTimer=seconds*Pred256TierSearchMul(CurrentRunThreatTier()); m->memAge=0;
     m->memX=m->tx; m->memY=m->ty;
     m->suspTarget=-1; m->huntTimer=0; m->stillTimer=0;
     HunterClearPath(m);
@@ -1101,6 +1109,7 @@ static void HunterPerceive(Monster *m,float dt){
     m->sightHold=0; /* Blind by design, also when resuming older saves. */
     if(!m->active)return;
     if(DecoyHitNear(m->x,m->y)){
+        Sys256DossierCounterActor(HunterIndex(m),BST_COUNTER_DECOY);
         HunterStartPatrol(m);m->stun=m->suspCool=SkillDecoyHoldSeconds(); return;
     }
     int h=HunterIndex(m);EvoActor *a=&evolution.actors[h];
@@ -1112,7 +1121,7 @@ static void HunterPerceive(Monster *m,float dt){
     if(m->suspCool<=0){
         m->suspCool=.20f;
         if(evolution.sequence && evolution.sequence!=a->event){
-            int idx=SuspicionFreshAudible(m->x,m->y,EvolutionHearingRange(22),
+            int idx=SuspicionFreshAudibleForHunter(h,m->x,m->y,EvolutionHearingRange(22),
                               15.f/HunterHearMulAt(h),a->event,m->suspTarget,m->state==1,a->phase==1);
             if(idx>=0){
                 HunterSetCue(m,idx,susp[idx].x,susp[idx].y);
@@ -1267,6 +1276,7 @@ static int HunterResolveContact(Monster* M, float dt) {
             sanity -= ProtocolContactLoss(scaledCatch * RunDamageTakenMul() * BenchFearDamageMul(), scaledCatch);
             if (CanityRules256Active()) {
                 Pred256NotePlayerCaught();
+                Sys256DossierCaughtActor(HunterIndex(M));
                 Pred256SetAction(HunterIndex(M), PRED_ACT_ATTACK, 0.6f);
             }
             CatchCountBump();   /* v2.4.93：这一次记账，下次更疼 */

@@ -49,6 +49,8 @@ int  SuspicionBestReach(float fromX, float fromY, float distPenalty,
 /* Only unconsumed evidence newer than afterEvent. A louder current lure resists weak distractions. */
 int SuspicionFreshAudible(float x,float y,float radius,float threshold,unsigned afterEvent,
                           int incumbent,int pursuing,int listening);
+int SuspicionFreshAudibleForHunter(int hunterId,float x,float y,float radius,float threshold,
+                                  unsigned afterEvent,int incumbent,int pursuing,int listening);
 void SuspicionConsume(int idx);
 int  SuspicionClearNear(float x, float y, float radius);
 void SuspicionClearSourceAt(float x,float y,int source);

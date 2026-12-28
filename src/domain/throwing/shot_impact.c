@@ -1,3 +1,4 @@
+#include "system_256.h"
 #include "throwing_runtime.h"
 #include "echo_marks.h"
 #include "phase.h"
@@ -165,6 +166,7 @@ void StoneHitTargets(Shot *stone, float radius, int landed) {
             Dist2(stone->x, stone->y, actor->x, actor->y) >= radius*radius ||
             !HasLOS(stone->x, stone->y, actor->x, actor->y)) continue;
         stone->hitMask |= bit;
+        Sys256DossierCounterActor(slot,BST_COUNTER_SLING);
         if (landed) {
             actor->stun=fmaxf(actor->stun,.35f);
         } else {
@@ -181,7 +183,7 @@ static void EndStoneFlight(int index) {
         float noiseR = CanityRules256Active()
             ? Tact256StoneNoiseRadius(Tact256SurfaceAt(x, y))
             : (8.0f + 12.0f * stone->charge);
-        MakeNoise(x, y, noiseR);
+        MakeActionNoise(x,y,noiseR,CanityRules256Active()?NOISE_LURE:NOISE_WORLD);
         AudioPlayWorld(SFX_IMPACT, x, y, .45f + .25f * stone->charge, noiseR, 2);
         AddShake(.09f, .06f / (1 + .3f * sqrtf(Dist2(posX, posY, x, y))));
     }

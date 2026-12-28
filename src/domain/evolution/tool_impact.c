@@ -1,3 +1,5 @@
+#include "bestiary.h"
+#include "system_256.h"
 #include "skills.h"
 #include "progression.h"
 #include "run_stats.h"
@@ -68,6 +70,7 @@ int TacticalEmergencySolvent(void) {
     if (!bound || !ControlUseSolvent(ProgressionToolValue(PG_SOLVENT_TIME)))
         return 0;
     tactical.inventory[TOOL_SOLVENT]--;
+    Sys256DossierCounterType(BST_ID_SPIDER,BST_COUNTER_SOLVENT);
     return 1;
 }
 void TacticalTick(float dt) {
@@ -75,7 +78,8 @@ void TacticalTick(float dt) {
     jammerEffect.ttl=fmaxf(0,jammerEffect.ttl-dt);
     if (tactical.solvent.ttl > 0) {
         tactical.solvent.ttl = fmaxf(0, tactical.solvent.ttl - dt);
-        EvolutionClearWeb(tactical.solvent.x, tactical.solvent.y, 2.5f);
+        if(EvolutionClearWeb(tactical.solvent.x, tactical.solvent.y, 2.5f)>0)
+            Sys256DossierCounterType(BST_ID_SPIDER,BST_COUNTER_SOLVENT);
     }
     for (int i = 0; i < 2; i++)
         tactical.acoustic[i].ttl = fmaxf(0, tactical.acoustic[i].ttl - dt);
@@ -91,6 +95,7 @@ int TacticalTryUse(int item, float charge) {
         if (!CollectorMagneticPull(0) || !CollectorMagneticPull(1)) {
             if (CanityRules256Active() &&
                 Tact256TetherDisruptFakeCoins(posX, posY, ProgressionToolValue(PG_TETHER_RANGE)) > 0) {
+                Sys256DossierCounterType(BST_ID_COLLECTOR,BST_COUNTER_MAGNET);
                 tactical.inventory[tool]--;
                 PlaySfx(SFX_GLASS, 0.5f);
                 return 1;
@@ -98,6 +103,7 @@ int TacticalTryUse(int item, float charge) {
             Failed("NO STOLEN LOOT IN REACH", "范围内没有可追回赃款");
             return 0;
         }
+        Sys256DossierCounterActor(EVO_COLLECTOR,BST_COUNTER_MAGNET);
         tactical.inventory[tool]--;
         return 1;
     }
@@ -123,6 +129,7 @@ int TacticalTryUse(int item, float charge) {
             return 0;
         }
         if (best >= 0) EvolutionForgetHide(best);
+        Sys256DossierCounterType(BST_ID_SCAVENGER,BST_COUNTER_ERASER);
         if (CanityRules256Active()) {
             /* 8.2 Trace Eraser: alert -25 when below 100 + 8s -60% new traces; never erases witnessed chase. */
             if (Pred256ScavAlert() < 100.0f)
@@ -269,15 +276,19 @@ void TacticalImpact(int kind, float x, float y) {
                 break;
             }
     } else if (tool == TOOL_SOLVENT) {
-        EvolutionClearWeb(x, y, 2.5f);
+        if(EvolutionClearWeb(x, y, 2.5f)>0)Sys256DossierCounterType(BST_ID_SPIDER,BST_COUNTER_SOLVENT);
         tactical.solvent = (ToolZone){x, y, 1.5f, TOOL_SOLVENT};
         if (CanityRules256Active())
             Tact256AddWebBanZone(x, y, 2.5f, 6.0f); /* 8.2: 6s local web-ban */
     } else if (tool == TOOL_PRISM) {
         float prismR2 = CanityRules256Active() ? (1.8f * 1.8f) : 2.25f;
         if (CanityRules256Active()) {
+            int wasDim=Pred256LightDimFactor()<1.0f;
+            float before=Pred256EclipseRemaining();
             Pred256CancelLightDim();
             Pred256ShortenEclipse(3.0f);
+            if(wasDim || Pred256EclipseRemaining()<before)
+                Sys256DossierCounterType(BST_ID_LIGHT,BST_COUNTER_PRISM);
         }
         for (int i = 0; i < LIGHTBEAST_MAX; i++)
             if (lightBeasts[i].active && Dist2(x, y, lightBeasts[i].x, lightBeasts[i].y) <= prismR2 &&
@@ -297,6 +308,7 @@ void TacticalImpact(int kind, float x, float y) {
                     Pred256ReleaseSpecial(EVO_LIGHT + i);
                     Pred256SetAction(EVO_LIGHT + i, PRED_ACT_STAGGER, blindDur);
                 }
+                Sys256DossierCounterActor(EVO_LIGHT+i,BST_COUNTER_PRISM);
                 a->signal = blindDur;
                 if (SkillOwned(SK_BREAKER)) {
                     a->flags |= 16u;
@@ -320,6 +332,10 @@ void TacticalImpact(int kind, float x, float y) {
             /* 8.2 Reveal Dust: 1.8-cell visible field for 15s (crates, webs, mimic trails). */
             float dur = ProgressionToolValue(PG_DUST_TIME);
             Tact256AddDustField(x, y, 1.8f, dur);
+            for(int m=0;m<mimicCount;m++)if(mimics[m].state==MIM_DISGUISED &&
+                Dist2(x,y,mimics[m].x,mimics[m].y)<=1.8f*1.8f &&
+                HasLOS(x,y,mimics[m].x,mimics[m].y))
+                    Sys256DossierCounterActor(EVO_MIMIC+m,BST_COUNTER_DUST);
             for (int i = 0; i < containerCount && i < 12; i++)
                 if (containers[i].active && !containers[i].searched &&
                     Dist2(x, y, containers[i].x, containers[i].y) <= 1.8f * 1.8f &&
@@ -346,6 +362,7 @@ void TacticalImpact(int kind, float x, float y) {
             ? (RunSkillOwned(IR_WIDEPULSE) ? 3.5f : 3.0f)
             : (RunSkillOwned(IR_WIDEPULSE) ? 3.0f : 2.5f);
         int interrupted=TacticalInterruptWarden(x,y,jamR);
+        if(interrupted>0)Sys256DossierCounterActor(EVO_WARDEN,BST_COUNTER_PULSE);
         if (interrupted<0) Failed("WARDEN RESISTS JAMMER", "守门人抵抗干扰");
         /* 8.2 Circuit Jammer produces a loud burst (risky vs Hunter unless covered by Dampener). */
         if (CanityRules256Active())

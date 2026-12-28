@@ -102,6 +102,7 @@ void  Pred256TriggerLightDim(float duration);
 void  Pred256CancelLightDim(void);
 float Pred256LightDimFactor(void);       /* 1.0 normal, 0.65 during -35% dim */
 void  Pred256TriggerEclipse(float x, float y, float duration);
+float Pred256EclipseLampMul(float x,float y,unsigned stableId); /* local fixture output only */
 float Pred256EclipseAmbientMul(float x, float y); /* 1.0 outside/inactive, darkened in 5-cell radius */
 int   Pred256EclipseActive(void);
 float Pred256EclipseRemaining(void);

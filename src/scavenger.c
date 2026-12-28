@@ -1,3 +1,6 @@
+#include "item_effects.h"
+#include "suspicion.h"
+#include "system_256.h"
 #include "plan20_prototypes.h"
 #include "daily_candidate.h"
 #include "event_runtime.h"
@@ -159,6 +162,17 @@ typedef struct {
 } Scavenger;
 
 Scavenger scavenger;
+/* Current modern hunt knows the triggering activity region, witnessed
+       movement and audible cues only. No player-coordinate BFS behind walls. */
+static struct {
+    int knownHide, regions, visual;
+    unsigned event, checkedHides;
+    float cuePoll, examineT;
+} scavEvidence;
+static void ScavEvidenceReset(void) {
+    memset(&scavEvidence,0,sizeof scavEvidence);
+    scavEvidence.knownHide=-1;
+}
 static float scavCooldown = 0.0f;   /* 走掉之后的冷却 */
 
 /* Live state queries. SpeedNow exposes the shared movement tuning constant. */
@@ -187,6 +201,7 @@ void ScavengerRestoreQuietTime(float elapsed) {
 }
 
 void ScavengerReset(void) {
+    ScavEvidenceReset();
     scavenger.active = 0;
     scavenger.x = scavenger.y = 0.0f;
     scavenger.tx = scavenger.ty = 0.0f;
@@ -250,14 +265,14 @@ static short bfsD[MAP_HEIGHT][MAP_WIDTH];
 static int   bfsOK = 0;
 
 /* 从玩家所在格做 BFS，填充 bfsD（-1 = 不可达） */
-static void bfsBuild(void) {
+static void bfsBuild(float targetX,float targetY) {
     for (int y = 0; y < MAP_HEIGHT; y++)
         for (int x = 0; x < MAP_WIDTH; x++)
             bfsD[y][x] = -1;
 
-    int sx = (int)posX, sy = (int)posY;
+    int sx=(int)targetX,sy=(int)targetY;
     if (sx < 0 || sx >= MAP_WIDTH || sy < 0 || sy >= MAP_HEIGHT) { bfsOK = 0; return; }
-    if(!AiAnchorCell(posX,posY,&sx,&sy)){ bfsOK=0; return; }
+    if(!AiAnchorCell(targetX,targetY,&sx,&sy)){ bfsOK=0; return; }
 
     static int qx[MAP_WIDTH * MAP_HEIGHT];
     static int qy[MAP_WIDTH * MAP_HEIGHT];
@@ -291,7 +306,7 @@ static void bfsBuild(void) {
 
 /* 出生点：从可达格里挑一个 8~16 步远、且格子中心不撞墙的 */
 static int findStart(float* ox, float* oy) {
-    bfsBuild();
+    bfsBuild(posX,posY); /* spawn fairness only */
 
     int bestX = -1, bestY = -1, bestScore = -1;
 
@@ -350,7 +365,7 @@ static void stepAlongBfs(float* x, float* y, float sp, float dt) {
     int here = bfsD[cy][cx];
     if (here < 0) {
         /* 掉到不可达格里了（理论上不该发生）—— 重新建场并原地不动一帧 */
-        bfsBuild();
+        bfsBuild(CanityRules256Active()?scavenger.tx:posX,CanityRules256Active()?scavenger.ty:posY);
         return;
     }
     if (here == 0) return;   /* 已在玩家格 */
@@ -381,7 +396,7 @@ static void stepAlongBfs(float* x, float* y, float sp, float dt) {
    读感就是「追丢了 / 突然转方向」。
    现在**每帧都锁玩家当前坐标**（躲着时锁藏身点），
    它永远朝着你此刻所在的位置走。 */
-static void retargetToPlayer(void) {
+static void RetargetLegacy(void) {
 
 
     if (hiddenIn >= 0 && hiddenIn < HIDESPOT_MAX && hideSpots[hiddenIn].active) {
@@ -392,6 +407,79 @@ static void retargetToPlayer(void) {
         scavenger.ty = posY;
     }
 }
+static int ScavSight(float x,float y) {
+    return Dist2(scavenger.x,scavenger.y,x,y)<=100.0f &&
+        AiVisualLOS(scavenger.x,scavenger.y,x,y) && !SegmentInSmoke(scavenger.x,scavenger.y,x,y);
+}
+static void ScavSeedEvidence(void) {
+    ScavEvidenceReset();
+    bfsOK=0;
+    scavEvidence.regions=1; /* the real triggering activity/hide region */
+    if(hiddenIn>=0 && hiddenIn<hideSpotCount && hideSpots[hiddenIn].active) {
+        scavEvidence.knownHide=hiddenIn;
+        if(hiddenIn<32)scavEvidence.checkedHides|=1u<<hiddenIn;
+    }
+    scavEvidence.event=evolution.sequence;
+}
+static void ScavRetargetEvidence(float dt) {
+    int previouslyVisible=scavEvidence.visual;
+    scavEvidence.visual=0;
+    if(hiddenIn<0 && ScavSight(posX,posY)) {
+        scavenger.tx=posX;scavenger.ty=posY;
+        scavEvidence.visual=1;scavEvidence.knownHide=-1;scavEvidence.examineT=0;
+        Pred256SetAction(EVO_SCAV,PRED_ACT_CHASE,.5f);
+        return;
+    }
+    /* An entry is witnessed only if the last observed player was at the
+       refuge and the physical entrance is still within visual reach. */
+    if(previouslyVisible && hiddenIn>=0 && hiddenIn<hideSpotCount && hideSpots[hiddenIn].active &&
+       Dist2(scavenger.tx,scavenger.ty,hideSpots[hiddenIn].x,hideSpots[hiddenIn].y)<=2.25f &&
+       ScavSight(hideSpots[hiddenIn].x,hideSpots[hiddenIn].y)) {
+        scavEvidence.knownHide=hiddenIn;if(hiddenIn<32)scavEvidence.checkedHides|=1u<<hiddenIn;
+        scavenger.tx=hideSpots[hiddenIn].x;scavenger.ty=hideSpots[hiddenIn].y;
+    }
+    scavEvidence.cuePoll=fmaxf(0,scavEvidence.cuePoll-dt);
+    if(scavEvidence.cuePoll<=0) {
+        scavEvidence.cuePoll=.30f;
+        int cue=SuspicionFreshAudible(scavenger.x,scavenger.y,12.0f,18.0f,
+                                    scavEvidence.event,-1,0,0);
+        if(cue>=0 && (MonsterTierAtLeast(3) || previouslyVisible ||
+           Dist2(susp[cue].x,susp[cue].y,scavenger.tx,scavenger.ty)<16.0f)) {
+            float x=susp[cue].x,y=susp[cue].y;
+            scavEvidence.event=evolution.soundIds[cue];
+            int distinct=Dist2(scavenger.tx,scavenger.ty,x,y)>=9;
+            int permitted=!distinct || (MonsterTierAtLeast(3) && scavEvidence.regions<3);
+            if(permitted) {
+                if(distinct)scavEvidence.regions++;
+                scavenger.tx=x;scavenger.ty=y;scavEvidence.knownHide=-1;
+                scavEvidence.examineT=0;
+            }
+        }
+    }
+    Pred256SetAction(EVO_SCAV,PRED_ACT_SEARCH,1.0f);
+}
+static int ScavNextRegion(void) {
+    if(!MonsterTierAtLeast(3) || scavEvidence.regions>=3)return 0;
+    for(int i=0;i<EVO_HIDE_MEMORIES;i++) {
+        const EvoHideMemory *memory=&evolution.hides[i];
+        int spot=memory->spot;
+        if(memory->ttl<=0 || spot<0 || spot>=hideSpotCount || spot>=32 ||
+           !hideSpots[spot].active || (scavEvidence.checkedHides&(1u<<spot)))continue;
+        float x=hideSpots[spot].x,y=hideSpots[spot].y;
+        int cx=(int)x,cy=(int)y;
+        int ax,ay;
+        if(Dist2(scavenger.tx,scavenger.ty,x,y)<4.0f ||
+           !AiAnchorCell(x,y,&cx,&cy) || !AiAnchorCell(scavenger.x,scavenger.y,&ax,&ay))continue;
+        bfsBuild(x,y);
+        if(!bfsOK || bfsD[ay][ax]<0){bfsOK=0;continue;}
+        scavenger.tx=x;scavenger.ty=y;scavEvidence.knownHide=spot;
+        scavEvidence.checkedHides|=1u<<spot;scavEvidence.regions++;
+        scavEvidence.examineT=0;
+        return 1;
+    }
+    return 0;
+}
+
 
 /* 触发检查 —— 每帧调用，内部只做轻量判断 */
 
@@ -452,9 +540,10 @@ void ScavengerTickTrigger(float dt) {
     memset(&evolution.actors[EVO_SCAV],0,sizeof(EvoActor));
     scavenger.active = 1;
     s_quietT = 0.0f;          /* 2026-11-08：出场即重置安静计时 */
-    retargetToPlayer();
+    RetargetLegacy(); /* snapshot the actual trigger, never poll it blindly again */
+    if(CanityRules256Active())ScavSeedEvidence();
 
-    {  BestiaryMarkSeen(BST_ID_SCAVENGER); BestiaryNoteFloor(BST_ID_SCAVENGER, currentLevel); }
+    if(!CanityRules256Active()) {  BestiaryMarkSeen(BST_ID_SCAVENGER); BestiaryNoteFloor(BST_ID_SCAVENGER, currentLevel); }
     PlaySfx(SFX_GLASS, 0.45f);
     UiThreatNotice(1); /* The requested rare threat warning, not routine encounter narration. */
     (void)0; /* No encounter-toast timer. */
@@ -462,6 +551,8 @@ void ScavengerTickTrigger(float dt) {
 
 /* 干完活走人：进入冷却，并把 hideStreak 清零，这样之后还能再来 */
 static void scavengerLeave(void) {
+    Sys256DossierEscapeActor(EVO_SCAV);
+    ScavEvidenceReset();
     scavenger.active = 0;
     scavenger.eating = -1;
     scavenger.warnT = 0.0f;
@@ -480,6 +571,7 @@ static void scavengerLeave(void) {
 }
 
 static void ApplyScavengerContactLoss(float raw) {
+    Sys256DossierCaughtActor(EVO_SCAV);
     float before = sanity;
     sanity -= ProtocolContactLoss(raw * RunDamageTakenMul(), raw);
     if (sanity < 0.0f) sanity = 0.0f;
@@ -532,7 +624,8 @@ static int ScavengerPreflight(float dt) {
         scavenger.stuckT = 0.0f;
         scavenger.lastX = scavenger.x;
         scavenger.lastY = scavenger.y;
-        if (moved < SCAV_STUCK_MOVE) {
+        if (moved < SCAV_STUCK_MOVE && (!CanityRules256Active() ||
+            Dist2(scavenger.x,scavenger.y,scavenger.tx,scavenger.ty)>SCAV_ARRIVE_R*SCAV_ARRIVE_R)) {
             /* v2.4.22：**不再瞬移** —— 瞬移在玩家眼里就是「消失了」。
                改成：给它一个 sideways 强推，靠 13 方向步进自己挤出来。 */
             int freed = 0;
@@ -621,7 +714,8 @@ static int ScavengerPreflight(float dt) {
             /* 重置翻箱状态，让它专心追人 */
             scavenger.eating = -1;
             scavenger.searchT = 0.0f;
-            scavenger.life = (scavenger.life < 12.0f) ? 12.0f : scavenger.life;
+            if(!CanityRules256Active() || !MonsterTierAtLeast(3))
+                scavenger.life=(scavenger.life<12.0f)?12.0f:scavenger.life;
             return 0;
         }
         return 0;
@@ -630,7 +724,7 @@ static int ScavengerPreflight(float dt) {
     return 1;
 }
 
-static int ScavengerEncounter(float d) {
+static int ScavengerEncounter(float d,float dt) {
     /* ===== v2.4.29 **玩家跑出柜子后被逮到** =====
        条件：玩家不在藏身点里，且清道夫贴到 0.85 格内。
        惩罚：30% 减速 120 秒 + 理智按 25→50 随层成长。
@@ -683,7 +777,10 @@ static int ScavengerEncounter(float d) {
 
 
         /* (a) 玩家躲着 → 拉柜门（2.56：守门人扫描强制静止期间延后拉柜；III+ 破门前摇 3.0s） */
-        if (hiddenIn >= 0 && !PlayerInsidePoweredExitSafety() && Pred256CanStartCoverGrab()) {
+        if (hiddenIn >= 0 && (!CanityRules256Active() ||
+              (scavEvidence.knownHide==hiddenIn && hiddenIn<hideSpotCount &&
+               Dist2(scavenger.x,scavenger.y,hideSpots[hiddenIn].x,hideSpots[hiddenIn].y)<=SCAV_ARRIVE_R*SCAV_ARRIVE_R)) &&
+            !PlayerInsidePoweredExitSafety() && Pred256CanStartCoverGrab()) {
             scavenger.warnT = (CanityRules256Active() && MonsterTierAtLeast(2)) ? 3.0f : SCAV_GRAB_WARN;
             scavenger.grabSpot = hiddenIn;
             if (CanityRules256Active()) {
@@ -701,7 +798,14 @@ static int ScavengerEncounter(float d) {
 
         /* The scavenger hunts campers, never consumes or searches loot containers. */
         scavenger.eating=-1;scavenger.eatT=0;scavenger.searchT=0;
-        retargetToPlayer();
+        if(CanityRules256Active()) {
+            scavEvidence.examineT+=dt;
+            if(scavEvidence.examineT>=.75f) {
+                scavEvidence.examineT=0;
+                scavEvidence.knownHide=-1;
+                (void)ScavNextRegion();
+            }
+        } else RetargetLegacy();
         return 0;
     }
 
@@ -716,9 +820,11 @@ static void ScavengerMove(float dt) {
        现在**玩家换格就重建**，梯度永远指向你当前所在。 */
     {
         static int lastPX = -999, lastPY = -999;
-        int pxNow = (int)posX, pyNow = (int)posY;
+        float targetX=CanityRules256Active()?scavenger.tx:posX;
+        float targetY=CanityRules256Active()?scavenger.ty:posY;
+        int pxNow=(int)targetX,pyNow=(int)targetY;
         if (!bfsOK || pxNow != lastPX || pyNow != lastPY) {
-            bfsBuild();
+            bfsBuild(targetX,targetY);
             lastPX = pxNow;
             lastPY = pyNow;
         }
@@ -770,7 +876,7 @@ static int ScavengerOldHide(float dt) {
     }
     /* Direct sight resumes the original pursuit immediately; old-hide searches
      * must never make a visible player temporarily safe. */
-    if (AiVisualLOS(scavenger.x, scavenger.y, posX, posY)) {
+    if (CanityRules256Active()?ScavSight(posX,posY):AiVisualLOS(scavenger.x,scavenger.y,posX,posY)) {
         a->phase = 0;
         return 0;
     }
@@ -839,7 +945,7 @@ static int ScavengerOldHide(float dt) {
         a->phase = 0;
         return 0;
     }
-    if (a->count >= 2 || AiVisualLOS(scavenger.x, scavenger.y, posX, posY))
+    if (a->count >= 2 || (CanityRules256Active()?ScavSight(posX,posY):AiVisualLOS(scavenger.x,scavenger.y,posX,posY)))
         return 0;
     for (int i = 0; i < EVO_HIDE_MEMORIES; i++) {
         EvoHideMemory *h = &evolution.hides[i];
@@ -862,14 +968,14 @@ static int ScavengerOldHide(float dt) {
 
 void UpdateScavenger(float dt) {
     if (!ScavengerPreflight(dt)) return;
-    if(ScavengerOldHide(dt))return;
+    if((!CanityRules256Active() || !MonsterTierAtLeast(3)) && ScavengerOldHide(dt))return;
     /* ---- ② **每帧**锁定玩家当前位置 ---- */
-    retargetToPlayer();
+    if(CanityRules256Active())ScavRetargetEvidence(dt);else RetargetLegacy();
 
     float dx = scavenger.tx - scavenger.x, dy = scavenger.ty - scavenger.y;
     float d = sqrtf(dx * dx + dy * dy);
 
-    if (!ScavengerEncounter(d)) return;
+    if (!ScavengerEncounter(d,dt)) return;
     ScavengerMove(dt);
 }
 
@@ -902,10 +1008,13 @@ int ScavengerWarnExpireTest(void) {
 }
 
 void ScavengerForcePlace(float x, float y) {
+    ScavEvidenceReset();
+    bfsOK=0;
     memset(&evolution.actors[EVO_SCAV],0,sizeof(EvoActor));
     scavenger.active = 1;
     scavenger.x = x;
     scavenger.y = y;
+    scavenger.tx=x;scavenger.ty=y;
     scavenger.life = 1e9f;
 }
 

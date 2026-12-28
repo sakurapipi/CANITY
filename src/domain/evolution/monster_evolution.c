@@ -11,6 +11,7 @@
 #include "threat.h"
 #include "config_256.h"
 #include "predatory_256.h"
+#include "system_256.h"
 EvolutionState evolution;
 typedef struct {
     int owner;
@@ -24,6 +25,7 @@ void EvolutionResetFloor(void) {
         evolution.hides[i].spot = -1;
     memset(permits, 0, sizeof(permits));
     Pred256ResetFloor();
+    Sys256DossierResetLive();
 }
 void EvolutionRelease(int owner) {
     for (int i = 0; i < 4; i++)
@@ -64,6 +66,7 @@ void EvolutionSoundIssued(int slot) {
 void EvolutionTick(float dt) {
     if (!(dt > 0) || !isfinite(dt))
         return;
+    Sys256DossierObserveLive(dt);
     Pred256Tick(dt);
     for (int i = 0; i < EVO_ACTORS; i++) {
         EvoActor *a = &evolution.actors[i];

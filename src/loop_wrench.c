@@ -1,3 +1,4 @@
+#include "bestiary.h"
 #include "system_256.h"
 #include "progression.h"
 /* Wrench charge -> swing -> contact; private per-swing and key state. */
@@ -181,6 +182,7 @@ static void WrenchApplyHit256(void) {
             /* Hunter Heavy: keeps realistic impact sound. */
             MakeNoise(m->x, m->y, 10.0f);
         }
+        Sys256DossierCounterActor(evoId,BST_COUNTER_WRENCH);
         Pred256SetAction(evoId, PRED_ACT_STAGGER, m->stun);
         m->state = 0; m->pathLen = 0; m->pathIdx = 0; m->repath = 0.0f;
         if (i == 0) TutorialRecordAction(TUTOR_WRENCH);
@@ -191,7 +193,8 @@ static void WrenchApplyHit256(void) {
 
     /* 2. Spider: Light clears nearby webs; Heavy/Perfect dispels & interrupts web/ceiling attack. */
     if (!isPerfect || wrenchPerfectTarget == EVO_SPIDER) {
-        EvolutionClearWeb(posX + dirX * 0.9f, posY + dirY * 0.9f, spec.range);
+        if(EvolutionClearWeb(posX + dirX * 0.9f, posY + dirY * 0.9f, spec.range)>0)
+            Sys256DossierCounterType(BST_ID_SPIDER,BST_COUNTER_WRENCH);
         if (SpiderActive()) {
             float dx = SpiderX() - posX, dy = SpiderY() - posY;
             float d2 = dx * dx + dy * dy;
@@ -199,6 +202,7 @@ static void WrenchApplyHit256(void) {
             if (d2 <= spec.range * spec.range && (dx * dirX + dy * dirY) / d >= spec.halfArcCos &&
                 HasLOS(posX, posY, SpiderX(), SpiderY())) {
                 SpawnParticles(SpiderX(), SpiderY(), 1);
+                Sys256DossierCounterActor(EVO_SPIDER,BST_COUNTER_WRENCH);
                 if (isHeavy || isPerfect) SpiderDispel();
                 else EvolutionClearWeb(SpiderX(), SpiderY(), 2.0f);
                 knockCountRun++;
@@ -214,6 +218,7 @@ static void WrenchApplyHit256(void) {
         float d = sqrtf(fmaxf(0.0001f, d2));
         if (d2 <= spec.range * spec.range && (dx * dirX + dy * dirY) / d >= spec.halfArcCos &&
             HasLOS(posX, posY, CollectorX(), CollectorY())) {
+            Sys256DossierCounterActor(EVO_COLLECTOR,BST_COUNTER_WRENCH);
             if (isHeavy || isPerfect) CollectorBurstBounty();
             else CollectorHitByWrench(posX, posY);
             knockCountRun++;
@@ -228,6 +233,7 @@ static void WrenchApplyHit256(void) {
         float d = sqrtf(fmaxf(0.0001f, d2));
         if (d2 <= spec.range * spec.range && (dx * dirX + dy * dirY) / d >= spec.halfArcCos &&
             HasLOS(posX, posY, ScavengerX(), ScavengerY())) {
+            Sys256DossierCounterActor(EVO_SCAV,BST_COUNTER_WRENCH);
             ScavengerWrenchImpact(posX, posY, push, stun, isPerfect);
             SpawnParticles(ScavengerX(), ScavengerY(), 1);
             knockCountRun++;
@@ -242,6 +248,7 @@ static void WrenchApplyHit256(void) {
         float d = sqrtf(fmaxf(0.0001f, d2));
         if (d2 <= spec.range * spec.range && (dx * dirX + dy * dirY) / d >= spec.halfArcCos &&
             HasLOS(posX, posY, WardenX(), WardenY())) {
+            Sys256DossierCounterActor(EVO_WARDEN,BST_COUNTER_WRENCH);
             WardenWrenchImpact(posX, posY, push, stun, isPerfect);
             SpawnParticles(WardenX(), WardenY(), 1);
             knockCountRun++;

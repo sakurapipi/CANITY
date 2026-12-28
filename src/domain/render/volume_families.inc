@@ -28,6 +28,11 @@ static unsigned fixture3(V3 p,unsigned ink,int *mat){
     int kind=(int)(id%8u);
     float d2=Dist2(posX,posY,p.x,p.y);
     float tick=clock3+(float)((id>>8)&1023)*.137f;
+    float eclipse=Pred256EclipseLampMul(p.x,p.y,id)*Env256PermanentNightLampMul(p.x,p.y,id);
+    /* Scope is only ambient lenses: no interaction/status/material ID change
+       outside the rendered fitting and no underlying power-switch mutation. */
+    if(kind<6 && eclipse<.07f){*mat=VOL_SOLID;return 0x292725;}
+    if(kind<6 && eclipse<1.0f)ink=mixPaint3(ink,0x292725,(int)(100*(1-eclipse)));
     if(kind<4)return ink;
     if(kind<6){
         if(!vignetteOn)return mixPaint3(ink,0x262320,25);
@@ -37,7 +42,7 @@ static unsigned fixture3(V3 p,unsigned ink,int *mat){
         return mixPaint3(ink,0x211f1b,(int)(81*dip*dip));
     }
     *mat=VOL_SOLID;
-    if(vignetteOn && kind==7 && d2<22.f){
+    if(vignetteOn && kind==7 && d2<22.f && eclipse>.8f){
         float t=fmodf(tick,4.8f+.47f*((id>>14)&7));
         if(t<.41f){
             for(int j=0;j<5;j++){

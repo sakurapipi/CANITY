@@ -1,3 +1,5 @@
+#include "config_256.h"
+#include "predatory_256.h"
 #include "monster_evolution.h"
 #include "threat_tier.h"
 #include "tactical_tools.h"
@@ -161,8 +163,8 @@ int SuspicionBestReach(float x,float y,float penalty,float radius,float *outReac
     }
     return best;
 }
-int SuspicionFreshAudible(float x,float y,float radius,float threshold,unsigned afterEvent,
-                          int incumbent,int pursuing,int listening){
+int SuspicionFreshAudibleForHunter(int hunterId,float x,float y,float radius,float threshold,
+                                  unsigned afterEvent,int incumbent,int pursuing,int listening){
     int best=-1;float bestScore=0,current=0,dummy=0;
     SoundPropBuild(x,y);
     if(pursuing && (unsigned)incumbent<SUSP_MAX && evolution.soundIds[incumbent]==afterEvent)
@@ -172,6 +174,15 @@ int SuspicionFreshAudible(float x,float y,float radius,float threshold,unsigned 
         if(!event || (afterEvent && (int32_t)(event-afterEvent)<=0))continue;
         if(susp[i].source==SUSP_SEEN || susp[i].source==SUSP_HIDE)continue;
         float eff=0,reach=0,score=AcousticScore(i,x,y,radius,.9f,&eff,&reach);
+        /* Use the learned bait bias in actual acoustic selection, before
+           committing the new cue. The incumbent remains a previously heard
+           event, so it isn't retrospectively discounted. */
+        if(hunterId>=0 && CanityRules256Active() && MonsterTierAtLeast(2) &&
+           (susp[i].source==SUSP_THROW || susp[i].source==SUSP_DECOY)) {
+            float before=eff;
+            eff*=Pred256HunterBaitWeight(hunterId,susp[i].x,susp[i].y);
+            score+=eff-before;
+        }
         if(score<=0 || eff<=threshold || (listening && eff<=40.f))continue;
         /* A running trail can advance without being louder at each step.
            An unrelated weak footfall cannot instantly cancel a clear decoy. */
@@ -182,6 +193,10 @@ int SuspicionFreshAudible(float x,float y,float radius,float threshold,unsigned 
            (int32_t)(event-evolution.soundIds[best])>0)){bestScore=score;best=i;}
     }
     return best;
+}
+int SuspicionFreshAudible(float x,float y,float radius,float threshold,unsigned afterEvent,
+                          int incumbent,int pursuing,int listening) {
+    return SuspicionFreshAudibleForHunter(-1,x,y,radius,threshold,afterEvent,incumbent,pursuing,listening);
 }
 void SuspicionConsume(int idx) {
     if (idx < 0 || idx >= SUSP_MAX) return;

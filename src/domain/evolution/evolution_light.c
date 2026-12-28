@@ -1,3 +1,4 @@
+#include "system_256.h"
 #include "skills.h"
 #include "present_api.h"
 #include "common.h"
@@ -96,6 +97,7 @@ int EvolutionLightUpdate(Monster *actor, int *has, int source, float *tx, float 
             Dist2(actor->x, actor->y, *tx, *ty) <= 1.0f && a->phase == 0) {
             int ti = source - 2;
             if (ti >= 0 && ti < MAX_THROWN && thrown[ti].active && (thrown[ti].type == 0 || thrown[ti].type == 9)) {
+                Sys256DossierCounterActor(EVO_LIGHT+index,BST_COUNTER_FLARE);
                 thrown[ti].active = 0;
                 a->phase = 6;
                 a->aux = 3.0f;
@@ -172,6 +174,11 @@ int EvolutionLightUpdate(Monster *actor, int *has, int source, float *tx, float 
     /* 7.3 IV-tier Eclipse (2.56): 5-cell radius, 2s warn -> 6s local dark (35s cd); retains dim cancel & orb swallow. */
     if (CanityRules256Active()) {
         if (a->phase == 5) {
+            if(!real || Pred256EclipseActive()) {
+                a->phase=0; a->aux=0; a->signal=0;
+                EvolutionRelease(EVO_LIGHT+index);
+                return 0;
+            }
             if (!EvolutionPermit(EVO_LIGHT + index, actor->x, actor->y, 2.2f)) {
                 a->phase = 0; a->aux = 0;
                 return 0;
@@ -188,7 +195,7 @@ int EvolutionLightUpdate(Monster *actor, int *has, int source, float *tx, float 
             }
             return 1;
         }
-        if (real && a->cooldown <= 0.0f && Dist2(actor->x, actor->y, *tx, *ty) <= 25.0f &&
+        if (real && !Pred256EclipseActive() && a->cooldown <= 0.0f && Dist2(actor->x, actor->y, *tx, *ty) <= 25.0f &&
             EvolutionPermit(EVO_LIGHT + index, actor->x, actor->y, 2.2f)) {
             a->phase = 5;
             a->aux = 2.0f;
