@@ -6,7 +6,7 @@ p.add_argument('--root',type=Path,required=True,help='Checked-out game source ro
 p.add_argument('--out',type=Path,required=True,help='Private evidence root; SHA subdirectory created here')
 p.add_argument('--cache',type=Path,help='Exact native compile-profile/object cache; default ROOT/work/codex-build')
 p.add_argument('--sha',required=True,help='Expected exact source SHA')
-p.add_argument('--gpu',type=int,choices=(0,1),default=0,help='0 CPU, 1 actual Combine receipt required')
+p.add_argument('--gpu',type=int,choices=(0,1),default=0,help='0 CPU, 1 D3D11 Combine (hardware by default, test-only WARP on hosted runners)')
 p.add_argument('--mode',choices=['dense','archive','both'],default='both')
 a=p.parse_args()
 root=a.root.resolve()
@@ -20,9 +20,22 @@ for src in game_sources(root):
     key=src.relative_to(root).as_posix();obj=cache/(key.replace('/','_')+'.o');assert obj.is_file() and profile['sources'][key]==file_digest(src),key;objects.append(obj)
 base=root/'tests';res=out/f'resources-{a.gpu}.o';subprocess.run([os.environ.get('CANITY_WINDRES',str(gcc.with_name('windres.exe'))),'res/canity.rc','-O','coff','-o',res],cwd=root,check=True)
 wrap=['PlatFocused','PlatShowCursor','PlatSetCapture','PlatSetCursorPos'];failures=0
+# Never change cached production objects or the executable being packaged.
+def probe_object(key, define):
+    obj = out / f'{define}-{a.gpu}.o'
+    subprocess.run([gcc, *cfg['flags'], '-D'+define+'=1', '-c', key, '-o', obj], cwd=root, check=True)
+    original = cache / (key.replace('/', '_') + '.o')
+    return original, obj
+
+replacements = dict([probe_object('src/audio.c', 'CANITY_TEST_MIXER')])
+warp = a.gpu and os.environ.get('CANITY_TEST_D3D_WARP') == '1'
+if warp:
+    replacements.update([probe_object('src/platform/plat_win32.c', 'CANITY_TEST_D3D_WARP')])
+print('room renderer:', 'D3D11 WARP software' if warp else 'D3D11 hardware' if a.gpu else 'CPU', flush=True)
 for mode in (['dense','archive'] if a.mode=='both' else [a.mode]):
     name='dense-visual' if mode=='dense' else 'archive-ui';source='test_completion_dense_visual.c' if mode=='dense' else 'test_completion_archive_ui.c';extra=[] if mode=='dense' else ['ArchivePreviewDraw','AudioArchivePlay','AudioArchiveStop','CjkRows'];exe=out/f'{name}-{a.gpu}.exe'
-    cmd=[gcc,*cfg['flags'],'-Itests',base/source,*objects,res,'-Wl,'+','.join('--wrap='+x for x in wrap+extra),'-lgdi32','-luser32','-lwinmm','-o',exe]
+    linked=[replacements.get(obj, obj) for obj in objects]
+    cmd=[gcc,*cfg['flags'],'-DCANITY_TEST_MIXER=1','-Itests',base/source,*linked,res,'-Wl,'+','.join('--wrap='+x for x in wrap+extra),'-lgdi32','-luser32','-lwinmm','-o',exe]
     subprocess.run(cmd,cwd=root,check=True)
     runs=[(a.gpu,1-int(bool(a.gpu)))] if mode=='dense' else [(z,a.gpu) for z in (1,0)]
     for args in runs:

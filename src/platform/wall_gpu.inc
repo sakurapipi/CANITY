@@ -112,13 +112,24 @@ static DWORD WINAPI WallWarmWorker(void *arg) {
     if(!w->library)goto done;
     open.raw=GetProcAddress(w->library,"D3D11CreateDevice");
     if(!open.raw)goto done;
-    hr=open.fn(NULL,D3D_DRIVER_TYPE_HARDWARE,NULL,0,&level,1,D3D11_SDK_VERSION,&w->dev,&w->level,&w->ctx);
+    /* Hosted Windows runners have no physical adapter. Only the separate
+       visual-test binary requests the Direct3D software rasterizer. */
+#ifdef CANITY_TEST_D3D_WARP
+    const D3D_DRIVER_TYPE driver = D3D_DRIVER_TYPE_WARP;
+#else
+    const D3D_DRIVER_TYPE driver = D3D_DRIVER_TYPE_HARDWARE;
+#endif
+    hr=open.fn(NULL,driver,NULL,0,&level,1,D3D11_SDK_VERSION,&w->dev,&w->level,&w->ctx);
     if(FAILED(hr))goto done;
     hr=ID3D11Device_QueryInterface(w->dev,&gpu_iid_dxdev,(void**)&dx);if(FAILED(hr))goto done;
     hr=IDXGIDevice1_GetAdapter(dx,&adapter);if(FAILED(hr))goto done;
     hr=IDXGIAdapter_QueryInterface(adapter,&gpu_iid_ad1,(void**)&a1);if(FAILED(hr))goto done;
     hr=IDXGIAdapter1_GetDesc1(a1,&w->adapter);if(FAILED(hr))goto done;
+#ifdef CANITY_TEST_D3D_WARP
+    if(!(w->adapter.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)){hr=DXGI_ERROR_UNSUPPORTED;goto done;}
+#else
     if(!GpuRealAdapter(&w->adapter)){hr=DXGI_ERROR_UNSUPPORTED;goto done;}
+#endif
     hr=ID3D11Device_CreateComputeShader(w->dev,wall_combine_cs,sizeof wall_combine_cs,NULL,&w->shader);
 done:
     WALL_RELEASE(a1);WALL_RELEASE(adapter);WALL_RELEASE(dx);
