@@ -126,9 +126,11 @@ SysMenuAmbientBeat Sys256MenuAmbientAdvance(float dt,int enabled){
             menuAmbientBeat==MENU_BEAT_METAL_CLANG?2.5f:
             menuAmbientBeat==MENU_BEAT_PORTRAIT_SHIFT?3.f:4.f;
         if(menuAmbientAge<duration)return MENU_BEAT_NONE;
-        menuAmbientBeat=MENU_BEAT_NONE;menuAmbientAge=0;menuAmbientLastWindow=next;
-        /* No late replay of another event already inside its window. */
-        return MENU_BEAT_NONE;
+        menuAmbientBeat=MENU_BEAT_NONE;menuAmbientAge=0;
+        /* If the previous beat ends during a different still-open window,
+           that window has not played yet. Let it start below. The current
+           scheduler value can never replay an expired window, and the
+           remembered onset still prevents replaying the beat just finished. */
     }
     if(next==menuAmbientLastWindow)return MENU_BEAT_NONE;
     menuAmbientLastWindow=next;
