@@ -33,6 +33,8 @@ static inline float FixtureMountBase(const SpatialAnchor *a){
     return fminf(1.04f,fmaxf(.05f,.64f*a->heightM));
 }
 
+#include "fixture_niche_theme.inc"
+
 static inline void FixtureNiche(FixtureEmitBox emit,void *ctx,FixtureBasis cell,
                                 unsigned casing,unsigned inside,int full){
     /* Blind cell already exists in worldMap. Its walls still supply actual
@@ -272,17 +274,23 @@ static inline void FixtureElectricalFace(FixtureEmitBox emit,void *ctx,FixtureBa
     FXL(b,0,.50f*depth+.045f,z-h*.22f,w*.22f,.023f,.025f,on?0x75d8a2:0x9e4832);
     FixturePanelFasteners(emit,ctx,b,w,.50f*depth+.032f,z,h);
 }
-static inline void FixtureBreakerGeometry(FixtureEmitBox emit,void *ctx,float x,float y,const SpatialAnchor *a,int on){
+static inline void FixtureBreakerGeometry(FixtureEmitBox emit,void *ctx,float x,float y,const SpatialAnchor *a,int on,int theme){
     FixtureBasis b=FixtureAnchorBasis(x,y,a);
-    if(a&&a->recess){FixtureBasis cell=FixtureCellBasis(b);FixtureNiche(emit,ctx,cell,0x686b62,0x333d3c,0);b=cell;b.x-=b.fx*.235f;b.y-=b.fy*.235f;}
+    if(a&&a->recess){FixtureBasis cell=FixtureCellBasis(b);if(g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE)FixtureThemeNiche(emit,ctx,cell,theme,0);else FixtureNiche(emit,ctx,cell,0x686b62,0x333d3c,0);b=cell;b.x-=b.fx*.235f;b.y-=b.fy*.235f;}
+    if(g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE)FixtureThemeBackplate(emit,ctx,b,theme,.63f,1.08f,.61f);
     FixtureElectricalFace(emit,ctx,b,on,.52f,.54f,.94f,.19f);
     for(int s=-1;s<=1;s+=2){FX(b,s*.20f,-.04f,1.12f,.045f,.045f,.36f,0x5b5950);FX(b,s*.20f,.005f,.985f,.095f,.07f,.038f,0x8a8270);}
 }
-static inline void FixtureEnvGeometry(FixtureEmitBox emit,void *ctx,const EnvWorldObject *o,int close,float clock){
+static inline void FixtureEnvGeometry(FixtureEmitBox emit,void *ctx,const EnvWorldObject *o,int close,float clock,int theme){
     if(!o||!o->active)return;
     if(o->kind==ENV_OBJ_ROLL_SHUTTER||o->kind==ENV_OBJ_ISO_CURTAIN){FixtureBarrierGeometry(emit,ctx,o);return;}
     int inset=0;FixtureBasis b=FixtureDeviceBasis(o,&inset);
-    if(inset){FixtureBasis cell=FixtureCellBasis(b);FixtureNiche(emit,ctx,cell,0x716c5e,0x363d3a,0);b=cell;b.x-=b.fx*.235f;b.y-=b.fy*.235f;}
+    if(inset){FixtureBasis cell=FixtureCellBasis(b);if(g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE)FixtureThemeNiche(emit,ctx,cell,theme,0);else FixtureNiche(emit,ctx,cell,0x716c5e,0x363d3a,0);b=cell;b.x-=b.fx*.235f;b.y-=b.fy*.235f;}
+    if(close&&FixtureWallDevice(o->kind)&&g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE){
+        float w=.33f,h=.40f,z=.71f;
+        switch(o->kind){case ENV_OBJ_BREAKER_SUB:w=.43f;h=.49f;break;case ENV_OBJ_STEAM_VALVE:w=.36f;h=1.16f;z=.57f;break;case ENV_OBJ_METAL_PIPE:w=.65f;h=.90f;z=.55f;break;case ENV_OBJ_FIRE_ALARM:z=.82f;break;case ENV_OBJ_EMERG_GEN:w=.59f;h=.58f;z=.36f;break;case ENV_OBJ_SERVICE_CAB:w=.58f;h=.94f;z=.49f;break;case ENV_OBJ_ACCESS_DOOR:w=.73f;h=1.16f;z=.58f;break;case ENV_OBJ_VENT_FAN:w=.61f;h=.62f;z=.55f;break;case ENV_OBJ_IRON_CHAIN:w=.25f;h=.15f;z=1.23f;break;case ENV_OBJ_MECH_CLOCK:w=.38f;h=.58f;z=.70f;break;default:break;}
+        FixtureThemeBackplate(emit,ctx,b,theme,w,h,z);
+    }
     /* At corridor range preserve the same footprint and state indicator;
        small fasteners and detailed inner parts need not fill the distant ray queue. */
     if(!close&&FixtureWallDevice(o->kind)){
