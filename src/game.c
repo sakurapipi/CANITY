@@ -1205,7 +1205,15 @@ void ActivateMenuItem(void) {
     if (currentState == STATE_MAIN_MENU) {
         switch (MainMenuResolve()) {
         case MENU_CONTINUE: ContinueRun(); break;
-        case MENU_STORY: LoopQueueStart(START_STORY,0); StartGame(); break;
+        case MENU_STORY:
+        case MENU_STORY_NARRATIVE: LoopQueueStart(START_STORY,0); StartGame(); break;
+        case MENU_STORY_SURVIVAL: LoopQueueStart(START_STORY,2); StartGame(); break;
+        case MENU_STORY_REPLAY_1: LoopQueueStart(START_STORY,3); StartGame(); break;
+        case MENU_STORY_REPLAY_2: LoopQueueStart(START_STORY,4); StartGame(); break;
+        case MENU_STORY_REPLAY_3: LoopQueueStart(START_STORY,5); StartGame(); break;
+        case MENU_STORY_HARD_REPLAY_1: LoopQueueStart(START_STORY,6); StartGame(); break;
+        case MENU_STORY_HARD_REPLAY_2: LoopQueueStart(START_STORY,7); StartGame(); break;
+        case MENU_STORY_HARD_REPLAY_3: LoopQueueStart(START_STORY,8); StartGame(); break;
         case MENU_FIRST_STORY: LoopQueueStart(START_STORY,1); StartGame(); break;
         case MENU_CLASSIC: LoopQueueStart(START_NORMAL,0); StartGame(); break;
         case MENU_ENDLESS: LoopQueueStart(START_ENDLESS,0); StartGame(); break;
@@ -1306,7 +1314,7 @@ void ActivateMenuItem(void) {
     } else if (currentState == STATE_GAMEOVER) {
         if (BankSettlementPending()) { BankRetrySettlement();uiDirty=1;return; }
         if (protocolRun.story && !gameWon && menuSelection==0 && SaveRetryStory()) return;
-        int chooseRole=protocolRun.story && gameWon && ProtocolFreeRoleReward();
+        int chooseRole=protocolRun.story && !ProtocolStoryReplay() && gameWon && ProtocolFreeRoleReward();
         /* 结算已落盘：清掉本局模式标志，避免带进下一次开局/继续。 */
         ResetRunModeFlags();
         hasSave=SaveHasPendingRun();

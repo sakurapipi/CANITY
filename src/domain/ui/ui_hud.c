@@ -220,10 +220,18 @@ static int DrawHudRunHeader(int effDetail) {
         } else HudHeaderField(&g,buf,UI_FIELD_INK);
         const char *op=CampaignOpNext();
         if(op)HudHeaderField(&g,op,UI_FIELD_INK);
+        if(CampaignTaskPressureGold()>0){
+            snprintf(buf,sizeof buf,Tr("SEALED ASSETS %d/3 / PRESSURE %d","封存资产 %d/3 / 任务压力 %d"),
+                     CampaignTaskAssets(),CampaignTaskPressureGold());
+            HudHeaderField(&g,buf,UI_WARN);
+        }
     }
     if(dailyMode) {
         snprintf(buf,sizeof buf,Tr("DAILY %d","每日 %d"),dailySeed%10000);
         HudHeaderField(&g,buf,UI_FIELD_INK);
+        if(DailyPowerLostAt(posX,posY))
+            HudHeaderField(&g,flashlightOn?Tr("POWER OUTAGE: LIGHT +15%","断电区：照明消耗+15%"):
+                Tr("POWER OUTAGE: DARK SAN +25%","断电区：黑暗理智消耗+25%"),UI_WARN);
     }
     if(carryGold>=1000000)snprintf(buf,sizeof buf,Tr("GOLD %.1fM","黄金 %.1fM"),(double)carryGold/1000000.0);
     else if(carryGold>=10000)snprintf(buf,sizeof buf,Tr("GOLD %.1fk","黄金 %.1fk"),(double)carryGold/1000.0);

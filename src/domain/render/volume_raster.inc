@@ -303,7 +303,17 @@ static int scene3(int lightOn){
     if(!storyMaterialActive&&!blood&&levelEvent!=EV_FOG&&levelEvent!=EV_BLACKOUT)
         familyAir3(&camera3,SceneMaterialAt((int)posX,(int)posY));
     for(int x=0;x<renderW;x++)CastWallRay(x);
-    architecture3();scenery3();walkers3();effects3();hands3();
+    architecture3();scenery3();
+    /* Keep facility outage/active steam apparent on both CPU and GPU meshes
+       without changing the shader ABI, actor colors, or the portable light. */
+    const float district=CampaignAmbientMulAt(posX,posY)*(DailyPowerLostAt(posX,posY)?.60f:1.f);
+    if(district<1.f)for(int i=0;i<vertCount;i++)if(verts[i].mat!=VOL_LAMP){
+        unsigned rgb=verts[i].rgb;
+        verts[i].rgb=((unsigned)((rgb>>16&255u)*district)<<16) |
+                     ((unsigned)((rgb>>8&255u)*district)<<8) |
+                     (unsigned)((rgb&255u)*district);
+    }
+    walkers3();effects3();hands3();
     if(!sceneFailed&&vertCount>0){
         ensureWear3();
         if(PlatVolumeDraw(verts,vertCount,&camera3,&wearAtlas3[0][0][0][0],s_wallAtlasGeneration,pixels,renderW,renderH))return 1;

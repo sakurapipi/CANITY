@@ -53,7 +53,7 @@ int CampaignFlashlightLocked(void) {
 }
 float CampaignNoiseAlertMul(void) {
     const CampaignDef* d = cur();
-    return d ? d->noiseAlertMul : 1.0f;
+    return d ? d->noiseAlertMul*CampaignArchiveNoiseMul() : 1.0f;
 }
 int CampaignWardenOnPower(void) {
     const CampaignDef* d = cur();

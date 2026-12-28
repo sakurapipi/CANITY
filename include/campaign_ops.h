@@ -9,4 +9,13 @@ const char *CampaignOpLabel(int prop);
 const char *CampaignOpNext(void);
 int CampaignOpUse(int prop);
 int CampaignOpsExitReady(void);
+float CampaignOpSeconds(int prop);
+void CampaignOpsTick(float dt);
+int CampaignBlackboxRelayPowered(void);
+float CampaignAmbientMulAt(float x,float y);
+float CampaignBatteryMulAt(float x,float y);
+float CampaignHazardSanityAt(float x,float y,int flashlight);
+float CampaignArchiveNoiseMul(void);
+int CampaignTaskAssets(void);
+int CampaignTaskPressureGold(void);
 #endif

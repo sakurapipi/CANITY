@@ -99,7 +99,7 @@ static int MainMenuRowCount(void) {
     return MainMenuCount();
 }
 
-enum { PM_ROOT, PM_MORE, PM_ROLES, PM_ROLE_REWARD };
+enum { PM_ROOT, PM_MORE, PM_ROLES, PM_ROLE_REWARD, PM_STORY };
 static int InRoleDossier(void) { return mainMenuMore==PM_ROLES || mainMenuMore==PM_ROLE_REWARD; }
 int UiMainMenuAmbientEnabled(void){
     return currentState==STATE_MAIN_MENU && !WelcomeOpen() && !InRoleDossier() && vignetteOn;
@@ -111,6 +111,12 @@ static const MainMenuAction rootActions[]={
 static const MainMenuAction moreActions[]={
     MENU_DAILY,MENU_ENDLESS,MENU_CAMPAIGN,MENU_PRACTICE_ARENA,MENU_BESTIARY,
     MENU_ACHIEVEMENTS,MENU_HELP,MENU_SETTINGS,MENU_BACK,MENU_NONE
+};
+static const MainMenuAction storyActions[]={
+    MENU_STORY_NARRATIVE,MENU_STORY_SURVIVAL,
+    MENU_STORY_REPLAY_1,MENU_STORY_REPLAY_2,MENU_STORY_REPLAY_3,
+    MENU_STORY_HARD_REPLAY_1,MENU_STORY_HARD_REPLAY_2,MENU_STORY_HARD_REPLAY_3,
+    MENU_BACK,MENU_NONE
 };
 static const MainMenuAction roleActions[]={
     MENU_ROLE_0,MENU_ROLE_1,MENU_ROLE_2,MENU_ROLE_3,MENU_BACK,MENU_NONE
@@ -130,9 +136,12 @@ static const MainMenuAction *CurrentActions(void) {
     if (mainMenuMore==PM_ROLES) return roleActions;
     if (mainMenuMore==PM_ROLE_REWARD) return roleRewardActions;
     if (mainMenuMore==PM_MORE) return moreActions;
+    if (mainMenuMore==PM_STORY) return storyActions;
     return rootActions;
 }
 static int MenuActionVisible(MainMenuAction action) {
+    if(action>=MENU_STORY_REPLAY_1 && action<=MENU_STORY_HARD_REPLAY_3)
+        return !!(protocolProfile.endings&PROTOCOL_STORY_COMPLETE);
     return (action!=MENU_CONTINUE || hasSave) && (action!=MENU_ENDLESS || EndlessUnlocked());
 }
 static MainMenuAction MenuActionAt(int row) {
@@ -788,6 +797,40 @@ static void DrawMainMenuDetails(const MainMenuLayout *M) {
         }
         return;
     }
+    if(MenuActionAt(menuSelection)==MENU_CAMPAIGN){
+        int w=card.right-card.left-UIS(18),top=card.top+UIS(10),bottom=card.bottom-UIS(6);
+        const char *brief[5]={
+            Tr("BLACKBOX: divided power / redirect light / backup line","黑匣：分区供电 / 诱光 / 备用线路"),
+            Tr("ARCHIVE: three reels / isolate PA / side alcove","档案：三盘磁带 / 隔离广播 / 隐藏侧室"),
+            Tr("CONDENSER: close valves / steam cover / bypass","冷凝：关闭阀门 / 蒸汽断视 / 检修旁路"),
+            Tr("VAULT: sealed task assets / false gold / stash","金库：封存任务资产 / 识破假金 / 藏财点"),
+            Tr("TRAIN: six doors / emergency lane / recorder","列车：六节机关 / 应急侧门 / 列车记录")};
+        for(int i=0;i<5 && top<bottom;i++){
+            UiDossierText(brief[i],card.left+UIS(9),top,w,bottom,UI_INK);
+            top+=UiDossierMeasure(brief[i],w)+UIS(8);
+        }
+        return;
+    }
+    if(mainMenuMore==PM_STORY){
+        int w=card.right-card.left-UIS(20),top=card.top+UIS(14);
+        MainMenuAction a=MenuActionAt(menuSelection);
+        const int survival=a==MENU_STORY_SURVIVAL || (a>=MENU_STORY_HARD_REPLAY_1 && a<=MENU_STORY_HARD_REPLAY_3);
+        if(a>=MENU_STORY_REPLAY_1 && a<=MENU_STORY_HARD_REPLAY_3){
+            char replay[120];snprintf(replay,sizeof replay,Tr("CHAPTER %d / %s / NO REPEAT REWARD","章节%d / %s / 不重复结算"),
+                1+(a-MENU_STORY_REPLAY_1)%3,survival?Tr("Survival","生存"):Tr("Narrative","叙事"));
+            UiDossierText(replay,card.left+UIS(10),top,w,card.bottom,UI_ACCENT);
+            return;
+        }
+        UiDossierText(survival?Tr("B-17 / SURVIVAL","B-17 / 生存体验"):Tr("B-17 / NARRATIVE","B-17 / 叙事体验"),
+            card.left+UIS(10),top,w,card.bottom,UI_ACCENT);
+        top+=UiDossierMeasure("B-17 / SURVIVAL",w)+UIS(12);
+        UiDossierText(survival?Tr("Live hunters, limited resources and chapter retries. The same story, checkpoints and ending.",
+                                 "真实敌人、有限资源与章节重试。保留原剧情、检查点和结尾。"):
+                               Tr("No live hunters or resource drain. Solve the original story devices at your own pace.",
+                                  "无真实追击或资源消耗，自由体验原剧情机关。"),
+             card.left+UIS(10),top,w,card.bottom-UIS(10),UI_INK);
+        return;
+    }
     DrawFacilityArt(card);
     DrawFacilityAtmosphere(card,UiFieldAccent());
 }
@@ -824,7 +867,7 @@ static void DrawMainMenu(const MainMenuLayout* M) {
         char line[128];
         if (action==MENU_CONTINUE && hasSave)
             snprintf(line,sizeof line,Tr("%s  /  %s F%02d","%s  /  %s 第%d层"),label,
-                     SavePendingStory()?Tr("Story","剧情"):Tr("Saved","存档"),SavePendingFloor());
+                     SavePendingStorySurvival()?Tr("Survival","生存"):SavePendingStory()?Tr("Story","剧情"):Tr("Saved","存档"),SavePendingFloor());
         else snprintf(line,sizeof line,"%s",label);
         int width=M->panel.right-left-UIS(8);
         unsigned color=sel?UiFieldInk():UiFieldDim();
@@ -1727,6 +1770,14 @@ static const char* MainMenuVisibleLabel(int index) {
         [MENU_CONTINUE]={"Continue","继续游戏"},
         [MENU_STORY]={"Story Prologue (Recommended)","剧情模式：失序协议（推荐）"},
         [MENU_FIRST_STORY]={"Enter the Facility","进入设施（推荐）"},
+        [MENU_STORY_NARRATIVE]={"Narrative / Peaceful","叙事体验 / 和平"},
+        [MENU_STORY_SURVIVAL]={"Survival / Live Threats","生存体验 / 真实威胁"},
+        [MENU_STORY_REPLAY_1]={"Replay I / Narrative","回放一 / 叙事"},
+        [MENU_STORY_REPLAY_2]={"Replay II / Narrative","回放二 / 叙事"},
+        [MENU_STORY_REPLAY_3]={"Replay III / Narrative","回放三 / 叙事"},
+        [MENU_STORY_HARD_REPLAY_1]={"Replay I / Survival","回放一 / 生存"},
+        [MENU_STORY_HARD_REPLAY_2]={"Replay II / Survival","回放二 / 生存"},
+        [MENU_STORY_HARD_REPLAY_3]={"Replay III / Survival","回放三 / 生存"},
         [MENU_CLASSIC]={"Classic Exploration","经典探索"},
         [MENU_ROLES]={"Character Dossiers","角色档案"},
         [MENU_TRAINING]={"Training Course","基础训练"},
@@ -1762,7 +1813,7 @@ void MainMenuOpenRoleReward(void) {
 
 int MainMenuBack(void) {
     if (WelcomeOpen() || mainMenuMore==PM_ROOT) return 0;
-    OpenMenu(PM_ROOT,InRoleDossier()?MENU_ROLES:MENU_MORE);
+    OpenMenu(PM_ROOT,InRoleDossier()?MENU_ROLES:mainMenuMore==PM_STORY?MENU_STORY:MENU_MORE);
     return 1;
 }
 MainMenuAction MainMenuResolve(void) {
@@ -1777,6 +1828,9 @@ MainMenuAction MainMenuResolve(void) {
         return action;
     }
     if (action==MENU_BACK) {MainMenuBack();return MENU_NONE;}
+    if (action==MENU_STORY && CanityRules256Active()) {OpenMenu(PM_STORY,MENU_STORY_NARRATIVE);return MENU_NONE;}
+    if (action==MENU_STORY_NARRATIVE || action==MENU_STORY_SURVIVAL ||
+        (action>=MENU_STORY_REPLAY_1 && action<=MENU_STORY_HARD_REPLAY_3)) {OpenMenu(PM_ROOT,MENU_STORY);return action;}
     if (action==MENU_ROLES) {OpenMenu(PM_ROLES,MENU_ROLE_0+(int)protocolProfile.selected);return MENU_NONE;}
     if (action==MENU_MORE) {OpenMenu(PM_MORE,MENU_DAILY);return MENU_NONE;}
     if (action>=MENU_ROLE_0 && action<=MENU_ROLE_3) {

@@ -1,5 +1,7 @@
 #include "system_256.h"
 #include "training_drills_256.h"
+#include "system_256.h"
+#include "campaign_ops.h"
 #include "daily_candidate.h"
 #include "event_runtime.h"
 #include "protocol.h"
@@ -396,6 +398,21 @@ void SpawnMonster(void) {
         Hunter0()->huntTimer=Hunter0()->sightHold=Hunter0()->stillTimer=Hunter0()->memAge=0;
         return;
     }
+    if(ProtocolStorySurvival()){
+        float best=16.f;
+        for(int y=1;y<MAP_HEIGHT-1;y++)for(int x=1;x<MAP_WIDTH-1;x++){
+            float cx=x+.5f,cy=y+.5f,d=Dist2(cx,cy,posX,posY);
+            if(d<=best || Blocked(cx,cy) || SpawnOccupied(Hunter0(),cx,cy) ||
+               !SpotClear(cx,cy,1.4f,4,-1))continue;
+            best=d;Hunter0()->x=cx;Hunter0()->y=cy;
+        }
+        if(best>16.f){
+            Hunter0()->tx=Hunter0()->memX=Hunter0()->prevX=Hunter0()->x;
+            Hunter0()->ty=Hunter0()->memY=Hunter0()->prevY=Hunter0()->y;
+            Hunter0()->suspTarget=-1;evolution.actors[0].phase=0;evolution.actors[0].flags|=1u;
+            return;
+        }
+    }
     Hunter0()->active=0;
 }
 
@@ -511,7 +528,7 @@ static void SpawnOneLightBeast(Monster* L) {
        这里只借用它的类型，清干净状态再重置。 */
     memset(L, 0, sizeof(lightBeast));
     int index=(int)(L-lightBeasts);
-    if(currentLevel<MonsterMinimumFloor(SPAWN_LIGHT) ||
+    if((currentLevel<MonsterMinimumFloor(SPAWN_LIGHT) && !ProtocolStorySurvival() && !CampaignBlackboxRelayPowered()) ||
        (index==1 && currentLevel<2 && GoldTier()<3))return;
     L->active = 1;
     L->state = 0;
@@ -542,6 +559,15 @@ static void SpawnOneLightBeast(Monster* L) {
         L->y = y + 0.5f;
         return;
     }
+    if(ProtocolStorySurvival() || CampaignBlackboxRelayPowered()){
+        float best=16.f;
+        for(int y=1;y<MAP_HEIGHT-1;y++)for(int x=1;x<MAP_WIDTH-1;x++){
+            float cx=x+.5f,cy=y+.5f,d=Dist2(cx,cy,posX,posY);
+            if(d<=best || Blocked(cx,cy) || SpawnOccupied(L,cx,cy) || !SpotClear(cx,cy,1.4f,4,-1))continue;
+            best=d;L->x=cx;L->y=cy;
+        }
+        if(best>16.f){L->tx=L->memX=L->prevX=L->x;L->ty=L->memY=L->prevY=L->y;return;}
+    }
     L->active = 0; /* No valid spawn cell: never stack bodies on the exit. */
 }
 
@@ -549,7 +575,7 @@ float LightBeastSpeedNow(void) {
     return MonsterSpeedFor(currentLevel,LIGHTBEAST_SPEED_BASE,modSpeedMul*(EventBloodMoon()?1.06f:1));
 }
 
-void SpawnLightBeast(void) {memset(lightBeasts,0,sizeof(lightBeasts));if(!ProtocolPeacefulStory() && DailyCandidateSimRandom()%100<MonsterFloorChance(SPAWN_LIGHT,currentLevel))SpawnOneLightBeast(&lightBeasts[0]);}
+void SpawnLightBeast(void) {memset(lightBeasts,0,sizeof(lightBeasts));if(!ProtocolPeacefulStory() && (ProtocolStorySurvival() || CampaignBlackboxRelayPowered() || DailyCandidateSimRandom()%100<MonsterFloorChance(SPAWN_LIGHT,currentLevel)))SpawnOneLightBeast(&lightBeasts[0]);}
 void SpawnLightBeast2(void) {
     if (ProtocolPeacefulStory()) return;
     if(currentLevel>=3 || GoldTier()>=3 || ThreatEffective()>=4)SpawnOneLightBeast(&lightBeasts[1]);
@@ -970,6 +996,7 @@ void TickSecondSpawn(float dt) {
 
     s_hunterSpawnT += dt;
     if(!monHunters[0].active && s_hunterSpawnT>=8.0f)PlaceHunter(0);
+    if(Sys256DailyActive(DAILY_TPL_LONE_CORRIDOR))return;
 
     /* ==================================================================
      * 第 5 轮：**喘息窗口**（DiffBreathWindow）

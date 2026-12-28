@@ -13,6 +13,7 @@
 #include "lang.h"
 #include "skills.h"
 #include "campaign.h"
+#include "campaign_ops.h"
 #include "daily.h"
 #include "state.h"
 #include "economy.h"
@@ -54,7 +55,8 @@ int GoldTier(void) {
     /* v6 战役第 4 关「贪婪深渊」：每枚金币按 2 枚算强度 */
     double tm = CampaignTierMul();
     if (!isfinite(tm) || tm < 0.0) tm = 1.0;
-    double effective = (double)(carryGold > 0 ? carryGold : 0) * tm;
+    /* Sealed mission assets increase detection pressure without ever entering the wallet. */
+    double effective = ((double)(carryGold > 0 ? carryGold : 0)+CampaignTaskPressureGold()) * tm;
     int g = effective >= INT_MAX ? INT_MAX : (int)(effective + 0.5);
     int t = 0;
     for (int i = 0; i < 16; i++)
@@ -133,7 +135,8 @@ int GoldNextThreshold(void) {
     int next = GoldTier() + 1 - bonus;
     if (GoldTier() >= 15 || next >= 16) return -1;
     if (next < 1) next = 1;
-    double required = ceil((double)kGoldTiers[next].minGold / mul);
+    double required = ceil((double)kGoldTiers[next].minGold / mul)-CampaignTaskPressureGold();
+    if(required<0)required=0;
     return required >= INT_MAX ? INT_MAX : (int)required;
 }
 float EconomyHearMul(void) {

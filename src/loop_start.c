@@ -359,6 +359,15 @@ void StartGame(void) {
 
     DailyCandidateBegin(dailyMode ? (uint32_t)dailySeed : 0u);
     ProtocolBegin(startMode==START_STORY, startMode==START_DAILY || startMode==START_GUIDE || (startMode==START_STORY && startStage==1));
+    /* The chosen experience belongs to the accepted run, not the hub or training. */
+    if(startMode==START_STORY){
+        if(startStage==2)protocolRun.flags|=PROTOCOL_STORY_SURVIVAL;
+        if(startStage>=3 && startStage<=8 && (protocolProfile.endings&PROTOCOL_STORY_COMPLETE)){
+            protocolRun.story=1+(startStage-3)%3;protocolRun.role=protocolRun.story;
+            protocolRun.flags|=PROTOCOL_STORY_REPLAY;
+            if(startStage>=6)protocolRun.flags|=PROTOCOL_STORY_SURVIVAL;
+        }
+    }
     Plan20PrototypeNewRun();
     if (startMode==START_TRAINING && startStage>=1 && startStage<=4)
         protocolRun.role=startStage-1;
@@ -440,7 +449,11 @@ void StartGame(void) {
     InitializeRunEconomy();
     if(Sys256DailyActive(DAILY_TPL_NO_LIGHT))flares=3;
     if(Sys256DailyActive(DAILY_TPL_SILENT_OPS))tactical.inventory[TOOL_ACOUSTIC]=1;
-    if(Sys256DailyActive(DAILY_TPL_MECH_FAULT)){smokeBombs=1;gluePots=1;echoBolts=1;}
+    if(Sys256DailyActive(DAILY_TPL_MECH_FAULT)){
+        smokeBombs=1;gluePots=1;echoBolts=1;
+        tactical.inventory[TOOL_SOLVENT]=1;tactical.inventory[TOOL_JAMMER]=1;
+    }
+    if(Sys256DailyActive(DAILY_TPL_SPIDER_WEEK))tactical.inventory[TOOL_SOLVENT]=1;
     InitializeRunScene();
     if (protocolRun.story) {
         ProtocolCinematicStart();

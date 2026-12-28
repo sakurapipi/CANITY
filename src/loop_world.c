@@ -87,7 +87,7 @@ int UpgradeCost(int kind) {
 
 
 int EndlessUnlocked(void) {
-    return (bestLevel >= 10) || gameCleared || (gameWon && !ProtocolPeacefulStory());
+    return (bestLevel >= 10) || gameCleared || (gameWon && !ProtocolStoryActive());
 }
 
 

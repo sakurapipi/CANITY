@@ -200,9 +200,9 @@ static int UpdatePreflight(float dt) {
     /* The full-screen route map pauses floor simulation just like the main
        playable stage below. Keep daily, UI and mini-map behavior unchanged. */
     if (!fullMapPaused) {
-        if(currentState==STATE_PLAYING && !exitChoiceOpen && !ProtocolPeacefulStory() && !PracticeFrozen()) UpdateCollector(dt);
+        if(currentState==STATE_PLAYING && !exitChoiceOpen && !ProtocolStoryActive() && !PracticeFrozen()) UpdateCollector(dt);
         if(currentState==STATE_PLAYING) { floorTime += dt; if(!exitChoiceOpen)EventTick(dt); }
-        if(currentState==STATE_PLAYING && !exitChoiceOpen && !ProtocolPeacefulStory()) {
+        if(currentState==STATE_PLAYING && !exitChoiceOpen && !ProtocolStoryActive()) {
             if(!PracticeFrozen()){ScavengerTickTrigger(dt); UpdateScavenger(dt);}
         }
         if(currentState==STATE_PLAYING && wrenchCd > 0.0f) {
@@ -1460,7 +1460,7 @@ static int UpdateThrowInput(float dt) {
          按住 = 蓄力，松手 = 击退，低于死区 = 什么都不做。
          只有这一条路径，没有"敲"，没有和投掷抢键。 */
     WrenchKnockUpdate(dt);
-    { if (!ProtocolPeacefulStory()) TickSecondSpawn(dt); }   /* v2.4.94 第二只 */
+    { if (!ProtocolStoryActive()) TickSecondSpawn(dt); }   /* v2.4.94 第二只 */
     WrenchTick(dt);
 
     /* 投掷：数字键选槽位，鼠标左键蓄力投掷 */
@@ -1913,6 +1913,7 @@ static void CompleteCampaignExit(void) {
                 for (int i = 0; i < MAX_SHOTS; i++) shot[i].active = 0;
                 flashTime = 0.15f;
                 UpdateExplored();
+                SaveGame();
                 return;
             }
             int operationStars=CampaignOpsStarCount();
@@ -2008,7 +2009,7 @@ static void AdvanceStoryExit(void) {
         AchCheckBankAfterSettlement();
         hasSave=SaveHasPendingRun();
         currentState=STATE_GAMEOVER;menuSelection=0;
-        ProtocolCinematicTransition(1);
+        if(!ProtocolStoryReplay() || protocolRun.story==3)ProtocolCinematicTransition(1);
         ForceCursor(1);uiDirty=1;
     } else {
         GenerateLevel();floorStartTime=runTime;
@@ -2257,6 +2258,7 @@ void Update(float dt) {
     UpdateHeldInteraction(dt);
     if (!UpdateThrowInput(dt)) return;
     UpdateThreatsAndAudio(dt, &movement);
+    if(currentState==STATE_PLAYING && campaignMode)CampaignOpsTick(dt);
     if(Tact256EnvActive()){
         if(currentState!=STATE_PLAYING || sanity<beforeThreats-.5f || !ActionIsDown(ACT_INTERACT))
             Tact256EnvInterruptByHit();

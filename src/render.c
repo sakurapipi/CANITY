@@ -1,4 +1,6 @@
 #include "system_256.h"
+#include "daily.h"
+#include "campaign_ops.h"
 #include "event_runtime.h"
 #include "render_story.h"
 #include "tactical_tools.h"
@@ -174,7 +176,7 @@ void GenerateThemeTextures(int id) {
     if (id < 0 || id >= THEME_COUNT) id = 0;
     SetThemeLight(id);      /* Material, fog and flashlight share one validated identity. */
     themeId = id;
-    storyMaterialActive=ProtocolPeacefulStory();
+    storyMaterialActive=ProtocolStoryActive();
     if (storyMaterialActive) SetStoryLight(protocolRun.story);
 
     floorBaseA=ArtDollGrade(storyMaterialActive?
@@ -2373,7 +2375,8 @@ void Render3D(void) {
     s_frameAmbient256 = Sys256BoonScale(END_BOON_DARK_ADAPT,.1f) * Pred256EclipseAmbientMul(posX, posY) *
                         (CanityRules256Active() ? Env256LightSwitchAmbientMul(posX, posY) : 1.0f);
     if(Sys256EndlessHasAnomaly(END_ANOM_PERMA_DARK))s_frameAmbient256*=.65f;
-    if(Sys256DailyActive(DAILY_TPL_DEEP_DARK) && (((int)posX/6+(int)posY/6)&1))s_frameAmbient256*=.72f;
+    if(DailyPowerLostAt(posX,posY))s_frameAmbient256*=.48f;
+    s_frameAmbient256*=CampaignAmbientMulAt(posX,posY);
     PerceptionUpdate(vignetteOn?RoomThemeSanityRatio(sanity/fmaxf(1,SanityMax())):1.0f,g_timeSec);
     /* Do not fade out the accessibility override: the previous low-sanity
        frame must not leave the vision blur running after Settings is closed. */

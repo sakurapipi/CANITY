@@ -20,6 +20,7 @@
 #include "spatial_anchor.h"
 
 float HeldInteractionSeconds(int kind) {
+    if(kind==3 && campaignMode){float op=CampaignOpSeconds(hoverIndex);if(op>0)return op;}
     if(kind==4 && hoverIndex==0 && CanityRules256Active() && roomTheme.active &&
        roomTheme.theme==HATCH_POWER && !Env256IsFinalContainmentFloor(currentLevel) &&
        RoomThemeIsCurrent(0) && roomTheme.prepared!=3)return 4.f;

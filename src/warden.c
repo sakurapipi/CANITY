@@ -9,6 +9,7 @@
 #include "tactical_tools.h"
 #include "control_effect.h"
 #include "config_256.h"
+#include "system_256.h"
 #include "environment_256.h"
 #include "system_256.h"
 /*
@@ -553,7 +554,9 @@ void WardenWrenchImpact(float fromX, float fromY, float push, float stun, int is
 
 /* 通电之后才出现：站在配电箱旁边 */
 void WardenSpawnIfPowered(void) {
-    if(protocolRun.story!=8 && !CampaignWardenImmediate() && !MonsterEligible(SPAWN_WARDEN,currentLevel))return;
+    if(Sys256DailyActive(DAILY_TPL_LONE_CORRIDOR))return;
+    int storyWarden=ProtocolStorySurvival() && protocolRun.story==3;
+    if(protocolRun.story!=8 && !storyWarden && !CampaignWardenImmediate() && !MonsterEligible(SPAWN_WARDEN,currentLevel))return;
 
 
 
@@ -561,7 +564,7 @@ void WardenSpawnIfPowered(void) {
     if (!breakerOpen) return;
     if (!breaker.active) {
         /* v6 战役第 3 关：只要通电，不等 breaker.active 的防守计时 */
-        if (protocolRun.story!=8 && !CampaignWardenImmediate()) return;
+        if (protocolRun.story!=8 && !storyWarden && !CampaignWardenImmediate()) return;
     }
     if (warden.active) return;          /* v2.4.42：已经在了就别重置 */
 

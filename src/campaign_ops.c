@@ -9,6 +9,10 @@
 #include "map_rooms.h"
 #include "lang.h"
 #include "world_api.h"
+#include "player_api.h"
+#include "loop_api.h"
+#include "save.h"
+#include "audio.h"
 
 typedef struct {unsigned char x,y,kind,type,prior,powered;const char *en,*zh;} Op;
 enum {MAIN,TACTIC,HIDDEN};
@@ -45,17 +49,24 @@ static int link(const Op *o){
      roomProps[i].x==o->x+.5f && roomProps[i].y==o->y+.5f)return i;
  return -1;
 }
+static const unsigned char trainDoor[][2]={{4,15},{8,10},{14,21},{20,10},{26,21},{30,15},{5,24}};
+static void SetTrainDoor(int id,int closed){
+ if((unsigned)id<sizeof trainDoor/sizeof trainDoor[0])
+   worldMap[trainDoor[id][1]][trainDoor[id][0]]=closed;
+}
 void CampaignOpsPlace(void){
  int n=0;const Op *a=ops(&n);
  for(int i=0;i<n;i++){const Op *o=a+i;if(!RoomPropAdd(o->x+.5f,o->y+.5f,o->kind))continue;
   RoomProp *p=roomProps+roomPropCount-1;p->searchLeft=1;p->blocks=0;}
+ /* Opening these physical shutters is persisted by the ordinary map snapshot. */
+ if(campaignStage==4 && n>=8)for(int i=0;i<7;i++)SetTrainDoor(i,1);
 }
 int CampaignOpsPresent(void){int n;const Op *a=ops(&n);return n && link(a)>=0;}
 int CampaignOpAtProp(int p){int n;const Op *a=ops(&n);if(p<0||p>=roomPropCount)return -1;
  for(int i=0;i<n;i++)if(link(a+i)==p)return i;
  return -1;}
 const char *CampaignOpLabel(int p){int n;const Op *a=ops(&n);int i=CampaignOpAtProp(p);return i<0?NULL:Tr(a[i].en,a[i].zh);}
-static int completed(const Op *o){int ix=link(o);return ix>=0 && roomProps[ix].searched>0;}
+static int completed(const Op *o){int ix=link(o);return ix>=0 && roomProps[ix].searched==1;}
 const char *CampaignOpNext(void){
  int n;const Op *a=ops(&n);if(!n||!CampaignOpsPresent())return NULL;
  for(int i=0;i<n;i++)if(a[i].type==MAIN&&!completed(a+i))return Tr(a[i].en,a[i].zh);
@@ -67,6 +78,85 @@ int CampaignOpsStarCount(void){
  for(int i=0;i<n;i++)if(a[i].type!=MAIN&&completed(a+i))stars++;
  return 1+stars;
 }
+float CampaignOpSeconds(int prop){
+ int i=CampaignOpAtProp(prop);if(i<0)return 0;
+ if(campaignStage==0)return i==1?2.1f:1.3f;
+ if(campaignStage==1)return currentLevel==CampaignStartFloor(1)+1 && i==1?3.f:1.15f;
+ if(campaignStage==2)return i<2?2.25f:1.4f;
+ if(campaignStage==3)return 1.8f;
+ return i==5?2.5f:1.35f;
+}
+int CampaignBlackboxRelayPowered(void){
+ return campaignMode && campaignStage==0 && CampaignOpsPresent() && completed(circuit);
+}
+static int CircuitDark(float x,float y){
+ (void)y;if(!campaignMode || campaignStage!=0 || !CampaignOpsPresent())return 0;
+ if(completed(circuit+3))return 0; /* backup circuit supplies both districts */
+ return x<18.f?!completed(circuit):!breakerOpen;
+}
+static int SteamActiveAt(float x,float y){
+ if(!campaignMode || campaignStage!=2 || !breakerOpen || !CampaignOpsPresent())return 0;
+ for(int i=0;i<2;i++)if(!completed(steam+i) &&
+    Dist2(x,y,steam[i].x+.5f,steam[i].y+.5f)<9.f)return 1;
+ return 0;
+}
+float CampaignAmbientMulAt(float x,float y){
+ return CircuitDark(x,y)?.58f:SteamActiveAt(x,y)?.74f:1.f;
+}
+float CampaignBatteryMulAt(float x,float y){return CircuitDark(x,y)?1.15f:1.f;}
+float CampaignHazardSanityAt(float x,float y,int flashlight){
+ return SteamActiveAt(x,y)?.16f:CircuitDark(x,y)&&!flashlight?.12f:0.f;
+}
+float CampaignArchiveNoiseMul(void){
+ return campaignMode && campaignStage==1 && currentLevel==CampaignStartFloor(1)+1 &&
+        CampaignOpsPresent() && completed(reels2+2)?.67f:1.f;
+}
+int CampaignTaskAssets(void){
+ if(!campaignMode || campaignStage!=3 || !CampaignOpsPresent())return 0;
+ int n=0;const Op *a=ops(&n);
+ int prior=currentLevel-CampaignStartFloor(3);if(prior<0 || prior>2)return 0;
+ return prior+(n>0 && completed(a)); /* one sealed physical asset per floor */
+}
+int CampaignTaskPressureGold(void){
+ if(!campaignMode || campaignStage!=3 || !CampaignOpsPresent())return 0;
+ int fakeExposed=currentLevel==CampaignStartFloor(3)+2 && completed(vault3+1);
+ return 1200+450*CampaignTaskAssets()-(fakeExposed?300:0);
+}
+static void CompleteOp(int prop,const Op *o){
+ roomProps[prop].searched=1;roomProps[prop].searchLeft=0;
+ pickupMsg=Tr(o->en,o->zh);pickupMsgTimer=2.2f;
+ uiDirty=1;SaveGame();
+}
+static int ActiveBeacon(const Op *o){
+ for(int k=0;k<MAX_THROWN;k++)if(thrown[k].active&&thrown[k].type==0&&
+    Dist2(thrown[k].x,thrown[k].y,o->x+.5f,o->y+.5f)<.25f)return 1;
+ return 0;
+}
+static int PursuitRedirected(const Op *o){
+ for(int k=0;k<LIGHTBEAST_MAX;k++)if(lightBeasts[k].active && lightBeasts[k].state==1 &&
+     Dist2(lightBeasts[k].tx,lightBeasts[k].ty,o->x+.5f,o->y+.5f)<.65f)return 1;
+ return 0;
+}
+void CampaignOpsTick(float dt){
+ if(!(dt>0) || !CampaignOpsPresent())return;
+ /* Optional credit is issued on actual counterplay, not just touching a prop.
+    Pending (searched=2) is recoverable from an ordinary save. */
+ if(campaignStage==0){
+    const Op *o=circuit+2;int p=link(o);
+    if(p>=0 && roomProps[p].searched==2){
+       if(ActiveBeacon(o) && PursuitRedirected(o))CompleteOp(p,o);
+       else if(!ActiveBeacon(o))roomProps[p].searched=0;
+    }
+ }else if(campaignStage==2){
+    const Op *o=steam+2;int p=link(o),active=0;
+    if(p>=0 && roomProps[p].searched==2){
+       for(int k=0;k<MAX_SMOKE;k++)if(smokes[k].active &&
+          Dist2(smokes[k].x,smokes[k].y,o->x+.5f,o->y+.5f)<.25f)active=1;
+       if(active && PlayerInSmoke() && Dist2(posX,posY,o->x+.5f,o->y+.5f)<6.25f)CompleteOp(p,o);
+       else if(!active)roomProps[p].searched=0;
+    }
+ }
+}
 int CampaignOpUse(int prop){
  int n;const Op *a=ops(&n);int i=CampaignOpAtProp(prop);if(i<0)return 0;
  const Op *o=a+i;if(completed(o))return 1;
@@ -75,16 +165,44 @@ int CampaignOpUse(int prop){
  else if(o->powered && !breakerOpen)
    pickupMsg=Tr("Restore power at the breaker first","先给配电箱通电");
  else{
+   float x=roomProps[prop].x,y=roomProps[prop].y;
    if(campaignStage==0 && o->type==TACTIC){
+    if(ActiveBeacon(o)){
+       pickupMsg=Tr("Beacon active: draw the photophage toward it","信标已激活：引导追光鬼转向");
+       pickupMsgTimer=2;return 1;
+    }
     int slot=-1;for(int k=0;k<MAX_THROWN;k++)if(!thrown[k].active){slot=k;break;}
     if(slot<0){pickupMsg=Tr("Wait for a deployed light to fade","等待已部署的灯光熄灭");pickupMsgTimer=2;return 1;}
-    thrown[slot]=(Thrown){.active=1,.type=0,.x=roomProps[prop].x,.y=roomProps[prop].y,.life=FLARE_LIFE_SECONDS};
+    thrown[slot]=(Thrown){.active=1,.type=0,.x=x,.y=y,.life=FLARE_LIFE_SECONDS};
+    roomProps[prop].searched=2;
+    if(!lightBeasts[0].active)SpawnLightBeast();
+    pickupMsg=Tr("Beacon deployed. Lead the light hunter here and turn your own beam off.","信标已部署，引导追光鬼靠近并关闭手电。");
+    pickupMsgTimer=4;uiDirty=1;return 1;
    }
-   if(campaignStage==2 && o->type==TACTIC)SpawnSmoke(roomProps[prop].x,roomProps[prop].y);
+   if(campaignStage==2 && o->type==TACTIC){
+    SpawnSmoke(x,y);roomProps[prop].searched=2;
+    pickupMsg=Tr("Steam vented. Enter the steam to break line of sight.","蒸汽已释放，进入蒸汽阻隔视线。");
+    pickupMsgTimer=3;uiDirty=1;return 1;
+   }
    roomProps[prop].searched=1;roomProps[prop].searchLeft=0;
-   pickupMsg=Tr(o->en,o->zh);
-   /* The archive deck and the last train gate produce actual sound for investigators. */
-   if((campaignStage==1 && o->prior)||(campaignStage==4 && i==5))MakeActionNoise(roomProps[prop].x,roomProps[prop].y,16,NOISE_SEARCH);
+   if(campaignStage==0 && i==0){
+      SpawnLightBeast();AudioPlayWorld(SFX_POWER,x,y,.75f,12.f,2);
+   }
+   if(campaignStage==0 && o->type==HIDDEN)
+      battery=fminf((float)BatteryMax(),battery+12.f);
+   if(campaignStage==1 && o->prior){
+      AudioPlayWorld(SFX_ECHO,x,y,.8f,16.f,2);
+      MakeActionNoise(x,y,16,NOISE_SEARCH);
+   }
+   if(campaignStage==2 && i<2)AudioPlayWorld(SFX_CRANK,x,y,.65f,10.f,2);
+   if(campaignStage==3 && o->type==HIDDEN)
+      sanity=fminf(SanityMax(),sanity+10.f); /* recovered supplies, never task cash */
+   if(campaignStage==4 && i<7){
+      SetTrainDoor(i,0);
+      AudioPlayWorld(SFX_GATE,x,y,.75f,12.f,2);
+      MakeActionNoise(x,y,i==5?16.f:8.f,NOISE_WORLD);
+   }
+   CompleteOp(prop,o);
  }
  pickupMsgTimer=2.2f;hoverKind=0;uiDirty=1;return 1;
 }

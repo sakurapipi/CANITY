@@ -80,6 +80,7 @@ int DailyForbidSprint(void);
 int DailyForbidLight(void);
 int DailyForbidHide(void);
 int DailyForbidWrench(void);
+int DailyPowerLostAt(float x,float y);
 int DailyForbidMonsterMap(void);
 
 /* 文案 */

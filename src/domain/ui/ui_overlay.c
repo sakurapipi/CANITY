@@ -106,7 +106,7 @@ void DrawTutorialPanel(void) {
     guidedLessonBottom=0;
     if (!trainingMode && currentState==STATE_PLAYING && !calibActive && !lockActive &&
         !isMapOpen && !ProtocolCinematicActive() && ProtocolShowGuide()) {
-        if (ProtocolPeacefulStory()) {
+        if (ProtocolStoryActive()) {
             int boxW=winW*48/100, top=UIS(13),pad=UIS(7);
             const char *objective=ProtocolObjective();
             const char *title=Tr("CURRENT OBJECTIVE","当前目标");

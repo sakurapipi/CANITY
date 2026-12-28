@@ -508,7 +508,7 @@ void ProtocolRestore(void) {
     protocolRun.role = (protocolRun.role >= 0 && protocolRun.role <= 3) ? protocolRun.role : 0;
     if (protocolRun.story<1 || protocolRun.story>3 || !(protocolRun.flags&PROTOCOL_MISSIONS)) protocolRun.story=0;
     protocolRun.flags &= PROTOCOL_STORY_FLAG_MASK;
-    if (protocolRun.story<1 || protocolRun.story>3) protocolRun.flags &= ~(PROTOCOL_MISSIONS|PROTOCOL_MISSION_SOLVED|PROTOCOL_EVAC_LAYOUT|PROTOCOL_STORY_PAID);
+    if (protocolRun.story<1 || protocolRun.story>3) protocolRun.flags &= ~(PROTOCOL_MISSIONS|PROTOCOL_MISSION_SOLVED|PROTOCOL_EVAC_LAYOUT|PROTOCOL_STORY_PAID|PROTOCOL_STORY_SURVIVAL|PROTOCOL_STORY_REPLAY);
     if (protocolRun.flags&PROTOCOL_MISSIONS) protocolRun.role=protocolRun.story;
     else if (!ProtocolRoleUnlocked(protocolRun.role) || dailyMode) protocolRun.role=0;
     protocolRun.cooldown=isfinite(protocolRun.cooldown)?fmaxf(0,fminf(45,protocolRun.cooldown)):0;

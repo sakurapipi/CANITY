@@ -75,7 +75,7 @@ int CollectSpriteScenery(SpriteDrawEntry* list, int n) {
 
         for (int i = 0; i < roomPropCount && i < MAX_ROOM_PROPS; i++) {
             if (!roomProps[i].active) continue;
-            if (ProtocolPeacefulStory() && !roomProps[i].blocks && roomProps[i].searchLeft==0) continue;
+            if (ProtocolStoryActive() && !roomProps[i].blocks && roomProps[i].searchLeft==0) continue;
             if (n >= MAX_SPRITES) break;
             list[n].d2 = Dist2(roomProps[i].x, roomProps[i].y, posX, posY);
             list[n].kind = 16;

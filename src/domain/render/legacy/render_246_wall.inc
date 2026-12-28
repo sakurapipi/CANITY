@@ -75,7 +75,7 @@ static void RenderWallSurfaceLegacy246(int x, int halfH, const WallRay* ray) {
     float flash = flashTab[x];
     float torch = lightOnW ? (flash * reach * 0.62f) : 0.0f;
 
-    float ambientMul=levelEvent==EV_BLACKOUT?.60f:1;
+    float ambientMul=(levelEvent==EV_BLACKOUT?.60f:1)*(DailyPowerLostAt(posX,posY)?.48f:1.f)*CampaignAmbientMulAt(posX,posY);
     unsigned eventFog=EventFogAmount(perpWallDist);
     float lit = (amb * (lightOnW?.045f+.215f*SmokeTorchMul():.045f)*ambientMul + torch) * smokeDim;
     if (side == 1) lit *= 0.62f;

@@ -296,6 +296,7 @@ void DailyLoadFrom(const int* a) {
 
     if ((unsigned)a[5] != s_daily.seed) return;          /* 不是今天的档 → 保持新生成 */
     if (a[0] < 0 || a[0] >= DQ_COUNT) return;
+    if(CanityRules256Active() && Sys256DailyForbidsWrenchForDate(s_daily.seed) && a[0]==DQ_KNOCK)return;
     if (a[1] < 1 || a[1] > kGoals[a[0]].hi) return;
 
     s_daily.goalId    = a[0];
@@ -511,7 +512,13 @@ float DailyCrateCountMul(void) {
 int DailyForbidSprint(void)     { return dailyMode && DailyRunRestriction() == DR_NOSPRINT; }
 int DailyForbidLight(void)      { return Sys256DailyActive(DAILY_TPL_NO_LIGHT) || (dailyMode && DailyRunRestriction() == DR_NOLIGHT); }
 int DailyForbidHide(void)       { return dailyMode && DailyRunRestriction() == DR_NOHIDE; }
-int DailyForbidWrench(void)     { return (Sys256DailyActive(DAILY_TPL_MECH_FAULT) && DailyGoalId()!=DQ_KNOCK) || (dailyMode && DailyRunRestriction() == DR_NOWRENCH); }
+int DailyForbidWrench(void)     { return Sys256DailyActive(DAILY_TPL_MECH_FAULT) || (dailyMode && DailyRunRestriction() == DR_NOWRENCH); }
+/* The existing six-cell blackout districts depend only on position and the
+   run's pinned daily template. No extra RNG draw or change to old box/lock seeds. */
+int DailyPowerLostAt(float x,float y){
+    return Sys256DailyActive(DAILY_TPL_DEEP_DARK) && x>=0 && x<MAP_WIDTH && y>=0 && y<MAP_HEIGHT &&
+           (((int)x/6+(int)y/6)&1);
+}
 int DailyForbidMonsterMap(void) { return dailyMode && DailyRunRestriction() == DR_NOMAP; }
 
 /* ================================================================== */

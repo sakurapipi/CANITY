@@ -44,6 +44,7 @@
 #include "audio.h"
 #include "lang.h"
 #include "config_256.h"
+#include "system_256.h"
 #include "predatory_256.h"
 #include "tactical_256.h"
 
@@ -245,6 +246,7 @@ void CollectorDebugPlace(float x, float y, int bounty, float flee) {
 }
 
 void CollectorSpawnIfEligible(void) {
+    if(Sys256DailyActive(DAILY_TPL_LONE_CORRIDOR))return;
     /* v2.4.98 EXIT_SPAWN_GUARD：玩家站在出口附近时不刷新 ——
        否则怪会贴着脸生成，直接把正在选"继续/撤离"的玩家撞死。 */
     {

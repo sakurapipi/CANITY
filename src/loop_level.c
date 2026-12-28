@@ -1420,7 +1420,9 @@ static void SpawnFloorPopulation(void) {
     /* 2026-11-06：用户要求追光怪 +1 只 */
     SpawnLightBeast();
     SpawnLightBeast2();
-    if(Sys256DailyActive(DAILY_TPL_LONE_CORRIDOR))lightBeasts[1].active=0;
+    if(Sys256DailyActive(DAILY_TPL_LONE_CORRIDOR)){
+        lightBeasts[0].active=lightBeasts[1].active=0;
+    }
     /* ==================================================================
      * 2026-11-06（审计补）：**换层必须重置"场内系统"**
      * ------------------------------------------------------------------
@@ -1436,11 +1438,13 @@ static void SpawnFloorPopulation(void) {
 
     /* 2026-11-06（第 11 轮）：拾光虫 —— 第 2 层起、30%、每层最多 1 只 */
     {  
-      NeutralReset(); NeutralTrySpawn(currentLevel); }
+      NeutralReset(); NeutralTrySpawn(currentLevel);
+      if(Sys256DailyActive(DAILY_TPL_LONE_CORRIDOR))NeutralReset(); }
 
     /* 2026-11-06（第 5 轮）：缚丝蛛 —— 第 4 层起、30%、每层最多 1 只 */
     {  
-      SpiderBeginFloor(); SpiderTrySpawn(currentLevel); }
+      SpiderBeginFloor(); SpiderTrySpawn(currentLevel);
+      if(Sys256DailyActive(DAILY_TPL_LONE_CORRIDOR))SpiderReset(); }
 
     /* Battery leech is retired; clear any previous-floor transient state. */
     ResetLeeches();
@@ -1646,7 +1650,7 @@ void GenerateLevel(void) {
         GenerateThemeTextures(ProtocolFloorMaterial());
         EventResetRun();
         ProtocolBuildFloor();
-        ProtocolClearStoryActors();
+        ProtocolSpawnStoryThreats();
         ControlReset();
         PhaseResetPlacement();
         ResetLeeches();

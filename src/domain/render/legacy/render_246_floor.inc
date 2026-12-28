@@ -45,7 +45,7 @@ static void RenderFloorBandLegacy246(int y0, int y1) {
         if (reachF < 0.0f) reachF = 0.0f;
         reachF *= reachF;
 
-        float ambientMul=levelEvent==EV_BLACKOUT?.60f:1;
+        float ambientMul=(levelEvent==EV_BLACKOUT?.60f:1)*(DailyPowerLostAt(posX,posY)?.48f:1.f)*CampaignAmbientMulAt(posX,posY);
         unsigned eventFog=EventFogAmount(rowDistance);
         float shadow = (ambF * (lightOnF?.055f+.225f*SmokeTorchMul():.055f)*ambientMul + (lightOnF ? reachF * 0.95f*SmokeTorchMul() : 0.0f)) * smokeDim;
         int shadowI = (int)(shadow * 256.0f);

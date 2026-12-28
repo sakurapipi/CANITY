@@ -681,6 +681,9 @@ int SaveConfirmRetiredStory(void) {
 int SavePendingThreatTier(void) { return EvolutionPendingTier(&s_carry,g_save.level); }
 int SavePendingFloor(void) { return g_save.level; }
 int SavePendingStory(void) { return g_save.protocolRunSave.story; }
+int SavePendingStorySurvival(void) {
+    return SavePendingStory() && !!(g_save.protocolRunSave.flags&PROTOCOL_STORY_SURVIVAL);
+}
 int SavePendingRole(void) {
     int role=g_save.protocolRunSave.role;
     return role>=0 && role<4?role:0;
@@ -1582,7 +1585,7 @@ void SaveStoryEntry(void) {
 
 int SaveRetryStory(void) {
     int i=StoryCheckpointIndex();
-    if (!ProtocolPeacefulStory() || i<0 || s_carry.chunks[i].schema!=1) return 0;
+    if (!ProtocolStoryActive() || i<0 || s_carry.chunks[i].schema!=1) return 0;
     const SaveCarryChunk *chunk=&s_carry.chunks[i];
     int legacy46=chunk->size==offsetof(SaveBlob,migratedFromV47) && g_save.migratedFromV47==46;
     int legacy47=chunk->size==offsetof(SaveBlob,v48);
@@ -1592,7 +1595,8 @@ int SaveRetryStory(void) {
     if((legacy46 && entry.version==46) || (legacy47 && entry.version==47)) entry.version=SAVE_VERSION;
     if (entry.magic!=SAVE_MAGIC || entry.version!=SAVE_VERSION || !entry.hasRun ||
         entry.saveSlot!=g_saveSlot || !(entry.protocolRunSave.flags&PROTOCOL_MISSIONS) ||
-        entry.protocolRunSave.story!=protocolRun.story) return 0;
+        entry.protocolRunSave.story!=protocolRun.story ||
+        ((entry.protocolRunSave.flags^protocolRun.flags)&(PROTOCOL_STORY_SURVIVAL|PROTOCOL_STORY_REPLAY))) return 0;
 
     /* Retry restores the run. Profile grants and the player's settings remain committed. */
     memcpy(&g_save.hasRun,&entry.hasRun,offsetof(SaveBlob,hudDetail)-offsetof(SaveBlob,hasRun));
@@ -2350,8 +2354,8 @@ static void RestoreRunEquipment(void) {
     /* Preserve saved geometry, but use the room's own material for the whole floor. */
     if(hatchCount==1 && hatches[0].active && hatches[0].themeId>=0 && hatches[0].themeId<THEME_COUNT)
         themeId=hatches[0].themeId;
-    GenerateThemeTextures(ProtocolPeacefulStory()?ProtocolFloorMaterial():themeId);
-    if (ProtocolPeacefulStory()) ProtocolClearStoryActors();
+    GenerateThemeTextures(ProtocolStoryActive()?ProtocolFloorMaterial():themeId);
+    if (ProtocolStoryActive()) ProtocolSpawnStoryThreats();
     else {
         SpawnMonster();
         SpawnLightBeast();

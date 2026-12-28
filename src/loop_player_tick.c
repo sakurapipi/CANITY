@@ -17,6 +17,7 @@
 #include "bench.h"
 #include "relics.h"
 #include "daily.h"
+#include "campaign_ops.h"
 #include "campaign.h"
 #include "difficulty.h"
 #include "wallet.h"
@@ -70,6 +71,10 @@ int PlayerTickVitals(float dt,int inSafe){
         PositiveDrainFactor(modSanityMul)*(1+fmaxf(0,FxStrength(FX_DRAIN))*1.5f)*
         PositiveDrainFactor(RelicSanityMul())*EventSanityScale()*
         Env256F4SanityDrainMul()*Env256CovenantSanityDrainMul();
+    /* Facility lighting loss has a concrete local survival cost. The
+       portable light remains usable; the player chooses battery or sanity. */
+    if(DailyPowerLostAt(posX,posY) && !flashlightOn)drain*=1.25f;
+    if(campaignMode)drain+=CampaignHazardSanityAt(posX,posY,flashlightOn);
     if(hiddenIn<0){
         float range=flashlightOn?MONSTER_SIGHT:MONSTER_SIGHT_DARK;
         if(CanityRules256Active()){
@@ -138,6 +143,8 @@ void PlayerTickBattery(float dt){
     if(flashlightOn && !CampaignFlashlightLocked() && hiddenIn<0){
         float rate=BatteryDrainRate()*PositiveDrainFactor(RunBatteryDrainMul())*
                    PositiveDrainFactor(SkillGhostStepDrainMul())*Env256CovenantFlashDrainMul();
+        if(DailyPowerLostAt(posX,posY))rate*=1.15f;
+        if(campaignMode)rate*=CampaignBatteryMulAt(posX,posY);
         battery-=rate*dt;
     }
     battery=fmaxf(0,fminf((float)BatteryMax(),battery));

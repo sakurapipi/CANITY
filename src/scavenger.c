@@ -47,6 +47,7 @@
 #include "lang.h"
 #include "skills.h"
 #include "config_256.h"
+#include "system_256.h"
 #include "predatory_256.h"
 #include "tactical_256.h"
 #include "lockbox.h"
@@ -400,7 +401,7 @@ void ScavengerTickTrigger(float dt) {
        改成 s_quietT。这里不再 extern floorTime。 */
 
 
-    if (trainingMode) return;
+    if (trainingMode || Sys256DailyActive(DAILY_TPL_LONE_CORRIDOR)) return;
     /* 2026-11-08：安静计时**在冷却期间也走** —— 否则"安静 180 秒"实际是
        215 秒（35 秒冷却 + 180 秒），和玩家理解的字面意思不符。
        它不在场时才累加；出场/离开各自归零。 */
@@ -422,7 +423,8 @@ void ScavengerTickTrigger(float dt) {
 
     int shouldTrigger = 0;
     if (CanityRules256Active()) {
-        shouldTrigger = (Pred256ScavAlertStage() >= 3);
+        shouldTrigger = Pred256ScavAlertStage() >= 3 ||
+                        (Sys256DailyActive(DAILY_TPL_GOLD_HUNT) && s_quietT>=60.f);
     } else {
         /* 2026-11-08：**不再用本层累计时间**（那会永久上锁）。
            现在要求"安静满 180 秒"才由时间触发。 */
