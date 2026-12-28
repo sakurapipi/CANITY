@@ -32,6 +32,7 @@
 #include "cell_meta.h"
 #include "map_rooms.h"
 #include "sound_event.h"
+#include "sound_propagation.h"
 #include "state.h"
 #include "economy.h"
 #include "throwing.h"
@@ -612,7 +613,10 @@ static int UpdateCoverInput(void) {
                 float entryX=posX,entryY=posY;
                 posX = hideSpots[hiddenIn].x;
                 posY = hideSpots[hiddenIn].y;
-                UnstickPlayer();   /* 柜子中心被判阻塞时别卡死 */
+                if(Env256HideMouth(hiddenIn,&posX,&posY,&dirX,&dirY)){
+                    if(Blocked(posX,posY)){posX=entryX;posY=entryY;}
+                    ApplyFov();
+                }else UnstickPlayer();
 
                 /* v3.0：**当着他的面钻进去 = 他会来翻** ——
                    原来钻进柜子怪物 100% 立刻丢目标，太安全了。
@@ -622,17 +626,24 @@ static int UpdateCoverInput(void) {
                 for(int i=0;i<MON_HUNTER_MAX;i++) {
                     Monster *hunter=&monHunters[i];
                     if(!hunter->active || hunter->state!=1) continue;
-                    if(Dist2(hunter->x,hunter->y,entryX,entryY)>=36 ||
-                       !HasLOS(hunter->x,hunter->y,entryX,entryY)) continue;
+                    if(CanityRules256Active()){
+                        /* Nearby pursuit can hear the cabinet close, not watch
+                         * the hidden player through walls. A silent unrelated
+                         * target cannot reveal which cupboard was entered. */
+                        if(Dist2(hunter->tx,hunter->ty,entryX,entryY)>2.25f)continue;
+                        SoundPropBuild(hunter->x,hunter->y);
+                        if(SoundPropCostAt(entryX,entryY)==PROP_UNREACHABLE ||
+                           SoundReachBuilt(hunter->x,hunter->y,entryX,entryY,12.f)*36.f<12.f)continue;
+                    }else if(Dist2(hunter->x,hunter->y,entryX,entryY)>=36 ||
+                             !HasLOS(hunter->x,hunter->y,entryX,entryY))continue;
                     hunter->state=2;
-                    hunter->tx=hideSpots[hiddenIn].x;
-                    hunter->ty=hideSpots[hiddenIn].y;
+                    hunter->tx=posX;hunter->ty=posY;
                     hunter->stateTimer=5;
                     hunter->repath=0;
                     witnessed=1;
                 }
                 if(witnessed){
-                    pickupMsg=Tr("IT SAW YOU HIDE","他看见你进来了");
+                    pickupMsg=CanityRules256Active()?Tr("IT HEARD YOU HIDE","它听见你了"):Tr("IT SAW YOU HIDE","他看见你进来了");
                     pickupMsgTimer=1.8f;
                 }
                 keyPressed[g_bindings[ACT_INTERACT]] = 0;
@@ -1154,7 +1165,8 @@ static void CompleteHeldFurniture(void) {
 }
 
 static void CompleteVaultChest(Container* c,int vaultReward) {
-    hideStreak=0;searchedCount++;runSearched++;
+    if(!CanityRules256Active())hideStreak=0;
+    searchedCount++;runSearched++;
     SpawnParticles(c->x,c->y,2);WalletAddRun(vaultReward);totalGoldEarned+=vaultReward;
     PlaySfx(SFX_PICKUP,.55f);MakeActionNoise(posX,posY,8.0f*SkillSearchNoiseMul(),NOISE_SEARCH);
     static char vaultMessage[128];
@@ -1209,7 +1221,7 @@ static void CompleteHeldContainer(void) {
                     totalGoldEarned+=reward;
                 }
                 if(!trainingMode){int stipend=protocolRun.story?8+(currentLevel-1)*2:(int)((8+fminf(20,currentLevel*2))*BenchCrateGoldMul()*RoomThemeLootMul()+.5f);WalletAddRun(stipend);totalGoldEarned+=stipend;}
-        {  hideStreak = 0; }   /* v7：搜过箱子，连躲计数清零 */
+        { if(!CanityRules256Active()) hideStreak = 0; }   /* v7：搜过箱子，连躲计数清零 */
         SpawnParticles(c->x, c->y, 2);   /* v2.1：翻箱扬起灰尘 */
                 searchedCount++;
                 runSearched++;

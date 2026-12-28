@@ -192,6 +192,11 @@ int  Env256F8SideLaneBlockedAt(float x, float y);
 EnvHideArchetype Env256HideArchetypeFor(int themeId, int spotIndex);
 const char *Env256HideArchetypeName(EnvHideArchetype arch);
 int  Env256WallInsetBackClear(int cx, int cy, int wallDx, int wallDy);
+/* A wall cabinet's interaction model stays in its recess; bodies use its
+ * corridor mouth. Standalone/furniture hiding places retain unrestricted yaw. */
+int  Env256HideMouth(int spot,float *mx,float *my,float *fx,float *fy);
+float Env256HideYawDelta(int spot,float current,float delta);
+int  Env256FindEmergencyExitSpot(int spotIndex,float *outX,float *outY);
 int  Env256FindSafeExitSpot(int spotIndex, float *outX, float *outY);
 void Env256HideBeginEnter(int spotIndex);  /* 0.63s visual animation; immediate protection */
 void Env256HideBeginExit(int emergency);   /* 0.30s emergency exit */

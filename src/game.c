@@ -1,4 +1,5 @@
 #include "campaign_ops.h"
+#include "environment_256.h"
 #include "system_256.h"
 #include "protocol.h"
 #include "tactical_tools.h"
@@ -542,6 +543,7 @@ void ForceCursor(int visible) {
 void CanityMouseLook(int dx, int dyv) {
     if (dx != 0) {
         float rot = (float)(dx * MOUSE_BASE_SENS * mouseSens);
+        if(hiddenIn>=0)rot=Env256HideYawDelta(hiddenIn,atan2f(dirY,dirX),rot);
         float oldDirX = dirX;
         dirX = dirX * cosf(rot) - dirY * sinf(rot);
         dirY = oldDirX * sinf(rot) + dirY * cosf(rot);

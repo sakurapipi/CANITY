@@ -347,6 +347,7 @@ static int findStart(float* ox, float* oy) {
     }
 
     /* 彻底没路（理论上不会）：放在玩家身后 4 格 */
+    if(CanityRules256Active())return 0; /* never spawn inside a sealed room or a wall */
     *ox = posX - dirX * 4.0f;
     *oy = posY - dirY * 4.0f;
     return 1;
@@ -396,12 +397,17 @@ static void stepAlongBfs(float* x, float* y, float sp, float dt) {
    读感就是「追丢了 / 突然转方向」。
    现在**每帧都锁玩家当前坐标**（躲着时锁藏身点），
    它永远朝着你此刻所在的位置走。 */
+/* A wall recess is scenery, not a traversable tile. Hunt its reachable
+ * public entrance, never an occupant coordinate behind the solid cupboard. */
+static void ScavCoverTarget(int spot,float *x,float *y){
+    if(Env256HideMouth(spot,x,y,NULL,NULL))return;
+    *x=hideSpots[spot].x;*y=hideSpots[spot].y;
+}
 static void RetargetLegacy(void) {
 
 
     if (hiddenIn >= 0 && hiddenIn < HIDESPOT_MAX && hideSpots[hiddenIn].active) {
-        scavenger.tx = hideSpots[hiddenIn].x;
-        scavenger.ty = hideSpots[hiddenIn].y;
+        ScavCoverTarget(hiddenIn,&scavenger.tx,&scavenger.ty);
     } else {
         scavenger.tx = posX;      /* 玩家实时坐标 */
         scavenger.ty = posY;
@@ -432,11 +438,13 @@ static void ScavRetargetEvidence(float dt) {
     }
     /* An entry is witnessed only if the last observed player was at the
        refuge and the physical entrance is still within visual reach. */
+    float doorX=0.f,doorY=0.f;
+    if(hiddenIn>=0 && hiddenIn<hideSpotCount)ScavCoverTarget(hiddenIn,&doorX,&doorY);
     if(previouslyVisible && hiddenIn>=0 && hiddenIn<hideSpotCount && hideSpots[hiddenIn].active &&
-       Dist2(scavenger.tx,scavenger.ty,hideSpots[hiddenIn].x,hideSpots[hiddenIn].y)<=2.25f &&
-       ScavSight(hideSpots[hiddenIn].x,hideSpots[hiddenIn].y)) {
+       Dist2(scavenger.tx,scavenger.ty,doorX,doorY)<=2.25f &&
+       ScavSight(doorX,doorY)) {
         scavEvidence.knownHide=hiddenIn;if(hiddenIn<32)scavEvidence.checkedHides|=1u<<hiddenIn;
-        scavenger.tx=hideSpots[hiddenIn].x;scavenger.ty=hideSpots[hiddenIn].y;
+        scavenger.tx=doorX;scavenger.ty=doorY;
     }
     scavEvidence.cuePoll=fmaxf(0,scavEvidence.cuePoll-dt);
     if(scavEvidence.cuePoll<=0) {
@@ -449,7 +457,7 @@ static void ScavRetargetEvidence(float dt) {
             scavEvidence.event=evolution.soundIds[cue];
             int distinct=Dist2(scavenger.tx,scavenger.ty,x,y)>=9;
             int permitted=!distinct || (MonsterTierAtLeast(3) && scavEvidence.regions<3);
-            if(permitted) {
+            if(permitted && !(scavEvidence.knownHide>=0 && !distinct)) {
                 if(distinct)scavEvidence.regions++;
                 scavenger.tx=x;scavenger.ty=y;scavEvidence.knownHide=-1;
                 scavEvidence.examineT=0;
@@ -465,7 +473,7 @@ static int ScavNextRegion(void) {
         int spot=memory->spot;
         if(memory->ttl<=0 || spot<0 || spot>=hideSpotCount || spot>=32 ||
            !hideSpots[spot].active || (scavEvidence.checkedHides&(1u<<spot)))continue;
-        float x=hideSpots[spot].x,y=hideSpots[spot].y;
+        float x,y;ScavCoverTarget(spot,&x,&y);
         int cx=(int)x,cy=(int)y;
         int ax=(int)scavenger.x,ay=(int)scavenger.y;
         if(Dist2(scavenger.tx,scavenger.ty,x,y)<4.0f ||
@@ -511,7 +519,10 @@ void ScavengerTickTrigger(float dt) {
 
     int shouldTrigger = 0;
     if (CanityRules256Active()) {
-        shouldTrigger = Pred256ScavAlertStage() >= 3 ||
+        /* hideStreak counts completed input edges, never time spent hidden.
+         * Higher threat reacts on entry three; base tier on entry four. */
+        shouldTrigger = (hiddenIn>=0 && hideStreak >= (MonsterTierAtLeast(2)?3:4)) ||
+                        Pred256ScavAlertStage() >= 3 ||
                         (Sys256DailyActive(DAILY_TPL_GOLD_HUNT) && s_quietT>=60.f);
     } else {
         /* 2026-11-08：**不再用本层累计时间**（那会永久上锁）。
@@ -521,10 +532,9 @@ void ScavengerTickTrigger(float dt) {
         shouldTrigger = (timeUp || hideUp);
     }
     if (!shouldTrigger) return;
-    if (CanityRules256Active()) Pred256ScavResetAlertAfterHunt();
-
     float x, y;
-    findStart(&x, &y);   /* v2.4.31：永远成功，不再因为找不到出生点就放弃 */
+    if(!findStart(&x,&y)){scavCooldown=1.f;return;}
+    if(CanityRules256Active())Pred256ScavResetAlertAfterHunt();
 
     scavenger.x = x;
     scavenger.y = y;
@@ -655,12 +665,20 @@ static int ScavengerPreflight(float dt) {
             int spot = scavenger.grabSpot;
 
             if (hiddenIn >= 0 && hiddenIn == spot) {
-                if(RoomBarrierNewLayout()&&!HasLOS(scavenger.x,scavenger.y,posX,posY)){
+                float doorX=posX,doorY=posY,landX=posX,landY=posY;
+                if(RoomBarrierNewLayout() && spot>=0 && spot<hideSpotCount)
+                    ScavCoverTarget(spot,&doorX,&doorY);
+                if(RoomBarrierNewLayout()&&!HasLOS(scavenger.x,scavenger.y,doorX,doorY)){
                     scavenger.grabSpot=-1;scavenger.warnT=0;return 0;
                 }
                 if (PlayerInsidePoweredExitSafety()) {
                     scavenger.grabSpot = -1;
                     return 0;
+                }
+                if(RoomBarrierNewLayout() && !Env256FindEmergencyExitSpot(spot,&landX,&landY)){
+                    /* Do not charge, break cover, or unhide into solid space.
+                     * Retry the same grab when the temporary obstruction clears. */
+                    scavenger.warnT=.2f;return 0;
                 }
                 if(CounterRepelsCatch())return 0;
                 /* ---- (a) 玩家还在柜里：原样结算并把他踢出来 ---- */
@@ -677,8 +695,7 @@ static int ScavengerPreflight(float dt) {
                 }
                 {
                     if(RoomBarrierNewLayout()){
-                        float x=posX,y=posY;
-                        if(Env256FindSafeExitSpot(spot,&x,&y)){posX=x;posY=y;}
+                        posX=landX;posY=landY;
                         Env256HideBeginExit(1);
                     }
                     hiddenIn = -1; resetInputState = 1;
@@ -778,8 +795,7 @@ static int ScavengerEncounter(float d,float dt) {
 
         /* (a) 玩家躲着 → 拉柜门（2.56：守门人扫描强制静止期间延后拉柜；III+ 破门前摇 3.0s） */
         if (hiddenIn >= 0 && (!CanityRules256Active() ||
-              (scavEvidence.knownHide==hiddenIn && hiddenIn<hideSpotCount &&
-               Dist2(scavenger.x,scavenger.y,hideSpots[hiddenIn].x,hideSpots[hiddenIn].y)<=SCAV_ARRIVE_R*SCAV_ARRIVE_R)) &&
+              (scavEvidence.knownHide==hiddenIn && hiddenIn<hideSpotCount)) &&
             !PlayerInsidePoweredExitSafety() && Pred256CanStartCoverGrab()) {
             scavenger.warnT = (CanityRules256Active() && MonsterTierAtLeast(2)) ? 3.0f : SCAV_GRAB_WARN;
             scavenger.grabSpot = hiddenIn;
@@ -795,6 +811,10 @@ static int ScavengerEncounter(float d,float dt) {
             (void)0; /* No encounter-toast timer. */
             return 0;
         }
+
+        /* A warden scanning this doorway postpones the wind-up; it must not
+         * erase the occupied cabinet from evidence during the delay. */
+        if(hiddenIn>=0 && scavEvidence.knownHide==hiddenIn && !Pred256CanStartCoverGrab())return 0;
 
         /* The scavenger hunts campers, never consumes or searches loot containers. */
         scavenger.eating=-1;scavenger.eatT=0;scavenger.searchT=0;

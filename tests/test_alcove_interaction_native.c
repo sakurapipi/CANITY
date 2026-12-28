@@ -28,6 +28,7 @@
 #include "cell_meta.h"
 #include "map_rooms.h"
 #include "events.h"
+#include "threat_tier.h"
 #include "event_runtime.h"
 #include "plat.h"
 #include <stdio.h>
@@ -87,15 +88,18 @@ static int hide_walk(const SpatialAnchor *a) {
     CHECK(hideSpotNear!=i,"looking away does not focus recessed cover");
     stand_at(a);
     pulse();
-    CHECK(hiddenIn==i && same(posX,a->x) && same(posY,a->y) && !Blocked(posX,posY),"E enters actual recess, not adjacent corridor");
+    CHECK(hiddenIn==i && same(posX,a->approachX) && same(posY,a->approachY) && !Blocked(posX,posY),"E hides at outward-facing legal cabinet mouth (not inside its solid geometry)");
     if(hiddenIn!=i)return 0;
     /* Close the sole opening to exercise a temporarily obstructed landing.
        Restore this controlled geometry after the actual E attempts. */
     int mx=(int)a->approachX,my=(int)a->approachY;
     int old=worldMap[my][mx];
     worldMap[my][mx]=1;
+    float dontX=-123.f,dontY=456.f;
+    CHECK(!Env256FindEmergencyExitSpot(i,&dontX,&dontY) && same(dontX,-123.f) && same(dontY,456.f),
+          "sealed wall mouth cannot yield a forced-ejection landing across a wall");
     pulse();
-    CHECK(hiddenIn==i && same(posX,a->x) && same(posY,a->y),"blocked sole exit does not teleport player through wall");
+    CHECK(hiddenIn==i && same(posX,a->approachX) && same(posY,a->approachY),"blocked sole exit does not teleport player through wall");
     worldMap[my][mx]=old;
     pulse();
     CHECK(hiddenIn==-1 && !Blocked(posX,posY) &&
@@ -119,6 +123,59 @@ static int hide_walk(const SpatialAnchor *a) {
     printf("hide f%d slot%d axis%.0f entry / blocked exit / repaired, door(%.2f %.2f), object(%.2f %.2f)\n",
            currentLevel,i,a->yawDeg,a->approachX,a->approachY,a->x,a->y);
     return 1;
+}
+
+/* Fresh real map, real input edges and full frames: do not spawn the pursuer
+ * manually, inject alerts, warp its body or synthesize the final grab. */
+static int cabinet_hunt(int tier,int threshold){
+    for(int floor=1;floor<=4;floor++){
+        if(!start_floor(CANITY_MAPGEN_256_DENSE,floor,31))continue;
+        quiet_area();ThreatTierRestore(1,tier,4.f*tier);
+        for(int i=0;i<hideSpotCount;i++){
+            const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_HIDESPOT,i);
+            if(!a || !a->recess || hideSpots[i].broken || Blocked(a->approachX,a->approachY))continue;
+            stand_at(a);if(hideSpotNear!=i || hoverKind!=0)continue;
+            for(int j=1;j<=threshold;j++){
+                stand_at(a);pulse();CHECK(hiddenIn==i,"E hides once per press");
+                if(hiddenIn!=i)return 0;
+                if(j==1){
+                    float center=atan2f(dirY,dirX);
+                    for(int k=0;k<15;k++)CanityMouseLook(120,0);
+                    CHECK(fabsf(remainderf(atan2f(dirY,dirX)-center,6.2831853f)-.959931f)<.002f,
+                          "embedded cabinet clamps right view to 55 degrees of entrance");
+                    for(int k=0;k<30;k++)CanityMouseLook(-120,0);
+                    CHECK(fabsf(remainderf(atan2f(dirY,dirX)-center,6.2831853f)+.959931f)<.002f,
+                          "embedded cabinet clamps left view and cannot wrap around");
+                }
+                if(j<threshold){
+                    CHECK(!ScavengerActive(),"not summoned by single or duplicate frames");
+                    pulse();CHECK(hiddenIn==-1,"full E exit between counted entries");
+                }
+            }
+            CHECK(ScavengerActive(),"repeated independent hide entries summon the scavenger");
+            int warning=0;float previousSanity=sanity;
+            for(int k=0;k<3600 && hiddenIn>=0 && ScavengerActive();k++){
+                Update(1.f/120.f);if(ScavengerWarnT()>0)warning=1;
+            }
+            fprintf(stderr,"cabinet route tier=%d F%d slot%d threshold=%d remaining=%d active=%d warned=%d hp=%.1f pos=%.2f,%.2f\n",
+                    tier,floor,i,threshold,hiddenIn,ScavengerActive(),warning,sanity,posX,posY);
+            CHECK(warning,"scavenger physically arrived and telegraphed the pull");
+            CHECK(hiddenIn==-1 && !ScavengerActive() && sanity<previousSanity,"actual grab ejects and resolves once");
+            CHECK(!Blocked(posX,posY) && (int)posX==(int)a->approachX && (int)posY==(int)a->approachY,
+                  "land on the walkable public side, not inside the cabinet or an adjacent corridor");
+            CHECK(hideSpots[i].broken,"cover broke after safe ejection");
+            Update(.02f);CHECK(!ScavengerActive(),"no next-frame resummon");
+            for(int h=0;h<hideSpotCount;h++){
+                const SpatialAnchor *other=SpatialAnchorFind(ANCHOR_HIDESPOT,h);
+                if(other && !other->recess){
+                    CHECK(Env256HideYawDelta(h,.1f,6.28f)==6.28f,"freestanding hides retain full turn");
+                    break;
+                }
+            }
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static int uis(int n){return n*winH/600;}
@@ -343,6 +400,8 @@ int main(void){
     save_layout(CANITY_MAPGEN_256_DENSE,saveFloor,saveSeed);
     save_endless_noise(CANITY_MAPGEN_256_ALCOVE);
     save_endless_noise(CANITY_MAPGEN_256_DENSE);
+    CHECK(cabinet_hunt(0,4),"base-threat real mouth hunt");
+    CHECK(cabinet_hunt(2,3),"high-threat real mouth hunt");
     future_refusal();
     printf("Alcove interaction native: %d passed / %d failed\n",assertions-failures,failures);
     return failures?1:0;

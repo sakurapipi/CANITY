@@ -1,3 +1,4 @@
+#include "environment_256.h"
 #include "tactical_tools.h"
 #include "entity.h"
 #include "common.h"
@@ -158,6 +159,7 @@ void GamepadPoll(void) {
     float rx = deadzone(g->sThumbRX);
     if (rx != 0.0f) {
         float ang = rx * 3.3f * dt;
+        if(hiddenIn>=0)ang=Env256HideYawDelta(hiddenIn,atan2f(dirY,dirX),ang);
         float c = cosf(ang), s2 = sinf(ang);
         float nx = dirX * c - dirY * s2;
         float ny = dirX * s2 + dirY * c;

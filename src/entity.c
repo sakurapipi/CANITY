@@ -1121,8 +1121,8 @@ static void HunterPerceive(Monster *m,float dt){
     if(m->suspCool<=0){
         m->suspCool=.20f;
         if(evolution.sequence && evolution.sequence!=a->event){
-            int idx=SuspicionFreshAudibleForHunter(h,m->x,m->y,EvolutionHearingRange(22),
-                              15.f/HunterHearMulAt(h),a->event,m->suspTarget,m->state==1,a->phase==1);
+            int idx=SuspicionFreshAudibleForHunter(h,m->x,m->y,EvolutionHunterRange(),
+                              (CanityRules256Active()?12.f:15.f)/HunterHearMulAt(h),a->event,m->suspTarget,m->state==1,a->phase==1);
             if(idx>=0){
                 HunterSetCue(m,idx,susp[idx].x,susp[idx].y);
                 EvolutionHunterHeard(h,idx);
