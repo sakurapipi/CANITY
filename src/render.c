@@ -1968,6 +1968,15 @@ static void RenderWallSurface(int x, const WallRay* ray) {
             for(int y=lo;y<hi;y++){
                 float v=(y-top)/(bot-top);
                 unsigned col=u>.394f || v<.085f || v>.968f?0x635e54:open?0x172123:((int)(v*12)%2?0x484a48:0x383c3d);
+                if(open && u<.345f){
+                    float z=1.36f*(1-v);
+                    for(int k=0;k<3;k++){
+                        float r=.12f+.074f*k,hi=.81f+.115f*k,lo=.37f-.102f*k;
+                        if((u<r && (fabsf(z-hi)<.011f || fabsf(z-lo)<.007f)) ||
+                           (fabsf(u-r)<.008f && z>lo && z<hi))col=0x50554e;
+                        if(u<.4f*r && fabsf(z-hi+.033f)<.012f)col=0xc9a477;
+                    }
+                }
                 if(u>.36f && u<.382f && v>.32f && v<.66f)col=prev?0xc28752:open?0x61c6a4:0xbb5c49;
                 pixels[(size_t)y*renderW+x]=ArtScale(col,fminf(1.f,.35f+.82f/(1+.09f*ray->perpWallDist)));
             }

@@ -130,7 +130,18 @@ static void wallPortal3(AirDoor d,int open,int arrival){
     WP(0,.011f,.68f,.88f,.014f,1.36f,0x131a1b,VOL_SOLID);
     if(open){
         WP(0,.022f,.65f,.69f,.01f,1.23f,0x121e20,VOL_SOLID);
-        for(int k=0;k<3;k++)WP(0,.027f,.99f+.084f*k,.26f+.10f*k,.008f,.020f,0x3e5c57,VOL_SOLID);
+        /* A receding view into the cabin, behind the jamb. Nested iron ribs,
+           amber work lights and floor guides match the real chamber beyond. */
+        for(int k=0;k<3;k++){
+            float r=.12f+.074f*k,ceil=.81f+.115f*k,floor=.37f-.102f*k;
+            WP(0,.030f,ceil,2*r,.008f,.018f,0x67706b,VOL_SOLID);
+            WP(0,.031f,ceil-.033f,r*.80f,.009f,.018f,0xc9a477,VOL_LAMP);
+            WP(0,.030f,floor,2*r,.009f,.014f,0x50524a,VOL_SOLID);
+            for(int j=-1;j<=1;j+=2){
+                WP(j*r,.029f,(ceil+floor)*.5f,.013f,.008f,ceil-floor,0x54564d,VOL_SOLID);
+                WP(j*(r-.017f),.031f,.63f,.012f,.010f,.065f,0xb7894a,VOL_LAMP);
+            }
+        }
     }else{
         for(int i=0;i<7;i++)WP(0,.037f,.097f+i*.174f,.72f,.052f,.16f,i==3?0x625747:0x424647,VOL_SOLID);
     }
