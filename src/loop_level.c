@@ -1698,12 +1698,12 @@ void GenerateLevel(void) {
             if (routeOk && supplyOk && chk.exitOpenNeighbors >= 2) break;
         }
         Env256BuildGeneratedFloor(currentLevel, roomTheme.active ? roomTheme.theme : 0);
-        CircuitBuild();
+        AirPlanDoors(); CircuitBuild();
         return;
     }
     GenerateLevelOnce(&work, rebuild);
     SpatialAnchorRebuildForFloor(roomSeedUsed, currentLevel);
     if (CanityRules256Active()) Env256BuildGeneratedFloor(currentLevel, roomTheme.active ? roomTheme.theme : 0);
     else Env256ResetFloor();
-    if(air.enabled)CircuitBuild();
+    if(air.enabled){AirPlanDoors();CircuitBuild();}
 }

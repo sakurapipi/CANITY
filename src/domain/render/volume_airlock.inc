@@ -134,6 +134,11 @@ static void chamber3(void){
     }
     for(int i=0;i<12;i++)LT(3.5f+(i-5.5f)*.14f,3.68f,1.19f,.10f,.04f,.065f,
         AirPressure()*12>i?0xff9030:signal);
+    for(int i=0;i<AIR_THREAT_SLOTS;i++){
+        float x,y;
+        if(AirFollowerAt(i,&x,&y))actor3(i<3?i:3,-1,ox+x,oy+y,
+            atan2f(air.y-y,air.x-x),clock3*2,1,i<3?.94f:1.035f,0);
+    }
 #undef PL
 #undef LT
 #undef AC

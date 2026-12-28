@@ -121,6 +121,27 @@ static void device3(float x,float y,float h,int kind,unsigned accent){
         }
     }
 }
+/* The throat, reveal, ribs and leaf are all in front of the solid wall
+   surface; only a player crossing the playable face changes spaces. */
+static void wallPortal3(AirDoor d,int open,int arrival){
+    float nx=(float)d.nx,ny=(float)d.ny;
+#define WP(U,V,Z,W,D,H,C,M) slab3(v3(d.x-ny*(U)-nx*(V),d.y+nx*(U)-ny*(V),(Z)),d.nx?(D):(W),d.nx?(W):(D),(H),(C),(M))
+    unsigned edge=arrival?0x5f6969:0x83796a,light=arrival?0xc28752:open?0x61c6a4:0xbb5c49;
+    WP(0,.011f,.68f,.88f,.014f,1.36f,0x131a1b,VOL_SOLID);
+    if(open){
+        WP(0,.022f,.65f,.69f,.01f,1.23f,0x121e20,VOL_SOLID);
+        for(int k=0;k<3;k++)WP(0,.027f,.99f+.084f*k,.26f+.10f*k,.008f,.020f,0x3e5c57,VOL_SOLID);
+    }else{
+        for(int i=0;i<7;i++)WP(0,.037f,.097f+i*.174f,.72f,.052f,.16f,i==3?0x625747:0x424647,VOL_SOLID);
+    }
+    for(int k=-1;k<=1;k+=2){
+        WP(.419f*k,.052f,.67f,.073f,.093f,1.32f,edge,VOL_SOLID);
+        WP(.362f*k,.070f,.78f,.023f,.054f,.44f,light,VOL_LAMP);
+    }
+    WP(0,.061f,1.34f,.917f,.11f,.105f,edge,VOL_SOLID);
+    WP(0,.132f,.015f,.861f,.245f,.029f,edge,VOL_SOLID);
+#undef WP
+}
 static void gate3(float x,float y,float gap,int exitGate,unsigned tint){
     float h=exitGate?1.32f:1.06f;
     int horizontal=Blocked(x,y+.65f)||Blocked(x,y-.65f);
@@ -597,7 +618,11 @@ static void scenery3(void){
         if(a&&a->recess)FixtureBreakerGeometry(EmitVolumeFixture,NULL,breaker.x,breaker.y,a,breakerOpen,SceneMaterialAt((int)breaker.x,(int)breaker.y));
         else switchboard3(breaker.x,breaker.y,breakerOpen);
     }
-    if(near3(exitX,exitY,16)&&Dist2(posX,posY,exitX,exitY)>.20f){
+    AirDoor door;
+    if(AirGetDoor(1,&door) && near3(door.x,door.y,16) && air.phase<AIR_OPEN)wallPortal3(door,0,1);
+    if(AirGetDoor(0,&door)){
+        if(near3(door.x,door.y,16))wallPortal3(door,breakerOpen && ProtocolExitReady(),0);
+    }else if(near3(exitX,exitY,16)&&Dist2(posX,posY,exitX,exitY)>.20f){
         int open=breakerOpen&&ProtocolExitReady();
         gate3(exitX,exitY,open,1,open?0x65ffac:0xdf5040);
     }

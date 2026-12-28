@@ -1209,6 +1209,7 @@ static void DrawFlowerSprite(void) {
    地标仍然是「门上方那道竖向光柱」，只有出口有。
 */
 static void DrawExitBeamSprite(void) {
+    if(AirGetDoor(0,NULL))return; /* Painted into the wall in portable mode. */
     SpriteBox s = ProjectSprite(exitX, exitY, 0.0f, 1.0f);
     if (!s.ok || s.ty < 0.55f) return;
     int w=s.x1-s.x0,h=s.y1-s.y0;
@@ -1945,6 +1946,34 @@ static void RenderWallReplayBand(int x0,int x1) {
 
 #include "domain/render/legacy/render_246_wall.inc"
 static void RenderWallSurface(int x, const WallRay* ray) {
+    /* Portable renderer: draw the linked door ON the wall hit by this ray,
+       not as a camera-facing freestanding exit or a sprite visible through walls. */
+    if(air.enabled){
+        for(int prev=0;prev<2;prev++){
+            AirDoor d;
+            if(!AirGetDoor(prev,&d))continue;
+            int cx=(int)(d.x+.05f*d.nx),cy=(int)(d.y+.05f*d.ny);
+            if(ray->mapX!=cx || ray->mapY!=cy || ray->side!=(d.nx?0:1))continue;
+            float rx=posX+ray->perpWallDist*ray->rayDirX-d.x;
+            float ry=posY+ray->perpWallDist*ray->rayDirY-d.y;
+            float u=fabsf(rx*d.ny-ry*d.nx);
+            if(u>.455f || ray->rayDirX*d.nx+ray->rayDirY*d.ny<=0)continue;
+            float scale=RenderProjectionScale(ray->perpWallDist);
+            float top=pitchLookEnabled?RenderProjectHeight(1,scale):renderH*.5f-renderH*.5f/fmaxf(.05f,ray->perpWallDist);
+            float bot=pitchLookEnabled?RenderProjectHeight(0,scale):renderH*.5f+renderH*.5f/fmaxf(.05f,ray->perpWallDist);
+            if(bot<=top)return;
+            int lo=(int)fmaxf(0,top),hi=(int)fminf((float)renderH,bot);
+            RecordOpaqueWall(x,lo,hi);
+            int open=!prev && breakerOpen && ProtocolExitReady();
+            for(int y=lo;y<hi;y++){
+                float v=(y-top)/(bot-top);
+                unsigned col=u>.394f || v<.085f || v>.968f?0x635e54:open?0x172123:((int)(v*12)%2?0x484a48:0x383c3d);
+                if(u>.36f && u<.382f && v>.32f && v<.66f)col=prev?0xc28752:open?0x61c6a4:0xbb5c49;
+                pixels[(size_t)y*renderW+x]=ArtScale(col,fminf(1.f,.35f+.82f/(1+.09f*ray->perpWallDist)));
+            }
+            return;
+        }
+    }
     if(!pitchLookEnabled) { RenderWallSurfaceLegacy246(x,renderH/2,ray); return; }
     float rayDirX = ray->rayDirX;
     float rayDirY = ray->rayDirY;

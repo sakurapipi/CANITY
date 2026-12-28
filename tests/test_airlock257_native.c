@@ -16,6 +16,7 @@
 #include "system_256.h"
 #include "shop.h"
 #include "entity.h"
+#include "render.h"
 #include "spatial_anchor.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -125,11 +126,52 @@ static void route(int mode,int last){
         for(int k=0;k<35 && air.phase;k++)tick(0,1);
         keys[g_bindings[ACT_MOVE_FWD]]=0;
         CHECK(!air.phase && !Blocked(posX,posY));
+        AirDoor prev;CHECK(AirGetDoor(1,&prev));
+        CHECK((posX-prev.x)*dirX+(posY-prev.y)*dirY>.45f);
+        CHECK((int)(prev.x+.06f*prev.nx)>=0 && worldMap[(int)(prev.y+.06f*prev.ny)][(int)(prev.x+.06f*prev.nx)]);
+        if(level==1){resume();CHECK(!air.phase && AirGetDoor(1,&prev));}
     }
 }
+
+static void wallAndPursuit(void){
+    fresh(START_NORMAL);
+    quiet();
+    AirDoor d;
+    CHECK(AirGetDoor(0,&d) && !AirGetDoor(1,NULL));
+    CHECK(worldMap[(int)(d.y+.06f*d.ny)][(int)(d.x+.06f*d.nx)]);
+    CHECK(!Blocked(exitX,exitY));
+    breakerOpen=1;
+    /* The centre of the exit tile is not a tripwire anymore. */
+    posX=d.x-.56f*d.nx;posY=d.y-.56f*d.ny;
+    dirX=(float)d.nx;dirY=(float)d.ny;ApplyFov();
+    tick(0,2);CHECK(!air.phase);
+    keys[g_bindings[ACT_MOVE_FWD]]=1;
+    for(int i=0;i<30 && !air.phase;i++)tick(0,1);
+    keys[g_bindings[ACT_MOVE_FWD]]=0;
+    CHECK(air.phase==AIR_ENTRY);
+    /* Enemy follows from the true map tile; no phantom damage from the
+       world position. Stay open while the player moves to the far wall. */
+    Monster *m=&monHunters[0];m->active=1;m->x=exitX;m->y=exitY;m->state=1;m->stun=0;m->speed=2;
+    pose(4.3f,2.5f,-1,0);tick(0,3);
+    float fx,fy;CHECK(AirFollowerAt(0,&fx,&fy) && fx<1.7f);
+    float hp=sanity;tick(0,17);CHECK(sanity==hp);
+    tick(0,95);CHECK(sanity<hp);
+    CHECK(AirFollowerAt(0,&fx,&fy) && fx>3);
+    resume();CHECK(air.phase==AIR_ENTRY);
+    CHECK(AirFollowerAt(0,&fx,&fy) && fx>3);
+    pose(1.5f,2.5f,-1,0);tick(1,1);CHECK(air.phase==AIR_SEAL);
+    tick(0,35);
+    m=&monHunters[1];m->active=1;m->stun=0;m->x=exitX;m->y=exitY;
+    tick(0,93);CHECK(air.phase==AIR_READY && !AirFollowerAt(1,NULL,NULL));
+    CHECK(AirFollowerAt(0,&fx,&fy));
+    hp=sanity;tick(0,125);CHECK(sanity<hp);
+    resume();CHECK(air.phase==AIR_READY && AirFollowerAt(0,NULL,NULL));
+}
+
 int main(void){
     LoadSettings();CanitySetRuleVersion(CANITY_RULES_256_RC1);
     Config256SetSeedOverride(1,257071u);
+    wallAndPursuit();
     route(START_NORMAL,8);route(START_ENDLESS,6);
     printf("Airlock 257 PASS checks=%d\n",n);return 0;
 }

@@ -309,10 +309,26 @@ static int scene3(int lightOn){
             /* Draw the next playable sector through the open hatch. Translate
                only world vertices. Equipment and camera stay in the cabin. */
             architecture3();scenery3();walkers3();
-            for(int i=0;i<vertCount;i++){
-                verts[i].p.x+=6.5f-air.x;
-                verts[i].p.y+=2.5f-air.y;
+            /* Place actual next-sector geometry beyond the east threshold.
+               Omit the back face of its arrival wall ONLY in this preview;
+               outside, the exact same face carries the sealed return door. */
+            AirDoor d;int linked=AirGetDoor(1,&d),out=0;
+            for(int i=0;i+2<vertCount;i+=3){
+                float depths[3];int visible=0;
+                for(int j=0;j<3;j++){
+                    float px=verts[i+j].p.x,py=verts[i+j].p.y;
+                    depths[j]=linked?-(px-d.x)*d.nx-(py-d.y)*d.ny:px-posX+.5f;
+                    visible|=depths[j]>.018f;
+                }
+                if(!visible)continue;
+                for(int j=0;j<3;j++){
+                    VolVertex v=verts[i+j];float side=linked?(v.p.x-d.x)*d.ny-(v.p.y-d.y)*d.nx:v.p.y-posY;
+                    v.p.x=posX+6-air.x+depths[j];
+                    v.p.y=posY+2.5f-air.y+side;
+                    verts[out++]=v;
+                }
             }
+            vertCount=out;
         }
         chamber3();
     }else{
