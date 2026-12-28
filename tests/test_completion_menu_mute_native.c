@@ -22,6 +22,7 @@
 #include <string.h>
 #include <math.h>
 static int checks,failures,cues[5],world_calls,last_sound,ambient_calls,expiry_calls,muted,tier;
+static float entryX,entryY;
 #define OK(x) do{++checks;if(!(x)){++failures;fprintf(stderr,"FAIL %d %s\n",__LINE__,#x);}}while(0)
 void __real_MusicSetRoomAmbienceMuted(int);
 void __wrap_MusicSetRoomAmbienceMuted(int z){muted=z;__real_MusicSetRoomAmbienceMuted(z);}
@@ -37,21 +38,35 @@ static void seeded_floor(int depth,unsigned seed){
     srand(57);rng_world_seed(57);RunRngSeed(57);GenerateLevel();
     OK(currentState==STATE_PLAYING && g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE);
     OK(roomTheme.active && isfinite(roomTheme.landmarkX) && isfinite(roomTheme.landmarkY));
-    posX=roomTheme.landmarkX;posY=roomTheme.landmarkY;hiddenIn=-1;flashlightOn=0;calibActive=0;
+    entryX=posX;entryY=posY;posX=roomTheme.landmarkX;posY=roomTheme.landmarkY;hiddenIn=-1;flashlightOn=0;calibActive=0;
+}
+/* Optional genuine synthetic save fixtures for the browser audio route.
+   Export only to the explicit QA output directory from an isolated profile. */
+static void export_case(int depth,const char *tag){
+    const char *dir=getenv("CANITY_QA_MUTE_SAVE_DIR");if(!dir || !*dir)return;
+    char src[MAX_PATH],dst[MAX_PATH*3];
+    float x=posX,y=posY;posX=entryX;posY=entryY;
+    SaveGame();OK(g_saveState==1 && !g_saveError);
+    if(g_saveState==1 && !g_saveError){
+        SavePathForSlot(0,g_saveSlot,src,sizeof src);
+        snprintf(dst,sizeof dst,"%s/%d-%s.sav",dir,depth,tag);
+        OK(CopyFileA(src,dst,FALSE));
+    }
+    posX=x;posY=y;
 }
 static void music_and_room(int depth){
     unsigned off=seed_for(depth,0),on=seed_for(depth,1);
     seeded_floor(depth,off);OK(!Sys256ExpandedAnomaly(END_ANOM_MUTE_ZONE));
-    sanity=SanityMax()*.50f;musicVolumeF=.8f; (void)measure(100);double roomOn=measure(30);
+    sanity=SanityMax()*.50f;musicVolumeF=.8f;export_case(depth,"open"); (void)measure(100);double roomOn=measure(30);
     OK(tier==MUSIC_MOOD_UNEASY && !muted && roomOn>.001);
     RoomThemeLoadEvent(-1,0);roomTheme.ambientClock=0;ambient_calls=0;RoomThemeTick(.2f);int incidentalOn=ambient_calls;OK(incidentalOn>0);
     seeded_floor(depth,on);OK(Sys256ExpandedAnomaly(END_ANOM_MUTE_ZONE));
-    sanity=SanityMax()*.50f;(void)measure(100);double roomOff=measure(30);
+    sanity=SanityMax()*.50f;export_case(depth,"mute");(void)measure(100);double roomOff=measure(30);
     OK(tier==MUSIC_MOOD_UNEASY && muted && roomOff<.0001 && roomOff<roomOn*.05);
     RoomThemeLoadEvent(-1,0);roomTheme.ambientClock=0;ambient_calls=0;RoomThemeTick(.2f);int incidentalOff=ambient_calls;OK(incidentalOff==0);
     RoomThemeStartEvent(HATCH_BOILER,5.f);roomTheme.ambientClock=0;ambient_calls=0;RoomThemeTick(.2f);int eventCue=ambient_calls;OK(eventCue>0 && last_sound==SFX_STEP);
     RoomThemeStartEvent(HATCH_FLESH,.1f);expiry_calls=0;RoomThemeTick(.2f);int expiryCue=expiry_calls;OK(expiryCue>0);
-    sanity=SanityMax()*.05f;(void)measure(100);double crisis=measure(30);OK(tier==MUSIC_MOOD_CRISIS && muted && crisis>.001);
+    sanity=SanityMax()*.05f;export_case(depth,"crisis");(void)measure(100);double crisis=measure(30);OK(tier==MUSIC_MOOD_CRISIS && muted && crisis>.001);
     int version=g_c256.mapGenVersion;g_c256.mapGenVersion=CANITY_MAPGEN_256_ALCOVE;sanity=SanityMax()*.5f;(void)measure(100);double oldRoom=measure(30);OK(!muted && oldRoom>.001);g_c256.mapGenVersion=version;
     printf("F%d seeded off=%u on=%u room_rms=%.7f mute_rms=%.7f crisis_rms=%.7f prior_marker_rms=%.7f ambient_calls=%d/%d event=%d expiry=%d\n",depth,off,on,roomOn,roomOff,crisis,oldRoom,incidentalOn,incidentalOff,eventCue,expiryCue);
 }
