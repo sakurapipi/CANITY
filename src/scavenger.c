@@ -1018,6 +1018,18 @@ void ScavengerForcePlace(float x, float y) {
     scavenger.life = 1e9f;
 }
 
+/* Native geometry fixtures first trigger the real hunt (and its known
+   hotspot/locker), then reposition only the body to isolate a contact edge.
+   Never synthesize sight, replace the target or refresh the hunt budget. */
+int ScavengerRepositionActiveTest(float x,float y) {
+    if(!scavenger.active || !isfinite(x) || !isfinite(y) || Blocked(x,y))return 0;
+    scavenger.x=scavenger.lastX=x;
+    scavenger.y=scavenger.lastY=y;
+    scavenger.stuckT=0;
+    bfsOK=0;
+    return 1;
+}
+
 void ScavengerWrenchImpact(float fromX, float fromY, float push, float stun, int isPerfect) {
     if (!scavenger.active) return;
     float dx = scavenger.x - fromX, dy = scavenger.y - fromY;

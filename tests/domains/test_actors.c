@@ -1329,23 +1329,39 @@ static void test_solid_corner_occludes_direct_monster_contacts(void) {
 
 static void test_scavenger_locker_needs_clear_approach(void) {
     extern void ScavengerForcePlace(float,float);
+    extern int ScavengerRepositionActiveTest(float,float);
     clear_meta(); StartFreshTestRun(); ProtocolFloorReset();
     memset(&protocolRun,0,sizeof protocolRun);
     memset(worldMap,0,sizeof worldMap);
     currentState=STATE_PLAYING; currentLevel=4; levelEvent=-1;
     dailyMode=trainingMode=campaignMode=0; breakerOpen=exitChoiceOpen=playerInSafe=0;
     roomPropCount=0; hiddenIn=0; hideSpotCount=1; posX=11.5f; posY=12.5f;
-    hideSpots[0].active=1; hideSpots[0].x=posX; hideSpots[0].y=posY;
+    hideSpots[0].active=1; hideSpots[0].broken=0; hideSpots[0].x=posX; hideSpots[0].y=posY;
     ThreatTierRestore(currentLevel,0,0);
     const float x=12.38f,y=11.74f;
     for(int wall=1;wall>=0;wall--) {
         worldMap[12][12]=wall;
-        ScavengerReset(); ScavengerForcePlace(x,y);
+        ScavengerReset();
+        if(CanityRules256Active()) {
+            /* Real camper alert identifies the current occupied refuge.
+               A test-only coordinate placement must not grant clairvoyance. */
+            ScavengerTickTrigger(.016f); /* enter the fixture region first */
+            Pred256ScavSetAlertForTest(100);
+            ScavengerTickTrigger(.016f);
+            CHECK(ScavengerActive(),"occupied refuge trigger produces a real known hotspot");
+            CHECK(ScavengerRepositionActiveTest(x,y),"position existing hunt at the legal corner");
+        } else ScavengerForcePlace(x,y);
         CHECK(!Blocked(x,y) && !Blocked(posX,posY) && HasLOS(x,y,posX,posY)==!wall,
               "a legal locker and scavenger can sit on opposite sides of a solid corner");
         UpdateScavenger(.016f);
         CHECK(wall?ScavengerWarnT()==0.0f:ScavengerWarnT()>0.0f,
               "occupied locker grab starts only after the scavenger can reach it");
+        if(!wall) {
+            sanity=90;
+            for(int f=0;f<300 && ScavengerActive();f++){EvolutionTick(.016f);UpdateScavenger(.016f);}
+            CHECK(!ScavengerActive() && hiddenIn==-1 && sanity<90,
+                  "clear known refuge completes the original real warning and forced exit");
+        }
     }
     hiddenIn=-1;ScavengerReset();
 }

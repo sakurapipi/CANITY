@@ -40,7 +40,7 @@
 #include <string.h>
 #include <math.h>
 
-extern void ScavengerForcePlace(float x, float y);
+extern int ScavengerRepositionActiveTest(float x,float y);
 extern void SpiderDebugPlace(float x, float y);
 extern void CollectorDebugPlace(float x, float y, int bounty, float flee);
 
@@ -814,7 +814,12 @@ static void VerifyEncounterRoutes(void) {
            for initiating the warning, but the final one must survive. */
         SetupFlatArena(5,t); ScavengerReset(); playerInSafe=0; hideSpotCount=1;
         hideSpots[0].active=1;hideSpots[0].broken=0;hideSpots[0].x=posX;hideSpots[0].y=posY;hiddenIn=0;
-        ScavengerForcePlace(posX+.12f,posY);
+        /* Seed the actual currently occupied activity region, not an
+           omniscient debug spawn without a known target. */
+        ScavengerTickTrigger(step); /* enter the fixture region first */
+        Pred256ScavSetAlertForTest(100);ScavengerTickTrigger(step);
+        RC2_CHECK(ScavengerActive() && ScavengerRepositionActiveTest(posX+.12f,posY),
+                  "real alerted hunt knows the occupied refuge before test positioning");
         for(int f=0;f<60 && ScavengerWarnT()<=0;f++){EvolutionTick(step);UpdateScavenger(step);}
         RC2_CHECK(ScavengerWarnT()>0 && hiddenIn==0 && !hideSpots[0].broken,
                   "last locker gets a visible pre-grab warning at every tier");
