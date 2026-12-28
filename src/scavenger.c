@@ -467,7 +467,7 @@ static int ScavNextRegion(void) {
            !hideSpots[spot].active || (scavEvidence.checkedHides&(1u<<spot)))continue;
         float x=hideSpots[spot].x,y=hideSpots[spot].y;
         int cx=(int)x,cy=(int)y;
-        int ax,ay;
+        int ax=(int)scavenger.x,ay=(int)scavenger.y;
         if(Dist2(scavenger.tx,scavenger.ty,x,y)<4.0f ||
            !AiAnchorCell(x,y,&cx,&cy) || !AiAnchorCell(scavenger.x,scavenger.y,&ax,&ay))continue;
         bfsBuild(x,y);
