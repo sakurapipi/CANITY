@@ -330,6 +330,7 @@ static void shelter3_visual(float x,float y,int theme,int spotIdx){
 static void envObject3(const EnvWorldObject *o){
     float x=o->x,y=o->y;
     int close=near3(x,y,5.5f);
+    if(g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE&&(FixtureWallDevice(o->kind)||o->kind==ENV_OBJ_MOVABLE_SHELF||o->kind==ENV_OBJ_MINE_CART)){FixtureEnvGeometry(EmitVolumeFixture,NULL,o,close,clock3);return;}
     switch(o->kind){
     case ENV_OBJ_LIGHT_SWITCH:
     case ENV_OBJ_BREAKER_SUB:
@@ -559,8 +560,11 @@ static void scenery3(void){
         case STORY_DRAW_ENTRY:story3(story[k]);break;
         }
     }
-    if(breaker.active&&near3(breaker.x,breaker.y,16))
-        switchboard3(breaker.x,breaker.y,breakerOpen);
+    if(breaker.active&&near3(breaker.x,breaker.y,16)){
+        const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_BREAKER,0);
+        if(a&&a->recess)FixtureBreakerGeometry(EmitVolumeFixture,NULL,breaker.x,breaker.y,a,breakerOpen);
+        else switchboard3(breaker.x,breaker.y,breakerOpen);
+    }
     if(near3(exitX,exitY,16)&&Dist2(posX,posY,exitX,exitY)>.20f){
         int open=breakerOpen&&ProtocolExitReady();
         gate3(exitX,exitY,open,1,open?0x65ffac:0xdf5040);

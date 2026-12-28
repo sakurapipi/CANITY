@@ -80,9 +80,15 @@ static void DrawClassicHide(const HideSpot *h,int idx){
     DrawClassicFixtures(&g);
 }
 #define FIXTURE_DRAW_ENTRY 25
-static void DrawClassicBarrier(int idx){
+static void DrawClassicEnvironment(int idx){
     const EnvWorldObject *o=Env256WorldObjectAt(idx);
     FixtureClassicGroup g={0};if(!o||!o->active)return;
-    FixtureBarrierGeometry(EmitClassicFixture,&g,o);
+    FixtureEnvGeometry(EmitClassicFixture,&g,o,Dist2(posX,posY,o->x,o->y)<30.25f,(float)g_timeSec);
     DrawClassicFixtures(&g);
+}
+
+static int DrawClassicRecessBreaker(void){
+    const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_BREAKER,0);
+    if(!a||!a->recess)return 0;
+    FixtureClassicGroup g={0};FixtureBreakerGeometry(EmitClassicFixture,&g,breaker.x,breaker.y,a,breakerOpen);DrawClassicFixtures(&g);return 1;
 }

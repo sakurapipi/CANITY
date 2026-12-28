@@ -1408,8 +1408,8 @@ static void DrawSpriteEntries(const SpriteDrawEntry* list,int n,const StoryDecor
     for (int i = 0; i < n; i++) {
         switch (list[i].kind) {
             case 0: DrawCrateSprite(list[i].idx); break;
-            case FIXTURE_DRAW_ENTRY: DrawClassicBarrier(list[i].idx);break;
-            case 1: DrawBreakerSprite(); break;
+            case FIXTURE_DRAW_ENTRY: DrawClassicEnvironment(list[i].idx);break;
+            case 1: if(!DrawClassicRecessBreaker())DrawBreakerSprite(); break;
             case 2: DrawMonsterSprite(); break;
             case 13: DrawMonster2Sprite(); break;   /* v2.4.12 第二只听声怪 */
             case 14: DrawMonster3Sprite(); break;   /* 第三只听声鬼 */
@@ -1504,7 +1504,7 @@ void RenderSprites(void) {
     n = CollectSpriteEffectsAndExit(list, n);
     if(CanityRules256Active())for(int j=0;j<Env256WorldObjectCount()&&n<MAX_SPRITES+ENV_WORLD_OBJ_MAX;j++){
         const EnvWorldObject *o=Env256WorldObjectAt(j);EnvBarrierGeometry geometry;
-        if(o&&Env256BarrierGeometry(o,&geometry)&&Dist2(posX,posY,o->x,o->y)<196)
+        if(o&&o->active&&(g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE||Env256BarrierGeometry(o,&geometry))&&Dist2(posX,posY,o->x,o->y)<196)
             list[n++]=(SpriteDrawEntry){Dist2(posX,posY,o->x,o->y),FIXTURE_DRAW_ENTRY,j};
     }
     SortSpriteEntries(list, n);
