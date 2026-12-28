@@ -43,7 +43,7 @@ static void wristMeter3(V3 elbow,V3 grip){
             if(RoomThemeVaultChest(i))vaultMask |= 1u<<i;
     const unsigned needleKey=(unsigned)roomSeedUsed^g_c256.runUidLo^(unsigned)currentLevel*2654435761u;
     const float response=Sys256BoonScale(END_BOON_MECH_INSTINCT,.15f);
-    int id=WristSelectResponsive(containers,containerCount,currentLevel,posX,posY,live,vaultMask,
+    int id=air.phase ? -1 : WristSelectResponsive(containers,containerCount,currentLevel,posX,posY,live,vaultMask,
                        roomTheme.spent,floorTime,needleKey,.6f/response);
     bar3(MP(0,0,.03f),MP(0,0,.052f),r*.886f,r*.886f,0x938966,id>=0?VOL_HAND_LIT:VOL_HAND,24);
     for(int j=0;j<4;j++){
@@ -71,7 +71,11 @@ static void wristMeter3(V3 elbow,V3 grip){
     if(live)angle=WristNeedleResponse(&needle,angle,floorTime,needleKey,response,id>=0);
     else needle.valid=0; /* old wrist remains immediate and geometrically accurate */
     V3 pivot=MP(0,-.39f,.107f);
-    if(id>=0)bar3(pivot,MP(1.12f*sinf(angle),1.12f*cosf(angle)-.39f,.108f),
+    if(air.phase){
+        angle=AirPressure()*1.32f-.66f;
+        pilot=air.phase>=AIR_READY?0x60efbc:0xff9731;
+    }
+    if(id>=0 || air.phase)bar3(pivot,MP(1.12f*sinf(angle),1.12f*cosf(angle)-.39f,.108f),
          .046f*r,.019f*r,0xac1810,VOL_HAND_LIT,6);
     bar3(pivot,MP(0,-.39f,.163f),r*.136f,r*.108f,0x29221e,VOL_HAND,9);
     bar3(MP(0,-.69f,.066f),MP(0,-.69f,.105f),r*.095f,r*.083f,pilot,VOL_HAND_LIT,8);

@@ -1,3 +1,4 @@
+#include "airlock.h"
 #include "campaign_ops.h"
 #include "event_runtime.h"
 #include "plan20_ledger.h"
@@ -2043,16 +2044,22 @@ static void UpdateExitProgression(float dt) {
         AdvanceStoryExit();
         return;
     }
-    if(atExit && WardenBlocking())return;
+    if(air.phase==AIR_READY && exitGoDeeper)atExit=1;
+    if(atExit && !air.phase && WardenBlocking())return;
     if(atExit && campaignMode && !CampaignOpsExitReady()){
         pickupMsg=CampaignOpNext();pickupMsgTimer=1.2f;return;
     }
     if(atExit && !trainingMode && isEndlessRun && CanityRules256Active() && currentLevel%5)exitGoDeeper=1;
     if(!atExit && exitGoDeeper)exitGoDeeper=0;
-    if(!trainingMode && atExit && !WardenBlocking())RunEconomyFloorGold();
+    if(!trainingMode && atExit && !air.phase && !WardenBlocking())RunEconomyFloorGold();
 
     /* v6 **出口二选一：弹窗** ——
        只有「还没弹过、也不是刚选了深入」才弹。 */
+    if (air.enabled && !isFinalFloor && atExit && !air.phase) {
+        exitGoDeeper=0;
+        AirEnter();
+        return;
+    }
     if (!trainingMode && !isFinalFloor && !exitChoiceOpen && !exitGoDeeper && atExit) {
         RunExitChoiceOpen();
         exitChoiceT = 0.0f;
@@ -2153,7 +2160,9 @@ static void UpdateExitProgression(float dt) {
             sanity += gain;
             if (sanity > SanityMax()) sanity = SanityMax();
         }
+        float enterDirX=dirX,enterDirY=dirY;
         AdvanceRegularFloor();
+        if(air.phase){dirX=enterDirX;dirY=enterDirY;ApplyFov();}
         /* ==================================================================
          * v6 第 ㊲ 轮：**局内三选一技能终于会出现了**
          * ==================================================================
@@ -2199,8 +2208,9 @@ static void UpdateExitProgression(float dt) {
        否则一个 24 层的主线最多只有 1，MAP MASTER(>=3) 永远解不开。 */
         ClearFx();                    /* 换关解除所有状态效果 */
         for (int i = 0; i < MAX_SHOTS; i++) shot[i].active = 0;
-        flashTime = 0.15f;
+        flashTime = air.phase ? 0 : 0.15f;
         UpdateExplored();
+        if(air.phase){ AirAfterSwap(); return; }
         if(!trainingMode && !campaignMode && !isEndlessRun && !dailyMode && !protocolRun.story &&
            Sys256ClassicShouldPlayElevator(currentLevel-1))
             Sys256ClassicElevatorBegin(currentLevel-1,currentLevel);
@@ -2216,6 +2226,10 @@ void Update(float dt) {
     int inSafe;
     TickFrameBegin();
     UiArchiveTick(dt);
+    if(air.phase && currentState==STATE_PLAYING){
+        if(AirTick(dt)){exitGoDeeper=1;UpdateExitProgression(0);}
+        return;
+    }
     if (currentState==STATE_PLAYING && CanityRules256Active() && Sys256ClassicElevatorActive()) {
         /* 11.3: Skippable elevator transition never drains sanity/battery/stamina. */
         if (keyPressed[VK_RETURN] || keyPressed[VK_SPACE]) {

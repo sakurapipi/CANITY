@@ -1,3 +1,4 @@
+#include "airlock.h"
 #include "training_drills_256.h"
 #include "campaign_ops.h"
 #include "system_256.h"
@@ -1492,6 +1493,16 @@ void DrawHUD(void) {
     fieldDisplay=UiFieldCombine();
     /* Keep this order: later units intentionally overlay earlier drawing. */
     if (currentState == STATE_PLAYING && !isMapOpen) DrawCrosshair();
+    if(air.phase && currentState==STATE_PLAYING){
+        char line[192];
+        AirLabel(line,sizeof line);
+        HudCenter(winW/2,winH-UIS(86),line,0xffdfad);
+        if(air.phase==AIR_SEAL || air.phase==AIR_PRESSURE){
+            snprintf(line,sizeof line,"P   %03d %%",(int)(100*AirPressure()));
+            HudCenter(winW/2,winH-UIS(58),line,0x7fddcf);
+        }
+        return;
+    }
     int effDetail = keys[VK_TAB] ? 2 : hudDetail;
     const int vitalsY=DrawHudRunHeader(effDetail);
     DrawHudVitalsAndStatus(effDetail,vitalsY);

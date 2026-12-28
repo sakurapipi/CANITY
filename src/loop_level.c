@@ -1,3 +1,4 @@
+#include "airlock.h"
 #include "decoy_runtime.h"
 #include "daily_candidate.h"
 #include "common.h"
@@ -556,6 +557,7 @@ static void GenerateMazeTopology(void) {
 
     /* DFS 递归回溯（数组栈） */
     int stackX[MAP_WIDTH * MAP_HEIGHT], stackY[MAP_WIDTH * MAP_HEIGHT], top = 0;
+    const int span=AirSpan();
     int cx = 1, cy = 1;
     worldMap[cy][cx] = 0; stackX[top] = cx; stackY[top] = cy; top++;
     int dxs[] = {2, 0, -2, 0}, dys[] = {0, 2, 0, -2};
@@ -565,7 +567,7 @@ static void GenerateMazeTopology(void) {
         int validDirs[4], count = 0;
         for (int i = 0; i < 4; i++) {
             int nx = cx + dxs[i], ny = cy + dys[i];
-            if (nx > 0 && nx < MAP_WIDTH - 1 && ny > 0 && ny < MAP_HEIGHT - 1 && worldMap[ny][nx] == 1)
+            if (nx > 0 && nx < span - 1 && ny > 0 && ny < span - 1 && worldMap[ny][nx] == 1)
                 validDirs[count++] = i;
         }
         if (count > 0) {
@@ -578,8 +580,8 @@ static void GenerateMazeTopology(void) {
     }
 
     /* 打破死胡同，生成环路 */
-    for (int y = 1; y < MAP_HEIGHT - 1; y++) {
-        for (int x = 1; x < MAP_WIDTH - 1; x++) {
+    for (int y = 1; y < span - 1; y++) {
+        for (int x = 1; x < span - 1; x++) {
             if (worldMap[y][x] == 1 &&
                 ((worldMap[y][x - 1] == 0 && worldMap[y][x + 1] == 0) ||
                  (worldMap[y - 1][x] == 0 && worldMap[y + 1][x] == 0))) {
@@ -622,8 +624,8 @@ static void GenerateMazeTopology(void) {
        2026-11-06：5 -> 3。每个 blob 是 2x2 的强制空地，
        36x36 上 5 个会把本来就减少的墙体再挖薄。 */
     for (int i = 0; i < 3; i++) {
-        int rx = 2 + rand() % (MAP_WIDTH - 4);
-        int ry = 2 + rand() % (MAP_HEIGHT - 4);
+        int rx = 2 + rand() % (span - 4);
+        int ry = 2 + rand() % (span - 4);
         for (int oy = 0; oy < 2; oy++)
             for (int ox = 0; ox < 2; ox++)
                 worldMap[ry + oy][rx + ox] = 0;
@@ -1565,16 +1567,23 @@ static void GenerateLevelOnce(LevelBuildWorkspace* work, int rebuild) {
     GenerateMazeTopology();
     SpatialLayoutApplyEndlessAnomalies();
     if(campaignMode)CampaignBuildFloor();
+    if(AirSpan()<MAP_WIDTH){
+        const int end=AirSpan()-1;
+        for(int y=1;y<MAP_HEIGHT;y++)for(int x=1;x<MAP_WIDTH;x++)
+            if(x>=end || y>=end)worldMap[y][x]=1;
+    }
     if(!MapTopologyAccepts(MapTopologyMeasure(&worldMap[0][0],MAP_WIDTH,MAP_HEIGHT))){
-        for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++)worldMap[y][x]=(x==0 || y==0 || x>=MAP_WIDTH-1 || y>=MAP_HEIGHT-1)?1:0;
+        for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++)worldMap[y][x]=(x==0 || y==0 || x>=AirSpan()-1 || y>=AirSpan()-1)?1:0;
         CellMetaReset();RoomPropReset();roomCount=0;HatchReset();RoomThemeBind();
     }
+    if(air.enabled){worldMap[1][1]=worldMap[1][2]=worldMap[1][3]=0;}
     CollectFloorCandidates(work);
     if(work->emptyCount==0){
         CellMetaReset();RoomPropReset();HatchReset();roomCount=0;RoomThemeBind();
-        for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++)worldMap[y][x]=(x==0 || y==0 || x>=MAP_WIDTH-1 || y>=MAP_HEIGHT-1);
+        for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++)worldMap[y][x]=(x==0 || y==0 || x>=AirSpan()-1 || y>=AirSpan()-1);
         posX=3.5f;posY=18.5f;exitX=32.5f;exitY=18.5f;
-        CollectFloorCandidates(work);
+        if(air.enabled){worldMap[1][1]=worldMap[1][2]=worldMap[1][3]=0;}
+    CollectFloorCandidates(work);
     }
     work->contCap = ConfigureFloorResources();
     EventPlanFloor(rebuild, CurrentRunThreatTier(), (unsigned)roomSeedUsed);
@@ -1668,7 +1677,10 @@ void GenerateLevel(void) {
         }
         int savedStreak = g_c256.noDirectSupplyStreak;
         if(g_c256.mapGenVersion==0)g_c256.mapGenVersion = CANITY_RULES_256_RC1;
-        for (int attempt = 0; attempt < 6; attempt++) {
+        const int attempts=AirSpan()<36?12:6;
+        for (int attempt = 0; attempt < attempts; attempt++) {
+            /* Deterministic full-width recovery if a compact sector lacks a legal route. */
+            if(attempt==6)air.span=36;
             unsigned int trySeed = baseSeed + (unsigned int)attempt * 0x9E3779B9u;
             if (trySeed == 0u) trySeed = 1u;
             g_c256.noDirectSupplyStreak = savedStreak;

@@ -1138,7 +1138,12 @@ static void KeyHandleAchievements(const MenuKeyInput* key) {
 
 }
 
+#include "airlock.h"
 static void KeyHandlePlaying(const MenuKeyInput* key) {
+    if(air.phase){
+        if(key->vk==g_bindings[ACT_PAUSE] && !key->repeat){autoPaused=0;PauseGame();}
+        return;
+    }
 #ifndef CANITY_WEB
     if(key->vk==VK_HOME&&!shopOverlayOpen&&!isMapOpen&&!lockActive&&!calibActive&&!TacticalPanelOpen()){
         pitchRatio=0;UpdatePitch();return;

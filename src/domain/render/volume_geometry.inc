@@ -188,6 +188,8 @@ static void architecture3(void){
         for(int k=0;k<4;k++){
             int xx=x+dx[k],yy=y+dy[k];
             if((unsigned)xx<MAP_WIDTH&&(unsigned)yy<MAP_HEIGHT&&!worldMap[yy][xx])continue;
+            /* Remove just the incoming west wall while the real doorway is connected. */
+            if(air.phase>=AIR_OPEN && k==2 && x==(int)posX && y==(int)posY)continue;
             int wm=3*SceneMaterialAt(xx,yy);
             V3 a=pts[k],b=pts[(k+1)%4];
 #ifdef CANITY_WALL_BASELINE

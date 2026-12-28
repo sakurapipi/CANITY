@@ -1,0 +1,175 @@
+/* The cabin has its own 7x5 coordinate frame. The sector player remains
+   on a valid tile throughout, even if a save happens between two ticks. */
+#include "airlock.h"
+#include "common.h"
+#include "state.h"
+#include "plat.h"
+#include "world_api.h"
+#include "player_api.h"
+#include "loop_api.h"
+#include "present_api.h"
+#include "run_rewards.h"
+#include "skills.h"
+#include "relics.h"
+#include "system_256.h"
+#include "save.h"
+#include "audio.h"
+#include "render.h"
+#include "lang.h"
+
+Airlock257 air;
+static int held;
+static float actionTime;
+static int canExtract(void){return !isEndlessRun || !(currentLevel%5);}
+static int spanFor(int n){
+    if(!air.enabled || (!isEndlessRun && n>=8))return 36;
+    return n==1 || n==2 || n==5 ? 28 : 32;
+}
+int AirSpan(void){return air.enabled && air.span ? air.span : 36;}
+void AirNewRun(int enabled){
+    air=(Airlock257){.enabled=enabled};
+    air.span=spanFor(1);
+    held=0;actionTime=0;
+}
+int AirDraft(void){return air.phase==AIR_DRAFT;}
+float AirPressure(void){
+    if(air.phase==AIR_ENTRY)return 0;
+    if(air.phase==AIR_SEAL)return fminf(1,air.time/.85f);
+    if(air.phase==AIR_PRESSURE)return fmaxf(0,1-air.time/1.2f);
+    return 0;
+}
+static void step(int phase){
+    air.phase=phase;air.time=actionTime=0;
+}
+static void faceEast(void){
+    dirX=1;dirY=0;ApplyFov();
+}
+void AirEnter(void){
+    air.level=currentLevel;
+    air.x=1.32f;air.y=2.5f;
+    isMapOpen=0;mapFullScreen=0;
+    held=1;step(AIR_ENTRY);faceEast();
+    PlaySfx(SFX_GATE,.42f);
+}
+static void chamberDraft(void){
+    if(currentState==STATE_SKILL_PICK){
+        currentState=STATE_PLAYING;
+        ForceCursor(0);step(AIR_DRAFT);
+    }else{
+        step(AIR_OPEN);PlaySfx(SFX_GATE,.6f);
+    }
+    held=1;
+}
+void AirAfterSwap(void){
+    air.level=currentLevel;
+    chamberDraft();
+    SaveGame();
+}
+void AirResume(void){
+    held=1;actionTime=0;
+    if(!air.phase)return;
+    if(air.level!=currentLevel){step(AIR_OUT);return;}
+    if(AirDraft())chamberDraft();
+    else if(air.phase==AIR_ENTRY || air.phase==AIR_SEAL)step(AIR_PRESSURE);
+}
+static int terminal(void){
+    if(air.y>2.83f || dirY>-.23f)return -1;
+    float at=air.x+(air.y-1.12f)*dirX/(-dirY);
+    return at>=2 && at<5 ? (int)at-2 : -1;
+}
+static void walk(float dt){
+    float f=ActionIsDown(ACT_MOVE_FWD)-ActionIsDown(ACT_MOVE_BACK);
+    float s=ActionIsDown(ACT_MOVE_RIGHT)-ActionIsDown(ACT_MOVE_LEFT);
+    float d=dt*MOVE_SPEED*(f && s?.7071068f:1);
+    float x=air.x+d*(dirX*f-dirY*s),y=air.y+d*(dirY*f+dirX*s);
+    float maxX=(air.phase==AIR_LEAVE && fabsf(y-2.5f)<.33f)?6.66f:5.76f;
+    if(air.x>5.76f)y=fminf(2.82f,fmaxf(2.18f,y));
+    air.x=fminf(maxX,fmaxf(1.24f,x));
+    air.y=fminf(3.68f,fmaxf(1.32f,y));
+}
+int AirTick(float dt){
+    if(!PlatFocused())return 0;
+    int use=ActionIsDown(ACT_INTERACT);
+    int press=use && !held;held=use;
+    air.time+=dt;
+    stamina=fminf(StaminaMax(),stamina+12*dt);
+    walk(dt);
+    switch(air.phase){
+    case AIR_ENTRY:
+        if(press && air.x<2.35f){
+            step(AIR_SEAL);PlaySfx(SFX_CRANK,.6f);
+        }break;
+    case AIR_SEAL:
+        if(air.time>=.85f){
+            step(AIR_PRESSURE);flashlightOn=0;
+            PlaySfx(SFX_GATE,.72f);SaveGame();
+        }break;
+    case AIR_PRESSURE:
+        if(air.time>=1.2f){step(AIR_READY);PlaySfx(SFX_POWER,.45f);}
+        break;
+    case AIR_READY:{
+        if(canExtract() && air.x<2.2f && dirX<-.35f && use){
+            actionTime+=dt;
+            if(actionTime>=1.15f){step(AIR_OUT);AirExtract();}
+            break;
+        }
+        actionTime=0;
+        int ids[3],n=Sys256EndlessOffer(currentLevel,ids,NULL);
+        if(n){
+            int t=terminal();
+            if(press && t>=0 && t<n && Sys256EndlessPickBoon(currentLevel/5,t)){
+                PlaySfx(SFX_PICKUP,.48f);SaveGame();
+            }
+        }else if(press && air.x>4.65f && dirX>.35f){
+            air.span=spanFor(currentLevel+1);
+            return 1;
+        }
+        break;}
+    case AIR_DRAFT:{
+        int t=terminal();
+        if(press && t>=0 && skillPickOptions[t]>=0){
+            skillPickSel=t;currentState=STATE_SKILL_PICK;
+            CloseSkillPick();chamberDraft();SaveGame();
+        }
+        break;}
+    case AIR_OPEN:
+        if(air.time>=.9f)step(AIR_LEAVE);
+        break;
+    case AIR_LEAVE:
+        if(air.x>=6.5f){
+            posY+=fminf(.24f,fmaxf(-.24f,air.y-2.5f));
+            step(AIR_OUT);PlaySfx(SFX_GATE,.45f);
+            memset(keyPressed,0,sizeof keyPressed);SaveGame();
+        }break;
+    }
+    return 0;
+}
+void AirLabel(char *line,int size){
+    const char *label="";
+    int k=g_bindings[ACT_INTERACT],t=terminal(),ids[3],n=0;
+    if(air.phase==AIR_READY)n=Sys256EndlessOffer(currentLevel,ids,NULL);
+    if(AirDraft() || n){
+        if(t>=0 && n && t<n)label=Sys256EndlessBoonName(ids[t]);
+        else if(t>=0 && AirDraft() && skillPickOptions[t]>=0){
+            int id=skillPickOptions[t];
+            label=pickMode?Tr(relicDefs[id].nameEn,relicDefs[id].nameZh):Tr(inRunDefs[id].name,inRunDefs[id].nameZh);
+        }else label=Tr("Face the three amber terminals on the north wall","面向左侧三台终端选择奖励");
+        if(t<0 || (!n && skillPickOptions[t]<0)){
+            snprintf(line,size,"%02d   /   %s",currentLevel,Tr("Face the three terminals on the north wall","面向左侧三台终端选择奖励"));
+            return;
+        }
+    }else switch(air.phase){
+    case AIR_ENTRY:label=air.x<2.35f?Tr("Seal entry","关闭入口"):Tr("Return to the entry lever","返回入口拉杆");break;
+    case AIR_SEAL:label=Tr("Sealing","正在关闭");break;
+    case AIR_PRESSURE:label=Tr("Equalizing","气压平衡");break;
+    case AIR_READY:
+        if(actionTime>0){snprintf(line,size,Tr("Hold to extract  %d%%","长按撤离  %d%%"),(int)(actionTime*100/1.15f));return;}
+        label=canExtract()?Tr("East: continue   /   West: hold to extract","向前开门深入   /   返回入口长按撤离"):Tr("Open the east door","向前开门深入");break;
+    case AIR_OPEN:label=Tr("Opening","正在开启");break;
+    case AIR_LEAVE:label=Tr("Walk through the green door","走过绿色出口");break;
+    }
+    if(air.phase==AIR_SEAL || air.phase==AIR_PRESSURE || air.phase>=AIR_OPEN){
+        snprintf(line,size,"%02d   /   %s",currentLevel,label);return;
+    }
+    snprintf(line,size,"%02d   /   [%c]  %s",currentLevel,k>=32&&k<127?k:'*',label);
+}

@@ -1,3 +1,4 @@
+#include "airlock.h"
 #include "system_256.h"
 /* Run draft selection and chained reward lifecycle. */
 #include "common.h"
@@ -380,13 +381,13 @@ void CloseSkillPick(void) {
        松手朝面前的墙扔一个道具（还带 14 半径噪声把怪引来）。 */
     resetInputState = 1;
     uiDirty = 1;
-    if(runInProgress && !trainingMode)SaveGame();
+    if(runInProgress && !trainingMode && !AirDraft())SaveGame();
 }
 
 void RewardResetPending(void) { pendingSkillDraft = 0; skillPickRound=skillPickTotal=1; }
 
 void RewardWireCapture(DailyCandidateWire *o) {
-    o->open=(currentState==STATE_SKILL_PICK);
+    o->open=(currentState==STATE_SKILL_PICK || AirDraft());
     o->kind=o->round=o->total=o->chained=o->selection=0;
     for(int i=0;i<INRUN_CHOICES;i++)o->options[i]=-1;
     if(!o->open)return;
@@ -440,7 +441,7 @@ void RunExitChoiceOpen(void) {
     exitChoiceOpen=1;exitChoiceConfirm=0;exitChoiceSelection=0;exitChoiceT=0;
     memset(keyPressed,0,sizeof(keyPressed));exitPointerVisible=1;ForceCursor(1);uiDirty=1;
 }
-static void ExtractCurrentRun(void) {
+void AirExtract(void) {
     EventClearFloor();
     exitChoiceOpen=0;exitChoiceConfirm=0;
     lastExtractDepthMul=ExtractDepthMul(currentLevel);runInProgress=0;
@@ -482,7 +483,7 @@ void RunExitChoiceKey(int key) {
         if(key=='2' || (key==VK_RETURN && exitChoiceSelection==1)){
             /* Block only repeated extraction input. Undo and navigation must
                remain available even during the double-click protection. */
-            if(exitChoiceT>=.55f)ExtractCurrentRun();
+            if(exitChoiceT>=.55f)AirExtract();
             return;
         }
         if(key=='1' || key==VK_ESCAPE || key==VK_SPACE || key==VK_RETURN){

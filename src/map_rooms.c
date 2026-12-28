@@ -14,6 +14,7 @@
  *   配电箱/容器那时还没放置，所以不在检查范围 —— 由 C4 的资源规划
  *   反过来避让房间（房间更"硬"，先放）。
  * ================================================================ */
+#include "airlock.h"
 #include "common.h"
 #include "room_theme.h"
 #include "collapse.h"
@@ -585,7 +586,7 @@ static int CarveRoomBordered(const RoomTemplate* t, int fx, int fy, int roomId, 
 
 /* 保留区检查（用工地的**外墙角**判断） */
 static int ReservationsOk(int fx, int fy, int fw, int fh) {
-    if(fx<1 || fy<1 || fx+fw>=MAP_WIDTH || fy+fh>=MAP_HEIGHT)return 0;
+    if(fx<1 || fy<1 || fx+fw>=AirSpan() || fy+fh>=AirSpan())return 0;
 
     for (int y = fy; y < fy + fh; y++) {
         for (int x = fx; x < fx + fw; x++) {
@@ -660,8 +661,8 @@ static int TryPlace(int placed, int idMin, int idMax) {
     if (t.w <= 0 || t.h <= 0) return 0;
 
     int fw = FootprintW(&t), fh = FootprintH(&t);
-    int spanX = MAP_WIDTH - 2 - fw;
-    int spanY = MAP_HEIGHT - 2 - fh;
+    int spanX = AirSpan() - 2 - fw;
+    int spanY = AirSpan() - 2 - fh;
     if (spanX < 1 || spanY < 1) return 0;
 
     int fx = 1 + (int)(RoomRand() % (unsigned)spanX);
@@ -738,7 +739,7 @@ static int GenerateCurrentThemeRooms(int wantCount) {
         RoomTemplate t;
         if(!RoomTemplateBuildVersion(theme,variant,(int)(RoomRand()%4u),version,&t))break;
         int fw=FootprintW(&t),fh=FootprintH(&t);
-        int spanX=MAP_WIDTH-2-fw,spanY=MAP_HEIGHT-2-fh;
+        int spanX=AirSpan()-2-fw,spanY=AirSpan()-2-fh;
         if(spanX<=0 || spanY<=0)break;
         int fx=1+(int)(RoomRand()%(unsigned)spanX),fy=1+(int)(RoomRand()%(unsigned)spanY);
         if(!ReservationsOk(fx,fy,fw,fh))continue;
@@ -751,7 +752,7 @@ static int GenerateCurrentThemeRooms(int wantCount) {
         int rotation=(int)(((unsigned)roomSeedUsed>>5)&3u);
         if(RoomTemplateBuildVersion(theme,variant,rotation,version,&t)) {
             int fw=FootprintW(&t),fh=FootprintH(&t);
-            for(int fy=1;fy+fh<MAP_HEIGHT-1;fy++)for(int fx=1;fx+fw<MAP_WIDTH-1;fx++) {
+            for(int fy=1;fy+fh<AirSpan()-1;fy++)for(int fx=1;fx+fw<AirSpan()-1;fx++) {
                 if(!ReservationsOk(fx,fy,fw,fh))continue;
                 if(CarveRoomBordered(&t,fx,fy,1,rotation&1)) {
                     RoomThemeBind();RoomDumpIfRequested(1);return 1;

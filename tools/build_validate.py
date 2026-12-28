@@ -39,6 +39,7 @@ parser.add_argument('--local-256-rc1', action='store_true', help='CANITY 2.56 RC
 parser.add_argument('--local-256-rc2', action='store_true', help='CANITY 2.56 RC2 isolated local candidate.')
 parser.add_argument('--local-256-rc3', action='store_true', help='CANITY 2.56 RC3 isolated local candidate.')
 parser.add_argument('--local-256-rc4', action='store_true', help='CANITY 2.56 RC4 isolated local candidate.')
+parser.add_argument('--local-257-rc1', action='store_true', help='Local 2.57 RC1 with isolated profile.')
 parser.add_argument('--local-256-rc5', action='store_true', help='CANITY 2.56 RC5 isolated local candidate.')
 args = parser.parse_args()
 if sum((args.local_horror2,args.local_horror3,args.local_horror4)) > 1:
@@ -99,6 +100,8 @@ if args.local_256_rc5:
 sources = game_sources(root)
 profile_path = cache / 'compile-profile.json'
 previous = read_profile(profile_path)
+if args.local_257_rc1:
+    compile_flags.extend(['-DCANITY_LOCAL_RENEWAL=1','-DCANITY_LOCAL_257_RC1=1'])
 configuration = dict(compiler=tool_identity(GCC), flags=compile_flags, working_directory=str(root),
                      includes=include_digest(root))
 source_hashes = {src.relative_to(root).as_posix(): file_digest(src) for src in sources}

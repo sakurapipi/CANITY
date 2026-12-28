@@ -285,6 +285,7 @@ static int software3(void){
     RunPhase(VOLUME_SCALE);
     return 1;
 }
+#include "volume_airlock.inc"
 static int scene3(int lightOn){
     sceneActive=0;
     if(!load3()||renderW<1||renderH<1)return 0;
@@ -302,6 +303,19 @@ static int scene3(int lightOn){
     };
     if(!storyMaterialActive&&!blood&&levelEvent!=EV_FOG&&levelEvent!=EV_BLACKOUT)
         familyAir3(&camera3,SceneMaterialAt((int)posX,(int)posY));
+    if(air.phase){
+        camera3.tone[2]=1.05f;
+        if(air.phase>=AIR_OPEN){
+            /* Draw the next playable sector through the open hatch. Translate
+               only world vertices. Equipment and camera stay in the cabin. */
+            architecture3();scenery3();walkers3();
+            for(int i=0;i<vertCount;i++){
+                verts[i].p.x+=6.5f-air.x;
+                verts[i].p.y+=2.5f-air.y;
+            }
+        }
+        chamber3();
+    }else{
     for(int x=0;x<renderW;x++)CastWallRay(x);
     architecture3();scenery3();
     /* Keep facility outage/active steam apparent on both CPU and GPU meshes
@@ -313,7 +327,9 @@ static int scene3(int lightOn){
                      ((unsigned)((rgb>>8&255u)*district)<<8) |
                      (unsigned)((rgb&255u)*district);
     }
-    walkers3();effects3();hands3();
+    walkers3();effects3();
+    }
+    hands3();
     if(!sceneFailed&&vertCount>0){
         ensureWear3();
         if(PlatVolumeDraw(verts,vertCount,&camera3,&wearAtlas3[0][0][0][0],s_wallAtlasGeneration,pixels,renderW,renderH))return 1;

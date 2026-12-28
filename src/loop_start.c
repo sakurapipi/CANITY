@@ -1,3 +1,4 @@
+#include "airlock.h"
 #include "event_runtime.h"
 #include "protocol.h"
 #include "monster_evolution.h"
@@ -122,6 +123,7 @@ static void ResetModeFlags(void) {
    必须在 SaveGame() 之后调用（先让存档记下 daily/campaign 模式），
    否则会把「退出时还在每日挑战里」这件事也清掉，Continue 就回不去了。 */
 void ResetRunModeFlags(void) {
+    AirNewRun(0);
     LoopClearInputEdges();
     LoopCancelTransientInput();
     PlayerResetSprintGrace();
@@ -436,6 +438,7 @@ void StartGame(void) {
         unsigned int hi = RunRngNext() ^ ((unsigned int)clock() * 2654435761u) ^ 0x51A7F00Du;
         if (!lo && !hi) lo = 1u;
         Config256ResetRun(lo, hi);
+        AirNewRun(startMode==START_NORMAL || startMode==START_ENDLESS);
         /* Map-generation policy belongs to the actual accepted entry, not
            the offline rules/config module or a resumed run. */
         if(startMode==START_NORMAL || startMode==START_ENDLESS)

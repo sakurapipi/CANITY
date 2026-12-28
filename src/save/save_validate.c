@@ -29,7 +29,8 @@ static size_t MinimumBlobBytes(int version) {
     case 45: return offsetof(SaveBlob, pitchLook); /* Original v45 lacked this optional setting. */
     case 46: return offsetof(SaveBlob,migratedFromV47);
     case 47: return offsetof(SaveBlob,v48);
-    case 48: return sizeof(SaveBlob);
+    case 48: return offsetof(SaveBlob,v49);
+    case 49: return sizeof(SaveBlob);
     default: return SIZE_MAX;
     }
 }
