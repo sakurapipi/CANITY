@@ -8,11 +8,6 @@
 #include "threat_tier.h"
 #include "present_api.h"
 #include "ui_field_style.h"
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <math.h>
 
 typedef struct {float x,y,z;} Av3;
 typedef struct {uint16_t a,b,c,pad;uint32_t color;} AvFace;
