@@ -70,13 +70,17 @@ static void DrawClassicContainer(const Container *c,int idx){
     const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_CONTAINER,idx);
     float range=levelEvent==EV_FOG?1.9f:levelEvent==EV_BLACKOUT?1.7f:3.6f;
     int lit=!c->searched&&Dist2(posX,posY,c->x,c->y)<range*range&&HasLOS(posX,posY,c->x,c->y);
-    FixtureContainerGeometry(EmitClassicFixture,&g,c,a,Env256ContainerArchetypeFor(theme,c->content,idx),lit,0xb3d0b6);
+    FixtureContainerGeometry(EmitClassicFixture,&g,c,a,Env256ContainerArchetypeFor(theme,c->content,idx),
+        g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE?theme:-1,
+        Dist2(posX,posY,c->x,c->y)<30.25f,lit,0xb3d0b6);
     DrawClassicFixtures(&g);
 }
 static void DrawClassicHide(const HideSpot *h,int idx){
     FixtureClassicGroup g={0};int theme=SceneMaterialAt((int)h->x,(int)h->y);
     FixtureHideGeometry(EmitClassicFixture,&g,h->x,h->y,SpatialAnchorFind(ANCHOR_HIDESPOT,idx),
-                        Env256HideArchetypeFor(theme,idx),Env256HideVisualStateAt(idx));
+                        Env256HideArchetypeFor(theme,idx),Env256HideVisualStateAt(idx),
+                        g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE,
+                        Dist2(posX,posY,h->x,h->y)<30.25f);
     DrawClassicFixtures(&g);
 }
 #define FIXTURE_DRAW_ENTRY 25

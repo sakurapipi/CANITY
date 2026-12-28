@@ -10,7 +10,9 @@ static void container3_visual(const Container *c,int idx,unsigned tint){
     int theme=SceneMaterialAt((int)c->x,(int)c->y);
     float range=levelEvent==EV_FOG?1.9f:levelEvent==EV_BLACKOUT?1.7f:3.6f;
     int lit=!c->searched&&Dist2(posX,posY,c->x,c->y)<range*range&&HasLOS(posX,posY,c->x,c->y);
-    FixtureContainerGeometry(EmitVolumeFixture,NULL,c,a,Env256ContainerArchetypeFor(theme,c->content,idx),lit,tint);
+    FixtureContainerGeometry(EmitVolumeFixture,NULL,c,a,Env256ContainerArchetypeFor(theme,c->content,idx),
+        g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE?theme:-1,
+        Dist2(posX,posY,c->x,c->y)<30.25f,lit,tint);
 }
 
 static void case3(float x,float y,float z,int open,int locked,unsigned accent){
@@ -298,7 +300,9 @@ static void shelter3_visual(float x,float y,int theme,int spotIdx){
     if(CanityRules256Active()){
         const SpatialAnchor *anchor=SpatialAnchorFind(ANCHOR_HIDESPOT,spotIdx);
         if(anchor&&anchor->recess){
-            FixtureHideGeometry(EmitVolumeFixture,NULL,x,y,anchor,Env256HideArchetypeFor(theme,spotIdx),Env256HideVisualStateAt(spotIdx));
+            FixtureHideGeometry(EmitVolumeFixture,NULL,x,y,anchor,Env256HideArchetypeFor(theme,spotIdx),
+                Env256HideVisualStateAt(spotIdx),g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE,
+                Dist2(posX,posY,x,y)<30.25f);
             return;
         }
         /* Standalone and shallow fallback covers retain their established

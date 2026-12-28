@@ -76,15 +76,76 @@ static inline FixtureContainerStyle FixtureContainerStyleFor(int a){
     return styles[(unsigned)a<CONT_ARCH_COUNT?a:0];
 }
 
+#include "fixture_prop_theme.inc"
+
+/* A real open compartment has an empty aperture and a moved lid/leaf,
+ * never a closed face with a different colour. Art-only: the shared searched
+ * and locked state still belongs to the gameplay container. */
+static inline int FixtureRecessDoorType(int arch){
+    return arch==CONT_ARCH_WALL_SAFE||arch==CONT_ARCH_MED_KIT||
+           arch==CONT_ARCH_PARTS_CABINET||arch==CONT_ARCH_POWER_BOX;
+}
+static inline void FixtureRecessOpenForm(FixtureEmitBox emit,void* ctx,FixtureBasis b,
+        int arch,float z,float w,float d,float h,unsigned shell,unsigned trim){
+    if(FixtureRecessDoorType(arch)){
+        /* Hinged side leaf, entirely behind the mouth. It keeps both the
+           lock frame and visible empty compartment in depth. */
+        float leaf=fminf(w*.74f,.34f);
+        FX(b,w*.45f,d*.22f,z+h*.48f,.044f,leaf,h*.86f,trim);
+        FX(b,w*.45f,d*.22f+leaf*.42f,z+h*.50f,.058f,.035f,h*.17f,shell);
+    }else if(arch==CONT_ARCH_DESK_DRAWER){
+        /* Extended shallow catch tray with two slide rails and an empty well. */
+        FX(b,0,.09f,z+.046f,w*.79f,d*.76f,.032f,trim);
+        FX(b,0,d*.48f+.09f,z+h*.31f,w*.83f,.035f,h*.47f,shell);
+        for(int j=-1;j<=1;j+=2)FX(b,j*w*.43f,.09f,z+.072f,.020f,d*.82f,.028f,trim);
+    }else if(arch==CONT_ARCH_STONE_COFFER){
+        /* Stone lid slides towards one inner side rather than floating
+           above the frame. Side slab keeps the centre aperture readable. */
+        FX(b,w*.235f,0,z+h-.027f,w*.54f,d+.018f,.058f,trim);
+        FX(b,w*.36f,0,z+h+.006f,w*.17f,d*.63f,.029f,shell);
+    }else if(arch==CONT_ARCH_BIO_POD){
+        /* Split membrane retracts in two side folds. */
+        for(int j=-1;j<=1;j+=2)FX(b,j*w*.36f,-d*.12f,z+h*.70f,w*.21f,d*.68f,h*.40f,trim);
+    }else{
+        float lift=fmaxf(.02f,fminf(h*.62f,1.40f-z-h));
+        FX(b,0,-d*.47f,z+h+.5f*lift,w,.045f,lift,shell);
+    }
+}
+static inline void FixtureRecessPodShell(FixtureEmitBox emit,void* ctx,FixtureBasis b,
+        float z,float w,float d,float h,unsigned c,unsigned trim,int open){
+    /* Step the organic profile inwards towards its crown. Keep the hollow
+       open from the approach and the centre free once searched. */
+    FX(b,0,0,z+.035f,w*.66f,d*.70f,.05f,c);
+    FX(b,0,-d*.36f,z+h*.46f,w*.72f,.058f,h*.81f,c);
+    for(int side=-1;side<=1;side+=2)for(int j=0;j<3;j++){
+        float step=1.f-.15f*j;
+        FX(b,side*w*.38f,0,z+h*(.19f+.24f*j),w*.21f,d*step,h*.28f,j&1?trim:c);
+    }
+    if(!open){
+        FX(b,0,d*.40f,z+h*.43f,w*.65f,.06f,h*.63f,c);
+        FX(b,0,0,z+h*.86f,w*.77f,d*.77f,h*.16f,trim);
+    }
+}
 static inline void FixtureContainerGeometry(FixtureEmitBox emit,void *ctx,
-        const Container *c,const SpatialAnchor *a,int arch,int lit,unsigned accent){
+        const Container *c,const SpatialAnchor *a,int arch,int theme,int close,int lit,unsigned accent){
     FixtureBasis b=FixtureAnchorBasis(c->x,c->y,a);
     FixtureContainerStyle t=FixtureContainerStyleFor(arch);
+    int themed=a&&a->recess&&(unsigned)theme<7;
+    if(themed){
+        FixturePropMaterial m=FixturePropMaterialFor(theme);
+        t.w*=m.widthScale;t.d*=m.depthScale;t.h*=m.heightScale;
+        /* Keep certain contents and lock families identifiable even when
+           the material construction follows the containing floor. */
+        t.shell=arch==CONT_ARCH_MED_KIT&&theme!=3?t.shell:m.base;
+        t.trim=m.trim;
+    }
     float z=FixtureMountBase(a),w=t.w,d=t.d,h=fminf(t.h,1.39f-z);
-    if(a&&a->recess)FixtureNiche(emit,ctx,FixtureCellBasis(b),0x6e665a,0x373b3a,0);
+    if(themed)FixtureThemeNiche(emit,ctx,FixtureCellBasis(b),theme,0);
+    else if(a&&a->recess)FixtureNiche(emit,ctx,FixtureCellBasis(b),0x6e665a,0x373b3a,0);
     /* Raised containers have a real board and structural support rather than
        a crate floating in midair. Supports occupy the same narrow footprint. */
-    if(z>.06f){
+    if(z>.06f&&themed)FixtureThemeCaseSupport(emit,ctx,b,theme,w,d,z,close);
+    else if(z>.06f){
         unsigned rack=0x47504d;
         FX(b,0,0,z-.028f,w+.13f,d+.13f,.055f,rack);
         if(a&&a->recess){
@@ -106,14 +167,20 @@ static inline void FixtureContainerGeometry(FixtureEmitBox emit,void *ctx,
     }
     /* Same case type, dimensions and mounting for an untransformed mimic. */
     int open=c->searched,locked=c->locked&&!open;
-    FX(b,0,0,z+.018f,w,d,.036f,t.trim);
-    FX(b,0,-d*.45f,z+h*.46f,w,d*.10f,h*.85f,t.shell);
-    for(int s=-1;s<=1;s+=2)
-        FX(b,s*w*.46f,0,z+h*.46f,w*.08f,d,h*.85f,t.shell);
-    if(!open || !(arch==CONT_ARCH_DESK_DRAWER||arch==CONT_ARCH_WALL_SAFE||arch==CONT_ARCH_PARTS_CABINET))
-        FX(b,0,d*.45f,z+h*.46f,w,d*.10f,h*.85f,t.shell);
-    FX(b,0,0,z+.05f,w*.80f,d*.78f,.020f,0x242625);
-    if(open){
+    int pod=themed&&arch==CONT_ARCH_BIO_POD;
+    if(pod)FixtureRecessPodShell(emit,ctx,b,z,w,d,h,t.shell,t.trim,open);
+    else{
+        FX(b,0,0,z+.018f,w,d,.036f,t.trim);
+        FX(b,0,-d*.45f,z+h*.46f,w,d*.10f,h*.85f,t.shell);
+        for(int s=-1;s<=1;s+=2)
+            FX(b,s*w*.46f,0,z+h*.46f,w*.08f,d,h*.85f,t.shell);
+        int frontOpens=themed?(arch==CONT_ARCH_DESK_DRAWER||FixtureRecessDoorType(arch)):
+            (arch==CONT_ARCH_DESK_DRAWER||arch==CONT_ARCH_WALL_SAFE||arch==CONT_ARCH_PARTS_CABINET);
+        if(!open || !frontOpens)FX(b,0,d*.45f,z+h*.46f,w,d*.10f,h*.85f,t.shell);
+        FX(b,0,0,z+.05f,w*.80f,d*.78f,.020f,0x242625);
+    }
+    if(open&&themed)FixtureRecessOpenForm(emit,ctx,b,arch,z,w,d,h,t.shell,t.trim);
+    else if(open){
         if(arch==CONT_ARCH_DESK_DRAWER||arch==CONT_ARCH_WALL_SAFE||arch==CONT_ARCH_PARTS_CABINET){
             /* Open door/drawer reveals a dark, empty front-facing compartment. */
             FX(b,w*.41f,d*.42f,z+h*.52f,w*.10f,d*.58f,h*.90f,t.trim);
@@ -122,18 +189,19 @@ static inline void FixtureContainerGeometry(FixtureEmitBox emit,void *ctx,
             FX(b,0,-d*.47f,z+h+.5f*lift,w,.045f,lift,t.shell);
         }
     }else{
-        FX(b,0,0,z+h-.020f,w+.018f,d+.020f,.046f,t.trim);
+        if(!pod)FX(b,0,0,z+h-.020f,w+.018f,d+.020f,.046f,t.trim);
         FX(b,0,d*.50f,z+h*.62f,w*.32f,.028f,.048f,0x303031);
         if(lit)FXL(b,0,d*.53f,z+h*.61f,.030f,.022f,.028f,locked?0xe5a05d:accent);
         if(locked)FX(b,0,d*.54f,z+h*.36f,.044f,.040f,.055f,0x8e795a);
     }
     /* End faces retain visible fittings when the placement forces the player
        to approach the shelf from its accessible side. */
-    if(!open)for(int side=-1;side<=1;side+=2){
+    if(!open&&!pod)for(int side=-1;side<=1;side+=2){
         FX(b,side*w*.513f,0,z+h*.57f,.016f,d*.46f,.035f,0x333b39);
         FX(b,side*w*.514f,0,z+h*.57f,.018f,d*.32f,.013f,t.trim);
         for(int j=-1;j<=1;j+=2)FX(b,side*w*.513f,j*d*.36f,z+h*.22f,.017f,.024f,.030f,t.trim);
     }
+    if(themed)FixtureThemeCaseFace(emit,ctx,b,theme,z,w,d,h,open,close);
     /* Archetype details are silhouette/shape cues, not only palette swaps. */
     switch(arch){
     case CONT_ARCH_WOOD_CRATE:
@@ -141,8 +209,10 @@ static inline void FixtureContainerGeometry(FixtureEmitBox emit,void *ctx,
         for(int j=-1;j<=1;j+=2)FX(b,w*.34f*j,d*.51f,z+h*.48f,.037f,.014f,h*.88f,t.trim);
         break;
     case CONT_ARCH_MED_KIT:
-        FX(b,0,d*.51f,z+h*.42f,w*.36f,.018f,.037f,0x8f3635);
-        FX(b,0,d*.52f,z+h*.42f,.037f,.018f,h*.48f,0x8f3635);break;
+        if(!themed||!open){
+            FX(b,0,d*.51f,z+h*.42f,w*.36f,.018f,.037f,0x8f3635);
+            FX(b,0,d*.52f,z+h*.42f,.037f,.018f,h*.48f,0x8f3635);
+        }break;
     case CONT_ARCH_BACKPACK:
     case CONT_ARCH_SUITCASE:
     case CONT_ARCH_METAL_TOOLBOX:
@@ -153,7 +223,7 @@ static inline void FixtureContainerGeometry(FixtureEmitBox emit,void *ctx,
         break;
     case CONT_ARCH_POWER_BOX:
     case CONT_ARCH_PARTS_CABINET:
-        for(int j=0;j<3;j++)FX(b,0,d*.51f,z+h*(.25f+.18f*j),w*.68f,.014f,.025f,t.trim);
+        if(!themed||!open)for(int j=0;j<3;j++)FX(b,0,d*.51f,z+h*(.25f+.18f*j),w*.68f,.014f,.025f,t.trim);
         break;
     case CONT_ARCH_WALL_SAFE:
         if(!open){FX(b,w*.25f,d*.54f,z+h*.44f,.022f,.024f,.097f,t.trim);
@@ -166,7 +236,7 @@ static inline void FixtureContainerGeometry(FixtureEmitBox emit,void *ctx,
 }
 
 static inline void FixtureHideGeometry(FixtureEmitBox emit,void *ctx,float x,float y,
-        const SpatialAnchor *a,int arch,EnvHideVisualState vis){
+        const SpatialAnchor *a,int arch,EnvHideVisualState vis,int themeDetail,int close){
     static const unsigned shell[HIDE_ARCH_COUNT]={0x5c554b,0x555759,0x455858,0x71887c,0x788981,0x7d7262,0x685247,0x68373b};
     static const unsigned edge[HIDE_ARCH_COUNT]={0x9b8865,0x999b8d,0x9ca38d,0xb5c0b5,0xa2aaa0,0x9f927f,0x998066,0x995e52};
     if((unsigned)arch>=HIDE_ARCH_COUNT)arch=0;
@@ -181,7 +251,9 @@ static inline void FixtureHideGeometry(FixtureEmitBox emit,void *ctx,float x,flo
         if(vis==HIDE_VIS_PATCHED)FX(b,0,.20f,.25f,.26f,.035f,.045f,0x988868);
         return;
     }
-    if(inset)FixtureNiche(emit,ctx,FixtureCellBasis(b),trim,0x333333,1);
+    int themed=inset&&themeDetail;
+    if(themed)FixtureThemeNiche(emit,ctx,FixtureCellBasis(b),FixtureHideMaterial(arch),1);
+    else if(inset)FixtureNiche(emit,ctx,FixtureCellBasis(b),trim,0x333333,1);
     float w=inset?.69f:.49f,d=inset?.60f:.41f,h=inset?1.10f:.94f;
     /* Hollow shelter interior: solid rear, edges, visible ceiling and floor. */
     FX(b,0,-d*.48f,h*.52f,w,.043f,h,0x383433);
@@ -189,6 +261,17 @@ static inline void FixtureHideGeometry(FixtureEmitBox emit,void *ctx,float x,flo
     FX(b,0,0,.052f,w,d,.043f,c);
     FX(b,0,0,h-.024f,w,d,.055f,trim);
     float front=d*.42f;
+    if(themed){
+        FixtureThemeHideDoors(emit,ctx,b,arch,w,d,h,broken,close);
+        FixturePropMaterial m=FixturePropMaterialFor(FixtureHideMaterial(arch));
+        if(vis==HIDE_VIS_PATCHED){
+            FX(b,-w*.30f,front+.048f,h*.40f,w*.28f,.036f,.072f,m.trim);
+            FX(b,w*.30f,front+.048f,h*.40f,w*.28f,.036f,.072f,m.trim);
+        }
+        if(broken&&arch!=HIDE_ARCH_FLESH_CAVITY)
+            FXL(b,w*.32f,front+.042f,h*.22f,.030f,.021f,.032f,0xdf684d);
+        return;
+    }
     if(arch==HIDE_ARCH_STONE_ALCOVE){
         /* Layered masonry jambs, uneven top, and visible opening. */
         for(int s=-1;s<=1;s+=2)for(int j=0;j<4;j++)
