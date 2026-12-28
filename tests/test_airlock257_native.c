@@ -17,6 +17,7 @@
 #include "shop.h"
 #include "entity.h"
 #include "render.h"
+#include "map_validator.h"
 #include "spatial_anchor.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -104,7 +105,8 @@ static void route(int mode,int last){
         quiet();breakerOpen=1;posX=exitX;posY=exitY;tick(0,1);
         if(level==8 && mode==START_NORMAL){CHECK(currentState==STATE_GAMEOVER && gameWon);return;}
         CHECK(air.phase==AIR_ENTRY && !exitChoiceOpen);
-        tick(0,1);tick(1,1);CHECK(air.phase==AIR_SEAL);
+        tick(0,1);tick(1,1);CHECK(air.phase==AIR_ENTRY);
+        pose(1.55f,3.05f,-.45f,.893f);tick(1,1);CHECK(air.phase==AIR_SEAL);
         tick(0,110);CHECK(air.phase==AIR_READY && !airServices);
         if(level==1 && mode==START_NORMAL)services();
         if(mode==START_ENDLESS && !(level%5)){
@@ -159,7 +161,7 @@ static void wallAndPursuit(void){
     CHECK(AirFollowerAt(0,&fx,&fy) && fx>3);
     resume();CHECK(air.phase==AIR_ENTRY);
     CHECK(AirFollowerAt(0,&fx,&fy) && fx>3);
-    pose(1.5f,2.5f,-1,0);tick(1,1);CHECK(air.phase==AIR_SEAL);
+    pose(1.55f,3.05f,-.45f,.893f);tick(1,1);CHECK(air.phase==AIR_SEAL);
     tick(0,35);
     m=&monHunters[1];m->active=1;m->stun=0;m->x=exitX;m->y=exitY;
     tick(0,93);CHECK(air.phase==AIR_READY && !AirFollowerAt(1,NULL,NULL));
@@ -168,10 +170,31 @@ static void wallAndPursuit(void){
     resume();CHECK(air.phase==AIR_READY && AirFollowerAt(0,NULL,NULL));
 }
 
+
+/* Cheap topology pass on the playable side of both wall faces; the route
+   validator also checks the run's required production objectives. */
+static void portalSeeds(void){
+    fresh(START_NORMAL);
+    for(unsigned seed=901;seed<917;seed++)for(int floor=1;floor<=8;floor++){
+        Config256SetSeedOverride(1,seed);
+        currentLevel=floor;GenerateLevel();
+        AirDoor d;MapCheck chk;
+        CHECK(AirGetDoor(0,&d) && !Blocked(exitX,exitY));
+        CHECK(!Blocked(d.x-.26f*d.nx,d.y-.26f*d.ny));
+        CHECK(worldMap[(int)(d.y+.06f*d.ny)][(int)(d.x+.06f*d.nx)]);
+        CHECK(MapValidateRequiredRoute256(&chk));
+        if(floor>1){CHECK(AirGetDoor(1,&d) && !Blocked(d.x-.51f*d.nx,d.y-.51f*d.ny));}
+    }
+    /* 2.5.7 stored its freestanding gate at tile centre, with no new
+       follower chunk. Continue preserves sector state and resolves one wall. */
+    exitX=(int)exitX+.5f;exitY=(int)exitY+.5f;
+    int floor=currentLevel;resume();AirDoor d;CHECK(currentLevel==floor && AirGetDoor(0,&d) && !Blocked(exitX,exitY));
+}
 int main(void){
     LoadSettings();CanitySetRuleVersion(CANITY_RULES_256_RC1);
     Config256SetSeedOverride(1,257071u);
     wallAndPursuit();
     route(START_NORMAL,8);route(START_ENDLESS,6);
+    portalSeeds();
     printf("Airlock 257 PASS checks=%d\n",n);return 0;
 }

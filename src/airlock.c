@@ -138,6 +138,11 @@ static void walk(float dt){
     air.x=fminf(maxX,fmaxf(1.24f,x));
     air.y=fminf(3.28f,fmaxf(1.32f,y));
 }
+static int atEntryLever(void){
+    /* Actual lever grip on the west jamb, not a button anywhere on entry. */
+    float dx=1.30f-air.x,dy=3.54f-air.y,d=hypotf(dx,dy);
+    return d<1.13f && dx*dirX+dy*dirY>.42f*d;
+}
 int AirTick(float dt){
     if(!PlatFocused())return 0;
     int use=ActionIsDown(ACT_INTERACT);
@@ -151,7 +156,7 @@ int AirTick(float dt){
     }
     switch(air.phase){
     case AIR_ENTRY:
-        if(press && air.x<2.35f){
+        if(press && atEntryLever()){
             step(AIR_SEAL);PlaySfx(SFX_CRANK,.6f);
         }break;
     case AIR_SEAL:
@@ -225,7 +230,7 @@ void AirLabel(char *line,int size){
             return;
         }
     }else switch(air.phase){
-    case AIR_ENTRY:label=air.x<2.35f?Tr("Seal entry","关闭入口"):Tr("Return to the entry lever","返回入口拉杆");break;
+    case AIR_ENTRY:label=atEntryLever()?Tr("Seal entry","关闭入口"):Tr("Return to the entry lever","返回入口拉杆");break;
     case AIR_SEAL:label=Tr("Sealing","正在关闭");break;
     case AIR_PRESSURE:label=Tr("Equalizing","气压平衡");break;
     case AIR_READY:
