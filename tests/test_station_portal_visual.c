@@ -3,6 +3,7 @@
    and saves are covered independently in test_airlock257_native. */
 #include "rc4_room_walk_helpers.h"
 #include "airlock.h"
+#include "render.h"
 static int faceDoor(AirDoor d){
     for(float depth=1.75f;depth>=.72f;depth-=.1f){
         float x=d.x-depth*d.nx,y=d.y-depth*d.ny;
@@ -47,6 +48,17 @@ int main(int argc,char **argv){
     }
     free(empty);
     printf("station follower changed %d centre pixels\n",changed);
-    if(changed<renderW*renderH/1500)return 9;
+    if(VolumeActive()){
+        if(changed<renderW*renderH/1500)return 9;
+    }else{
+        /* The portable plan shows a threat marker at the true cabin position. */
+        float fx,fy;
+        if(!AirFollowerAt(0,&fx,&fy))return 10;
+        int u=winH/8;if(u>winW/12)u=winW/12;
+        int cx=(winW/2-7*u/2+(int)(fx*u))*renderW/winW;
+        int cy=(winH/2-5*u/2+(int)(fy*u))*renderH/winH;
+        unsigned dot=pixels[cy*renderW+cx];
+        if(((dot>>16)&255)<180 || (dot&255)>110)return 11;
+    }
     printf("station-viz GPU=%d active=%d snapshots=4\n",gpu,UiFieldCombine());ShutdownWorkers();return 0;
 }
