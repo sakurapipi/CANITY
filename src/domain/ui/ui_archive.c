@@ -268,6 +268,16 @@ static void archiveChooseTier(int tier){if(tier<0||tierKnown(bestiarySel,tier)){
 int UiArchiveTierClick(int x,int y){if(currentState!=STATE_BESTIARY||archiveTab!=ARCHIVE_MONSTERS)return 0;MenuGeo g=UiArchiveGeometry();for(int i=0;i<5;i++){RECT r=TierRect(g,i);if(rectHit(r,x,y)){archiveChooseTier(i<4?i:-1);return 1;}}return 0;}
 static const int archiveSfx[7]={SFX_HUNTER_VOICE,SFX_LIGHT_LAUGH,SFX_WRIGGLE,SFX_COLLECTOR_STEP,SFX_SCAVENGER,SFX_WARDEN,SFX_BREATH};
 static const int archiveTools[7]={7,0,9,10,12,13,11};
+static int archiveRelatedTool(int id){
+    static const int item[16]={-1,-1,1,0,2,3,4,5,6,7,11,12,8,9,10,13};
+    if(id<0||id>=BESTIARY_COUNT)return -1;
+    if(CanityRules256Active()){
+        const SysMonsterDossier*d=Sys256DossierGet(id);
+        if(d)for(int m=2;m<16;m++)if(d->counterMask&(1u<<m))return item[m];
+        if(dossierStage(id)<4)return -1;
+    }
+    return archiveTools[id];
+}
 static void playArchiveSound(void){if(DisplayTier()<0)return;SysArchivePreview *v=Sys256ArchivePreviewState();if(v->audioPlaying){AudioArchiveStop();v->audioPlaying=0;}else{AudioArchivePlay(archiveSfx[bestiarySel]);v->audioPlaying=1;previewAge=0;}uiDirty=1;}
 static void practiceArchive(void){int id=bestiarySel,t=DisplayTier();if(t<0||id<0||id>=BESTIARY_COUNT)return;UiArchiveClose();LoopQueueStart(START_TRAINING,0);StartGame();if(currentState==STATE_PLAYING&&trainingMode){SysTrainingConfig *cfg=Sys256TrainingCfg();cfg->tierOverride=t;cfg->monsterId=id;PracticeDrillStart256(id);}}
 static int previewVisible(void){return currentState==STATE_BESTIARY&&archiveTab==ARCHIVE_MONSTERS&&bestiarySel>=0&&bestiarySel<BESTIARY_COUNT&&DisplayTier()>=0;}
@@ -278,7 +288,7 @@ int UiArchiveTierKey(int key){if(currentState!=STATE_BESTIARY||archiveTab!=ARCHI
     switch(key){case 'Z':rotateArchive(-15);break;case 'X':rotateArchive(15);break;case 0x6b:case 0xbb:zoomArchive(1);break;case 0x6d:case 0xbd:zoomArchive(-1);break;case 'V':if(bestiarySel==BST_ID_HUNTER)previewVariant=(previewVariant+1)%3;else return 0;break;case 'P':playArchiveSound();break;case 'G':practiceArchive();break;default:return 0;}uiDirty=1;return 1;}
 int UiArchivePreviewClick(int x,int y){if(!previewVisible())return 0;
     for(int i=0;i<8;i++)if(rectHit(previewButtons[i],x,y)){
-        if(i<4)previewMode(i);else if(i==4)playArchiveSound();else if(i==5){if(bestiarySel==BST_ID_HUNTER)previewVariant=(previewVariant+1)%3;}else if(i==6){int tool=archiveTools[bestiarySel];UiArchiveSetTab(ARCHIVE_TOOLS);UiArchiveSelect(tool);}else practiceArchive();uiDirty=1;return 1;}
+        if(i<4)previewMode(i);else if(i==4)playArchiveSound();else if(i==5){if(bestiarySel==BST_ID_HUNTER)previewVariant=(previewVariant+1)%3;}else if(i==6){int tool=archiveRelatedTool(bestiarySel);if(tool>=0){UiArchiveSetTab(ARCHIVE_TOOLS);UiArchiveSelect(tool);}}else practiceArchive();uiDirty=1;return 1;}
     return UiArchivePreviewDragBegin(x,y);
 }
 int UiArchivePreviewDragBegin(int x,int y){if(previewVisible()&&rectHit(previewImage,x,y)){previewDragging=1;previewMouseX=x;return 1;}return 0;}
@@ -311,7 +321,7 @@ static void DrawMonsterArchive(MenuGeo g) {
     int y=UiDossierText(heading,x,g.firstY,right-x,g.panel.bottom-pad,UI_INK_TITLE);
     snprintf(text,sizeof text,"%s / %s",active?Tr("ACTIVE","现役"):Tr("ARCHIVED","旧版记录"),seen?Tr(entry->tagEn,entry->tagZh):"???");y=UiDossierText(text,x,y,right-x,g.panel.bottom-pad,UI_INK_DIM);
     const char *tierNames[5]={"1 / I","2 / II","3 / III","4 / IV",Tr("AUTO","自动")};
-    for(int i=0;i<5;i++){RECT r=TierRect(g,i);int known=i==4||tierKnown(id,i);archiveButton(r,known?tierNames[i]:"?",known&&(i==portraitTier||(i==4&&portraitTier<0)),known);}
+    for(int i=0;i<5;i++){RECT r=TierRect(g,i);int known=i==4||tierKnown(id,i);char label[32];snprintf(label,sizeof label,"%s%s",tierNames[i],known?"":" ?");archiveButton(r,label,known&&(i==portraitTier||(i==4&&portraitTier<0)),known);}
     RECT row=TierRect(g,0);if(y<row.bottom+UIS(7))y=row.bottom+UIS(7);
     int bottom=g.panel.bottom-th-pad,buttonH=TextMediumLiteralHeight()+UIS(8);
     int imageSize=(right-x)*44/100;if(imageSize>(bottom-y-buttonH)*47/100)imageSize=(bottom-y-buttonH)*47/100;if(imageSize<12)return;
@@ -327,10 +337,11 @@ static void DrawMonsterArchive(MenuGeo g) {
         snprintf(text,sizeof text,Tr("TRAINING %d (separate)","训练 %d（独立）"),Sys256TrainingEncounterCount(id));sy=UiDossierText(text,sx,sy,sw,image.bottom,UI_INK_DIM);
     }else if(seen)sy=UiDossierText(Tr("Historical record; tier and research not recorded.","历史记录；档位和研究进度未记录。"),sx,sy,sw,image.bottom,UI_INK_DIM);
     if(t>=0){snprintf(text,sizeof text,Tr("OBSERVED FORM %d / 4","已发现形态 %d / 4"),t+1);sy=UiDossierText(text,sx,sy,sw,image.bottom,ThreatTierColor(t));}
-    if(stage>=2&&seen){snprintf(text,sizeof text,Tr("RISK %d / 5","危险 %d / 5"),BestiaryDanger(id));UiDossierText(text,sx,sy,sw,image.bottom,0xdb997du);}
+    if(stage>=2&&seen){snprintf(text,sizeof text,Tr("RULE RISK %d / 5","当前规则危险 %d / 5"),BestiaryDanger(id));UiDossierText(text,sx,sy,sw,image.bottom,0xdb997du);}
     int by=image.bottom+UIS(5),bw=(right-x)/8;
-    const char *buttonNames[8]={Tr("IDLE","待机"),Tr("MOVE","移动"),Tr("WARNING","预警"),Tr("SPECIAL","特殊"),v->audioPlaying?Tr("STOP","停止"):Tr("LISTEN","试听"),Tr("VARIANT","形态"),Tr("TOOLS","工具"),Tr("PRACTICE","练习")};
-    for(int b=0;b<8;b++){RECT r={x+b*bw,by,x+(b+1)*bw-UIS(3),by+buttonH};previewButtons[b]=r;archiveButton(r,buttonNames[b],b<4&&v->animState==b,t>=0&&(b!=2||stage>=3)&&(b!=3||stage>=4)&&(b!=5||id==BST_ID_HUNTER));}
+    char variantLabel[32];snprintf(variantLabel,sizeof variantLabel,"%s %c",Tr("FORM","形态"),'A'+previewVariant);
+    const char *buttonNames[8]={Tr("IDLE","待机"),Tr("MOVE","移动"),Tr("WARNING","预警"),Tr("SPECIAL","特殊"),v->audioPlaying?Tr("STOP","停止"):Tr("LISTEN","试听"),variantLabel,Tr("TOOLS","工具"),Tr("PRACTICE","练习")};
+    for(int b=0;b<8;b++){RECT r={x+b*bw,by,x+(b+1)*bw-UIS(3),by+buttonH};previewButtons[b]=r;archiveButton(r,buttonNames[b],b<4&&v->animState==b,t>=0&&(b!=2||stage>=3)&&(b!=3||stage>=4)&&(b!=5||id==BST_ID_HUNTER)&&(b!=6||archiveRelatedTool(id)>=0));}
     y=by+buttonH+UIS(7);if(y>=bottom)return;
     char body[1600]={0};int used=0;
 #define ADD_ARCHIVE(...) do{if((size_t)used<sizeof body){int n=snprintf(body+used,sizeof body-(size_t)used,__VA_ARGS__);if(n>0)used+=(size_t)n>=sizeof body-(size_t)used?(int)(sizeof body-(size_t)used)-1:n;}}while(0)
@@ -338,7 +349,7 @@ static void DrawMonsterArchive(MenuGeo g) {
     else if(!seen)ADD_ARCHIVE("%s",Tr("Encounter this creature in a run to discover it. Each form is discovered separately.","在正式对局遭遇这类生物；每种威胁形态独立解锁。"));
     else{
         ADD_ARCHIVE("%s\n%s\n",Tr("BASIC ESCAPE","基础逃生"),Tr(basicEn[id],basicZh[id]));
-        if(stage>=2){float hear=entry->getHear?entry->getHear():0;ADD_ARCHIVE("%s: %s",Tr("PRIMARY SENSE","主要感知"),Tr(entry->tagEn,entry->tagZh));if(hear>0)ADD_ARCHIVE(Tr(" / hearing %.1f cells","／听觉距离 %.1f 格"),(double)hear);ADD_ARCHIVE("\n");}
+        if(stage>=2){float hear=entry->getHear?entry->getHear():0;ADD_ARCHIVE("%s: %s",Tr("PRIMARY SENSE","主要感知"),Tr(entry->tagEn,entry->tagZh));if(hear>0)ADD_ARCHIVE(Tr(" / rule hearing %.1f cells","／当前规则听觉 %.1f 格"),(double)hear);ADD_ARCHIVE("\n");}
         if(stage>=3&&t>=0)ADD_ARCHIVE("%s\n%s\n",Tr("BEHAVIOR / WARNING","行为与预警"),EvolutionGuideText(id,t));
         else ADD_ARCHIVE("%s\n",Tr("Behavior unlocks after 3 effective encounters.","累计3次有效遭遇解锁行为和预警。"));
         if(stage>=4)ADD_ARCHIVE("%s\n%s\n",Tr("COUNTERMEASURE","完整反制"),Tr(entry->counterEn,entry->counterZh));
