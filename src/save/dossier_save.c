@@ -1,8 +1,7 @@
+#include "common.h"
 #include "dossier_save.h"
 #include "dossier_wire.h"
 #include "save_format.h"
-#include <stdlib.h>
-#include <string.h>
 
 /* Validate borrowed bytes before exposing them to restore. Like the other
    carried chunks, the directory retains ownership through subsequent writes. */
