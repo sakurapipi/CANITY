@@ -18,6 +18,11 @@
 #include "entity.h"
 #include "render.h"
 #include "map_validator.h"
+#include "environment_256.h"
+#include "barrier_geometry.h"
+#include "map_rooms.h"
+#include "hatch.h"
+#include "room_theme.h"
 #include "spatial_anchor.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -190,11 +195,56 @@ static void portalSeeds(void){
     exitX=(int)exitX+.5f;exitY=(int)exitY+.5f;
     int floor=currentLevel;resume();AirDoor d;CHECK(currentLevel==floor && AirGetDoor(0,&d) && !Blocked(exitX,exitY));
 }
+
+/* A hunter already in the free sliver of a closed shutter cell must not be
+   treated as standing at its physically blocked centre. Exercise both sides;
+   the second must detour around the panel while it remains closed. */
+static void shutterFollowers(void){
+    fresh(START_NORMAL);currentLevel=2;quiet();
+    g_c256.mapGenVersion=CANITY_MAPGEN_256_ALCOVE;roomTheme.active=0;
+    SpatialAnchorReset();RoomPropReset();containerCount=hideSpotCount=0;
+    for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++)
+        worldMap[y][x]=x==0||y==0||x==MAP_WIDTH-1||y==MAP_HEIGHT-1;
+    worldMap[16][13]=1;exitX=14.5f;exitY=16.5f;
+    posX=7.5f;posY=10.5f;
+    Env256ResetRun();Env256BuildFloor(2,HATCH_STORAGE);
+    unsigned save[ENV256_SAVE_WORDS];Env256Capture(save);
+    int shutter=-1;
+    for(int i=0;i<Env256WorldObjectCount();i++){
+        const EnvWorldObject *o=Env256WorldObjectAt(i);
+        unsigned *q=save+16+6*o->kind;int x=350+i*300,y=350;
+        if(o->kind==ENV_OBJ_ROLL_SHUTTER){shutter=i;x=y=1650;}
+        q[0]=(unsigned)x|((unsigned)y<<16);q[1]=q[2]=q[3]=0;q[5]=3;
+    }
+    Env256Restore(save);
+    CHECK(shutter>=0 && shutter<Env256WorldObjectCount());
+    const EnvWorldObject *o=Env256WorldObjectAt(shutter);
+    CHECK(o!=NULL);
+    EnvBarrierGeometry g;CHECK(Env256BarrierGeometry(o,&g)&&g.axisY==1);
+    posX=15.5f;posY=16.5f;dirX=1;dirY=0;
+    CHECK(Env256InteractObject(shutter,posX,posY,NULL,0));
+    CHECK(o->state && Blocked(g.x,g.y));
+    AirPlanDoors();CHECK(AirGetDoor(0,NULL));posX=exitX;posY=exitY;
+    for(int side=-1;side<=1;side+=2){
+        AirEnter();quiet();Monster*m=&monHunters[0];
+        *m=(Monster){.active=1,.state=1,.speed=2,.x=g.x+side*.40f,.y=g.y};
+        CHECK(!Blocked(m->x,m->y) && (int)m->x==(int)g.x);
+        int collision=0;float lateral=0;
+        for(int i=0;i<300 && !AirFollowerAt(0,NULL,NULL);i++){
+            float ox=m->x,oy=m->y;AirTickAdmitted(.02f);
+            collision|=Blocked(m->x,m->y)||Env256MovementSegmentBlocked(ox,oy,m->x,m->y);
+            lateral=fmaxf(lateral,fabsf(m->y-g.y));
+        }
+        CHECK(!collision && o->state && AirFollowerAt(0,NULL,NULL));
+        if(side>0)CHECK(lateral>.70f);
+    }
+}
 int main(void){
     LoadSettings();CanitySetRuleVersion(CANITY_RULES_256_RC1);
     Config256SetSeedOverride(1,257071u);
     wallAndPursuit();
     route(START_NORMAL,8);route(START_ENDLESS,6);
     portalSeeds();
+    shutterFollowers();
     printf("Airlock 257 PASS checks=%d\n",n);return 0;
 }

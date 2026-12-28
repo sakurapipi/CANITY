@@ -1,9 +1,12 @@
 /* The sector and the pressure cabin are separate coordinate spaces. Link a
    reachable sector cell to a wall plane without carving through adjacent rooms.
    Store the approach point on the walkable side for maps, AI and legacy saves. */
+#include "ai_steering.h"
+#include "barrier_view.h"
 static AirDoor doors[2];
 static AirFollowWire followers;
 static int distanceToHatch[MAP_HEIGHT][MAP_WIDTH];
+static float hatchFieldRefresh;
 static const int ax4[4]={-1,0,1,0},ay4[4]={0,-1,0,1};
 static void resetPortal(void){
     memset(doors,0,sizeof doors);memset(&followers,0,sizeof followers);
@@ -61,13 +64,17 @@ static void calcDoorDistances(void){
        never a shortcut. Existing stun/activation and true sector positions apply. */
     int queue[MAP_WIDTH*MAP_HEIGHT],head=0,tail=0,x=(int)exitX,y=(int)exitY;
     memset(distanceToHatch,-1,sizeof distanceToHatch);
-    if(!floorCell(x,y))return;
+    hatchFieldRefresh=.35f;
+    if(!floorCell(x,y)||!AiAnchorCell(exitX,exitY,&x,&y))return;
+    RoomBarrierShape barriers[ENV_WORLD_OBJ_MAX+1];
+    int barrierCount=RoomBarriersForNavigation(barriers);
     queue[tail++]=y*MAP_WIDTH+x;distanceToHatch[y][x]=0;
     while(head<tail){
         int cell=queue[head++];x=cell%MAP_WIDTH;y=cell/MAP_WIDTH;
         if(distanceToHatch[y][x]>=12)continue;
         for(int i=0;i<4;i++){int nx=x+ax4[i],ny=y+ay4[i];
-            if(floorCell(nx,ny)&&distanceToHatch[ny][nx]<0&&!Blocked(nx+.5f,ny+.5f)){
+            if(floorCell(nx,ny)&&distanceToHatch[ny][nx]<0&&!Blocked(nx+.5f,ny+.5f) &&
+               RoomNewNavEdgeOpen(barriers,barrierCount,x,y,nx,ny)){
                 distanceToHatch[ny][nx]=distanceToHatch[y][x]+1;queue[tail++]=ny*MAP_WIDTH+nx;
             }
         }
@@ -98,6 +105,7 @@ void AirFollowLoad(const AirFollowWire *in){
 }
 void AirTickAdmitted(float dt){
     if(!air.phase)return;
+    if((air.phase==AIR_ENTRY || air.phase==AIR_SEAL) && (hatchFieldRefresh-=dt)<=0)calcDoorDistances();
     for(int i=0;i<AIR_THREAT_SLOTS;i++){
         AirFollower *v=&followers.actors[i];Monster *m=i<3?&monHunters[i]:&lightBeasts[i-3];
         if(!v->entered && (!m->active || (air.phase!=AIR_ENTRY && air.phase!=AIR_SEAL)))continue;
@@ -106,18 +114,30 @@ void AirTickAdmitted(float dt){
         if(!v->entered){
             int x=(int)m->x,y=(int)m->y;
             if(x<1 || y<1 || x>=MAP_WIDTH-1 || y>=MAP_HEIGHT-1)continue;
+            /* The actor may occupy the legal sliver on its side of a thin
+               closed shutter. Its cell's centre is not the actor's position. */
+            if(!AiAnchorCell(m->x,m->y,&x,&y))continue;
             int d=distanceToHatch[y][x];
             if(d<0 || d>(m->state==1?12:3))continue;
             if(air.phase==AIR_SEAL && air.time>=.45f)continue;
             float tx=exitX,ty=exitY;
             if(d>0){
-                int k=0;while(k<4 && distanceToHatch[y+ay4[k]][x+ax4[k]]!=d-1)k++;
-                if(k==4)continue;
-                tx=x+ax4[k]+.5f;ty=y+ay4[k]+.5f;
+                int k=0;
+                while(k<4){
+                    float nx=x+ax4[k]+.5f,ny=y+ay4[k]+.5f;
+                    if(distanceToHatch[y+ay4[k]][x+ax4[k]]==d-1 && AiLaneClear(m->x,m->y,nx,ny))break;
+                    k++;
+                }
+                /* First seek the legal centre on this side if not yet
+                   aligned to the next free edge. Never steer through leaf. */
+                tx=x+.5f+(k<4?ax4[k]:0);ty=y+.5f+(k<4?ay4[k]:0);
             }
-            if(d==0 && Dist2(m->x,m->y,tx,ty)<.22f*.22f){
+            if(d==0 && Dist2(m->x,m->y,tx,ty)<.22f*.22f && AiLaneClear(m->x,m->y,tx,ty)){
                 *v=(AirFollower){1,.83f,2.5f,.45f};
             }else{
+                if(d==0 && !AiLaneClear(m->x,m->y,tx,ty)){
+                    tx=x+.5f;ty=y+.5f;
+                }
                 AIMoveToward(&m->x,&m->y,tx,ty,speed,fminf(dt,hypotf(tx-m->x,ty-m->y)/speed));
                 continue;
             }
