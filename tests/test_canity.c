@@ -689,15 +689,17 @@ static void test_stable_visuals_and_input(void) {
     }
     {
         const char* post = read_file("src/domain/render/render_post_tables.inc");
-        check(contains(render,"RenderPostBand(int y0,int y1)") &&
-              contains(render,"domain/render/render_post_tables.inc") &&
+        const char* pass = read_file("src/domain/render/post_pass.inc");
+        check(contains(render,"domain/render/post_pass.inc") && contains(pass,"RenderPostBand(int y0,int y1)") &&
+              contains(pass,"render_post_tables.inc") &&
               contains(render,"PreparePostFrame()") &&
               contains(post,"perception.grain") &&
               contains_tight(post,"postSpeck[i]=(int)(((i-128)/128.0f)*grain);") &&
-              contains(render,"perception.seed") &&
-              contains_tight(render,"noise=noise*1664525u+1013904223u;") &&
-              contains_tight(render,"postSpeck[noise>>24]"),
+              contains(pass,"perception.seed") &&
+              contains_tight(pass,"noise=noise*1664525u+1013904223u;") &&
+              contains_tight(pass,"postSpeck[noise>>24]"),
               "low-sanity post-processing applies bounded grain indexed by seeded noise");
+        free((void*)pass);
         free((void*)post);
     }
     free((void*)game);
@@ -1281,7 +1283,8 @@ static void test_save_container_contract(void) {
            两处业务写盘（SaveSettingsOnly / SaveGame）都走它。 */
         check(contains(sv, "SaveFileBytes(") && contains(sv, "ExtractSaveFile("),
               "save.c must pack/unpack through the container");
-        check(contains(sv, "SaveCarryCapture("),
+        const char* codec = read_file("src/save/envelope_io.inc");
+        check(contains(sv,"save/envelope_io.inc") && contains(codec, "SaveCarryCapture("),
               "save.c must capture the ordered chunk directory for unknown-chunk preservation");
         check(contains(sv, "SAVE_ERR_DUP_CHUNK"),
               "duplicate chunk ids must be rejected, not silently dropped");
@@ -1296,7 +1299,7 @@ static void test_save_container_contract(void) {
         check(contains(lk, "SAVE_CONTAINER_VERSION  1"),
               "container version must be independent from SAVE_VERSION");
 
-        free((void*)lk); free((void*)sz); free((void*)sv);
+        free((void*)codec); free((void*)lk); free((void*)sz); free((void*)sv);
         free((void*)bk); free((void*)sh);
     }
 }

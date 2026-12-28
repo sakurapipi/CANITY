@@ -390,94 +390,9 @@ static int UpdateSurvival(float dt, int inSafe) {
     return 1;
 }
 
-static int UpdateCoverInput(void) {
-    static int hideKeyLatch;
-    /* Clear the edge latch on release even when cancelling a service hold
-       returns before the ordinary hide/repair selection below. */
-    if(!ActionIsDown(ACT_INTERACT))hideKeyLatch=0;
-    if(!ActionIsDown(ACT_INTERACT))roomTheme.awaitingRelease=0;
-    if(calibActive){CalibHandleInput(0);return 0;}
-    /* 先判断交互目标，决定这一帧能不能移动 */
-    /* ===== v3.3 交互目标优先级重排 =====
-       试玩实测卡关：「站在带锁箱子前时配电箱就在正前方，
-       长按 E 永远命中箱子（反复弹锁盘），我始终没法给配电箱通电，
-       也就无法通关第一层。」
+static int hideKeyLatch;
 
-       根因：锁盘是**模态层**，一旦打开就得先解完/退出来，
-       而它和配电箱抢同一个 E —— 谁近谁赢，锁箱经常更近。
-
-       现在的优先级（从高到低）：
-         ① 配电箱   —— 直接推进关卡，必须永远能选到
-         ② 未上锁的箱子 —— 翻一下就完事，无副作用
-         ③ 上锁的箱子   —— 会把玩家拖进模态层，优先级最低
-       这样「站在锁箱前也能给配电箱通电」，卡关消失。 */
-    static int storyDeviceHeld, consumeServiceHold;
-    if(!ActionIsDown(ACT_INTERACT))consumeServiceHold=0;
-    if (!ActionIsDown(ACT_INTERACT)) storyDeviceHeld=0;
-    InteractionRefreshTargets();
-    if(Tact256EnvActive()){
-        holdingNow=0;holdTimer=0;
-        int probing=Tact256EnvCurrentKind()==ENV_WRENCH_PROBE_CRATE;
-        if(!ActionIsDown(ACT_INTERACT) || (hoverKind && !(probing && hoverKind==1)) ||
-           (probing && (!ActionIsDown(ACT_CANCEL_CHARGE) || hoverKind!=1)) || lockActive || isCharging)
-            Tact256EnvInterruptByHit();
-        return 1;
-    }
-    if(consumeServiceHold){holdingNow=0;holdTimer=0;return 1;}
-    if(CanityRules256Active() && hoverKind==1 && !lockActive && hiddenIn<0 && !isCharging &&
-       ActionIsDown(ACT_CANCEL_CHARGE) && IsActionPressed(ACT_INTERACT) &&
-       Tact256ServiceTargetStart(ENV_WRENCH_PROBE_CRATE,hoverIndex)){
-        consumeServiceHold=1;holdingNow=0;holdTimer=0;WrenchConsumeCancelPress();
-        keyPressed[g_bindings[ACT_INTERACT]]=0;return 1;
-    }
-    if (hoverKind==INTERACT_STORY_DEVICE) {
-        holdingNow=0;holdTimer=0;hideSpotNear=-1;
-        if (!storyDeviceHeld && IsActionPressed(ACT_INTERACT)) {
-            storyDeviceHeld=1;
-            keyPressed[g_bindings[ACT_INTERACT]]=0;
-            ProtocolInteract(hoverIndex);
-        }
-        return 1;
-    }
-
-    /* 2.56 RC2: interacting near a Collector stash recovers 80% remaining stolen gold once. */
-    if (CanityRules256Active() && hiddenIn < 0 && !lockActive && IsActionPressed(ACT_INTERACT)) {
-        int stashRec = 0;
-        if (Pred256CollectorTryClaimStash(posX, posY, &stashRec)) {
-            static char stashMsg[96];
-            snprintf(stashMsg, sizeof(stashMsg),
-                     Tr("RECOVERED STASH +%d GOLD (80%%)", "从藏点挖回 +%d 金币（80%%）"),
-                     stashRec);
-            pickupMsg = stashMsg;
-            pickupMsgTimer = 2.0f;
-            keyPressed[g_bindings[ACT_INTERACT]] = 0;
-            uiDirty = 1;
-            return 1;
-        }
-    }
-
-    /* v3.1：藏身提示范围从 2.6 格收到 1.2 格。
-       原来是一个直径 5 格的圆，站在房间中间就提示「按 E 躲藏」，
-       玩家会以为整片空地都能藏；其实藏身点是一个具体位置。 */
-    hideSpotNear = -1;
-
-    /* v3.0：上锁的箱子**按一下 E 就弹锁盘**，不走长按翻箱；
-       没锁的仍然长按搜索。 */
-    if (hoverKind == 1 && hoverIndex >= 0 && hoverIndex < MAX_CONTAINERS &&
-        containers[hoverIndex].active && !containers[hoverIndex].searched &&
-        containers[hoverIndex].locked && !lockActive && hiddenIn < 0) {
-        /* 藏在藏身点里时 E 的语义是“出来”。箱子与藏身点刷得太近时，
-           原来这里会越过藏身状态直接弹锁盘，出现“藏好了 + 锁盘/HUD”
-           叠在一起。现在先离开藏身点，下一次 E 才能开箱。 */
-        if (IsActionPressed(ACT_INTERACT)) {
-            LockOpenFor(hoverIndex, containers[hoverIndex].lockType);
-            keyPressed[g_bindings[ACT_INTERACT]] = 0;
-            return 0;
-        }
-        holdingNow = 0;      /* 上锁时按住 E 不翻箱 */
-    } else {
-        /* v3.0：藏身点 —— 找最近的一个，按 E 进出 */
-    {
+static void UpdateHideInput(void) {
         float bestHD = 1.2f * 1.2f;
         for (int i = 0; i < hideSpotCount; i++) {
             if (!hideSpots[i].active) continue;
@@ -646,7 +561,94 @@ static int UpdateCoverInput(void) {
         }
         hide_done: ;
         }
+}
+
+static int UpdateCoverInput(void) {
+    /* Clear the edge latch on release even when cancelling a service hold
+       returns before the ordinary hide/repair selection below. */
+    if(!ActionIsDown(ACT_INTERACT))hideKeyLatch=0;
+    if(!ActionIsDown(ACT_INTERACT))roomTheme.awaitingRelease=0;
+    if(calibActive){CalibHandleInput(0);return 0;}
+    /* 先判断交互目标，决定这一帧能不能移动 */
+    /* ===== v3.3 交互目标优先级重排 =====
+       试玩实测卡关：「站在带锁箱子前时配电箱就在正前方，
+       长按 E 永远命中箱子（反复弹锁盘），我始终没法给配电箱通电，
+       也就无法通关第一层。」
+
+       根因：锁盘是**模态层**，一旦打开就得先解完/退出来，
+       而它和配电箱抢同一个 E —— 谁近谁赢，锁箱经常更近。
+
+       现在的优先级（从高到低）：
+         ① 配电箱   —— 直接推进关卡，必须永远能选到
+         ② 未上锁的箱子 —— 翻一下就完事，无副作用
+         ③ 上锁的箱子   —— 会把玩家拖进模态层，优先级最低
+       这样「站在锁箱前也能给配电箱通电」，卡关消失。 */
+    static int storyDeviceHeld, consumeServiceHold;
+    if(!ActionIsDown(ACT_INTERACT))consumeServiceHold=0;
+    if (!ActionIsDown(ACT_INTERACT)) storyDeviceHeld=0;
+    InteractionRefreshTargets();
+    if(Tact256EnvActive()){
+        holdingNow=0;holdTimer=0;
+        int probing=Tact256EnvCurrentKind()==ENV_WRENCH_PROBE_CRATE;
+        if(!ActionIsDown(ACT_INTERACT) || (hoverKind && !(probing && hoverKind==1)) ||
+           (probing && (!ActionIsDown(ACT_CANCEL_CHARGE) || hoverKind!=1)) || lockActive || isCharging)
+            Tact256EnvInterruptByHit();
+        return 1;
     }
+    if(consumeServiceHold){holdingNow=0;holdTimer=0;return 1;}
+    if(CanityRules256Active() && hoverKind==1 && !lockActive && hiddenIn<0 && !isCharging &&
+       ActionIsDown(ACT_CANCEL_CHARGE) && IsActionPressed(ACT_INTERACT) &&
+       Tact256ServiceTargetStart(ENV_WRENCH_PROBE_CRATE,hoverIndex)){
+        consumeServiceHold=1;holdingNow=0;holdTimer=0;WrenchConsumeCancelPress();
+        keyPressed[g_bindings[ACT_INTERACT]]=0;return 1;
+    }
+    if (hoverKind==INTERACT_STORY_DEVICE) {
+        holdingNow=0;holdTimer=0;hideSpotNear=-1;
+        if (!storyDeviceHeld && IsActionPressed(ACT_INTERACT)) {
+            storyDeviceHeld=1;
+            keyPressed[g_bindings[ACT_INTERACT]]=0;
+            ProtocolInteract(hoverIndex);
+        }
+        return 1;
+    }
+
+    /* 2.56 RC2: interacting near a Collector stash recovers 80% remaining stolen gold once. */
+    if (CanityRules256Active() && hiddenIn < 0 && !lockActive && IsActionPressed(ACT_INTERACT)) {
+        int stashRec = 0;
+        if (Pred256CollectorTryClaimStash(posX, posY, &stashRec)) {
+            static char stashMsg[96];
+            snprintf(stashMsg, sizeof(stashMsg),
+                     Tr("RECOVERED STASH +%d GOLD (80%%)", "从藏点挖回 +%d 金币（80%%）"),
+                     stashRec);
+            pickupMsg = stashMsg;
+            pickupMsgTimer = 2.0f;
+            keyPressed[g_bindings[ACT_INTERACT]] = 0;
+            uiDirty = 1;
+            return 1;
+        }
+    }
+
+    /* v3.1：藏身提示范围从 2.6 格收到 1.2 格。
+       原来是一个直径 5 格的圆，站在房间中间就提示「按 E 躲藏」，
+       玩家会以为整片空地都能藏；其实藏身点是一个具体位置。 */
+    hideSpotNear = -1;
+
+    /* v3.0：上锁的箱子**按一下 E 就弹锁盘**，不走长按翻箱；
+       没锁的仍然长按搜索。 */
+    if (hoverKind == 1 && hoverIndex >= 0 && hoverIndex < MAX_CONTAINERS &&
+        containers[hoverIndex].active && !containers[hoverIndex].searched &&
+        containers[hoverIndex].locked && !lockActive && hiddenIn < 0) {
+        /* 藏在藏身点里时 E 的语义是“出来”。箱子与藏身点刷得太近时，
+           原来这里会越过藏身状态直接弹锁盘，出现“藏好了 + 锁盘/HUD”
+           叠在一起。现在先离开藏身点，下一次 E 才能开箱。 */
+        if (IsActionPressed(ACT_INTERACT)) {
+            LockOpenFor(hoverIndex, containers[hoverIndex].lockType);
+            keyPressed[g_bindings[ACT_INTERACT]] = 0;
+            return 0;
+        }
+        holdingNow = 0;      /* 上锁时按住 E 不翻箱 */
+    } else {
+        UpdateHideInput();
 
     /* 2.56 RC4: Spatial Gate (F5) and 18 interactive environment objects when no higher-priority target is hovered. */
     if (CanityRules256Active() && hiddenIn < 0 && !lockActive && hoverKind == 0 && hideSpotNear < 0 &&
