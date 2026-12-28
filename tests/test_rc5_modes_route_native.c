@@ -75,10 +75,33 @@ static int reachable(int x, int y){
 }
 static int clearOp(int i){
  int vk=g_bindings[ACT_INTERACT];
+ int op=CampaignOpAtProp(i);
+ int beacon=campaignStage==0 && op==2,vent=campaignStage==2 && op==2;
+ if(beacon){
+   /* The new tactical star requires a real optical AI target. Choose a
+      distant initial position for the existing actor, not its target/state. */
+   RC5_CHECK(lightBeasts[0].active,"relay has actually spawned optical hunter");
+   if(!lightBeasts[0].active)return 0;
+   if(flashlightOn){CanityKeyDown(g_bindings[ACT_FLASHLIGHT],0);Update(.025f);CanityKeyUp(g_bindings[ACT_FLASHLIGHT]);Update(.025f);}
+   RC5_CHECK(!flashlightOn,"player's portable beam is off before diverting hunter");
+   lightBeasts[0].x=29.5f;lightBeasts[0].y=8.5f;
+ }
  posX=roomProps[i].x;posY=roomProps[i].y;
  keys[vk]=0;Update(.03f);
  for(int j=0;j<130 && roomProps[i].searched==0 && currentState==STATE_PLAYING;j++){keys[vk]=1;Update(.04f);}
  keys[vk]=0;Update(.03f);
+ if(beacon || vent){
+   RC5_CHECK(roomProps[i].searched==2,"deploying tactical device creates pending, not completion");
+   if(roomProps[i].searched!=2)return 0;
+   if(beacon){
+     /* Controlled LOS fixture for the actual actor; Update chooses the
+        deployed light as a target and CampaignOpsTick observes it. */
+     lightBeasts[0].x=8.5f;lightBeasts[0].y=27.5f;
+     posX=9.5f;posY=18.5f;
+   }
+   for(int j=0;j<120 && roomProps[i].searched==2 && currentState==STATE_PLAYING;j++)Update(.05f);
+   RC5_CHECK(roomProps[i].searched==1,beacon?"live optical AI diverted to beacon":"player enters expanding steam to obstruct sight");
+ }
  return roomProps[i].searched==1;
 }
 static void probeCampaign(void){
