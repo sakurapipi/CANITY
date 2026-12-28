@@ -347,6 +347,11 @@ static void ReadSave(int legacy) {
     } else {
         CHECK(Sys256DossierGet(BST_ID_HUNTER)->seenTierMask==4 &&
               Sys256DossierGet(BST_ID_HUNTER)->effectiveEncounters==1,"cold process rehydrates physical encounter profile");
+        CHECK(!runInProgress && currentState!=STATE_PLAYING && currentState!=STATE_PAUSED &&
+              currentState!=STATE_GAMEOVER,"cold hub does not yet own the active world");
+        SaveGame();CHECK(g_saveState==1,"real menu save preserves pending checkpoint and archive");
+        CHECK(LoadSettings() && SaveHasPendingRun(),"cold menu rewrite remains a readable pending run");
+        if(failures)return;
     }
     ContinueRun();CHECK(currentState==STATE_PLAYING,"actual Continue resumes world");
     if(!legacy) {
