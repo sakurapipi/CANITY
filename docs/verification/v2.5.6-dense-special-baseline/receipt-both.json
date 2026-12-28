@@ -1,0 +1,17 @@
+{
+  "sha": "264648aca517ead8abdbe85e17260649d219ef3c",
+  "sources": 177,
+  "includes": "2900ca7461c0605c668cb18a5822fa665dc5f38f3ee7b5b509ecf34c1505826b",
+  "suites": {
+    "layout": {
+      "link": 0,
+      "test_sha256": "1e75a3fe5ea2aa993fac9f6e7b261a9e8462622feb88ce2b837e31b6de54843f",
+      "run": 0,
+      "profile": "layout-profile-5zcl3h3y"
+    },
+    "endless": {
+      "link": 1,
+      "test_sha256": "825f01bacbb71fb7cc879bcd5b972ad2b5c1d757ffcf25913ffdecb65be3f781"
+    }
+  }
+}
