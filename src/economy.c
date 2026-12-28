@@ -48,6 +48,13 @@ static const GoldTierDef kGoldTiers[16] = {
     { 32000, 1.75f },
 };
 
+/* Virtual mission assets are priced independently of real wallet balance.
+ * Campaign operations own their read-only, persisted state query. */
+int CampaignTaskPressureGold(void) {
+    CampaignPressureContext c=CampaignTaskPressureContext();
+    return c.active ? 1200+450*c.sealedAssets-(c.counterfeitExposed?300:0) : 0;
+}
+
 /* 当前档位 0~15 */
 int GoldTier(void) {
     /* v6：每日任务的 GREED 修正把强度档 +2（钱更值钱，但更危险） */

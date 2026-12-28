@@ -117,10 +117,10 @@ int CampaignTaskAssets(void){
  int prior=currentLevel-CampaignStartFloor(3);if(prior<0 || prior>2)return 0;
  return prior+(n>0 && completed(a)); /* one sealed physical asset per floor */
 }
-int CampaignTaskPressureGold(void){
- if(!campaignMode || campaignStage!=3 || !CampaignOpsPresent())return 0;
+CampaignPressureContext CampaignTaskPressureContext(void){
+ if(!campaignMode || campaignStage!=3 || !CampaignOpsPresent())return (CampaignPressureContext){0};
  int fakeExposed=currentLevel==CampaignStartFloor(3)+2 && completed(vault3+1);
- return 1200+450*CampaignTaskAssets()-(fakeExposed?300:0);
+ return (CampaignPressureContext){1,CampaignTaskAssets(),fakeExposed};
 }
 static void CompleteOp(int prop,const Op *o){
  roomProps[prop].searched=1;roomProps[prop].searchLeft=0;

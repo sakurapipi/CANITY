@@ -17,5 +17,9 @@ float CampaignBatteryMulAt(float x,float y);
 float CampaignHazardSanityAt(float x,float y,int flashlight);
 float CampaignArchiveNoiseMul(void);
 int CampaignTaskAssets(void);
+/* Live campaign context is read from persisted operation flags. The economy
+   owns pricing of these virtual assets; they never enter WalletRun. */
+typedef struct { int active, sealedAssets, counterfeitExposed; } CampaignPressureContext;
+CampaignPressureContext CampaignTaskPressureContext(void);
 int CampaignTaskPressureGold(void);
 #endif

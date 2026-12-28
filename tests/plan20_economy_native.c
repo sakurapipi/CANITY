@@ -3,6 +3,7 @@
  * Usage: gcc -std=c99 -O2 -Iinclude tests/plan20_economy_native.c src/{economy,wallet,plan20_ledger,telemetry}.c -o check.exe */
 #include "common.h"
 #include "economy.h"
+#include "campaign_ops.h"
 #include "wallet.h"
 #include "telemetry.h"
 #include "plan20_ledger.h"
@@ -15,7 +16,12 @@ float SkillExtractMul(void){return skillFactor;}
 float ExtractDepthMul(int floor){return fminf(1.6f,1+.035f*fmaxf(0,floor-1));}
 int CurrentRunThreatTier(void){return tier;}
 int ThreatTierRefundPercent(int t){static const int p[]={35,28,21,15};return p[t];}
-float CampaignTierMul(void){return 1;} int DailyGoldTierBonus(void){return 0;}
+/* Synthetic mode input, like difficulty/skill below. The production
+   CampaignTaskPressureGold formula is linked from economy.c, not mocked. */
+static CampaignPressureContext campaignContext;
+static float campaignTier=1;
+CampaignPressureContext CampaignTaskPressureContext(void){return campaignContext;}
+float CampaignTierMul(void){return campaignTier;} int DailyGoldTierBonus(void){return 0;}
 int HasKeystone(int x){(void)x;return 0;} float ThreatHearMul(void){return 1;}
 float ThreatRatio(void){return 0;} int SkillClampRank(int x,int n){(void)x;return n;}
 const char *LangTr(const char *en,const char *zh){(void)zh;return en;}
@@ -52,7 +58,26 @@ static void exercise(int p,int cash,int h,int level,int flags,int contract,int c
     ASSERT(WalletBank()==2024 && WalletRun()==cash && carryAtRunStart==p);
     WalletSettle(alive,reward); ASSERT(WalletBank()==2024+a && WalletRun()==0);
 }
+static void exerciseCampaignPressure(void){
+    const struct {int assets,fake,gold,tier,next;} cases[]={
+        {0,0,1200,5,175},{1,0,1650,6,288},{2,0,2100,7,588},
+        {3,0,2550,7,138},{3,1,2250,7,438}
+    };
+    contractKind=1;
+    bankGold=2024;carryGold=0;carryAtRunStart=23;
+    campaignContext=(CampaignPressureContext){0,3,1};campaignTier=1;
+    ASSERT(CampaignTaskPressureGold()==0 && GoldTier()==0 && GoldNextThreshold()==150);
+    campaignTier=1.6f;
+    for(unsigned i=0;i<sizeof cases/sizeof cases[0];i++){
+        campaignContext=(CampaignPressureContext){1,cases[i].assets,cases[i].fake};
+        ASSERT(CampaignTaskPressureGold()==cases[i].gold);
+        ASSERT(GoldTier()==cases[i].tier && GoldNextThreshold()==cases[i].next);
+        ASSERT(WalletBank()==2024 && WalletRun()==0 && carryAtRunStart==23);
+    }
+    campaignContext=(CampaignPressureContext){0};campaignTier=1;
+}
 int main(void){
+    exerciseCampaignPressure();
     int ps[]={0,100,500},ws[]={0,90,500,900,4500},hs[]={0,500,1000};
     for(int a=0;a<3;a++)for(int b=0;b<5;b++)for(int c=0;c<3;c++)for(int q=0;q<4;q++)
     for(int t=0;t<4;t++)for(int f=0;f<2;f++)for(int k=0;k<2;k++)for(int live=0;live<2;live++)
