@@ -594,6 +594,35 @@ if objects_ok and run([GCC,'tests/test_completion_menu_mute_native.c',*objects,r
                 mute_manifest.write_text(json.dumps(dict(directory=str(fixture_dir),source_inputs_sha256=inputs_digest(root,sources),
                     validation_inputs_sha256=validation_digest(root),fixtures={n:file_digest(paths[n]) for n in sorted(paths)}),indent=2),encoding='utf-8')
 
+# Actual seven-theme fixture scenes + observed archive model/audio/glyph UI
+# under both real native renderer routes. CPU exports genuine isolated saves
+# for the Web input and calibration regressions; only this invocation's files
+# qualify for the linked browser gate.
+rooms_manifest=cache/'completion-rooms-fixtures.json'
+rooms_manifest.unlink(missing_ok=True)
+if objects_ok and resources_ok:
+    completion_sha=subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()
+    room_out=Path(tempfile.mkdtemp(prefix='completion-rooms-fixtures-',dir=cache))
+    room_results=[]
+    for gpu in (0,1):
+        room_results.append(run([sys.executable,'-X','utf8','tools/run_completion_rooms.py','--root',root,
+                                 '--out',room_out,'--sha',completion_sha,'--gpu',str(gpu)],
+                                label='completion actual rooms/archive '+('Combine' if gpu else 'CPU'),
+                                cwd=root,timeout=600,evidence_type='real generated 7 themes x 3 scene classes, EN/ZH archive mesh/rotation/voice/glyphs',
+                                required_output=(b'runs failures 0',)))
+    if all(room_results):
+        base=room_out/completion_sha[:12]
+        room_cases={f'dense-0/material{m}-kind{k}.sav' for m in range(7) for k in range(3)}
+        room_cases.update('archive-%d-0/archive-profile.sav'%z for z in (0,1))
+        room_paths={name:base/name for name in room_cases}
+        ok=all(f.is_file() and f.stat().st_size>0 for f in room_paths.values())
+        results.append(dict(stage='completion rooms Web genuine save fixtures',returncode=0 if ok else 1,
+                            seconds=0,evidence_type='21 actual generated scene saves and two observed archive profiles'))
+        if ok:
+            rooms_manifest.write_text(json.dumps(dict(root=str(room_out),commit=completion_sha,
+                source_inputs_sha256=inputs_digest(root,sources),validation_inputs_sha256=validation_digest(root),
+                fixtures={name:file_digest(room_paths[name]) for name in sorted(room_paths)}),indent=2),encoding='utf-8')
+
 trials=cache/'test_plan20_prototypes.exe'
 trial_ok=objects_ok and run([GCC,'tests/plan20_prototypes_native.c',*objects,*flags,*libs,'-o',trials],
                             label='compile Plan20 runtime harness')
