@@ -533,6 +533,67 @@ if objects_ok and run([GCC,'tests/test_rhythm_startup_native.c',*objects,*flags,
             cwd=directory,timeout=60,evidence_type='actual UI input/score logic, modeled audio seek and host latency',
             required_output=(b'0 failures',))
 
+# Remaining-plan completion contracts. Link the exact production objects;
+# preserve each native test's independent isolated profile and actual inputs.
+cover_wrappers=['PlatShowCursor','PlatSetCapture','PlatSetCursorPos','PlatFocused']
+completion_specs=[
+    ('alcove_interaction',cover_wrappers,90,b'0 failed','actual E interaction and markers 0/256/257/258/259'),
+    ('dense_layout',cover_wrappers+['SpatialLayoutApplyEndlessAnomalies'],300,b'failures=0','72 actual paired generated floors, physical walking and old/new save/continue'),
+    ('dense_endless',cover_wrappers+['SpatialLayoutApplyEndlessAnomalies'],300,b'48 probes, 0 failures','48 anomaly/boon cases; actual MUTE stems additionally covered by completion menu/MUTE'),
+    ('completion_modes',['DailySeedToday','PlatFocused','PlatMinimized','PlatKeyDown','PlatShowCursor'],95,b'failures=0','actual story/campaign/daily entry, input, save and actor ticks; date/positions controlled'),
+]
+for name,wrappers,deadline,receipt,evidence in completion_specs:
+    exe=cache/('test_'+name+'_native.exe')
+    if objects_ok and run([GCC,'tests/test_'+name+'_native.c',*objects,*flags,
+                           *['-Wl,--wrap='+key for key in wrappers],*libs,'-o',exe],
+                          label='compile completion '+name):
+        with tempfile.TemporaryDirectory(prefix='completion-'+name+'-',dir=cache) as parent:
+            directory,env=plan20_env(Path(parent),'off')
+            env.update(APPDATA=str(directory),LOCALAPPDATA=str(directory),TEMP=str(directory),TMP=str(directory))
+            run([exe],env,label='completion '+name,cwd=directory,timeout=deadline,evidence_type=evidence,
+                required_output=(receipt,))
+
+# Isolate all three independent save runs. The cold processes within each
+# pair must see exactly the same scratch files, never the owner's profile.
+dossier_live=cache/'test_dossier_live_native.exe'
+if objects_ok and run([GCC,'tests/test_dossier_live_native.c',*objects,*flags,*libs,'-o',dossier_live],
+                      label='compile completion dossier live/save'):
+    for phases in (('logic',),('write','read','future-file'),('legacy-write','legacy-read')):
+        with tempfile.TemporaryDirectory(prefix='completion-dossier-',dir=cache) as parent:
+            directory,env=plan20_env(Path(parent),'off')
+            env.update(CANITY_QA_DOSSIER='1',CANITY_DATA_DIR_AUTO='0',CANITY_PLAN20_PROFILE='0',
+                       APPDATA=str(directory),LOCALAPPDATA=str(directory),TEMP=str(directory),TMP=str(directory))
+            for phase in phases:
+                run([dossier_live,phase],env,label='completion dossier '+phase,cwd=directory,timeout=100,
+                    evidence_type='real actor observations/counters, cold durable sidecar, future schema refusal and legacy saves',
+                    required_output=(('actor focused '+phase+':').encode('ascii'),))
+
+# Actual authored sound routing with no audio device and six genuine isolated
+# save fixtures for the WebAudio follow-up. Publish a fresh manifest only when
+# the native run and all six saves succeed; do not reuse stale artifacts.
+menu_mute=cache/'test_completion_menu_mute_native.exe'
+mute_manifest=cache/'completion-mute-fixtures.json'
+mute_manifest.unlink(missing_ok=True)
+if objects_ok and run([GCC,'tests/test_completion_menu_mute_native.c',*objects,res_o,*flags,
+                       *['-Wl,--wrap='+key for key in ('MusicSetRoomAmbienceMuted','MusicMoodPublish','PlaySfx','AudioPlayWorld')],
+                       *libs,'-o',menu_mute],label='compile completion menu/MUTE'):
+    with tempfile.TemporaryDirectory(prefix='completion-menu-mute-',dir=cache) as parent:
+        directory,env=plan20_env(Path(parent),'off')
+        fixture_dir=Path(tempfile.mkdtemp(prefix='completion-mute-fixtures-',dir=cache))
+        env.update(CANITY_QA_MUTE_SAVE_DIR=str(fixture_dir),APPDATA=str(directory),LOCALAPPDATA=str(directory),
+                   TEMP=str(directory),TMP=str(directory))
+        if run([menu_mute],env,label='completion menu/MUTE',cwd=directory,timeout=95,
+               evidence_type='actual MusicGameFrame, five distinct cue onsets, two-level MUTE route/stems, event warning and 6 genuine saves',
+               required_output=(b'Completion menu/MUTE',)):
+            required={f'{floor}-{mode}.sav' for floor in (11,36) for mode in ('open','mute','crisis')}
+            paths={f.name:f for f in fixture_dir.glob('*.sav') if f.is_file() and f.stat().st_size>0}
+            ok=set(paths)==required
+            results.append(dict(stage='completion WebAudio genuine save fixtures',returncode=0 if ok else 1,
+                                seconds=0,evidence_type='six synthetic SaveGame snapshots; native authored route state for Web'))
+            if ok:
+                mute_manifest.write_text(json.dumps(dict(directory=str(fixture_dir),source_inputs_sha256=inputs_digest(root,sources),
+                    validation_inputs_sha256=validation_digest(root),fixtures={n:file_digest(paths[n]) for n in sorted(paths)}),indent=2),encoding='utf-8')
+
 trials=cache/'test_plan20_prototypes.exe'
 trial_ok=objects_ok and run([GCC,'tests/plan20_prototypes_native.c',*objects,*flags,*libs,'-o',trials],
                             label='compile Plan20 runtime harness')
