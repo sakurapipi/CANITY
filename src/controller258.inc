@@ -6,11 +6,11 @@ static int gpConnected = 0;
 static int prevBtn = 0;
 static unsigned motion;
 static int wristButton;
-int GamepadWristDown(void){return wristButton;}
+static int PadPolicyWristDown(void){return wristButton;}
 static int wasAvailable;
 static double previousPoll;
 
-int GamepadActionDown(int act) {
+static int PadPolicyActionDown(int act) {
     if(currentState!=STATE_PLAYING)return 0;
     return act>=0 && act<ACT_COUNT && (motion&(1u<<(unsigned)act))!=0;
 }
@@ -34,7 +34,7 @@ static void GamepadMenuEdge(int edge) {
     }
 }
 
-int GamepadConnected(void) { return gpConnected; }
+static int PadPolicyConnected(void) { return gpConnected; }
 
 /* 死区 0.25 */
 static float deadzone(int v) {
@@ -43,7 +43,7 @@ static float deadzone(int v) {
     return f;
 }
 
-void GamepadPoll(void) {
+static void PadPolicyPoll(void) {
     double now=PlatNow();
     float dt=(float)fmax(0,fmin(.05,now-previousPoll));
     previousPoll=now;

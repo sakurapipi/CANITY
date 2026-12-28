@@ -38,3 +38,7 @@ static int readPad(XGSTATE *state){
     return pGetState && pGetState(0,state)==0;
 }
 #include "controller258.inc"
+int GamepadWristDown(void){return PadPolicyWristDown();}
+int GamepadActionDown(int act){return PadPolicyActionDown(act);}
+int GamepadConnected(void){return PadPolicyConnected();}
+void GamepadPoll(void){PadPolicyPoll();}

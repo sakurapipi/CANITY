@@ -34,7 +34,6 @@ EM_JS(int, browserPad258,(int *out),{
     }
     return 0;
 });
-void GamepadInit(void){}
 static int readPad(XGSTATE *state){
     int data[6];
     if(!browserPad258(data))return 0;
@@ -42,3 +41,12 @@ static int readPad(XGSTATE *state){
     return 1;
 }
 #include "controller258.inc"
+void GamepadInit(void){
+    gpConnected=prevBtn=wasAvailable=wristButton=0;
+    motion=0;
+    previousPoll=PlatNow();
+}
+int GamepadWristDown(void){return PadPolicyWristDown();}
+int GamepadActionDown(int act){return PadPolicyActionDown(act);}
+int GamepadConnected(void){return PadPolicyConnected();}
+void GamepadPoll(void){PadPolicyPoll();}
