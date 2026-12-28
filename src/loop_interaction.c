@@ -52,7 +52,9 @@ int InteractionCanFocus(int anchorKind,int slot,float x,float y,float maxRange,f
         /* Rebuilt anchors always share their entity position. Never apply an
            old anchor to a replaced or newly moved object. */
         if (a && Dist2(x,y,a->x,a->y)<.0001f) {
-            if (a->recess && ((anchorKind==ANCHOR_HIDESPOT && Blocked(x,y)) ||
+            if (a->recess && ((anchorKind==ANCHOR_HIDESPOT &&
+                  (g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE?
+                   Blocked(a->approachX,a->approachY):Blocked(x,y))) ||
                 (posX-x)*(a->approachX-x)+(posY-y)*(a->approachY-y)<-.02f))
                 return 0;
             if (a->recess || a->supportKind!=SUPPORT_STANDALONE)

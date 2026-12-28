@@ -1,6 +1,7 @@
 #ifndef CANITY_AI_STEERING_H
 #define CANITY_AI_STEERING_H
 #include "world_api.h"
+#include "spatial_anchor.h"
 #include "map_rooms.h"
 #include "environment_256.h"
 #include "config_256.h"
@@ -14,7 +15,7 @@ static inline int AiLaneClear(float x,float y,float a,float b){
     int top=(int)floorf(fminf(y,b)-r),bottom=(int)floorf(fmaxf(y,b)+r);
     if(left<0||top<0||right>=MAP_WIDTH||bottom>=MAP_HEIGHT)return 0;
     for(int j=top;j<=bottom;j++)for(int i=left;i<=right;i++){
-        if(!worldMap[j][i]&&!PropBlocksAt(i,j))continue;
+        if(!worldMap[j][i]&&!PropBlocksAt(i,j)&&!SpatialSolidRecessCell(i,j))continue;
         float lo=0,hi=1;
         if(fabsf(dx)>.000001f){
             float u=(i-r-x)/dx,v=(i+1+r-x)/dx;

@@ -188,7 +188,7 @@ static Counts inspect(int strict){
         float x=0,y=0;
         CHECK(SpatialAlcoveGeometryAt(a->x,a->y,NULL,NULL,&x,&y),"independent actual blind-wall geometry");
         CHECK(point_reached(x,y)&&!Blocked(x,y)&&HasLOS(x,y,a->x,a->y)&&
-            AiLaneClear(x,y,a->x,a->y),"true alcove approach and actual radius entry/exit");
+            !AiLaneClear(x,y,a->x,a->y)&&Blocked(a->x,a->y),"front stays reachable; occupied recess is solid to a swept actor");
     }
     for(int i=0;i<Env256WorldObjectCount();i++){
         const EnvWorldObject *o=Env256WorldObjectAt(i);
