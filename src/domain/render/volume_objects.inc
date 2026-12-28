@@ -569,16 +569,24 @@ static void scenery3(void){
         if(!near3(r.x,r.y,13))continue;
         SpatialAnchor mount={.x=r.x,.y=r.y,.recess=r.recess,.yawDeg=90.f*r.face,
                              .mountLayer=MOUNT_WALL_INSET,.supportKind=SUPPORT_WALL_INSET};
-        if(i<grid257.count-1)
-            FixtureBreakerGeometry(EmitVolumeFixture,NULL,r.x,r.y,&mount,i<grid257.done,SceneMaterialAt((int)r.x,(int)r.y));
+        if(!CircuitPanelIsBreaker(i))
+            FixtureBreakerGeometry(EmitVolumeFixture,NULL,r.x,r.y,&mount,CircuitPanelDone(i),SceneMaterialAt((int)r.x,(int)r.y));
         float fx=cosf(r.face*1.5707963f),fy=sinf(r.face*1.5707963f);
         float x=r.x+fx*(r.recess?.03f:.18f),y=r.y+fy*(r.recess?.03f:.18f);
-        unsigned lamp=i<grid257.done?0x62e5c0:i==grid257.done?0xffb44a:0x5b5044;
+        unsigned lamp=CircuitPanelDone(i)?0x62e5c0:CircuitPanelReady(i)?CircuitWireColor(CircuitIndependent()?i:0):0x5b5044;
+        if(CircuitIndependent()){
+            float lane=(i-1)*.065f;
+            V3 inlet=v3((int)r.x+.5f+(r.recess?fx:0)+lane,(int)r.y+.5f+(r.recess?fy:0)+lane,.021f);
+            V3 shoe=v3(x+fx*.08f,y+fy*.08f,.035f);
+            unsigned wire=CircuitPanelDone(i)?0x549b82:CircuitWireColor(i);
+            bar3(inlet,shoe,.019f,.018f,wire,VOL_LAMP,5);
+            bar3(shoe,v3(shoe.x,shoe.y,.38f),.018f,.018f,wire,VOL_LAMP,5);
+        }
         for(int j=0;j<=i;j++){
             float off=(j-i*.5f)*.083f;
-            slab3(v3(x+fy*off,y-fx*off,1.06f),.046f,.046f,.083f,lamp,i>grid257.done?VOL_SOLID:VOL_LAMP);
+            slab3(v3(x+fy*off,y-fx*off,1.06f),.046f,.046f,.083f,lamp,(!CircuitPanelReady(i)&&!CircuitPanelDone(i))?VOL_SOLID:VOL_LAMP);
         }
-        if(i==grid257.done){
+        if(CircuitPanelReady(i)){
             float z=.41f+.25f*(hoverKind==2 && hoverIndex==i?fminf(1,holdTimer/CircuitHold()):0);
             bar3(v3(x,y,.51f),v3(x+fx*.095f,y+fy*.095f,z),.021f,.021f,0x958463,VOL_SOLID,7);
             bar3(v3(x+fx*.095f+fy*.10f,y+fy*.095f-fx*.10f,z),v3(x+fx*.095f-fy*.10f,y+fy*.095f+fx*.10f,z),.025f,.025f,lamp,VOL_LAMP,8);

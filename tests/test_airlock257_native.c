@@ -75,20 +75,24 @@ static void services(void){
 }
 static void grid(int total){
     CHECK(grid257.count==total && grid257.done==0 && !breakerOpen);
-    CHECK(!CircuitPull(1));
-    for(int i=0;i<total;i++){
+    CHECK(total==3 && CircuitIndependent());
+    CHECK(!CircuitPull(3) && !CircuitPull(-1));
+    const int sequence[]={2,0,1}; /* no prerequisite, no final central pull */
+    for(int step=0;step<total;step++){
+        int i=sequence[step];
         quiet();Relay257 p=grid257.panel[i];
         float a=p.face*1.57079633f;
         dirX=-cosf(a);dirY=-sinf(a);
         posX=(int)p.x+.5f-(p.recess?dirX:0);
         posY=(int)p.y+.5f-(p.recess?dirY:0);
-        fusesHeld=i?0:1;
+        fusesHeld=step?0:1;
+        CHECK(CircuitPanelReady(i) && !CircuitPanelDone(i));
         tick(0,1);tick(1,12);tick(0,2);
-        CHECK(grid257.done==i);
+        CHECK(grid257.done==step);
         tick(1,119);tick(0,1);
-        CHECK(grid257.done==i+1 && !fusesHeld && !!breakerOpen==(i+1==total));
-        CHECK(!CircuitPull(i));
-        if(i==0){resume();CHECK(grid257.count==total && grid257.done==1);}
+        CHECK(grid257.done==step+1 && !fusesHeld && !!breakerOpen==(step+1==total));
+        CHECK(CircuitPanelDone(i) && !CircuitPull(i));
+        if(!step){resume();CHECK(CircuitIndependent() && grid257.done==1 && CircuitPanelDone(2) && !CircuitPanelDone(0));}
     }
 }
 static void route(int mode,int last){

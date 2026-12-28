@@ -117,7 +117,10 @@ void DrawMapMarkers(int ox,int oy,int cellSize) {
         Mark(grid,c->x,c->y,kind,0);
     }
     float relayX,relayY;
-    if(CircuitGuide(&relayX,&relayY))Mark(grid,relayX,relayY,MAP_ICON_BREAKER,0);
+    if(CircuitIndependent()){
+        for(int i=0;i<grid257.count;i++)if(CircuitPanelReady(i))
+            Mark(grid,grid257.panel[i].x,grid257.panel[i].y,MAP_ICON_BREAKER,0);
+    }else if(CircuitGuide(&relayX,&relayY))Mark(grid,relayX,relayY,MAP_ICON_BREAKER,0);
     else if(breaker.active)Mark(grid,breaker.x,breaker.y,MAP_ICON_BREAKER,0);
     if(safeRoom.active)Mark(grid,safeRoom.x,safeRoom.y,MAP_ICON_SAFE,0);
     int coverRank=SkillClampRank(SK_BREATH,skillRank[SK_BREATH]);
