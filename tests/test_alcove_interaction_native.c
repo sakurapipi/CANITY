@@ -29,6 +29,7 @@
 #include "map_rooms.h"
 #include "events.h"
 #include "threat_tier.h"
+#include "predatory_256.h"
 #include "event_runtime.h"
 #include "plat.h"
 #include <stdio.h>
@@ -178,6 +179,27 @@ static int cabinet_hunt(int tier,int threshold){
     return 0;
 }
 
+/* Open an actual lock overlay and let its stationary world age normally.
+ * Lock input cannot be exploited to stop the scavenger's anti-camping alert. */
+static void unlocked_clock(void){
+    if(!start_floor(CANITY_MAPGEN_256_DENSE,1,31)){CHECK(0,"live lock floor");return;}
+    quiet_area();Pred256ResetFloor();
+    int slot=-1;
+    for(int j=0;j<containerCount;j++)if(containers[j].active && !containers[j].searched){
+        slot=j;break;
+    }
+    if(slot<0){CHECK(0,"actual crate available");return;}
+    Container *box=&containers[slot];
+    box->locked=1;box->lockType=LOCK_TYPE_DIAL;
+    LockOpenFor(slot,box->lockType);CHECK(lockActive,"actual combination lock overlay opens");
+    for(int t=0;t<1250;t++)Update(.02f);
+    CHECK(lockActive && Pred256ScavAlert()>2.f,"stationary 25s in the open lock advances the anti-camping alert");
+    float before=Pred256ScavAlert();
+    currentState=STATE_PAUSED;
+    for(int t=0;t<250;t++)Update(.02f);
+    CHECK(Pred256ScavAlert()==before,"true ESC pause still freezes scavenger alert");
+    currentState=STATE_PLAYING;CloseLockOverlay();
+}
 static int uis(int n){return n*winH/600;}
 static int solve_dial(int code) {
     /* Use the same displayed digit cells as the native lock hit tester, not
@@ -402,6 +424,7 @@ int main(void){
     save_endless_noise(CANITY_MAPGEN_256_DENSE);
     CHECK(cabinet_hunt(0,4),"base-threat real mouth hunt");
     CHECK(cabinet_hunt(2,3),"high-threat real mouth hunt");
+    unlocked_clock();
     future_refusal();
     printf("Alcove interaction native: %d passed / %d failed\n",assertions-failures,failures);
     return failures?1:0;

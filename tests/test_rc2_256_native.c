@@ -729,28 +729,34 @@ static void VerifyEncounterRoutes(void) {
                       "search expires after the 1.8+2.5-second budget");
         }
         Env256ResetFloor();
-        /* Two simultaneous legal contacts: projected, not synthetic, positions
-           and real UpdateMonster{,2}. Leave cover and step diagonally away
-           during the next tell; previously armed hits must not survive it. */
+        /* #1 keeps its telegraph and legal dodge cancellation; #2 and #3
+         * now resolve qualified contacts instantly and replace at range. */
         SetupFlatArena(6,t);
         CatchCountRestore(0,0);
-        for (int h=0;h<2;h++)
-            monHunters[h]=(Monster){.active=1,.x=posX+0.2f,.y=posY+h*0.1f,.suspTarget=-1,.wanderTimer=90};
-        UpdateMonster(step);UpdateMonster2(step);
-        RC2_CHECK(sanity==100 && Pred256GetAction(0)==PRED_ACT_WINDUP &&
-                  Pred256GetAction(1)==PRED_ACT_WINDUP, "both contacts give an independent warning");
+        monHunters[0]=(Monster){.active=1,.x=posX+.2f,.y=posY,.suspTarget=-1,.wanderTimer=90};
+        UpdateMonster(step);
+        RC2_CHECK(sanity==100 && Pred256GetAction(0)==PRED_ACT_WINDUP,"first hunter still warns before contact");
         hiddenIn=0;
-        for(int frame=0;frame<65;frame++){EvolutionTick(step);UpdateMonster(step);UpdateMonster2(step);}
-        RC2_CHECK(sanity==100 && !CatchCountThisFloor() && Pred256GetAction(0)!=PRED_ACT_WINDUP &&
-                  Pred256GetAction(1)!=PRED_ACT_WINDUP, "hiding cancels both simultaneous pending contacts");
+        for(int frame=0;frame<65;frame++){EvolutionTick(step);UpdateMonster(step);}
+        RC2_CHECK(sanity==100 && !CatchCountThisFloor() && Pred256GetAction(0)!=PRED_ACT_WINDUP,
+                  "hiding cancels first hunter pending contact");
         hiddenIn=-1;
-        for(int h=0;h<2;h++){monHunters[h].x=posX+.15f;monHunters[h].y=posY;monHunters[h].hitCooldown=0;}
-        UpdateMonster(step);UpdateMonster2(step);
-        RC2_CHECK(Pred256GetAction(0)==PRED_ACT_WINDUP && Pred256GetAction(1)==PRED_ACT_WINDUP,
-                  "both actors recover and can begin a fresh warning");
-        posX+=1.25f;posY+=1.25f;
-        for(int frame=0;frame<55;frame++){EvolutionTick(step);UpdateMonster(step);UpdateMonster2(step);}
-        RC2_CHECK(!CatchCountThisFloor() && sanity==100,"diagonal dodge after fresh warning avoids both contacts");
+        monHunters[0].x=posX+.15f;monHunters[0].y=posY;monHunters[0].hitCooldown=0;
+        UpdateMonster(step);
+        RC2_CHECK(Pred256GetAction(0)==PRED_ACT_WINDUP,"first hunter gets fresh warning");
+        posX+=1.8f;posY+=1.8f;
+        for(int frame=0;frame<55;frame++){EvolutionTick(step);UpdateMonster(step);}
+        RC2_CHECK(!CatchCountThisFloor() && sanity==100,"diagonal dodge avoids first hunter's contact");
+        for(int h=1;h<=2;h++){
+            SetupFlatArena(6,t);CatchCountRestore(0,0);playDeadUsed=1;
+            Monster *m=&monHunters[h];
+            *m=(Monster){.active=1,.x=posX+.2f,.y=posY,.suspTarget=-1,.wanderTimer=90};
+            if(h==1)UpdateMonster2(step);else UpdateMonster3(step);
+            RC2_CHECK(sanity<100 && CatchCountThisFloor()==1 && Pred256GetAction(h)!=PRED_ACT_WINDUP,
+                      "later hunter legal contact resolves immediately");
+            RC2_CHECK(!m->active || (Dist2(m->x,m->y,posX,posY)>=64.f && !Blocked(m->x,m->y) && !m->stun),
+                      "later hunter leaves old contact and respawns only at safe range");
+        }
 
         SetupFlatArena(6,t);SoundPropReset();playerInSafe=0;
         posX=25.5f;posY=25.5f;

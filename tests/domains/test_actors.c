@@ -20,6 +20,7 @@
 #include "tactical_tools.h"
 #include "present_api.h"
 #include "world_api.h"
+#include "airlock.h"
 
 static void test_jumper_removed_spider_takes_over(void) {
     extern float jumperTrigger;
@@ -1692,6 +1693,7 @@ static void test_spider_dispel_cross_floor(void) {
 
 static void test_mimic_lunge_powered_exit_at_impact(void) {
     clear_meta();StartFreshTestRun();ProtocolFloorReset();
+    AirNewRun(0); /* The traditional powered exit owns this safety-radius contract. */
     memset(&protocolRun,0,sizeof protocolRun);memset(worldMap,0,sizeof worldMap);
     currentState=STATE_PLAYING;currentLevel=6;levelEvent=-1;
     dailyMode=trainingMode=campaignMode=0;hiddenIn=-1;playerInSafe=0;

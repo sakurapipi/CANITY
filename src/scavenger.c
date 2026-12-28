@@ -504,7 +504,7 @@ void ScavengerTickTrigger(float dt) {
     if (!scavenger.active) s_quietT += dt;
     if (CanityRules256Active() && !scavenger.active) {
         Pred256ScavTickAlert(dt, hiddenIn >= 0, hiddenIn, posX, posY,
-                             lockActive || protocolRun.story != 0, MonsterChaseActive());
+                             protocolRun.story != 0 /* the lock overlay owns input, not the run clock */, MonsterChaseActive());
     }
 
     if (scavCooldown > 0.0f) {
