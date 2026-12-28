@@ -46,6 +46,7 @@ int EvolutionHunterOverride(Monster *actor, float dt);
 int EvolutionLightUpdate(Monster *actor, int *has, int source, float *tx, float *ty, float dt);
 float EvolutionLightRange(void);
 float EvolutionHearingRange(float base);
+float EvolutionHunterRange(void);
 void EvolutionWebMiss(float x, float y, int anchors);
 float EvolutionWebSlow(float x, float y);
 int EvolutionClearWeb(float x, float y, float radius);

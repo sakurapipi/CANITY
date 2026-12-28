@@ -185,7 +185,7 @@ static void BuildSpatialGateForFloor(float anchorX, float anchorY) {
 
 const EnvSpatialGate *Env256SpatialGateState(void) { return &s_e.gate; }
 
-int Env256SpatialGateDestinationSafe(float x, float y) {
+static int DestinationSafe(float x, float y,int departingScavenger) {
     if (Blocked(x, y)) return 0;
     /* Refuse teleport if an active monster occupies the arrival pad (<= 0.9 cells). */
     for (int i = 0; i < MON_HUNTER_MAX; i++)
@@ -193,9 +193,11 @@ int Env256SpatialGateDestinationSafe(float x, float y) {
     for (int i = 0; i < LIGHTBEAST_MAX; i++)
         if (lightBeasts[i].active && Dist2(x, y, lightBeasts[i].x, lightBeasts[i].y) < 0.81f) return 0;
     if (WardenActive() && Dist2(x, y, WardenX(), WardenY()) < 0.81f) return 0;
-    if (ScavengerActive() && Dist2(x, y, ScavengerX(), ScavengerY()) < 0.81f) return 0;
+    if (!departingScavenger && ScavengerActive() && Dist2(x, y, ScavengerX(), ScavengerY()) < 0.81f) return 0;
     return 1;
 }
+
+int Env256SpatialGateDestinationSafe(float x,float y){return DestinationSafe(x,y,0);}
 
 int Env256SpatialGateTrigger(float px, float py, char *reason, int cap) {
     if (reason && cap > 0) reason[0] = 0;
@@ -405,27 +407,54 @@ int Env256WallInsetBackClear(int cx, int cy, int wallDx, int wallDy) {
     return worldMap[by][bx] != 0;
 }
 
-int Env256FindSafeExitSpot(int spotIndex, float *outX, float *outY) {
-    if (spotIndex < 0 || spotIndex >= hideSpotCount) return 0;
-    const float hx = hideSpots[spotIndex].x, hy = hideSpots[spotIndex].y;
-    float fx=0,fy=0,ax=0,ay=0;
-    const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_HIDESPOT,spotIndex);
-    int alcove=0;
-    if(CanityMapGenUsesAlcoves(g_c256.mapGenVersion)) {
-        if(a && a->recess && Dist2(hx,hy,a->x,a->y)<.0001f){
-            /* Persist the intended opening through temporary barriers. */
-            ax=a->approachX;ay=a->approachY;
-            float n=hypotf(ax-hx,ay-hy);
-            if(n>.1f){fx=(ax-hx)/n;fy=(ay-hy)/n;alcove=1;}
-        }else alcove=SpatialAlcoveGeometryAt(hx,hy,&fx,&fy,&ax,&ay);
+int Env256HideMouth(int spot,float *mx,float *my,float *fx,float *fy) {
+    if(!CanityRules256Active() || !CanityMapGenUsesAlcoves(g_c256.mapGenVersion) ||
+       spot<0 || spot>=hideSpotCount || !hideSpots[spot].active)return 0;
+    float hx=hideSpots[spot].x,hy=hideSpots[spot].y,ax,ay,dx,dy;
+    const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_HIDESPOT,spot);
+    if(a && Dist2(a->x,a->y,hx,hy)<.0001f){
+        if(!a->recess)return 0;
+        ax=a->approachX;ay=a->approachY;
+        float n=hypotf(ax-hx,ay-hy);
+        if(n<.1f)return 0;
+        dx=(ax-hx)/n;dy=(ay-hy)/n;
+    }else if(!SpatialAlcoveGeometryAt(hx,hy,&dx,&dy,&ax,&ay))return 0;
+    if(mx)*mx=ax;
+    if(my)*my=ay;
+    if(fx)*fx=dx;
+    if(fy)*fy=dy;
+    return 1;
+}
+float Env256HideYawDelta(int spot,float current,float delta){
+    float x,y;
+    if(!Env256HideMouth(spot,NULL,NULL,&x,&y))return delta;
+    const float limit=.95993109f, tau=6.28318531f;
+    float offset=remainderf(current-atan2f(y,x),tau);
+    return fmaxf(-limit,fminf(limit,offset+delta))-offset;
+}
+/* Trace the player footprint from the cabinet's corridor mouth. Checking
+ * only the final point could hop a chair or the end of a shutter. */
+static int HideExitLane(float ax,float ay,float tx,float ty){
+    int steps=1+(int)ceilf(8.f*hypotf(tx-ax,ty-ay));
+    for(int j=0;j<=steps;j++){
+        float u=(float)j/(float)steps;
+        if(Blocked(ax+(tx-ax)*u,ay+(ty-ay)*u))return 0;
     }
+    return !Env256MovementSegmentBlocked(ax,ay,tx,ty);
+}
+static int FindHideExit(int spotIndex,float *outX,float *outY,int emergency) {
+    if (spotIndex < 0 || spotIndex >= hideSpotCount) return 0;
+    const float hx=hideSpots[spotIndex].x,hy=hideSpots[spotIndex].y;
+    float fx=0,fy=0,ax=0,ay=0;
+    int alcove=Env256HideMouth(spotIndex,&ax,&ay,&fx,&fy);
     if(alcove) {
         /* First normal exit is the actual corridor outside the alcove. If
            that landing is occupied, try nearby accessible space through
            this same opening. Never teleport into the neighbouring corridor. */
         const float offsets[][2]={{0,0},{0,.42f},{0,-.42f},{.42f,0},
-                                   {.42f,.42f},{.42f,-.42f},{-.34f,0}};
-        for(int i=0;i<(int)(sizeof offsets/sizeof offsets[0]);i++){
+                                   {.42f,.42f},{.42f,-.42f},{-.34f,0},
+                                   {1,0},{0,1},{0,-1},{1,1},{1,-1},{1.6f,0},{0,1.6f},{0,-1.6f}};
+        for(int i=0;i<(emergency?(int)(sizeof offsets/sizeof offsets[0]):7);i++){
             float tx=ax+fx*offsets[i][0]-fy*offsets[i][1];
             float ty=ay+fy*offsets[i][0]+fx*offsets[i][1];
             int occupied=(SpiderActive() && Dist2(tx,ty,SpiderX(),SpiderY())<.81f) ||
@@ -433,7 +462,7 @@ int Env256FindSafeExitSpot(int spotIndex, float *outX, float *outY) {
             for(int m=0;m<mimicCount && !occupied;m++)if(mimics[m].state==MIM_ANGRY &&
                 Dist2(tx,ty,mimics[m].x,mimics[m].y)<.81f)occupied=1;
             if(!occupied && !Env256CellBlockedByShutterOrShelf(tx,ty) && HasLOS(hx,hy,tx,ty) &&
-               Env256SpatialGateDestinationSafe(tx,ty)){
+               DestinationSafe(tx,ty,emergency) && HideExitLane(ax,ay,tx,ty)){
                 if(outX)*outX=tx;
                 if(outY)*outY=ty;
                 return 1;
@@ -453,10 +482,12 @@ int Env256FindSafeExitSpot(int spotIndex, float *outX, float *outY) {
             return 1;
         }
     }
-    if (outX) *outX = hx;
-    if (outY) *outY = hy;
+    if(!emergency){if (outX) *outX = hx; if (outY) *outY = hy;}
     return 0;
 }
+
+int Env256FindSafeExitSpot(int spot,float *x,float *y){return FindHideExit(spot,x,y,0);}
+int Env256FindEmergencyExitSpot(int spot,float *x,float *y){return FindHideExit(spot,x,y,1);}
 
 void Env256HideBeginEnter(int spotIndex) {
     (void)spotIndex;

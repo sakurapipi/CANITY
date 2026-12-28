@@ -156,7 +156,7 @@ int EvolutionHunterOverride(Monster *actor, float dt) {
         AudioPlayWorld(SFX_ECHO, actor->x, actor->y, .22f, 8, 1);
     }
     if (a->phase == 1) {
-        int source = SuspicionFreshAudibleForHunter(id,actor->x,actor->y,EvolutionHearingRange(22),
+        int source = SuspicionFreshAudibleForHunter(id,actor->x,actor->y,EvolutionHunterRange(),
                                            40.f,a->event,-1,0,1);
         if (source >= 0) {
             actor->state = 1;

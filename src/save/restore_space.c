@@ -1,4 +1,7 @@
 #include "common.h"
+#include "environment_256.h"
+#include "spatial_anchor.h"
+#include "config_256.h"
 #include "save.h"
 #include "map_rooms.h"
 #include "room_theme.h"
@@ -39,6 +42,13 @@ void RestoreUsableHideSpots(void){
         HideSpot* h=&hideSpots[i];if(!h->active)continue;
         if(h->kind<0 || h->kind>2)h->kind=0;
         h->broken=h->broken?1:0;
+        float mx=0,my=0;
+        int mounted=CanityRules256Active() && CanityMapGenUsesAlcoves(g_c256.mapGenVersion) &&
+            isfinite(h->x) && isfinite(h->y) && h->x>0 && h->y>0 &&
+            h->x<MAP_WIDTH-1 && h->y<MAP_HEIGHT-1 &&
+            SpatialAlcoveGeometryAt(h->x,h->y,NULL,NULL,&mx,&my) &&
+            seen[(int)my][(int)mx];
+        if(mounted)continue;
         int valid=LoadedHidePosition(h->x,h->y);
         if(valid)valid=seen[(int)h->y][(int)h->x];
         if(valid)continue;
@@ -55,6 +65,12 @@ void RestoreUsableHideSpots(void){
         if(best<1e29f){h->x=bx;h->y=by;}else h->active=0;
     }
     if(hiddenIn<0 || hiddenIn>=hideSpotCount || !hideSpots[hiddenIn].active || hideSpots[hiddenIn].broken)hiddenIn=-1;
-    else {posX=hideSpots[hiddenIn].x;posY=hideSpots[hiddenIn].y;}
+    else {
+        float mx,my;
+        if(Env256HideMouth(hiddenIn,&mx,&my,NULL,NULL) && !Blocked(mx,my)){posX=mx;posY=my;}
+        else if(!Blocked(hideSpots[hiddenIn].x,hideSpots[hiddenIn].y)){
+            posX=hideSpots[hiddenIn].x;posY=hideSpots[hiddenIn].y;
+        }else hiddenIn=-1;
+    }
     playerInSafe=hiddenIn>=0;holdTimer=0;hoverKind=0;hoverIndex=-1;
 }

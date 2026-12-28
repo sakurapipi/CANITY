@@ -114,6 +114,9 @@ float EvolutionHearingRange(float base) {
         : (MonsterTierAtLeast(2) ? 1.05f : 1.0f);
     return fminf(22 * THREAT_HEAR_MAX, base * tierMul);
 }
+float EvolutionHunterRange(void) {
+    return EvolutionHearingRange(22.f)*(CanityRules256Active()?28.f/22.f:1.f);
+}
 float EvolutionLightRange(void) {
     float tierMul = CanityRules256Active()
         ? Pred256TierSenseMul(CurrentRunThreatTier())

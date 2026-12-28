@@ -1,6 +1,7 @@
 /* Production actor entry points at 120 Hz. No window or audio device. Save fixture uses an isolated temporary profile. */
 #include "common.h"
 #include "game.h"
+#include "config_256.h"
 #include "run_stats.h"
 #include "loop_api.h"
 #include "save.h"
@@ -279,11 +280,26 @@ static int save_roundtrip(void){
     printf("isolated StartGame > hear > SaveGame > LoadSettings > Continue: %d/%d\n",checks-failures,checks);
     return failures?1:0;
 }
+static void extended_hearing(void){
+    CanitySetRuleVersion(CANITY_RULES_256_RC1);
+    scene(0);
+    Monster *m=hunter(4.5f,8.5f);posX=4.5f;posY=12.5f;
+    /* 36 strength footstep @ 10 walkable cells: before <= 15 (ignored).
+     * Source is in the opposite direction to the actual silent player. */
+    SoundEvent foot={0};foot.kind=SK_WALK;foot.x=14.5f;foot.y=8.5f;foot.strength=36;foot.sourceEntityId=-1;
+    CHECK(SoundEmit(&foot));hunterTick();
+    CHECK(m->state==1 && m->tx==14.5f && m->ty==8.5f && m->sightHold==0);
+    scene(0);m=hunter(4.5f,8.5f);
+    for(int y=1;y<MAP_HEIGHT-1;y++)worldMap[y][9]=1;
+    SoundPropReset();CHECK(SoundEmit(&foot));hunterTick();
+    CHECK(m->state==0 && m->sightHold==0);
+}
 int main(int argc,char **argv){
     if(argc==2 && !strcmp(argv[1],"--save-roundtrip"))return save_roundtrip();
     pursuit_tests(); blocked_door();relay_is_latched();training_and_tier();specialists();
     subcell_lure();auditory_cues();fresh_deadline();repeated_cues();last_known_retreat();contact();
     mimic_tell(0,0);mimic_tell(0,1);mimic_tell(1,0);
+    extended_hearing();
     printf("Native hearing and attack routes: %d/%d passed\n",checks-failures,checks);
     return failures?1:0;
 }
