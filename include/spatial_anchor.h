@@ -49,9 +49,19 @@ typedef struct {
     float heightM;
     float yawDeg;
     int recess;              /* real one-ended wall alcove, not a drawn label */
+    int flushVault; /* shallow strongbox mounted to an existing room wall */
     float approachX, approachY; /* front-side accessible floor point */
 } SpatialAnchor;
 
+/* These are sentinels in the UNUSED lockCode of an unlocked ordinary box.
+   Old codes are <=4095. Do not change Container's frozen save layout. */
+enum { CABINET_TOP_UNSEARCHED=0x5210, CABINET_TOP_SEARCHED=0x5211 };
+static inline int SpatialCabinetTiers(const Container *c){
+    return c && !c->locked && !c->mimicShell && !c->mimicHost &&
+          (c->lockCode==CABINET_TOP_UNSEARCHED || c->lockCode==CABINET_TOP_SEARCHED);
+}
+int SpatialVaultFaceBlocks(float x,float y);
+int SpatialSolidRecessCell(int x,int y);
 void SpatialAnchorReset(void);
 void SpatialAnchorRebuildForFloor(int floorSeed, int level);
 void SpatialLayoutPlaceAlcoves(void); /* generation only, never on Continue */

@@ -97,7 +97,15 @@ static void drawTri3(const SoftTriangle *t,int start,int end){
                 if(camera3.tone[2]>0&&mat!=VOL_LAMP&&z<8){
                     int sx=(int)(TORCH_SIZE*(.5f+.4f*(dx-.105f*z)));
                     int sy=(int)(TORCH_SIZE*(.5f+.4f*(dy-.098f*z)));
-                    if((unsigned)sx<TORCH_SIZE&&(unsigned)sy<TORCH_SIZE&&torchDepth[sy*TORCH_SIZE+sx]>z*1.026f+.003f)
+                    if(air.phase && (unsigned)sx<TORCH_SIZE-1 && (unsigned)sy<TORCH_SIZE-1){
+                        /* A tiny contact-shadow footprint on the stationary
+                           cabin deck softens shadow-map stair steps without
+                           smearing text or filtering the entire framebuffer. */
+                        const float *p=torchDepth+sy*TORCH_SIZE+sx;
+                        float cmp=z*1.026f+.003f;
+                        int taps=(p[0]>cmp)+(p[1]>cmp)+(p[TORCH_SIZE]>cmp)+(p[TORCH_SIZE+1]>cmp);
+                        gain*=1.f-.1775f*taps;
+                    }else if((unsigned)sx<TORCH_SIZE&&(unsigned)sy<TORCH_SIZE&&torchDepth[sy*TORCH_SIZE+sx]>z*1.026f+.003f)
                         gain*=.29f;
                 }
                 float mist=camera3.haze[3]/(camera3.haze[3]+z);

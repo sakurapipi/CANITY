@@ -8,6 +8,7 @@
  * 后续：GenerateLevel 一系的函数会陆续搬进来。
  */
 #include "common.h"
+#include "spatial_anchor.h"
 #include "hatch.h"
 #include "map_rooms.h"
 #include "loop_api.h"
@@ -138,10 +139,10 @@ int Blocked(float x, float y) {
     for (int cy = y0; cy <= y1; cy++)
         for (int cx = x0; cx <= x1; cx++) {
             if (worldMap[cy][cx]) return 1;
-            if (PropBlocksAt(cx, cy)) return 1;
+            if (PropBlocksAt(cx, cy) || SpatialSolidRecessCell(cx,cy)) return 1;
 
         }
-    if (CanityRules256Active() && Env256CellBlockedByShutterOrShelf(x, y)) return 1;
+    if (CanityRules256Active() && (SpatialVaultFaceBlocks(x,y) || Env256CellBlockedByShutterOrShelf(x, y))) return 1;
     return 0;
 }
 

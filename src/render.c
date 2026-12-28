@@ -1401,6 +1401,12 @@ static void DrawListedRoomProp(int ri) {
                             roomTheme.spent?.65f:prop->searched?1.08f+RoomThemeControlPulse()*.18f:.8f);
             return;
         }
+        if(prop->kind==ROOMPROP_SHELF && CanityRules256Active()){
+            FixtureClassicGroup shelf={0};
+            FixtureStockRack(EmitClassicFixture,&shelf,(FixtureBasis){prop->x,prop->y,0,1},
+                SceneMaterialAt((int)prop->x,(int)prop->y),fmaxf(.36f,fminf(1.15f,prop->height*1.22f)),prop->searchLeft);
+            DrawClassicFixtures(&shelf);return;
+        }
         int oneSpr = roomProps[ri].kind>=3 && roomProps[ri].kind<=9?SPR_ROOM_BOILER+roomProps[ri].kind-3:SPR_PROP_SHELF;
         if (roomProps[ri].kind == ROOMPROP_CONSOLE)     oneSpr = SPR_PROP_CONSOLE;
         else if (roomProps[ri].kind == ROOMPROP_CRATES) oneSpr = SPR_PROP_CRATE;

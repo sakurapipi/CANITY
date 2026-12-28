@@ -17,6 +17,25 @@
 
 static SpatialAnchor s_anchors[SPATIAL_ANCHOR_MAX];
 static int s_anchorCount = 0;
+/* Only genuine blind alcoves are marked. A side-mounted fixture in a
+   narrow corridor must never convert that corridor into a wall. */
+static unsigned char solidRecess[MAP_HEIGHT][MAP_WIDTH],vaultFace[MAP_HEIGHT][MAP_WIDTH];
+int SpatialVaultFaceBlocks(float x,float y){
+    int cx=(int)x,cy=(int)y;
+    if(g_c256.mapGenVersion!=CANITY_MAPGEN_256_DENSE ||
+       (unsigned)cx>=MAP_WIDTH||(unsigned)cy>=MAP_HEIGHT)return 0;
+    unsigned walls=vaultFace[cy][cx];
+    if(!walls)return 0;
+    float fx=x-cx-.5f,fy=y-cy-.5f;
+    /* Front lip projects 0.15 into the room. Width includes body radius. */
+    float edge=.35f-PLAYER_RADIUS,span=.32f+PLAYER_RADIUS;
+    return (fabsf(fy)<span&&(((walls&1)&&fx>edge)||((walls&4)&&fx< -edge))) ||
+           (fabsf(fx)<span&&(((walls&2)&&fy>edge)||((walls&8)&&fy< -edge)));
+}
+int SpatialSolidRecessCell(int x,int y){
+    return g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE &&
+           (unsigned)x<MAP_WIDTH && (unsigned)y<MAP_HEIGHT && solidRecess[y][x];
+}
 
 /* A cutout can only be a blind side pocket. Never remove the back or
  * either flank of a cell, or an authored room boundary. */
@@ -304,6 +323,17 @@ void SpatialLayoutPlaceAlcoves(void){
         breaker.active=1;
     }
     DensePlaceContainers();
+    /* Generation only, never while reconstructing anchors on Continue.
+       Keep all keys, vault payouts, mimic identities and locked puzzles intact. */
+    int cabinets=0;
+    for(int j=0;j<containerCount && cabinets<2;j++){
+        int i=(j+(unsigned)roomSeedUsed%(unsigned)containerCount)%containerCount;
+        Container *c=&containers[i];
+        if(c->active && !c->locked && !c->searched && !c->mimicHost && !c->mimicShell &&
+           c->content!=1 && c->content>=0 && c->content<=5 && !RoomThemeVaultChest(i)){
+            c->lockCode=CABINET_TOP_UNSEARCHED;cabinets++;
+        }
+    }
 }
 
 /* Endless topology modifiers open safe new geometry before object placement.
@@ -496,6 +526,7 @@ static void PushAnchor(int floorSeed, int level, int kind, int slot,
         float fx,fy;
         if(SpatialAlcoveGeometryAt(x,y,&fx,&fy,&a->approachX,&a->approachY)){
             a->recess=1;
+            solidRecess[a->cellY][a->cellX]=1;
             a->supportKind=SUPPORT_WALL_INSET;
             a->mountLayer=MOUNT_WALL_INSET;
             a->heightM=kind==ANCHOR_HIDESPOT?0.f:kind==ANCHOR_BREAKER?1.25f:1.f;
@@ -505,6 +536,7 @@ static void PushAnchor(int floorSeed, int level, int kind, int slot,
 }
 
 void SpatialAnchorReset(void) {
+    memset(solidRecess,0,sizeof solidRecess);memset(vaultFace,0,sizeof vaultFace);
     memset(s_anchors, 0, sizeof s_anchors);
     s_anchorCount = 0;
 }
@@ -552,6 +584,23 @@ void SpatialAnchorRebuildForFloor(int floorSeed, int level) {
         PushAnchor(floorSeed, level, ANCHOR_CONTAINER, i,
                    containers[i].x, containers[i].y, layer, support, h, yaw,
                    CellOrNeighbourReachable(reach, cx, cy));
+    }
+
+    /* New bank sockets are flush against an existing wall, not a new
+       hole in the map; the approach stays inside the vault room. */
+    for(int i=0;i<s_anchorCount;i++){
+        SpatialAnchor *a=&s_anchors[i];Container *c=&containers[a->slotIndex];
+        if(c->content!=11 || a->recess || g_c256.mapGenVersion!=CANITY_MAPGEN_256_DENSE)continue;
+        for(int k=0;k<4;k++){
+            int dx=alcoveDx[k],dy=alcoveDy[k],cx=a->cellX,cy=a->cellY;
+            if(cx<1||cy<1||cx>=MAP_WIDTH-1||cy>=MAP_HEIGHT-1||!worldMap[cy+dy][cx+dx])continue;
+            float fx=c->x-cx-.5f,fy=c->y-cy-.5f;
+            if(fabsf(fx*dx+fy*dy-.475f)>.002f)continue;
+            vaultFace[cy][cx]|=(unsigned char)(1u<<k);
+            a->flushVault=1;a->supportKind=SUPPORT_WALL_INSET;
+            a->mountLayer=MOUNT_WALL_INSET;a->heightM=1.f;a->yawDeg=(float)(((k+2)%4)*90);
+            a->approachX=c->x-.59f*dx;a->approachY=c->y-.59f*dy;break;
+        }
     }
 
     for (int i = 0; i < hideSpotCount && i < HIDESPOT_MAX; i++) {

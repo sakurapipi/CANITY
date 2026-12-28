@@ -1172,10 +1172,21 @@ static void CompleteVaultChest(Container* c,int vaultReward) {
     RoomThemeNotify(vaultMessage);uiDirty=1;
 }
 
+static int cabinetWaitRelease;
 static void CompleteHeldContainer(void) {
 
                 Container* c = &containers[hoverIndex];
                 if(c->searched)return;
+                if(SpatialCabinetTiers(c) && c->lockCode==CABINET_TOP_UNSEARCHED){
+                    /* Lower tray still holds the original contents. Only its
+                       search counts toward completion/achievements. */
+                    c->lockCode=CABINET_TOP_SEARCHED;cabinetWaitRelease=1;
+                    WalletAddRun(3);totalGoldEarned+=3;
+                    MakeActionNoise(posX,posY,8.f*SkillSearchNoiseMul(),NOISE_SEARCH);
+                    PlaySfx(SFX_PICKUP,.5f);
+                    pickupMsg=Tr("UPPER DRAWER: +3 GOLD  /  SEARCH LOWER DRAWER","+3 金币 / 再次搜索下层");
+                    pickupMsgTimer=1.8f;uiDirty=1;return;
+                }
                 int vault=RoomThemeVaultChest(hoverIndex);
                 float cacheX,cacheY;
                 if(!vault && c->content==EVENT_CACHE_CONTENT && EventCacheAt(&cacheX,&cacheY) &&
@@ -1402,6 +1413,10 @@ static void CompleteHeldBreaker(void) {
 }
 
 static void UpdateHeldInteraction(float dt) {
+    if(cabinetWaitRelease){
+        if(ActionIsDown(ACT_INTERACT)){holdTimer=0;return;}
+        cabinetWaitRelease=0;
+    }
     static int previousKind, previousIndex;
     if(holdingNow && (grid257.count || CanityMapGenUsesAlcoves(g_c256.mapGenVersion))) {
         const int kind=hoverKind,index=hoverIndex;

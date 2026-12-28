@@ -1556,6 +1556,7 @@ static void RevealCartography(void) {
 }
 
 static void GenerateLevelOnce(LevelBuildWorkspace* work, int rebuild) {
+    SpatialAnchorReset(); /* no collision masks from the previous map/attempt */
     BalanceGhostReset();
     ResetFloorSystems();
     ProtocolFloorReset();

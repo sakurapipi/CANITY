@@ -1002,6 +1002,13 @@ int Env256CellBlockedByShutterOrShelf(float x, float y) {
     if (Env256F8SideLaneBlockedAt(x, y)) return 1;
     for (int i = 0; i < s_e.objCount; i++) {
         const EnvWorldObject *o = &s_e.objs[i];
+        /* Filled service alcoves are touchable from the open side, but are
+           not extra player walkspace. Broad phase avoids testing geometry
+           for distant objects; do not affect steam/curtain sight rules. */
+        if(g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE && o->active && FixtureCanInlay(o->kind) &&
+           fabsf(x-((int)o->x+.5f))<.5f+PLAYER_RADIUS &&
+           fabsf(y-((int)o->y+.5f))<.5f+PLAYER_RADIUS &&
+           SpatialAlcoveGeometryAt(o->x,o->y,NULL,NULL,NULL,NULL))return 1;
         RoomBarrierShape b;
         if(RoomBarrierFromObject(o,&b) && RoomBarrierContains(&b,x,y))return 1;
     }

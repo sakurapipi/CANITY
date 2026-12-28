@@ -140,8 +140,47 @@ static inline void FixtureContainerGeometry(FixtureEmitBox emit,void *ctx,
         t.trim=m.trim;
     }
     float z=FixtureMountBase(a),w=t.w,d=t.d,h=fminf(t.h,1.39f-z);
+    /* A deposit box is a shallow flush facade (the true wall remains
+       solid), not a tall shelf wedged into empty floor space. */
+    if(a&&a->flushVault){
+        float zc=.70f;
+        FX(b,0,.018f,zc,.63f,.075f,.58f,0x484442);
+        FX(b,0,.060f,zc,.54f,.032f,.48f,0x252a29);
+        for(int s=-1;s<=1;s+=2)FX(b,s*.295f,.067f,zc,.025f,.031f,.56f,0x9b8662);
+        if(!c->searched){
+            FX(b,0,.077f,zc,.50f,.032f,.44f,0x756d5d);
+            FX(b,.14f,.103f,zc,.095f,.04f,.038f,0xb3a079);
+            FX(b,-.12f,.099f,zc+.09f,.11f,.014f,.035f,0xb9af94);
+        }else{
+            FX(b,-.236f,.098f,zc,.048f,.095f,.43f,0x756d5d);
+            FX(b,0,.081f,zc-.19f,.48f,.072f,.033f,0x92836d);
+        }
+        return;
+    }
     if(themed)FixtureThemeNiche(emit,ctx,FixtureCellBasis(b),theme,0);
     else if(a&&a->recess)FixtureNiche(emit,ctx,FixtureCellBasis(b),0x6e665a,0x373b3a,0);
+    if(SpatialCabinetTiers(c)){
+        FixturePropMaterial m=FixturePropMaterialFor((unsigned)theme<7?theme:1);
+        float base=themed?.18f:.045f;
+        /* Two framed compartments with independent apertures. Handles stand
+           proud only on the CLOSED tray; open state is readable in silhouette. */
+        FX(b,0,-.17f,base+.33f,.51f,.036f,.65f,m.dark);
+        for(int s=-1;s<=1;s+=2)FX(b,s*.252f,0,base+.33f,.035f,.37f,.69f,m.base);
+        for(int j=0;j<3;j++)FX(b,0,0,base+.015f+.32f*j,.54f,.38f,.032f,m.trim);
+        for(int j=0;j<2;j++){
+            float mid=base+.165f+.32f*j;
+            int empty=c->searched||(j&&c->lockCode==CABINET_TOP_SEARCHED);
+            if(!empty){
+                FX(b,0,.175f,mid,.46f,.034f,.25f,m.face);
+                FX(b,0,.205f,mid+.01f,.16f,.05f,.03f,m.trim);
+            }else{
+                FX(b,0,.092f,mid-.115f,.43f,.31f,.035f,m.rail);
+                FX(b,0,.236f,mid-.095f,.43f,.034f,.052f,m.base);
+            }
+        }
+        if(themed)FixtureThemeCaseSupport(emit,ctx,b,theme,.55f,.38f,base,close);
+        return;
+    }
     /* Raised containers have a real board and structural support rather than
        a crate floating in midair. Supports occupy the same narrow footprint. */
     if(z>.06f&&themed)FixtureThemeCaseSupport(emit,ctx,b,theme,w,d,z,close);
@@ -364,6 +403,57 @@ static inline void FixtureBreakerGeometry(FixtureEmitBox emit,void *ctx,float x,
     FixtureElectricalFace(emit,ctx,b,on,.52f,.54f,.94f,.19f);
     for(int s=-1;s<=1;s+=2){FX(b,s*.20f,-.04f,1.12f,.045f,.045f,.36f,0x5b5950);FX(b,s*.20f,.005f,.985f,.095f,.07f,.038f,0x8a8270);}
 }
+/* Seven distinct storage silhouettes, all inside the original shelf's
+   footprint. Native CPU, D3D and the web depth path emit the same pieces. */
+static inline void FixtureStockRack(FixtureEmitBox emit,void *ctx,FixtureBasis b,
+                                    int theme,float h,int stock){
+    if((unsigned)theme>=7)theme=1;
+    FixturePropMaterial m=FixturePropMaterialFor(theme);
+    int bays=theme==0||theme==5?2:3;
+    float w=theme==5?.58f:.61f,d=.31f;
+    if(theme==0){ /* Stone strongroom: flanking piers and low lintel. */
+        for(int s=-1;s<=1;s+=2){
+            FX(b,s*.251f,0,.5f*h,.095f,d,h,m.base);
+            FX(b,s*.25f,0,.07f*h,.122f,d+.02f,.14f*h,m.trim);
+        }
+        FX(b,0,0,.94f*h,w,d,.12f*h,m.rail);
+    }else if(theme==2){ /* Archive: solid writing cabinet, divided pigeonholes. */
+        FX(b,0,-.13f,h*.48f,w,.035f,h*.94f,m.base);
+        for(int s=-1;s<=1;s+=2)FX(b,s*.27f,0,h*.45f,.049f,d,h*.89f,m.trim);
+        FX(b,-.046f,0,h*.66f,.036f,.24f,h*.52f,m.rail);
+    }else if(theme==3){ /* Clinical trolley: rubber wheels, tray lips, grab handle. */
+        for(int s=-1;s<=1;s+=2)for(int f=-1;f<=1;f+=2){
+            FX(b,s*.24f,f*.115f,.049f,.078f,.044f,.075f,m.dark);
+            FX(b,s*.24f,f*.115f,h*.46f,.03f,.03f,h*.78f,m.rail);
+        }
+        FX(b,-.244f,0,h*.87f,.038f,.28f,.034f,m.trim);
+    }else if(theme==4){ /* Switchgear rack: offset spine and two conduit risers. */
+        FX(b,-.22f,-.06f,h*.49f,.13f,.19f,h*.96f,m.base);
+        for(int j=0;j<2;j++)FX(b,.15f+j*.059f,-.11f,h*.48f,.028f,.04f,h*.94f,m.trim);
+    }else if(theme==6){ /* Organ shelves: paired stepped vertebrae, sagging centre. */
+        for(int j=0;j<4;j++)for(int s=-1;s<=1;s+=2)
+            FX(b,s*(.225f-.026f*(j&1)),-.05f,h*(.13f+.24f*j),.088f,.19f,h*.25f,m.base);
+    }else{
+        for(int s=-1;s<=1;s+=2)for(int f=-1;f<=1;f+=2)
+            FX(b,s*.26f,f*.116f,h*.49f,theme==5?.068f:.031f,theme==5?.06f:.034f,h*.98f,m.rail);
+        if(theme==5)FX(b,0,-.13f,h*.60f,w,.045f,.09f,m.trim);
+    }
+    for(int j=0;j<bays;j++){
+        float z=h*(.14f+.65f*j/(bays-1));
+        FX(b,0,0,z,w,d,theme==0?.055f:.031f,m.trim);
+        if(theme==3||theme==4)FX(b,0,.143f,z+.02f,w,.027f,.048f,m.rail);
+        if(j>=stock)continue;
+        if(theme==3){for(int n=0;n<3;n++){
+            FX(b,-.15f+n*.126f,.01f,z+.068f,.073f,.078f,.099f,m.face);
+            FX(b,-.15f+n*.126f,.01f,z+.123f,.047f,.055f,.020f,m.dark);
+        }}else if(theme==4){FX(b,.006f,0,z+.082f,.25f,.18f,.128f,m.base);
+            FX(b,.037f,.098f,z+.082f,.117f,.016f,.044f,m.trim);
+        }else if(theme==6){FX(b,.016f,0,z+.075f,.30f,.195f,.102f,m.rail);
+            FX(b,-.027f,-.013f,z+.132f,.157f,.126f,.058f,m.base);
+        }else for(int n=0;n<(theme==0?1:2);n++)
+            FX(b,-.113f+n*.24f,.012f,z+.079f,theme==0?.26f:.144f,.195f,.14f, n?m.base:m.face);
+    }
+}
 static inline void FixtureEnvGeometry(FixtureEmitBox emit,void *ctx,const EnvWorldObject *o,int close,float clock,int theme){
     if(!o||!o->active)return;
     if(o->kind==ENV_OBJ_ROLL_SHUTTER||o->kind==ENV_OBJ_ISO_CURTAIN){FixtureBarrierGeometry(emit,ctx,o);return;}
@@ -423,9 +513,7 @@ static inline void FixtureEnvGeometry(FixtureEmitBox emit,void *ctx,const EnvWor
         FX(b,0,.130f,.79f,.018f,.012f,.072f,0x423a34);FX(b,.034f,.13f,.756f,.067f,.012f,.018f,0x423a34);FX(b,0,.07f,.49f,.032f,.04f,.13f,0xa18a60);
         if(o->state){FXL(b,0,.122f,.90f,.055f,.022f,.018f,0xdcb575);}
         break;
-    case ENV_OBJ_MOVABLE_SHELF:
-        for(int s=-1;s<=1;s+=2)for(int t=-1;t<=1;t+=2)FX(b,s*.245f,t*.14f,.48f,.040f,.04f,.92f,0x514f48);
-        for(int j=0;j<3;j++){FX(b,0,0,.16f+j*.32f,.52f,.31f,.042f,0x7b6e5d);if(j<2){FX(b,-.10f,-.01f,.26f+j*.32f,.18f,.23f,.15f,0x645944);FX(b,.13f,.02f,.235f+j*.32f,.16f,.19f,.10f,0x3f4743);}}break;
+    case ENV_OBJ_MOVABLE_SHELF: FixtureStockRack(emit,ctx,b,theme,.94f,2);break;
     case ENV_OBJ_MINE_CART:
         FX(b,0,0,.23f,.52f,.36f,.09f,0x655648);for(int e=-1;e<=1;e+=2){FX(b,e*.26f,0,.35f,.045f,.36f,.26f,0x5c4b42);FX(b,0,e*.18f,.35f,.52f,.04f,.26f,0x6e5c4e);for(int t=-1;t<=1;t+=2)FX(b,e*.20f,t*.16f,.07f,.13f,.075f,.13f,0x333c3b);}break;
     case ENV_OBJ_BROKEN_GLASS:for(int j=0;j<(close?11:5);j++){float a=j*2.4f,r=.07f+.023f*j;FX(b,r*cosf(a),r*sinf(a),.014f,.037f+(j%3)*.018f,.027f,.013f,j%3?0x789793:0xa9b7bb);}break;
