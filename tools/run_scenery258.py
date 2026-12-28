@@ -15,6 +15,7 @@ for src in sources:
     objects.append(cache/(key.replace('/','_')+'.o'))
 gcc=Path(cfg['compiler']['path']);resource=scan/'resources.o'
 subprocess.run([gcc.with_name('windres.exe'),'res/canity.rc','-O','coff','-o',resource],cwd=root,check=True)
+failures=[]
 for name in ('native','views'):
     exe=scan/(name+'.exe')
     subprocess.run([gcc,*cfg['flags'],f'tests/test_scenery258_{name}.c',*objects,resource,
@@ -28,4 +29,5 @@ for name in ('native','views'):
                  CANITY_AUDIO='off',CANITY_PLAN20_PROFILE='1',CANITY_DEPTH_MODE='combine' if gpu else 'cpu')
         r=subprocess.run([exe,str(gpu)],cwd=wd,env=env,capture_output=True,timeout=300)
         data=r.stdout+r.stderr;(wd/'receipt.log').write_bytes(data);print(data.decode('utf8','replace'),flush=True)
-        if r.returncode:sys.exit(r.returncode)
+        if r.returncode:failures.append((sid,r.returncode))
+if failures:sys.exit(str(failures))

@@ -23,6 +23,7 @@ int EventBloodMoon(void);
 int EventEntranceProtected(void);
 float EventElapsed(void);
 int EventResidue(int index, float *x, float *y);
+int EventCacheOwns(const Container *c);
 int EventCacheAt(float *x, float *y);
 const char *EventPhaseLine(void);
 int EventWireEncode(unsigned char *out);
