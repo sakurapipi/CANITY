@@ -326,7 +326,7 @@ if objects_ok and run([GCC,'tests/test_hunter_perception_native.c',*objects,*fla
     with tempfile.TemporaryDirectory(prefix='native-hunter-routes-',dir=cache) as parent:
         directory,env=plan20_env(Path(parent),'off')
         run([hunter],env,label='native hearing and attack routes',cwd=directory,timeout=45,
-            required_output=(b'Native hearing and attack routes: 118/118 passed',),
+            required_output=(b'Native hearing and attack routes: 142/142 passed',),
             evidence_type='production 120 Hz acoustic clue, search, cover, contact and stun routes')
     with tempfile.TemporaryDirectory(prefix='native-hunter-save-',dir=cache) as parent:
         directory,env=plan20_env(Path(parent),'off')

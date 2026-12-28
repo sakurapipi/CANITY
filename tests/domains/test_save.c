@@ -872,9 +872,13 @@ static void test_stable_training_and_snapshot(void){
     CHECK(total==73 && counterKillUsed==1,"ground money and consumed counter survive continue");
     LoopQueueStart(START_DAILY,0);StartGame();
     if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
-    int daily[15]={DQ_KNOCK,8,4,0,0,(int)DailySeedToday(),0,0};daily[7+DQ_KNOCK]=4;
-    DailyResetProfile();DailyLoadFrom(daily);knockCountRun=4;SaveGame();
-    LoopQueueStart(START_GUIDE,0);StartGame();ContinueRun();DailyObserve(DQ_KNOCK,5);
+    /* No-wrench days legitimately reject saved knock objectives. Test the
+       independent save/guide behavior with an always-valid cumulative task. */
+    int daily[15]={DQ_THROW,8,4,0,0,(int)DailySeedToday(),0,0};daily[7+DQ_THROW]=4;
+    DailyResetProfile();DailyLoadFrom(daily);throwHitCountRun=4;
+    CHECK(DailyCurrent()==4,"valid cumulative sample accepted before guide detour");
+    SaveGame();CHECK(g_saveState==1,"daily observation snapshot commits");
+    LoopQueueStart(START_GUIDE,0);StartGame();ContinueRun();DailyObserve(DQ_THROW,5);
     CHECK(DailyCurrent()==5,"guide detour and continue restore daily observation baseline");
     CalibResetRun();ResetRunModeFlags();
 }
