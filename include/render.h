@@ -15,7 +15,7 @@ int RenderCosmeticQuality(void);
 void RenderRefreshCosmeticDetail(void);
 extern int pixelBudget;      /* v1.9：动态像素预算 */
 extern int pitchLookEnabled;  /* Optional vertical look. */
-extern float pitchRatio;     /* [-1, 1], native perspective range +/-80 degrees. */
+extern float pitchRatio;     /* [-1, 1], native perspective range +/-50 degrees. */
 extern int horizon;          /* Signed pixel offset, published before render workers run. */
 extern unsigned int* pixels;
 extern unsigned char* vignetteMask;
@@ -24,7 +24,7 @@ extern unsigned char* vignetteMask;
    depth, scale, horizontal FOV or the wall/sprite occlusion distance. Keep UI
    and the held weapon in screen space rather than applying these helpers. */
 #define RENDER_EYE_HEIGHT 0.5f
-#define VOLUME_LOOK_RADIANS 1.3962634f
+#define VOLUME_LOOK_RADIANS 0.872664626f
 #define RENDER_LOOK_LIMIT_RADIANS 0.104719755f
 static inline int RenderLevelCenterY(void) { return renderH / 2; }
 static inline float RenderProjectionCenterY(void) {

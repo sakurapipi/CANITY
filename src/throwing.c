@@ -8,7 +8,20 @@
 #include "world_api.h"
 #include "present_api.h"
 
+#include "vertical258.h"
+#include "render.h"
 extern int g_throwOk;
+static float aimSlope258(void){
+    if(!VHVolume() || !pitchLookEnabled)return 0;
+    float degrees=pitchRatio*50.f;
+    float mix=fmaxf(0,(fabsf(degrees)-6.f)/44.f);
+    return tanf(mix*(degrees>0?.61086524f:-.6981317f));
+}
+static void aimThrow258(Shot *s){
+    if(!VHVolume())return;
+    float speed=hypotf(s->vx,s->vy),scale=s->kind==1?1:2;
+    s->vz+=speed*aimSlope258()/(.44f*scale);
+}
 
 void ThrowItem(int type, float charge) {
     {  HintOnce(0); }   /* v7 B4: 第一次投掷 */
@@ -42,6 +55,7 @@ void ThrowItem(int type, float charge) {
             shot[i].ignoreTarget = -1;
             shot[i].ignoreTargetTime = 0.0f;
             shot[i].hitMask = 0;
+            aimThrow258(&shot[i]);
             shot[i].active = 1; g_throwOk = 1;
             break;
         }
@@ -85,6 +99,7 @@ void ThrowItem(int type, float charge) {
             shot[i].ignoreTarget = -1;
             shot[i].ignoreTargetTime = 0.0f;
             shot[i].hitMask = 0;
+            aimThrow258(&shot[i]);
             shot[i].active = 1;
             g_throwOk = 1;
             break;
@@ -130,6 +145,7 @@ void ThrowItem(int type, float charge) {
             shot[i].ignoreTarget = -1;
             shot[i].ignoreTargetTime = 0.0f;
             shot[i].hitMask = 0;
+            aimThrow258(&shot[i]);
             shot[i].active = 1; g_throwOk = 1;
             break;
         }
@@ -155,6 +171,10 @@ void ThrowItem(int type, float charge) {
         thrown[i].vz = flareSpeed * sinf(flareAngle);
         thrown[i].vx = dirX * flareSpeed * cosf(flareAngle);
         thrown[i].vy = dirY * flareSpeed * cosf(flareAngle);
+        if(VHVolume()){
+            thrown[i].x=posX;thrown[i].y=posY;
+            thrown[i].vz+=flareSpeed*aimSlope258();
+        }
         thrown[i].type = 0;        /* 0=荧光棒 */
         thrown[i].life = FLARE_LIFE_SECONDS;    /* 落地后发光时长 */
         thrown[i].active = 1; g_throwOk = 1;
@@ -184,17 +204,24 @@ void UpdateShots(float dt) {
         for (int step=0;step<steps && projectile->active;step++) {
             float nx=projectile->x+projectile->vx*stepTime;
             float ny=projectile->y+projectile->vy*stepTime;
-            if (tactical ? Blocked(nx,ny) : ShotBlocked(nx,ny)) { FinishShot(i);break; }
-            projectile->x=nx;
-            projectile->y=ny;
-            projectile->z+=(projectile->vz-.5f*gravity*stepTime)*stepTime*verticalScale;
+            float nz=projectile->z+(projectile->vz-.5f*gravity*stepTime)*stepTime*verticalScale;
+            if(VHVolume()){
+                float z=projectile->z*.44f,x=projectile->x,y=projectile->y;
+                int moving=VHFlight(&x,&y,&z,nx,ny,nz*.44f);
+                if(tactical && Blocked(x,y)){FinishShot(i);break;}
+                projectile->x=nx=x;projectile->y=ny=y;projectile->z=z/.44f;
+                if(!moving){FinishShot(i);break;}
+            }else{
+                if(tactical?Blocked(nx,ny):ShotBlocked(nx,ny)){FinishShot(i);break;}
+                projectile->x=nx;projectile->y=ny;projectile->z=nz;
+            }
             projectile->vz-=gravity*stepTime;
 
             if (projectile->z<=0) { projectile->z=0;FinishShot(i);break; }
             if (stone) {
                 if (projectile->z<2.1f && ShotStoneLockNear(nx,ny,.57f)>=0) { FinishShot(i);break; }
                 if (projectile->z<1.9f) StoneHitTargets(projectile,SHOT_RADIUS+.24f,0);
-            } else if (ShotHitsActor(projectile,spec)) {
+            } else if ((!VHVolume() || projectile->z<3.2f) && ShotHitsActor(projectile,spec)) {
                 FinishShot(i);
             }
         }

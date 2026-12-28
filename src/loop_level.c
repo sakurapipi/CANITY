@@ -719,7 +719,7 @@ static void CollectFloorCandidates(LevelBuildWorkspace* work) {
     for (int y = 1; y <= 3; y++)
         for (int x = 1; x <= 3; x++) worldMap[y][x] = 0;
 
-    if(VerticalActive()){exitX=1.5f;exitY=19.5f;}
+    if(VerticalActive()){exitX=1.5f;exitY=VHTriple()?13.5f:19.5f;}
     /* 出口门：固定在出生点正前方（右侧），锁死等待配电箱通电 */
     /* 生成迷宫时保证出生点右侧有通路 */
     worldMap[1][2] = 0; worldMap[1][3] = 0;  /* 确保右侧有路 */

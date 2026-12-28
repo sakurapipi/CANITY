@@ -1,6 +1,8 @@
 /* Windows endpoint and voice mixing. The bank, music routing and decoder own separate state. */
 #include "common.h"
 #include "audio.h"
+#include "vertical258.h"
+#include "state.h"
 #include "loop_api.h"
 #include "player_api.h"
 #include "world_api.h"
@@ -49,6 +51,7 @@ typedef struct {
     float gainL, gainR;  /* 当前增益（含距离衰减），逐采样插值 */
     int   archivePreview;
     int   priority;      /* 越大越重要；满员时低优先级被抢 */
+    float filterAlpha,filtered;
 } Voice;
 
 static Voice g_voices[MAX_VOICES];
@@ -228,7 +231,12 @@ static void MixInto(short* out) {
 
         for (i = 0; i < AUDIO_SAMPLES; i++) {
             if (vo->pos >= vo->len) { vo->active = 0; break; }
-            int smp = (int)(vo->data[vo->pos++] * vo->vol * sfxVolume);
+            float sample=vo->data[vo->pos++];
+            if(vo->filterAlpha>0){
+                vo->filtered+=vo->filterAlpha*(sample-vo->filtered);
+                sample=vo->filtered;
+            }
+            int smp = (int)(sample * vo->vol * sfxVolume);
             mixL[i] += (int)(smp * vo->gainL);
             mixR[i] += (int)(smp * vo->gainR);
             vo->gainL += dl;
@@ -304,7 +312,7 @@ static DWORD WINAPI AudioThreadMain(LPVOID param) {
  * ================================================================ */
 static void AudioStartVoice(const short* data, int len, float vol,
                             int useWorld, float sx, float sy, float maxDist,
-                            int priority, int preview) {
+                            int priority, int preview,float cutoff) {
     if (!g_audioOn || !data || len <= 0 || vol <= 0.001f) return;
 
     EnterCriticalSection(&g_audioLock);
@@ -331,6 +339,8 @@ static void AudioStartVoice(const short* data, int len, float vol,
     g_voices[slot].data = data;
     g_voices[slot].len = len;
     g_voices[slot].pos = 0;
+    g_voices[slot].filtered=0;
+    g_voices[slot].filterAlpha=cutoff>0?1-expf(-6.2831853f*cutoff/AUDIO_RATE):0;
     g_voices[slot].vol = vol;
     g_voices[slot].active = 1;
     g_voices[slot].useWorld = (useWorld && s_lisValid) ? 1 : 0;
@@ -354,6 +364,14 @@ static void AudioStartVoice(const short* data, int len, float vol,
    maxDist 之外完全听不见（内部按平方衰减）。 */
 #include "airlock.h"
 void AudioPlayWorld(int id, float x, float y, float vol, float maxDist, int priority) {
+    float dx,dy,cutoff=0;
+    int path=VHAudible(posX,posY,x,y,&dx,&dy);
+    if(path){
+        float dz=VerticalHeight(x,y)-VerticalHeight(posX,posY);
+        x=posX+dx;y=posY+dy;
+        vol*=fmaxf(0,1-fabsf(dz)/fmaxf(maxDist,1.f));
+        if(path==2){vol*=.1585f;cutoff=dz>0?750.f:540.f;}
+    }
     WristWorldSound(x,y,vol,maxDist);
     const short* data = NULL;
     int len = 0;
@@ -362,7 +380,7 @@ void AudioPlayWorld(int id, float x, float y, float vol, float maxDist, int prio
         if(id==SFX_HUNTER_VOICE || id==SFX_LIGHT_LAUGH)MusicDuck(1.18f,.24f);
         else MusicDuck(.9f,.35f);
     }
-    AudioStartVoice(data, len, vol, 1, x, y, maxDist, priority,0);
+    AudioStartVoice(data, len, vol, 1, x, y, maxDist, priority,0,cutoff);
 }
 
 void PlaySfx(int id,float volume) {
@@ -370,7 +388,7 @@ void PlaySfx(int id,float volume) {
     if(id==SFX_SCREAM || id==SFX_WARDEN || id==SFX_GLASS || id==SFX_IMPACT)MusicDuck(.8f,.3f);
     const short* data=NULL;int length=0;
     if(!AudioBankLookup(id,&data,&length))return;
-    AudioStartVoice(data,length,volume,0,0,0,1,id==SFX_LOW_BATTERY?6:id==SFX_STEP?0:2,0);
+    AudioStartVoice(data,length,volume,0,0,0,1,id==SFX_LOW_BATTERY?6:id==SFX_STEP?0:2,0,0);
 }
 
 
@@ -383,7 +401,7 @@ void AudioArchiveStop(void){
 void AudioArchivePlay(int id){
     AudioArchiveStop();if(volumeF<=0)return;
     const short *pcm=NULL;int length=0;
-    if(AudioBankLookup(id,&pcm,&length))AudioStartVoice(pcm,length,.66f,0,0,0,1,2,1);
+    if(AudioBankLookup(id,&pcm,&length))AudioStartVoice(pcm,length,.66f,0,0,0,1,2,1,0);
 }
 #if defined(CANITY_LOCAL_RENEWAL) || defined(CANITY_TEST_MIXER)
 /* Local-only cold-start diagnostic sink. It uses the same mixer and SFX

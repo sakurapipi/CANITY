@@ -11,6 +11,7 @@
  *
  * 分区规则：audio 的符号只住在 audio 分区（partition_check 规则 S3）。
  */
+#include "vertical258.h"
 #include "common.h"
 #include "state.h"
 #include "audio.h"
@@ -324,6 +325,10 @@ void PlaySfx(int id, float vol) { if(!(vol*volumeF>0))return; if(id==SFX_SCREAM 
    这样"背后的脚步"和"正前方的脚步"听起来不一样。 */
 #include "airlock.h"
 void AudioPlayWorld(int id, float x, float y, float vol, float maxDist, int priority) {
+    float dx,dy;
+    if(VHAudible(posX,posY,x,y,&dx,&dy)==2){
+        x=posX+dx;y=posY+dy;vol*=.1585f;
+    }
     WristWorldSound(x,y,vol,maxDist);
     if(!(vol*volumeF>0))return;
     if(priority>=2 && Dist2(x,y,posX,posY)<36){

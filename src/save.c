@@ -2441,7 +2441,7 @@ static void ResumeRestoredRun(void) {
     for (int i = 0; i < MAX_THROWN; i++) {
         const Thrown *flare = &g_save.thr[i];
         if (!flare->active || flare->type != 0 || !isfinite(flare->z) ||
-            flare->z < 0 || flare->z > SHOT_HEIGHT ||
+            flare->z < 0 || flare->z > (VHOpen()?VHDeckCount()*STORY_H:SHOT_HEIGHT) ||
             !(flare->life > 0 && flare->life <= FLARE_LIFE_SECONDS) ||
             !(fabsf(flare->vx) <= SHOT_MAX_SPEED && fabsf(flare->vy) <= SHOT_MAX_SPEED &&
               fabsf(flare->vz) <= SHOT_MAX_SPEED) ||

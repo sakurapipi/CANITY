@@ -1,3 +1,4 @@
+#include "vertical258.h"
 #include "airlock.h"
 #include "campaign_ops.h"
 #include "event_runtime.h"
@@ -1838,6 +1839,14 @@ static void UpdateWorldParticles(float dt) {
             /* 飞行中：重力积分 */
             float nx = thrown[i].x + thrown[i].vx * dt;
             float ny = thrown[i].y + thrown[i].vy * dt;
+            if(VHVolume() && thrown[i].type==0){
+                float h=thrown[i].z+thrown[i].vz*dt;
+                thrown[i].vz-=GRAVITY*dt;
+                if(!VHFlight(&thrown[i].x,&thrown[i].y,&thrown[i].z,nx,ny,h)){
+                    thrown[i].vx=thrown[i].vy=0;
+                    thrown[i].vz=fminf(0,thrown[i].vz);
+                }
+            }else{
             thrown[i].z += thrown[i].vz * dt;
             thrown[i].vz -= GRAVITY * dt;
 
@@ -1877,6 +1886,7 @@ static void UpdateWorldParticles(float dt) {
                 if (!THROWN_SOLID(bx, by)) { thrown[i].x = bx; thrown[i].y = by; }
                 thrown[i].vx = 0.0f;
                 thrown[i].vy = 0.0f;
+            }
             }
             /* v1.9：这里原来还有一次 vz -= GRAVITY*dt ——
                一帧减两次重力，抛物线直接塌成"砸脚面"。已删除。 */

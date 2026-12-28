@@ -295,9 +295,17 @@ static int software3(void){
 }
 #include "volume_airlock.inc"
 static int scene3(int lightOn){
-    sceneActive=0;
+    sceneActive=0;gallery3=0;VHSetVolume(0);
     if(!load3()||renderW<1||renderH<1)return 0;
     sceneActive=1;vertCount=sceneFailed=0;
+    VHSetVolume(1);
+    if(VHOpen() && !air.phase && !VerticalStair((int)posX,(int)posY)){
+        float x,y;VHCenter(VHDeck((int)posX,(int)posY),&x,&y);
+        x-=posX;y-=posY;
+        float ahead=x*dirX+y*dirY,side=fabsf(x*dirY-y*dirX);
+        /* Conservative perspective window including the corners of a 5m shaft. */
+        gallery3=ahead>=-3.6f && side<=5.8f+fmaxf(0,ahead)*hypotf(planeX,planeY);
+    }
     clock3=(float)g_timeSec;
     float theta=pitchLookEnabled?pitchRatio*VOLUME_LOOK_RADIANS:0;
     float plane=fmaxf(.12f,sqrtf(planeX*planeX+planeY*planeY));
@@ -352,7 +360,7 @@ static int scene3(int lightOn){
                      ((unsigned)((rgb>>8&255u)*district)<<8) |
                      (unsigned)((rgb&255u)*district);
     }
-    walkers3();effects3();supportObjects3(sceneryStart);
+    walkers3();effects3();supportObjects3(sceneryStart);projectGallery3();
     }
     hands3();
     if(!sceneFailed&&vertCount>0){
@@ -360,6 +368,6 @@ static int scene3(int lightOn){
         if(PlatVolumeDraw(verts,vertCount,&camera3,&wearAtlas3[0][0][0][0],s_wallAtlasGeneration,pixels,renderW,renderH))return 1;
         if(software3())return 1;
     }
-    sceneActive=0;
+    VHSetVolume(0);sceneActive=0;
     return 0;
 }

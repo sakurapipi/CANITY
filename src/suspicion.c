@@ -1,3 +1,4 @@
+#include "vertical258.h"
 #include "config_256.h"
 #include "predatory_256.h"
 #include "monster_evolution.h"
@@ -139,7 +140,20 @@ static float AcousticScore(int i,float x,float y,float radius,float penalty,floa
     int steps=SoundPropCostAt(susp[i].x,susp[i].y);
     if(steps==PROP_UNREACHABLE)return -1;
     float reach,dist=(float)steps;
-    if(susp[i].source>=SUSP_PIPE && susp[i].source<=SUSP_REMOTE){
+    float dx=0,dy=0;
+    int path=susp[i].source>=SUSP_PIPE?0:VHAudible(x,y,susp[i].x,susp[i].y,&dx,&dy);
+    if(path==1){
+        float dz=VerticalHeight(x,y)-VerticalHeight(susp[i].x,susp[i].y);
+        dist=sqrtf(dx*dx+dy*dy+dz*dz);
+        float limit=susp[i].source==SUSP_DECOY?DECOY_SHOUT_R:radius;
+        if(dist>=limit)return -1;
+        reach=1.f-dist/limit;
+    }else if(path==2 && dist>8){
+        /* Only a strong impact may be heard through a single solid deck. */
+        if(susp[i].strength<45)return -1;
+        dist=2.f+hypotf(dx,dy);
+        reach=.28f*fmaxf(0,1.f-dist/14.f);
+    }else if(susp[i].source>=SUSP_PIPE && susp[i].source<=SUSP_REMOTE){
         /* The 18/26/28/30-cell device ranges refer to reachable acoustic paths.
            Unlike a footstep, an active siren remains intelligible at its edge. */
         const float ranges[]={18,26,28,30};

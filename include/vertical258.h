@@ -18,6 +18,7 @@ int VerticalReserved(int x,int y);
 int VerticalRoomCell(int x,int y);
 int VerticalUpper(int x,int y);
 float VerticalHeight(float x,float y);
+float VHCeiling(float x,float y);
 StoryCell258 VerticalCell(float x,float y);
 void VerticalMaze(unsigned seed);
 void VerticalObjectives(void);
@@ -26,4 +27,23 @@ int VerticalContact(float x,float y,float tx,float ty);
 StorySave258 VerticalCapture(int running,float x,float y);
 int VerticalSaveValid(StorySave258 s,int level,float x,float y,const int *map);
 void VerticalRestore(StorySave258 s);
+
+/* RC2. A portal projects a local deck into a different atlas region without
+   changing its walkable graph. A stair is a walkable edge, never a portal. */
+int VHOpen(void);
+int VHDeckCount(void);
+int VHDeck(int x,int y);
+int VHAperture(int x,int y);
+int VHCourt(int x,int y,int apron);
+int VHTriple(void);
+void VHOffset(int deck,int *x,int *y);
+void VHCenter(int deck,float *x,float *y);
+int VHVisible(float sx,float sy,float tx,float ty,float *distance);
+int VHVolume(void);
+void VHSetVolume(int on);
+int VHAudible(float sx,float sy,float tx,float ty,float *dx,float *dy);
+int VHFlight(float *x,float *y,float *z,float nx,float ny,float nz);
+int VHWristDelta(void);
+int VHWristSteps(void);
+int VHWalkDistance(float x,float y);
 #endif

@@ -1,3 +1,5 @@
+#include "vertical258.h"
+#include "environment_256.h"
 #include "common.h"
 #include "airlock.h"
 #include "state.h"
@@ -11,6 +13,31 @@
 #include "plat.h"
 
 enum { CHEST, SWITCH, ESCAPE, NOISE, PRESSURE, PAY };
+static int stairDirection,walkSteps;
+static int field[MAP_HEIGHT*MAP_WIDTH],fieldOrigin=-1;
+int VHWristDelta(void){return stairDirection;}
+int VHWristSteps(void){return walkSteps;}
+/* A single bounded flood from the player ranks all live feeders. */
+int VHWalkDistance(float x,float y){
+    int origin=(int)posY*MAP_WIDTH+(int)posX;
+    if((unsigned)origin>=MAP_WIDTH*MAP_HEIGHT||x<0||x>=MAP_WIDTH||y<0||y>=MAP_HEIGHT)return -1;
+    if(fieldOrigin!=origin){
+        int q[MAP_WIDTH*MAP_HEIGHT],h=0,t=1;
+        q[0]=origin;memset(field,-1,sizeof field);field[origin]=0;
+        fieldOrigin=origin;
+        while(h<t){
+            int i=q[h++],a=i%MAP_WIDTH,b=i/MAP_WIDTH;
+            const int dx[]={1,-1,0,0},dy[]={0,0,1,-1};
+            for(int k=0;k<4;k++){
+                int u=a+dx[k],v=b+dy[k],j=v*MAP_WIDTH+u;
+                if(u<1||v<1||u>=MAP_WIDTH-1||v>=MAP_HEIGHT-1||field[j]>=0||
+                   Blocked(u+.5f,v+.5f)||Env256MovementSegmentBlocked(a+.5f,b+.5f,u+.5f,v+.5f))continue;
+                field[j]=field[i]+1;q[t++]=j;
+            }
+        }
+    }
+    return field[(int)y*MAP_WIDTH+(int)x];
+}
 static int manual=-1,wasDown,route=-1,lastLevel;
 static float lift,held,tap,noise,refresh;
 void WristWorldSound(float x,float y,float vol,float radius){
@@ -23,18 +50,23 @@ static int nextCell(float goalX,float goalY){
     enum { N=MAP_WIDTH*MAP_HEIGHT };
     int q[N],prev[N],head=0,tail=0;
     if(posX<0 || posY<0 || goalX<0 || goalY<0 || posX>=MAP_WIDTH || posY>=MAP_HEIGHT || goalX>=MAP_WIDTH || goalY>=MAP_HEIGHT)return -1;
+    walkSteps=0;stairDirection=0;
     int start=(int)posY*MAP_WIDTH+(int)posX,end=(int)goalY*MAP_WIDTH+(int)goalX;
     memset(prev,-1,sizeof prev);prev[start]=start;q[tail++]=start;
     while(head<tail){
         int i=q[head++],x=i%MAP_WIDTH,y=i/MAP_WIDTH;
         if(i==end){
-            while(prev[i]!=start)i=prev[i];
+            if(start==end)return start;
+            stairDirection=VHOpen()?VHDeck(end%MAP_WIDTH,end/MAP_WIDTH)-VHDeck(start%MAP_WIDTH,start/MAP_WIDTH):0;
+            walkSteps=1;
+            while(prev[i]!=start){walkSteps++;i=prev[i];}
             return i;
         }
         const int dx[]={1,-1,0,0},dy[]={0,0,1,-1};
         for(int k=0;k<4;k++){
             int a=x+dx[k],b=y+dy[k],j=b*MAP_WIDTH+a;
             if((unsigned)a>=MAP_WIDTH || (unsigned)b>=MAP_HEIGHT || prev[j]!=-1 || worldMap[b][a] || (j!=end && Blocked(a+.5f,b+.5f)))continue;
+            if(VHOpen() && Env256MovementSegmentBlocked(x+.5f,y+.5f,a+.5f,b+.5f))continue;
             prev[j]=i;q[tail++]=j;
         }
     }
@@ -44,7 +76,7 @@ static int switchKnown(void){
     if(grid257.count)return !breakerOpen;
     int x=(int)breaker.x,y=(int)breaker.y;
     return breaker.active && !breakerOpen && (unsigned)x<MAP_WIDTH && (unsigned)y<MAP_HEIGHT &&
-        (explored[y][x] || (abs(x-(int)posX)<=6 && abs(y-(int)posY)<=6));
+        ((VHOpen() && fusesHeld>=fusesNeeded) || explored[y][x] || (abs(x-(int)posX)<=6 && abs(y-(int)posY)<=6));
 }
 static int modeNow(void){
     if(!air.enabled)return CHEST;
@@ -57,6 +89,7 @@ static int modeNow(void){
 }
 void WristTick257(float dt){
     if(dt<0 || !air.enabled || lastLevel!=currentLevel){
+        fieldOrigin=-1;stairDirection=walkSteps=0;
         lastLevel=currentLevel;manual=route=-1;refresh=held=lift=noise=tap=0;wasDown=0;
         if(dt<0 || !air.enabled)return;
     }
@@ -76,14 +109,15 @@ void WristTick257(float dt){
     int m=modeNow();
     static int lastStep=-1,lastMode=-1,origin=-1;
     int here=(int)posY*MAP_WIDTH+(int)posX;
-    if((m==ESCAPE && breakerOpen) || (m==SWITCH && grid257.count && !breakerOpen)){
+    if((m==ESCAPE && breakerOpen) || (m==SWITCH && (grid257.count || (VHOpen() && switchKnown())) && !breakerOpen)){
         if(refresh<=0 || lastStep!=grid257.done || lastMode!=m || origin!=here){
+            fieldOrigin=-1;
             float x=exitX,y=exitY;
-            if(m==SWITCH)CircuitGuide(&x,&y);
+            if(m==SWITCH && !CircuitGuide(&x,&y)){x=breaker.x;y=breaker.y;}
             route=nextCell(x,y);refresh=.18f;
             lastStep=grid257.done;lastMode=m;origin=here;
         }
-    }else{route=-1;refresh=0;}
+    }else{route=-1;refresh=0;stairDirection=walkSteps=0;}
 }
 float WristLift257(void){return lift*lift*(3-2*lift);}
 const char *WristMode257(void){
@@ -102,7 +136,7 @@ int WristRead257(float *angle,unsigned *pilot,int *number){
     float value=0;
     *pilot=0x61ece1;
     if(m==SWITCH || m==ESCAPE){
-        if((m==SWITCH && !switchKnown()) || (m==ESCAPE && route<0)){
+        if((VHOpen() && route<0) || (m==SWITCH && !switchKnown()) || (m==ESCAPE && route<0)){
             *pilot=0x634c37;*number=-1;return m;
         }
         float tx=m==SWITCH?breaker.x:exitX,ty=m==SWITCH?breaker.y:exitY;
@@ -113,7 +147,7 @@ int WristRead257(float *angle,unsigned *pilot,int *number){
         float front=dx*dirX+dy*dirY;
         *angle=.66f*fmaxf(-1,fminf(1,atan2f(dy*dirX-dx*dirY,front)/1.5707963f));
         *pilot=front<0?0xee7646:m==SWITCH?0xffcd4b:0x5eeeb5;
-        *number=(int)ceilf(hypotf(tx-posX,ty-posY));
+        *number=VHOpen()?walkSteps:(int)ceilf(hypotf(tx-posX,ty-posY));
         return m;
     }
     if(m==NOISE){value=noise;if(value>.56f)*pilot=0xfd7e42;}

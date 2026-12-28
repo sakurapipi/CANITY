@@ -213,9 +213,11 @@ static int DrawHudRunHeader(int effDetail) {
     HudHeaderLayout g={left,right,left,top,fontH+UIS(4)};
     if(VerticalActive() && !air.phase){
         StoryCell258 loc=VerticalCell(posX,posY);
-        if(loc.stair)snprintf(buf,sizeof buf,Tr("03   %s   1F / 2F   %d%%","03 区   %s   1F / 2F   %d%%"),
-            loc.stair==VH_EAST?Tr("EAST","东梯"):Tr("WEST","西梯"),(int)(loc.height*100/STORY_H+.5f));
-        else snprintf(buf,sizeof buf,Tr("SECTOR 03   %dF / 2F","03 区   %dF / 2F"),loc.story+1);
+        if(loc.stair){
+            int start=loc.stair>2?2:1;
+            snprintf(buf,sizeof buf,Tr("%02d  %dF / %dF  %d%%","%02d 区  %dF / %dF  %d%%"),
+                currentLevel,start,start+1,(int)((loc.height/STORY_H-start+1)*100+.5f));
+        }else snprintf(buf,sizeof buf,Tr("SECTOR %02d   %dF / %dF","%02d 区   %dF / %dF"),currentLevel,loc.story+1,VHDeckCount());
     }else snprintf(buf,sizeof buf,Tr("LEVEL %d","第 %d 层"),currentLevel);
     HudHeaderField(&g,buf,UI_FIELD_INK);
     if(campaignMode) {
@@ -410,6 +412,8 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
         else snprintf(buf,sizeof buf,Tr("FIND FUSES %d/%d","搜集保险丝 %d/%d"),obj.done,obj.total);
         if(VerticalActive() && !air.phase){
             if(obj.kind==FLOOR_OBJ_EXIT)snprintf(buf,sizeof buf,"%s",Tr("EXIT  /  1F","出口  /  1F"));
+            else if(obj.kind==FLOOR_OBJ_CIRCUIT)
+                snprintf(buf,sizeof buf,Tr("FEEDERS %d/3  /  1F-3F","接通回路 %d/3  /  1F-3F"),obj.done);
             else if(obj.done>=obj.total && obj.total>0)
                 snprintf(buf,sizeof buf,"%s",Tr("BREAKER  /  1F","配电箱  /  1F"));
             else snprintf(buf,sizeof buf,Tr("FUSES %d/%d  /  1F + 2F","保险丝 %d/%d  /  1F + 2F"),obj.done,obj.total);

@@ -76,7 +76,11 @@ static void effects3(void){
         glow3(p,.061f,0xffae49);
         if(i<4){
             float *q=camera3.light[i];
-            q[0]=p.x;q[1]=p.y;q[2]=p.z+.12f;q[3]=fminf(1,thrown[i].life/8)*1.35f;
+            q[0]=p.x;q[1]=p.y;q[2]=p.z+.12f+VerticalHeight(p.x,p.y);
+            if(gallery3 && VHCourt((int)p.x,(int)p.y,3)){
+                int a,b,u,v;VHOffset(VHDeck((int)posX,(int)posY),&a,&b);
+                VHOffset(VHDeck((int)p.x,(int)p.y),&u,&v);q[0]+=a-u;q[1]+=b-v;
+            }q[3]=fminf(1,thrown[i].life/8)*1.35f;
         }
     }
     for(int i=0;i<MAX_SMOKE&&i<4;i++)if(smokes[i].active){
@@ -96,7 +100,7 @@ static void effects3(void){
     for(int i=0;i<MAX_SHOTS;i++)if(shot[i].active){
         int k=shot[i].kind;
         item3(k>=TOOL_SHOT_FIRST?k-TOOL_SHOT_FIRST+7:k==14?5:k==10?4:k>=12?6:k==4?2:k==8?3:k,
-            v3(shot[i].x,shot[i].y,fminf(1.36f,.44f*shot[i].z)),.092f,0,0);
+            v3(shot[i].x,shot[i].y,(VHOpen()?.44f*shot[i].z:fminf(1.36f,.44f*shot[i].z))),.092f,0,0);
     }
     for(int i=0;i<MAX_DECOY;i++)if(decoysArr[i].active){
         Decoy *d=&decoysArr[i];decoy3(v3(d->x,d->y,.171f),.24f,0,d->armed);

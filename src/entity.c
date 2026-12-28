@@ -632,6 +632,11 @@ static void UpdateOneLightBeast(Monster* L, float dt) {
     float tx = 0.0f, ty = 0.0f;
     int has = 0,lightSource=0;
     float bestLightScore = 1e9f;
+    float across=0;
+    if(hiddenIn<0 && flashlightOn && battery>0 && VHVisible(L->x,L->y,posX,posY,&across)
+       && across<EvolutionLightRange()){
+        tx=posX;ty=posY;has=1;lightSource=1;bestLightScore=across*across;
+    }
     if (hiddenIn<0 && flashlightOn && battery>0.0f && !SegmentInSmoke(L->x,L->y,posX,posY) &&
         !(CanityRules256Active() && Env256SightBlockedBySteamOrCurtain(L->x,L->y,posX,posY)) &&
         Dist2(posX, posY, L->x, L->y) < EvolutionLightRange()*EvolutionLightRange() &&
@@ -645,9 +650,11 @@ static void UpdateOneLightBeast(Monster* L, float dt) {
         for(int i=0;i<MAX_THROWN;i++){
             if(!thrown[i].active || (thrown[i].type!=0 && thrown[i].type!=9))continue;
             float d=Dist2(thrown[i].x,thrown[i].y,L->x,L->y);
-            if(d<best && HasLOS(L->x,L->y,thrown[i].x,thrown[i].y) &&
+            int sight=VHVisible(L->x,L->y,thrown[i].x,thrown[i].y,&across);
+            if(sight)d=across*across;
+            if(d<best && (sight || (HasLOS(L->x,L->y,thrown[i].x,thrown[i].y) &&
                !SegmentInSmoke(L->x,L->y,thrown[i].x,thrown[i].y) &&
-               !(CanityRules256Active() && Env256SightBlockedBySteamOrCurtain(L->x,L->y,thrown[i].x,thrown[i].y))){
+               !(CanityRules256Active() && Env256SightBlockedBySteamOrCurtain(L->x,L->y,thrown[i].x,thrown[i].y))))){
                 float score = preferOrb ? (d / 2.25f) : d; /* 1.5x orb draw weight */
                 if (!has || (lightSource >= 2 && d < best) || (preferOrb && score < bestLightScore)) {
                     best = d; bestLightScore = score;
@@ -663,9 +670,11 @@ static void UpdateOneLightBeast(Monster* L, float dt) {
         for (int i = 0; i < MAX_DECOY; i++) {
             if (!decoysArr[i].active || !decoysArr[i].armed) continue;
             float d2 = Dist2(decoysArr[i].x, decoysArr[i].y, L->x, L->y);
-            if (d2 < bestD2 && HasLOS(L->x, L->y, decoysArr[i].x, decoysArr[i].y) &&
+            int sight=VHVisible(L->x,L->y,decoysArr[i].x,decoysArr[i].y,&across);
+            if(sight)d2=across*across;
+            if (d2 < bestD2 && (sight || (HasLOS(L->x, L->y, decoysArr[i].x, decoysArr[i].y) &&
                 !SegmentInSmoke(L->x, L->y, decoysArr[i].x, decoysArr[i].y) &&
-                !Env256SightBlockedBySteamOrCurtain(L->x, L->y, decoysArr[i].x, decoysArr[i].y)) {
+                !Env256SightBlockedBySteamOrCurtain(L->x, L->y, decoysArr[i].x, decoysArr[i].y)))) {
                 bestD2 = d2;
                 tx = decoysArr[i].x; ty = decoysArr[i].y; has = 1; lightSource = 100 + i;
             }
@@ -743,7 +752,7 @@ static void UpdateOneLightBeast(Monster* L, float dt) {
     if (L->pathIdx>=L->pathLen) L->pathLen=L->pathIdx=0;
 
     RoomBarrierShape bs[ENV_WORLD_OBJ_MAX+1];int count=RoomBarriersForNavigation(bs);
-    int direct=has && !RoomBarriersCutLane(bs,count,L->x,L->y,tx,ty) && !Blocked(tx,ty) && HasLOS(L->x,L->y,tx,ty) &&
+    int direct=has && VerticalContact(L->x,L->y,tx,ty) && !RoomBarriersCutLane(bs,count,L->x,L->y,tx,ty) && !Blocked(tx,ty) && HasLOS(L->x,L->y,tx,ty) &&
                    AiLaneClear(L->x,L->y,tx,ty);
         if(direct)L->pathLen=L->pathIdx=0;
         else AimAlongRoute(L);
@@ -1191,7 +1200,20 @@ static void HunterPerceive(Monster *m,float dt){
             int idx=SuspicionFreshAudibleForHunter(h,m->x,m->y,EvolutionHunterRange(),
                               (CanityRules256Active()?12.f:15.f)/HunterHearMulAt(h),a->event,m->suspTarget,m->state==1,a->phase==1);
             if(idx>=0){
-                HunterSetCue(m,idx,susp[idx].x,susp[idx].y);
+                float tx=susp[idx].x,ty=susp[idx].y,dx,dy;
+                /* A thump through the slab leads to the general landing,
+                   never an exact position behind a wall. */
+                if(susp[idx].source<SUSP_PIPE && VHAudible(m->x,m->y,tx,ty,&dx,&dy)==2){
+                    int d=VHDeck((int)tx,(int)ty),best=1000;
+                    for(int j=-4;j<=4;j++)for(int k=-4;k<=4;k++){
+                        int x=(int)susp[idx].x+k,y=(int)susp[idx].y+j;
+                        if(x<1||x>=35||y<1||y>=35||VHDeck(x,y)!=d||
+                           VerticalStair(x,y)||Blocked(x+.5f,y+.5f))continue;
+                        int score=abs(k*k+j*j-9);
+                        if(score<best){tx=x+.5f;ty=y+.5f;best=score;}
+                    }
+                }
+                HunterSetCue(m,idx,tx,ty);
                 EvolutionHunterHeard(h,idx);
             }
         }
@@ -1440,7 +1462,7 @@ static void UpdateOneHunter(Monster* M, float dt) {
     if (CanityRules256Active() && Dist2(previousX, previousY, M->x, M->y) > 0.000001f)
         Env256OnActorMoveThrough(M->x, M->y, 0);
     int hunter = (int)(M - monHunters);
-    if (hunter > 0 && !monsterMuted && Dist2(previousX, previousY, M->x, M->y) > .000001f) {
+    if ((hunter > 0 || VHOpen()) && !monsterMuted && Dist2(previousX, previousY, M->x, M->y) > .000001f) {
         static float stepTime[MON_HUNTER_MAX];
         float interval = hunter == 1 ? .42f : .57f;
         stepTime[hunter] += dt;

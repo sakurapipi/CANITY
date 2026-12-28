@@ -50,7 +50,10 @@ static V3 times3(V3 a,float b){return v3(a.x*b,a.y*b,a.z*b);}
 static float dot3(V3 a,V3 b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 static V3 cross3(V3 a,V3 b){return v3(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x);}
 static V3 unit3(V3 a){return times3(a,1/sqrtf(fmaxf(1e-12f,dot3(a,a))));}
+static int gallery3;
 static int near3(float x,float y,float radius){
+    if(gallery3 && VHDeck((int)x,(int)y)!=VHDeck((int)posX,(int)posY) &&
+       VHCourt((int)x,(int)y,3))return 1;
     float dx=x-posX,dy=y-posY;
     return dx*dx+dy*dy<radius*radius && dx*dirX+dy*dirY> -1.6f;
 }
@@ -223,7 +226,19 @@ static void architecture3(void){
             }
         }
         for(int k=0;k<4;k++)pts[k].z=roof;
-        quad3(pts[0],pts[1],pts[2],pts[3],mixPaint3(0xd5ddf4,shell3[family],wear/2),mat+2);
+        int shaft=VHCourt(x,y,0);
+        if(!shaft)quad3(pts[0],pts[1],pts[2],pts[3],mixPaint3(0xd5ddf4,shell3[family],wear/2),mat+2);
+        else {
+            float ceiling=roof+STORY_H*(VHDeckCount()-1);
+            for(int i=0;i<4;i++)pts[i].z=ceiling;
+            quad3(pts[0],pts[1],pts[2],pts[3],0x655849,mat+2);
+            if(!(x%2) && !(y%2)){
+                block3(x+.5f,y+.5f,ceiling-.05f,.69f,.23f,.084f,0x323333);
+                slab3(v3(x+.5f,y+.5f,ceiling-.1f),.57f,.12f,.018f,
+                      VHTriple()?0xe6a35a:0x97d9ed,VOL_LAMP);
+            }
+            continue;
+        }
         float d2=Dist2(x+.5f,y+.5f,posX,posY);
         unsigned seed=(x*1567u+y*7919u+themeId*47u)*2654435761u;
         int wallCount=0;
@@ -234,6 +249,7 @@ static void architecture3(void){
             if(air.phase>=AIR_OPEN && k==2 && x==(int)posX && y==(int)posY)continue;
             int wm=3*SceneMaterialAt(xx,yy);
             V3 a=pts[k],b=pts[(k+1)%4];
+            if(VHAperture(xx,yy)){balcony3(a,b,VHDeck(x,y));continue;}
 #ifdef CANITY_WALL_BASELINE
             panel3(a,b,0,roof,mixPaint3(0xffffff,shell3[wm/3],12),wm);
 #else
@@ -286,7 +302,7 @@ static void architecture3(void){
         }
         if(VerticalActive()){
             landingMark3(x,y);
-            if(VerticalUpper(x,y))liftDeck3(firstVertex,STORY_H);
+            if(VerticalUpper(x,y))liftDeck3(firstVertex,STORY_H*VHDeck(x,y));
         }
     }
 }

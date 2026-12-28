@@ -276,7 +276,7 @@ int TacticalWireDecode(TacticalState *t, Shot *shots, const void *bytes, int len
         s->ignoreTarget = -1;
         if (s->active < 0 || s->active > 1 || s->kind < 32 || s->kind >= 39 ||
             (s->active && (s->x < 1 || s->y < 1 || s->x >= MAP_WIDTH - 1 ||
-                           s->y >= MAP_HEIGHT - 1 || s->z < 0 || s->z > 4 || fabsf(s->vx) > 32 ||
+                           s->y >= MAP_HEIGHT - 1 || s->z < 0 || s->z > 11.1f || fabsf(s->vx) > 32 ||
                            fabsf(s->vy) > 32 || fabsf(s->vz) > 32 || s->life <= 0 || s->life > 2 ||
                            s->age < 0 || s->age > 2 || s->charge < .1f || s->charge > 1)))
             w.ok = 0;

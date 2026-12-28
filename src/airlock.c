@@ -39,7 +39,7 @@ void AirForecast(char *line,int size){
     int count=pending?CircuitPlan(level):grid257.count;
     int span=pending?spanFor(level):AirSpan();
     const char *goal=count?Tr("GRID","回路复电"):Tr("FUSES","保险丝");
-    if(VerticalPlanned(level))snprintf(line,size,"%02d   /   24 x 24   /   2F   /   %s",level,goal);
+    if(VerticalPlanned(level))snprintf(line,size,"%02d   /   %dF   /   %s",level,level==6?3:2,goal);
     else snprintf(line,size,"%02d   /   %d x %d   /   %s",level,span,span,goal);
     if(isEndlessRun && size>0){
         int ids[3];

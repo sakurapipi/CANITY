@@ -1,5 +1,6 @@
 /* Three independent radial feeders on fresh circuit floors. A v2.57 saved
    chain keeps its original topology/order. Cable geometry is derived, not saved. */
+#include "vertical258.h"
 #include "airlock.h"
 #include "common.h"
 #include "world_api.h"
@@ -40,7 +41,9 @@ int CircuitPanelIsBreaker(int i){return !CircuitIndependent() && i==grid257.coun
 int CircuitNextPanel(void){
     int id=-1;float best=1e20f;
     for(int i=0;i<grid257.count;i++)if(CircuitPanelReady(i)){
-        float d=Dist2(posX,posY,grid257.panel[i].x,grid257.panel[i].y);
+        float d=VHTriple()?VHWalkDistance(grid257.panel[i].x,grid257.panel[i].y):
+            Dist2(posX,posY,grid257.panel[i].x,grid257.panel[i].y);
+        if(d<0)continue;
         if(d<best){best=d;id=i;}
     }
     return id;
@@ -194,7 +197,12 @@ void CircuitBuild(void){
     grid257=(Circuit257){.floor=currentLevel,.start=cell(posX,posY),.count=3};
     if(grid257.start<0){grid257=(Circuit257){0};return;}
     grid257.panel[3].face=RADIAL;
-    for(int i=0;i<count;i++)if(!place(i)){grid257=(Circuit257){0};return;}
+    if(VHTriple()){
+        /* Physical faces of the three reserved terminal niches. */
+        grid257.panel[0]=(Relay257){3.5f,4.13f,1,0};
+        grid257.panel[1]=(Relay257){32.5f,3.13f,1,0};
+        grid257.panel[2]=(Relay257){32.5f,32.87f,3,0};
+    }else for(int i=0;i<count;i++)if(!place(i)){grid257=(Circuit257){0};return;}
     if(!wireRoutes())grid257=(Circuit257){0};
 }
 void CircuitRestore(Circuit257 saved){

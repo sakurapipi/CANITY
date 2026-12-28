@@ -1,3 +1,5 @@
+#include "vertical258.h"
+#include "render.h"
 #include "bestiary.h"
 #include "system_256.h"
 #include "skills.h"
@@ -193,6 +195,7 @@ int TacticalTryUse(int item, float charge) {
         }
     }
     float x = posX + dirX * .25f, y = posY + dirY * .25f;
+    if(VHVolume()){x=posX;y=posY;}
     if (freeSlot < 0 || Blocked(x, y)) {
         Failed("NO ROOM", "没有安全投掷空间");
         return 0;
@@ -208,6 +211,10 @@ int TacticalTryUse(int item, float charge) {
     s->vx = dirX * speed;
     s->vy = dirY * speed;
     s->vz = tool == TOOL_PRISM ? .15f : 2.0f;
+    if(VHVolume() && pitchLookEnabled){
+        float t=fmaxf(0,(fabsf(pitchRatio)*50.f-6.f)/44.f);
+        s->vz+=speed*tanf(t*(pitchRatio>0?.61086524f:-.6981317f))/.44f;
+    }
     s->life = 2;
     s->ignoreTarget = -1;
     s->active = 1;

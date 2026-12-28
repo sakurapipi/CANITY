@@ -48,7 +48,7 @@ EM_JS(void, js_plat_init, (void), {
         function setKey(e, down) {
             var c = e.keyCode | 0;
             // Function-key codes are stable across native/web and user rebinds.
-            if (/^F(?:[1-9]|1[0-2])$/.test(e.code || '')) c = 111 + Number(e.code.slice(1));
+            if (/^F(?:[1-9]|1[0-2])$/.test(e.code || "")) c = 111 + Number(e.code.slice(1));
             if (down && (e.defaultPrevented || browserControl(e))) return;
             // The title and pause menus leave Tab to the browser toolbar.
             // Active game surfaces still use it for the map or in-game tabs.

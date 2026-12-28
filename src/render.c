@@ -1,3 +1,4 @@
+#include "vertical258.h"
 #include "airlock.h"
 #include "system_256.h"
 #include "daily.h"
@@ -1839,6 +1840,9 @@ static WallRay CastWallRay(int x) {
         else { sideDistY += deltaDistY; mapY += stepY; side = 1; }
         if (mapX < 0 || mapX >= MAP_WIDTH || mapY < 0 || mapY >= MAP_HEIGHT) break;
         if (worldMap[mapY][mapX] > 0) hit = 1;
+        if(VHOpen() && !VHVolume() && VerticalStair(mapX,mapY) &&
+           !VerticalStair((int)posX,(int)posY) &&
+           Dist2(posX,posY,mapX+.5f,mapY+.5f)>2.56f)hit=1;
     }
 
     float perpWallDist = (side == 0) ? (sideDistX - deltaDistX) : (sideDistY - deltaDistY);
@@ -1960,6 +1964,26 @@ static void RenderWallReplayBand(int x0,int x1) {
 
 #include "domain/render/legacy/render_246_wall.inc"
 static void RenderWallSurface(int x, const WallRay* ray) {
+    int gate=VerticalStair(ray->mapX,ray->mapY);
+    if(gate && VHOpen() && !VHVolume()){
+        float d=ray->perpWallDist,scale=RenderProjectionScale(d);
+        float top=pitchLookEnabled?RenderProjectHeight(1,scale):renderH*.5f-renderH*.5f/d;
+        float bot=pitchLookEnabled?RenderProjectHeight(0,scale):renderH*.5f+renderH*.5f/d;
+        if(bot<=top)return;
+        int lo=(int)fmaxf(0,top),hi=(int)fminf((float)renderH,bot);
+        float u=ray->side?posX+d*ray->rayDirX:posY+d*ray->rayDirY;
+        u=fabsf(u-floorf(u)-.5f);
+        int up=VerticalHeight(posX,posY)<VerticalHeight(ray->mapX+.5f,ray->mapY+.5f);
+        RecordOpaqueWall(x,lo,hi);
+        for(int y=lo;y<hi;y++){
+            float v=(y-top)/(bot-top);
+            unsigned tint=(u>.43f || v<.08f)?0x25292b:((int)(v*28)&1)?0x524e49:0x464746;
+            if(u<.17f && fabsf(v-.43f-(up?1:-1)*(u-.08f))<.026f)
+                tint=(gate&1)?0xeeb552:0x5ecaca;
+            pixels[(size_t)y*renderW+x]=ArtScale(tint,fminf(1.f,2.7f/d));
+        }
+        return;
+    }
     /* Portable renderer: draw the linked door ON the wall hit by this ray,
        not as a camera-facing freestanding exit or a sprite visible through walls. */
     if(air.enabled){

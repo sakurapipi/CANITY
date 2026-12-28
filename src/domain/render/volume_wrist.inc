@@ -86,6 +86,16 @@ static void wristMeter3(V3 elbow,V3 grip){
     if(id>=0 || (mode && digits>=0))bar3(pivot,MP(1.12f*sinf(angle),1.12f*cosf(angle)-.39f,.108f),
          .046f*r,.019f*r,0xac1810,VOL_HAND_LIT,6);
     bar3(pivot,MP(0,-.39f,.163f),r*.136f,r*.108f,0x29221e,VOL_HAND,9);
+    if(mode && digits>=0 && VHOpen() && VHWristDelta()){
+        int ascend=VHWristDelta()>0;
+        unsigned ink=ascend?0xffbd5b:0x61ece1;
+        float t=ascend?1:-1;
+        for(int j=0;j<abs(VHWristDelta());j++){
+            float v=.06f+.17f*j;
+            for(int side=-1;side<=1;side+=2)
+                bar3(MP(.66f+side*.083f,v,.128f),MP(.66f,v+t*.1f,.128f),r*.018f,r*.018f,ink,VOL_HAND_LIT,5);
+        }
+    }
     if(mode && digits>=0){
         static const unsigned masks[]={63,6,91,79,102,109,125,7,127,111};
         static const float seg[][4]={{-1,2,1,2},{1,2,1,0},{1,0,1,-2},{1,-2,-1,-2},{-1,-2,-1,0},{-1,0,-1,2},{-1,0,1,0}};
