@@ -2,6 +2,8 @@
    and the same PlatFocused link wrapper as test_circuit258_seeds_native.c. */
 #include "common.h"
 #include "airlock.h"
+#include "map_validator.h"
+#include "core_rng.h"
 #include "vertical258.h"
 #include "config_256.h"
 #include "loop_api.h"
@@ -54,7 +56,13 @@ static void spaceChecks(int n){
     save.height+=.1f;
     expect(!VerticalSaveValid(save,currentLevel,x,y,&worldMap[0][0]),"reject wrong stair elevation");
 }
-int main(void){
+int main(int argc,char **argv){
+    /* Optional exhaustive sweep, split deterministically across isolated profiles. */
+    if(argc!=1 && argc!=3)return 2;
+    unsigned part=argc==3?(unsigned)atoi(argv[1]):0;
+    unsigned workers=argc==3?(unsigned)atoi(argv[2]):1;
+    if(!workers || part>=workers || workers>100)return 2;
+    unsigned total=0;
     static const int count[]={1,1,2,2,1,3,2,3};
     LoadSettings();CanitySetRuleVersion(CANITY_RULES_256_RC1);
     ResetRunModeFlags();currentState=STATE_MAIN_MENU;runInProgress=0;
@@ -66,15 +74,29 @@ int main(void){
         for(int level=1;level<=(mode?16:8);level++){
             currentLevel=level;
             int slot=VHSlot(level);
-            for(unsigned k=1;k<=8;k++){
+            unsigned samples=argc==3?(mode?100u:1000u):8u;
+            for(unsigned k=1+part;k<=samples;k+=workers){
                 scenario=k*2654435761u;
                 Config256SetSeedOverride(1,scenario);
                 air.span=slot==1||slot==2||slot==5?28:36;breakerOpen=0;
+                if(mode){
+                    srand(scenario);
+                    rng_set_version(2);
+                    rng_world_seed(scenario);
+                }
                 GenerateLevel();
                 spaceChecks(count[(level-1)%8]);
+                AirDoor d;MapCheck chk;
+                expect(AirGetDoor(0,&d) && !Blocked(exitX,exitY),"clear departure");
+                expect(!Blocked(d.x-.26f*d.nx,d.y-.26f*d.ny),"clear threshold");
+                expect(worldMap[(int)(d.y+.06f*d.ny)][(int)(d.x+.06f*d.nx)],"wall");
+                int ok=MapValidateRequiredRoute256(&chk);
+                expect(ok,chk.firstError);
+                if(level>1)expect(AirGetDoor(1,&d) && !Blocked(d.x-.51f*d.nx,d.y-.51f*d.ny),"arrival");
+                total++;
             }
         }
     }
-    puts("Vertical 258 PASS");
+    printf("Vertical 258 PASS %u maps\n",total);
     return 0;
 }

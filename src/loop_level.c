@@ -1230,13 +1230,17 @@ static void PlaceFloorContainers(LevelBuildWorkspace* work) {
     /* v3.3：**必须防 work->emptyCount==0** —— 下面有 rand() % work->emptyCount，
        空地为 0 时是整数除零，x86 上直接 SIGFPE 崩溃（不是返回 0）。
        地图极端退化时（整层都是墙）会走到这里。 */
+    /* Storage locks every box inside its boundary. Keep the general loot
+       pool (including the guaranteed free fuse) outside the vault. */
+    const int excludeRoomLoot=IsClassic256Floor() ||
+        (VHSeries() && isEndlessRun && roomTheme.active && roomTheme.theme==HATCH_STORAGE);
     while (containerCount < work->contCap && containerCount < MAX_CONTAINERS
            && work->emptyCount > 0 && attempts < 512) {
         attempts++;
         int idx = rand() % work->emptyCount;
         float cx = work->cells[idx][0] + 0.5f, cy = work->cells[idx][1] + 0.5f;
         if (Dist2(cx, cy, exitX, exitY) < 9.0f) continue;
-        if (IsClassic256Floor() && cellMeta[(int)cy][(int)cx].roomId != 0) continue;
+        if (excludeRoomLoot && cellMeta[(int)cy][(int)cx].roomId != 0) continue;
         if (!SpotClear(cx, cy, 1.6f, 1, -1)) continue;
 
         int ok = 1;
@@ -1265,7 +1269,7 @@ static void PlaceFloorContainers(LevelBuildWorkspace* work) {
         int idx = rand() % work->emptyCount;
         float cx = work->cells[idx][0] + 0.5f, cy = work->cells[idx][1] + 0.5f;
         if (Dist2(cx, cy, exitX, exitY) < 9.0f) continue;
-        if (IsClassic256Floor() && cellMeta[(int)cy][(int)cx].roomId != 0) continue;
+        if (excludeRoomLoot && cellMeta[(int)cy][(int)cx].roomId != 0) continue;
 
         int ok = 1;
         for (int k = 0; k < containerCount; k++)
@@ -1289,7 +1293,7 @@ static void PlaceFloorContainers(LevelBuildWorkspace* work) {
         for (int idx = 0; idx < work->emptyCount && containerCount < work->contCap && containerCount < MAX_CONTAINERS; idx++) {
             float cx = work->cells[idx][0] + 0.5f, cy = work->cells[idx][1] + 0.5f;
             if (Dist2(cx, cy, exitX, exitY) < 4.0f) continue;
-            if (IsClassic256Floor() && cellMeta[(int)cy][(int)cx].roomId != 0) continue;
+            if (excludeRoomLoot && cellMeta[(int)cy][(int)cx].roomId != 0) continue;
             int ok = 1;
             for (int k = 0; k < containerCount; k++)
                 if (Dist2(cx, cy, containers[k].x, containers[k].y) < 1.21f) { ok = 0; break; }

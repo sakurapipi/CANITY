@@ -150,7 +150,9 @@ int VerticalReserved(int x,int y){
            (x>=30 && x<=34 && y>=25 && y<=29)))return 1;
         if(x>=15 && x<=20)return 1;
         if(x>=20 && y>=15 && y<=20)return 1;
-        if(x<15 && y>=26)return 1;
+        /* The annex can host single-entry alcoves facing its south walk.
+           Keep solid separators, with no opening onto a different deck. */
+        if(x<15 && y>=26)return !(y==26 && x>=2 && !(x&1));
         if((x<=3 && y>=12 && y<=15)||(x>=11 && x<=14 && y<=3))return 1;
         if((abs(x-3)<=1 && abs(y-4)<=1)||(abs(x-32)<=1 && abs(y-3)<=1)||
            (abs(x-32)<=1 && abs(y-32)<=1))return 1;
