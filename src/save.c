@@ -1407,6 +1407,33 @@ static void RestoreEvents(int fromCheckpoint) {
     }
 }
 
+static int CaptureStationFollowers(void) {
+    int i=0,legacy=0;
+    while(i<s_carry.count && s_carry.chunks[i].id!=SC_STATION_FOLLOWERS)i++;
+    for(int k=0;k<s_carry.count;k++)legacy|=s_carry.chunks[k].id==SC_LEGACY29;
+    AirFollowWire wire={0};
+    if(!g_save.hasRun || !runInProgress || !AirFollowSave(&wire)){
+        if(i<s_carry.count){
+            free(s_carry.chunks[i].data);--s_carry.count;
+            memmove(s_carry.chunks+i,s_carry.chunks+i+1,(size_t)(s_carry.count-i)*sizeof s_carry.chunks[0]);
+        }
+        return 1;
+    }
+    if(i==s_carry.count && i+!legacy>=SAVE_MAX_CHUNKS)return 0;
+    unsigned char *bytes=malloc(sizeof wire);if(!bytes)return 0;
+    memcpy(bytes,&wire,sizeof wire);
+    if(i==s_carry.count)s_carry.count++;else free(s_carry.chunks[i].data);
+    s_carry.chunks[i]=(SaveCarryChunk){SC_STATION_FOLLOWERS,1,sizeof wire,bytes};
+    return 1;
+}
+static void RestoreStationFollowers(void){
+    for(int i=0;i<s_carry.count;i++){
+        const SaveCarryChunk *c=&s_carry.chunks[i];
+        if(c->id==SC_STATION_FOLLOWERS && c->schema==1 && c->size==sizeof(AirFollowWire)){
+            AirFollowWire wire;memcpy(&wire,c->data,sizeof wire);AirFollowLoad(&wire);return;
+        }
+    }
+}
 static int CaptureBountyRecovery(void) {
     int index=-1,legacy=0;
     for(int i=0;i<s_carry.count;i++) {
@@ -1458,7 +1485,7 @@ static void RestoreBountyRecovery(int fromCheckpoint) {
 static int CandidateRunValid(const SaveBlob *b);
 static void WriteSaveCandidates(int keepPendingRun) {
     if(!CaptureEvolutionChunks()){g_saveState=2;g_saveError=SaveCarriedSchemasSupported()?SAVE_ERR_CAPACITY:SAVE_ERR_PAYLOAD;return;}
-    if (!CaptureFloorRules() || !CaptureRunProgress() || !CaptureEvents() || !CaptureBountyRecovery() ||
+    if (!CaptureFloorRules() || !CaptureRunProgress() || !CaptureEvents() || !CaptureStationFollowers() || !CaptureBountyRecovery() ||
         (captureStoryEntry && !CaptureStoryEntry()) || !SaveDossierCapture(&s_carry,g_save.hasRun && runInProgress && CanityRules256Active(),keepPendingRun)) {
         g_saveState=2;g_saveError=SAVE_ERR_CAPACITY;return;
     }
@@ -2645,6 +2672,7 @@ static void ContinueSavedRun(int fromCheckpoint) {
     (void)BalanceGhostRestore(g_save.candidateRun.ghost);
     DailyCandidateRestore(&g_save.candidateRun.daily);
     RestoreSectorSystems();
+    if(!fromCheckpoint)RestoreStationFollowers();
     if (adjustedKeys) {
         UiShowActionError(Tr("Conflicting item shortcuts cleared. Rebind in inventory.",
                              "已清除冲突的道具快捷键，可在背包重新绑定。"));

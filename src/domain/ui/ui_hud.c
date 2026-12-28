@@ -1517,6 +1517,12 @@ static void WebCabin(void){
     }
     FieldFittedLabel(ox,oy+2*unit,unit,unit,"W",0xf6a75e,1);
     FieldFittedLabel(ox+6*unit,oy+2*unit,unit,unit,"E",0x66dfbc,1);
+    for(int i=0;i<AIR_THREAT_SLOTS;i++){
+        float fx,fy;if(AirFollowerAt(i,&fx,&fy)){
+            int x=ox+(int)(fx*unit),y=oy+(int)(fy*unit);
+            BlendRectWin(x-4,y-4,x+5,y+5,0xdc6248,1);
+        }
+    }
     int x=ox+(int)(air.x*unit),y=oy+(int)(air.y*unit);
     for(int i=0;i<unit;i+=3){
         int a=x+(int)(dirX*i),b=y+(int)(dirY*i);

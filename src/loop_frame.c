@@ -2044,6 +2044,8 @@ static void UpdateExitProgression(float dt) {
     int atExit = (breakerOpen &&
                   Dist2(posX, posY, exitX, exitY) < EXIT_ENTER_R2 * EXIT_ENTER_R2);
 
+    if(air.enabled && !air.phase)atExit=breakerOpen && AirAtThreshold();
+
     if (protocolRun.story && atExit) {
         AdvanceStoryExit();
         return;
@@ -2232,7 +2234,9 @@ void Update(float dt) {
     UiArchiveTick(dt);
     if(currentState==STATE_PLAYING)WristTick257(dt);
     if(air.phase && currentState==STATE_PLAYING){
-        if(AirTick(dt)){exitGoDeeper=1;UpdateExitProgression(0);}
+        int result=AirTick(dt);
+        if(result<0){UpdateSurvival(0,0);return;}
+        if(result>0){exitGoDeeper=1;UpdateExitProgression(0);}
         return;
     }
     if (currentState==STATE_PLAYING && CanityRules256Active() && Sys256ClassicElevatorActive()) {

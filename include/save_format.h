@@ -89,6 +89,7 @@ enum {
     SC_INVENTORY_ORDER = 0x000D,
     SC_EVENT_V1 = 0x000F,
     SC_RUN_PROGRESS = 0x0010, /* Optional v47 run counters and timers, schema 1. */
+    SC_STATION_FOLLOWERS = 0x0014, /* Optional for inside an unsealed playable cabin. */
     SC_DOSSIER_256 = 0x0013, /* Optional observed archive profile + episode masks */
     SC_ENVIRONMENT_256 = 0x0012, /* Optional floor devices, schema 1 */
     SC_BOUNTY_RECOVERY = 0x0011, /* Optional v47 collector encounter and bag provenance. */

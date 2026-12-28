@@ -18,6 +18,7 @@
 #include "player_api.h"
 #include "config_256.h"
 #include "environment_256.h"
+#include "airlock.h"
 
 int worldMap[MAP_HEIGHT][MAP_WIDTH];
 int explored[MAP_HEIGHT][MAP_WIDTH];
@@ -55,10 +56,12 @@ float GoldBreakerAt(int level) { return (25.0f + 3.0f * (float)level) * EndlessD
 float GoldExitAt(int level)    { return (30.0f + 6.0f * (float)level) * EndlessDepthBonus(level); }
 
 int PlayerAtExit(void) {
+    if(air.enabled)return breakerOpen && AirAtThreshold();
     return (breakerOpen && Dist2(posX, posY, exitX, exitY) < EXIT_ENTER_R2 * EXIT_ENTER_R2);
 }
 
 int PlayerInsidePoweredExitSafety(void) {
+    if(air.enabled)return 0; /* The unsealed threshold is not a force field. */
     const float radius = 1.4f;
     return breakerOpen && Dist2(posX, posY, exitX, exitY) < radius * radius;
 }

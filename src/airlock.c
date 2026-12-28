@@ -17,10 +17,16 @@
 #include "audio.h"
 #include "render.h"
 #include "lang.h"
+#include "entity.h"
+#include "ai_common.h"
+#include "protocol.h"
+#include "map_rooms.h"
+#include "run_stats.h"
 
 Airlock257 air;
 static int held;
 static float actionTime;
+#include "domain/rooms/airlock_portal.inc"
 static int canExtract(void){return !isEndlessRun || !(currentLevel%5);}
 static int spanFor(int n){
     if(!air.enabled || (!isEndlessRun && n>=8))return 36;
@@ -41,6 +47,7 @@ void AirForecast(char *line,int size){
 }
 int AirSpan(void){return air.enabled && air.span ? air.span : 36;}
 void AirNewRun(int enabled){
+    resetPortal();
     grid257=(Circuit257){0};
     air=(Airlock257){.enabled=enabled};
     air.span=spanFor(1);
@@ -63,6 +70,8 @@ static void faceEast(void){
 }
 void AirEnter(void){
     air.level=currentLevel;
+    memset(&followers,0,sizeof followers);
+    calcDoorDistances();
     air.x=1.32f;air.y=2.5f;
     isMapOpen=0;mapFullScreen=0;
     held=1;step(AIR_ENTRY);faceEast();
@@ -85,11 +94,14 @@ void AirAfterSwap(void){
 }
 void AirResume(void){
     held=1;actionTime=0;
+    AirPlanDoors();
+    memset(&followers,0,sizeof followers);
+    if(air.phase==AIR_ENTRY || air.phase==AIR_SEAL)calcDoorDistances();
     if(!air.phase)return;
     if(air.level!=currentLevel){step(AIR_OUT);return;}
     if(air.phase==AIR_READY)CounterReady();
     if(AirDraft())chamberDraft();
-    else if(air.phase==AIR_ENTRY || air.phase==AIR_SEAL)step(AIR_PRESSURE);
+    /* Loading must not seal an open hatch or skip the lever. */
 }
 static int terminal(void){
     if(air.y>2.83f || dirY>-.23f)return -1;
@@ -133,6 +145,10 @@ int AirTick(float dt){
     air.time+=dt;
     stamina=fminf(StaminaMax(),stamina+12*dt);
     walk(dt);
+    {
+        AirTickAdmitted(dt);
+        if(sanity<=0)return -1;
+    }
     switch(air.phase){
     case AIR_ENTRY:
         if(press && air.x<2.35f){
@@ -179,7 +195,11 @@ int AirTick(float dt){
         break;
     case AIR_LEAVE:
         if(air.x>=6.5f){
-            posY+=fminf(.24f,fmaxf(-.24f,air.y-2.5f));
+            AirDoor d;
+            if(AirGetDoor(1,&d)){
+                posX=d.x-d.nx*.51f;posY=d.y-d.ny*.51f;
+                dirX=(float)-d.nx;dirY=(float)-d.ny;ApplyFov();
+            }
             step(AIR_OUT);PlaySfx(SFX_GATE,.45f);
             memset(keyPressed,0,sizeof keyPressed);SaveGame();
         }break;

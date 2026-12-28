@@ -12,6 +12,18 @@ void AirEnter(void);
 int AirTick(float dt);
 void AirAfterSwap(void);
 void AirResume(void);
+/* Door anchors use playable approach coordinates; facing points into the wall. */
+typedef struct { float x,y; int nx,ny; } AirDoor;
+int AirGetDoor(int previous,AirDoor *door);
+void AirPlanDoors(void);
+int AirAtThreshold(void);
+#define AIR_THREAT_SLOTS 5
+typedef struct {int entered; float x,y,hit;} AirFollower;
+typedef struct {int floor,seed; AirFollower actors[AIR_THREAT_SLOTS];} AirFollowWire;
+void AirTickAdmitted(float dt);
+int AirFollowerAt(int i,float *x,float *y);
+int AirFollowSave(AirFollowWire *out);
+void AirFollowLoad(const AirFollowWire *data);
 int AirDraft(void);
 float AirPressure(void);
 void AirLabel(char *line,int size);
