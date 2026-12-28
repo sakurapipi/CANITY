@@ -89,7 +89,7 @@ int main(int argc,char **argv){
             }
             oneframe();CHECK(stepScale>0);
             if(s==0){
-                const int count[5]={5,5,SKILL_PLAYER_COUNT,3,TOOL_COUNT+BENCH_COUNT+INRUN_COUNT};
+                const int count[5]={5,8,SKILL_PLAYER_COUNT,3,TOOL_COUNT+BENCH_COUNT+INRUN_COUNT};
                 for(int t=0;t<5;t++){
                     HelpBookKey('1'+t);
                     for(int i=0;i<count[t];i++){

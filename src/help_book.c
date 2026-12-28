@@ -108,7 +108,7 @@ static int Count(void) {
     if (category==2) return SKILL_PLAYER_COUNT;
     if (category==3) return (int)(sizeof safety/sizeof safety[0]);
     if (category==4) return TOOL_COUNT+BENCH_COUNT+INRUN_COUNT;
-    return 5;
+    return (int)(sizeof controls/sizeof controls[0]);
 }
 static int PlayerId(int ordinal) {
     for (int id=0;id<SKILL_COUNT;id++)
@@ -232,7 +232,7 @@ void HelpBookText(unsigned codepoint) {
 /* Each plate uses the same cached, transparent game sprite as the archive.
    The numbers denote reading order, not item slots or location on a map. */
 typedef struct { int id; const char *en,*zh; } Plate;
-static const Plate lessons[2][5][3]={
+static const Plate lessons[2][sizeof fieldGuide/sizeof fieldGuide[0]][3]={
  {
   {{SPR_PROP_TRASH,"Find cover","找藏身点"},{SPR_PROP_CRATE,"Loot stop","补给点"},{-1,0,0}},
   {{SPR_ITEM_FLARE,"Light source","光源"},{SPR_PROP_CONSOLE_PANEL,"Calibration","节律校准"},{-1,0,0}},
@@ -244,7 +244,10 @@ static const Plate lessons[2][5][3]={
   {{-1,0,0},{-1,0,0},{-1,0,0}},
   {{SPR_PROP_TRASH,"Break sight","绕开视线"},{SPR_ITEM_DECOY,"Distract","引开"},{SPR_PROP_CRATE,"Plan escape","计划退路"}},
   {{SPR_PROP_CRATE,"Search","搜箱"},{SPR_PROP_BREAKER_ON,"Power","通电"},{SPR_PROP_EXIT_OPEN,"Exit","出口"}},
-  {{SPR_PROP_EXIT_OPEN,"Exit","出口"},{SPR_PROP_SAFE,"Bank","银行"},{-1,0,0}}
+  {{SPR_PROP_EXIT_OPEN,"Exit","出口"},{SPR_PROP_SAFE,"Bank","银行"},{-1,0,0}},
+  {{SPR_ITEM_SLING,"Throw upward","向上投石"},{SPR_PROP_TRASH,"Break sight","离开视线"},{-1,0,0}},
+  {{SPR_PROP_CRATE,"Check distance","确认距离"},{SPR_PROP_EXIT_OPEN,"Check floor","核对楼层"},{-1,0,0}},
+  {{SPR_PROP_CRATE,"Find fuses","寻找保险丝"},{SPR_PROP_BREAKER_ON,"2F Power","二楼复电"},{SPR_PROP_EXIT_OPEN,"3F Exit","三楼撤离"}}
  }};
 static void Label(RECT r,const char *s,int scale,unsigned col,int align){
     const int w=r.right-r.left,h=r.bottom-r.top;
@@ -273,7 +276,7 @@ static int DrawPlates(HelpLayout l,int x,int y,int right,int h){
         static const char * const en[]={"I / Blue","II / Violet","III / Amber","IV / Red"};
         static const char * const zh[]={"I / 冷蓝","II / 蓝紫","III / 琥珀","IV / 血红"};
         for(int i=0;i<4;i++)p[count++]=(Plate){-1,en[i],zh[i]};
-    }else if(category<2){
+    }else if(category<2 && (unsigned)selection<sizeof lessons[0]/sizeof lessons[0][0]){
         for(int i=0;i<3 && lessons[category][selection][i].id>=0;i++)
             p[count++]=lessons[category][selection][i];
     }else if(category==3){
