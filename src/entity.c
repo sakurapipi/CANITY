@@ -453,6 +453,31 @@ float noiseSrcX = 0.0f, noiseSrcY = 0.0f;   /* v3.0：听觉用 */
    有的话，躲在里面更难被搜到 —— 柜门缝隙被外面的光晃着，怪不容易注意到。 */
 
 
+/* Every emitted world sound uses the same feedback and hearing modifiers.
+   A resonant fixture keeps its own acoustic source type, not a second
+   ordinary search event: otherwise the dampener is skipped or double-counted. */
+static void RecordNoiseMeter(float x,float y,float radius) {
+    float k=fminf(1.f,radius/15.f);
+    if(k>noiseDisplay)noiseDisplay=k;
+    noiseDisplayTimer=2.2f;noiseSrcX=x;noiseSrcY=y;
+}
+static float WorldNoiseHearingScale(void) {
+    const EventDef *event=EventDefinition(levelEvent);
+    return (event?event->hearing:1.f)*EconomyHearMul()*CampaignNoiseAlertMul()
+        *RelicNoiseMul()*modNoiseMul*Env256CovenantMonsterSearchMul();
+}
+void SoundFixturePulse(SoundKind kind,float x,float y) {
+    if(kind<SK_PIPE || kind>SK_REMOTE)return;
+    static const float ranges[]={18.f,26.f,28.f,30.f};
+    float mul=TacticalNoiseMul(x,y)*EventNoiseScale(NOISE_WORLD,x,y);
+    if(!(mul>0.f))return;
+    RecordNoiseMeter(x,y,ranges[kind-SK_PIPE]*mul);
+    float strength=SoundKindDefaultStrength(kind)*mul*WorldNoiseHearingScale();
+    if(!(strength>0.f))return;
+    SoundEvent ev={0};ev.kind=kind;ev.x=x;ev.y=y;ev.sourceEntityId=-1;ev.strength=strength;
+    (void)SoundEmit(&ev);
+}
+
 void MakeActionNoise(float x,float y,float radius,NoiseKind kind) {
     int footsteps=kind==NOISE_WALK || kind==NOISE_SPRINT;
     float sourceRadius = radius;
@@ -476,18 +501,8 @@ void MakeActionNoise(float x,float y,float radius,NoiseKind kind) {
     /* v3.0：**先记录再判距离** ——
        原来这段在主循环之后，而前面有 `if (Dist2 > radius) return;`，
        于是「没有怪听见就零反馈」：玩家在空地扔石头，HUD 一点反应都没有。 */
-    {
-        float k = radius / 15.0f;
-        if (k > 1.0f) k = 1.0f;
-        if (k > noiseDisplay) noiseDisplay = k;
-        noiseDisplayTimer = 2.2f;
-        noiseSrcX = x; noiseSrcY = y;
-    }
-
-    const EventDef *event=EventDefinition(levelEvent);
-    if(event)radius*=event->hearing;
-    radius *= EconomyHearMul() * CampaignNoiseAlertMul() * RelicNoiseMul() * modNoiseMul
-            * Env256CovenantMonsterSearchMul();
+    RecordNoiseMeter(x,y,radius);
+    radius *= WorldNoiseHearingScale();
     if(radius<=0)return;
     if(footsteps)WardenHearFootstep(x,y,radius,kind==NOISE_SPRINT);
 #if CANITY_SOUND_EVENT

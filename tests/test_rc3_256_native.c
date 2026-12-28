@@ -837,11 +837,20 @@ static void TestComboVariations(void){
         if(posX<1.2f){posX=o->x+.65f;dirX=-1;}
         TacticalImpact(TOOL_SHOT_FIRST+TOOL_ACOUSTIC,o->x,o->y);
         noiseDisplay=0;MakeNoise(o->x,o->y,k?12.f:18.f);float reference=noiseDisplay;
+        float referenceStrength=SoundEventLastStrength();
+        /* Both use the ordinary operation attenuation pipeline. A pipe
+           publishes a distinct resonant cue rather than a second generic
+           cue, preserving its stronger advertised far echo. */
+        float expectedStrength=k?referenceStrength:
+           referenceStrength*SoundKindDefaultStrength(SK_PIPE)/(18.f*2.6f);
         CanityKeyUp('E');Update(.01f);noiseDisplay=0;
         CanityKeyDown('E',0);Update(.01f);
         for(int i=0;i<140 && Tact256EnvActive();i++){noiseDisplay=0;Update(.02f);}
         printf("fixture %s with dampener: noise %.5f (single-pass reference %.5f)\n",k?"valve":"pipe",noiseDisplay,reference);
         RC3_CHECK(fabsf(noiseDisplay-reference)<.015f,"E on pipe/valve: own operation noise dampened once");
+        RC3_CHECK(SoundEventLastKind()==(k?SK_SEARCH:SK_PIPE) &&
+              fabsf(SoundEventLastStrength()-expectedStrength)<.02f,
+              "actual dampened valve/pipe sound strength and cue type preserve exactly one multiplier");
         CanityKeyUp('E');Update(.01f);
     }
     SetupArena(4,2,DIFF_NORMAL);TacticalImpact(TOOL_SHOT_FIRST+TOOL_REVEAL,posX,posY);

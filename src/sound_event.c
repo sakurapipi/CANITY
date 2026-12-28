@@ -111,12 +111,6 @@ float SoundEventLastTtl(void)      { return s_lastTtl; }
 /* ==================================================================
  * 提交
  * ================================================================ */
-void SoundFixturePulse(SoundKind kind,float x,float y) {
-    if(kind<SK_PIPE || kind>SK_REMOTE)return;
-    SoundEvent ev={0};ev.kind=kind;ev.x=x;ev.y=y;ev.sourceEntityId=-1;
-    (void)SoundEmit(&ev);
-}
-
 int SoundEmit(const SoundEvent* ev) {
     if (!ev) return 0;
 
