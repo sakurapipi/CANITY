@@ -14,13 +14,13 @@
 
 <p>
   <strong>Zero external game engines. Pure C99. Pure dread.</strong><br/>
-  A first-person 3D horror roguelike built from scratch in <strong>184 C99 source files</strong> — <strong>CPU Only</strong> &amp; <strong>Direct3D 11 GPU Combine</strong> rendering, <strong>7 hunters across 4 threat tiers</strong>, <strong>7 decaying wall architectures</strong>, <strong>7 sanity-driven room soundscapes</strong>, and single-file WebAssembly play.
+  A first-person 3D horror roguelike built from scratch in <strong>186 C99 source files</strong> — <strong>CPU Only</strong> &amp; <strong>Direct3D 11 GPU Combine</strong> rendering, <strong>7 hunters across 4 threat tiers</strong>, <strong>7 decaying wall architectures</strong>, <strong>7 sanity-driven room soundscapes</strong>, and single-file WebAssembly play.
 </p>
 
 <p>
   <a href="https://github.com/sakurapipi/CANITY/releases/latest"><img src="https://img.shields.io/badge/release-v2.5.8%20Final-8dc9ed?style=flat-square&logo=github&labelColor=0f172a" alt="Release v2.5.8 Final"></a>
   <a href="https://github.com/sakurapipi/CANITY/actions"><img src="https://img.shields.io/badge/CI-workflows-10b981?style=flat-square&logo=githubactions&logoColor=white" alt="CI workflows"></a>
-  <img src="https://img.shields.io/badge/C99-184%20source%20files-3b82f6?style=flat-square&logo=c&logoColor=white" alt="Pure C99">
+  <img src="https://img.shields.io/badge/C99-186%20source%20files-3b82f6?style=flat-square&logo=c&logoColor=white" alt="Pure C99">
   <img src="https://img.shields.io/badge/platform-Win64%20%2B%20WebAssembly-6366f1?style=flat-square" alt="Win64 and WebAssembly">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MITNC--1.0-334155?style=flat-square" alt="MIT + NO CLAUDE License"></a>
 </p>
@@ -48,7 +48,7 @@
 
 <a id="english"></a>
 
-**No Unity. No Unreal. No Godot.** Every fractured wall, wet corridor reflection, dynamic flashlight shadow, procedural floor, sound-driven hunter state machine, three-band sanity soundscape, embedded CJK bitmap font, and transactional `v49` save is engineered from scratch in C99 (+ HLSL for optional Direct3D 11 acceleration).
+**No Unity. No Unreal. No Godot.** Every fractured wall, wet corridor reflection, dynamic flashlight shadow, procedural floor, sound-driven hunter state machine, three-band sanity soundscape, embedded CJK bitmap font, and transactional `v50` save is engineered from scratch in C99 (+ HLSL for optional Direct3D 11 acceleration).
 
 **Play anywhere, with no catch.** Extract a Windows x64 archive for the complete 3D experience, or open a self-contained single-file HTML build in your browser — no launcher, no account, no telemetry.
 
@@ -118,7 +118,7 @@ CANITY v2.5.8 ships with **two selectable 3D rendering paths** sharing the exact
 
 **Three ways to switch:**
 1. **In-game menu:** `Settings → Display → Presentation Mode` → toggle **`CPU Only`** / **`GPU Combine`** (displays live active route status).
-2. **Bundled launchers:** Double-click **`纯CPU启动.cmd`** or **`GPU Combine 启动.cmd`** (keeps separate `%LOCALAPPDATA%\CANITY-2.53-Local` preview profile; launch `canity.exe` directly to migrate v48 saves to v49).
+2. **Bundled launchers:** Double-click **`纯CPU启动.cmd`** or **`GPU Combine 启动.cmd`** (keeps separate `%LOCALAPPDATA%\CANITY-2.53-Local` preview profile; launch `canity.exe` directly to migrate supported older saves to v50).
 3. **Environment variable:** Set `CANITY_DEPTH_MODE=cpu` or `CANITY_DEPTH_MODE=combine` before launching `canity.exe`.
 
 ---
@@ -201,7 +201,7 @@ python tools/build_validate.py --build-only
 ### Repository Layout
 
 ```text
-src/               184 C99 files (D3D11/CPU/Web renderers, decoupled audio, AI, v49 saves)
+src/               186 C99 files (D3D11/CPU/Web renderers, decoupled audio, AI, v50 saves)
 include/           Headers, UI semantic theme, bestiary & monster evolution contracts
 ArtSource/         Blender 4.5 pipeline (Depth.py, HorrorMetamorphosis.py, MaterialDecay.py, 40 variants)
 music/             Adaptive soundtrack & rhythm chart manifests
@@ -232,7 +232,7 @@ docs/              Release notes (v2.4–v2.5.8), environment/props specs & visu
 </p>
 
 > **零外部游戏引擎 · 纯 C99 从零手写 · 第一人称 3D 恐怖肉鸽逃生。**  
-> **CANITY 2.57（《失序协议》）**由 **184 个纯 C99 源文件**构建，以**探索、声音、光线、理智与高风险撤离**为核心，在 Windows 上原生提供 **纯 CPU（多线程软光栅）** 与 **CPU + GPU Combine（Direct3D 11 混合渲染）** 双 3D 模式，拥有 **7 类猎手与 4 档行为变化**、**七类腐朽墙面**、**三段理智七房间动态声景**，并附带浏览器单文件 WebAssembly 版本即开即玩。
+> **CANITY 2.58（《失序协议》）**由 **186 个纯 C99 源文件**构建，以**探索、声音、光线、理智与高风险撤离**为核心，在 Windows 上原生提供 **纯 CPU（多线程软光栅）** 与 **CPU + GPU Combine（Direct3D 11 混合渲染）** 双 3D 模式，拥有 **7 类猎手与 4 档行为变化**、**七类腐朽墙面**、**三段理智七房间动态声景**，并附带浏览器单文件 WebAssembly 版本即开即玩。
 
 **纯本地、零门槛、零套路。** 不依赖 Unity / Unreal / Godot，无启动器、无账号、无遥测。解压 Windows 压缩包即享完整 3D 版，或双击单文件 HTML 在浏览器随时开局。
 
@@ -277,7 +277,7 @@ CANITY v2.5.8 原生内置**两套可自由切换的 3D 渲染模式**，共享�
 
 **三种切换方式：**
 1. **游戏内直接切换**：进入 **「设置 → 显示 → 画面输出」**，在 **`CPU Only`（仅用 CPU）** 与 **`GPU Combine`（GPU 画面合成）** 之间切换，面板会实时显示当前生效通道。
-2. **双击附带启动脚本**：完整解压并保留 `music/` 文件夹；直接双击 `canity.exe` 沿用正式档并将 v48 迁移到 v49，或运行 **`纯CPU启动.cmd`** / **`GPU Combine 启动.cmd`**（共用独立目录 `%LOCALAPPDATA%\CANITY-2.53-Local`）。
+2. **双击附带启动脚本**：完整解压并保留 `music/` 文件夹；直接双击 `canity.exe` 沿用正式档并将兼容旧档迁移到 v50，或运行 **`纯CPU启动.cmd`** / **`GPU Combine 启动.cmd`**（共用独立目录 `%LOCALAPPDATA%\CANITY-2.53-Local`）。
 3. **环境变量控制**：启动 `canity.exe` 前设置 `CANITY_DEPTH_MODE=cpu` 或 `CANITY_DEPTH_MODE=combine`。
 
 ## 猎手生态与求生反制
