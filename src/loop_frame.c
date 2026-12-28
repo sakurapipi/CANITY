@@ -11,6 +11,7 @@
 /* Orchestration ownership split; stage ordering remains in the entry point. */
 #include "daily_candidate.h"
 #include "common.h"
+#include "ui_archive.h"
 #include "echo_marks.h"
 #include "run_economy.h"
 #include "hush.h"
@@ -2214,6 +2215,7 @@ static void UpdateExitProgression(float dt) {
 void Update(float dt) {
     int inSafe;
     TickFrameBegin();
+    UiArchiveTick(dt);
     if (currentState==STATE_PLAYING && CanityRules256Active() && Sys256ClassicElevatorActive()) {
         /* 11.3: Skippable elevator transition never drains sanity/battery/stamina. */
         if (keyPressed[VK_RETURN] || keyPressed[VK_SPACE]) {

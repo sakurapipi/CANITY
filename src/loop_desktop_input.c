@@ -161,6 +161,7 @@ int BankSelectedControl(void) { return bankSelectedSlider; }
 void CanityMouseRelease(void) {
     /* Pointer motion edits the same draft as keyboard input. */
     bankPointerSlider=-1;
+    UiArchivePreviewRelease();
 }
 static void ClickMenu(int mx, int my) {
 #ifndef CANITY_WEB
@@ -393,7 +394,8 @@ void CanityMouseWheel(int delta, int mx, int my) {
     }
 
     if(currentState==STATE_BESTIARY){
-        if(UiArchiveTab()!=ARCHIVE_MONSTERS && UiArchiveInDetail(mx))
+        if(UiArchivePreviewWheel(mx,my,delta))return;
+        if(UiArchiveInDetail(mx))
             UiArchiveScrollDetail(delta>0?-2:2);
         else {
             int count=UiArchiveEntryCount()+1;
@@ -461,7 +463,7 @@ static void PointerSettingValue(int x) {
     uiDirty=1;
 }
 void CanityPointerCancel(void) {
-    pointerActive=0;pointerDragged=0;pointerBank=-1;pointerSetting=-1;
+    pointerActive=0;pointerDragged=0;pointerBank=-1;pointerSetting=-1;UiArchivePreviewRelease();
     if(pointerLockHold){LockHoldCancel();pointerLockHold=0;}
     if(SkillIsDragging())SkillDragEnd();
     if(treeDragging)BenchDragEnd();
@@ -470,6 +472,7 @@ void CanityPointerDown(int x,int y) {
     Plan20CancelRescueQuote();
     CanityPointerCancel();pointerActive=1;pointerX=x;pointerY=y;
     pointerState=currentState;pointerPage=shopPage;
+    if(currentState==STATE_BESTIARY&&UiArchivePreviewDragBegin(x,y)){pointerDragged=1;return;}
     if(currentState==STATE_SETTINGS && settingsPopupOpen && popupItem>=0 && popupItem<SETTING_COUNT && settings[popupItem].kind==SET_SLIDER) {
         const RECT track=SliderTrackRect(GetPopupGeo());
         const int hitPad=UIS(16);
@@ -493,6 +496,7 @@ void CanityPointerDown(int x,int y) {
 void CanityPointerMove(int x,int y) {
     if(!pointerActive){CanityMouseMove(x,y);return;}
     if(currentState!=pointerState || (currentState==STATE_SAFEHOUSE && shopPage!=pointerPage)){CanityPointerCancel();return;}
+    if(currentState==STATE_BESTIARY&&UiArchivePreviewMove(x))return;
     if(pointerSetting>=0) {
         if(!settingsPopupOpen || popupItem!=pointerSetting){CanityPointerCancel();return;}
         PointerSettingValue(x);
@@ -541,6 +545,7 @@ void CanityMouseMove(int mx, int my) {
     /* 入参已是渲染(=逻辑)空间，见 HitTestMenu 的契约 */
     g_mousePos.x = mx;
     g_mousePos.y = my;
+    if(currentState==STATE_BESTIARY){if(PlatKeyDown(VK_LBUTTON)){if(UiArchivePreviewMove(mx))return;}else UiArchivePreviewRelease();}
 #ifdef CANITY_WEB
     if(currentState==STATE_SETTINGS && settingsPopupOpen && sliderDragging) {
         if(PlatKeyDown(VK_LBUTTON)){
@@ -597,7 +602,7 @@ void CanityMouseClick(int mx, int my) {
     if (currentState != STATE_SAFEHOUSE || shopPage != SHP_TREE) benchClickNode = -1;
     if(TacticalInputClick(mx,my))return;
     if(currentState==STATE_BESTIARY){
-        if(UiArchiveTierClick(mx,my))return;
+        if(UiArchiveTierClick(mx,my)||UiArchivePreviewClick(mx,my))return;
         int tab=UiArchiveTabAt(mx,my);
         if(tab>=0){UiArchiveSetTab(tab);return;}
         int scroll=UiArchiveDetailButtonAt(mx,my);
@@ -605,7 +610,7 @@ void CanityMouseClick(int mx, int my) {
         int row=UiArchiveRowAt(mx,my);
         if(row>=0){
             UiArchiveSelect(row);
-            if(row==UiArchiveEntryCount()){currentState=STATE_MAIN_MENU;menuSelection=0;}
+            if(row==UiArchiveEntryCount()){UiArchiveClose();currentState=STATE_MAIN_MENU;menuSelection=0;}
         }
         return;
     }
@@ -1095,7 +1100,7 @@ static void KeyHandleBank(const MenuKeyInput* key) {
 
 
 static void KeyHandleBestiary(const MenuKeyInput* key) {
-    if(key->cancel){currentState=STATE_MAIN_MENU;menuSelection=0;uiDirty=1;return;}
+    if(key->cancel){UiArchiveClose();currentState=STATE_MAIN_MENU;menuSelection=0;uiDirty=1;return;}
     if(!key->repeat && key->vk==VK_TAB){UiArchiveSetTab((UiArchiveTab()+1)%ARCHIVE_TAB_COUNT);return;}
     if(key->left){UiArchiveSetTab((UiArchiveTab()+ARCHIVE_TAB_COUNT-1)%ARCHIVE_TAB_COUNT);return;}
     if(key->right){UiArchiveSetTab((UiArchiveTab()+1)%ARCHIVE_TAB_COUNT);return;}
@@ -1105,7 +1110,7 @@ static void KeyHandleBestiary(const MenuKeyInput* key) {
     if(key->up)UiArchiveSelect((selected+count-1)%count);
     if(key->down)UiArchiveSelect((selected+1)%count);
     if(key->confirm && UiArchiveSelection()==UiArchiveEntryCount()){
-        currentState=STATE_MAIN_MENU;menuSelection=0;uiDirty=1;
+        UiArchiveClose();currentState=STATE_MAIN_MENU;menuSelection=0;uiDirty=1;
     }
 }
 
@@ -1709,6 +1714,7 @@ static LRESULT WindowLeftDown(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam
         CanityMouseClick(x, y);
         return 0;
     }
+    if(currentState==STATE_BESTIARY){int x=(short)LOWORD(lParam),y=(short)HIWORD(lParam);MouseToLogical(&x,&y);if(UiArchivePreviewDragBegin(x,y))PlatSetCapture(1);else CanityMouseClick(x,y);return 0;}
     if(currentState==STATE_BANK || (currentState==STATE_SAFEHOUSE && shopPage!=SHP_TREE)) {
         int x=(short)LOWORD(lParam),y=(short)HIWORD(lParam);MouseToLogical(&x,&y);CanityMouseClick(x,y);
         if(bankPointerSlider>=0)PlatSetCapture(1);
@@ -1971,7 +1977,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
         case WM_MBUTTONUP: CanityKeyUp(VK_MBUTTON); return 0;
         case WM_LBUTTONUP:
             CanityKeyUp(VK_LBUTTON);
-            if(currentState==STATE_BANK) {CanityMouseRelease();PlatSetCapture(0);return 0;}
+            if(currentState==STATE_BANK||currentState==STATE_BESTIARY) {CanityMouseRelease();PlatSetCapture(0);return 0;}
             /* 2026-11-05：松开要通知锁盘 —— 过载的判定就发生在这一刻 */
             if (lockActive) {
                 LockHoldEnd();
@@ -2000,7 +2006,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
             return 0;
 
         case WM_CAPTURECHANGED:
-            bankPointerSlider=-1;
+            UiArchivePreviewRelease();bankPointerSlider=-1;
             CancelPointerDrag();
             return 0;
 

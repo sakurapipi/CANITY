@@ -28,6 +28,8 @@ enum { SFX_STEP = 0, SFX_HEART, SFX_PICKUP, SFX_POWER, SFX_GATE, SFX_CRANK,
 void AudioBuildAtmosphere(short* output,int frames,int kind,int rate);
 
 void PlaySfx(int id, float vol);
+void AudioArchivePlay(int id);
+void AudioArchiveStop(void);
 float AudioOutputLatencySeconds(void);
 
 /* ==================================================================

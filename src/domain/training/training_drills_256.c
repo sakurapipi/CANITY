@@ -73,3 +73,7 @@ int PracticeDrillInput256(int vk,int repeat){
  }
  return 1;
 }
+
+void PracticeDrillStart256(int index){
+ if(trainingMode&&!guideMode&&currentState==STATE_PLAYING&&CanityRules256Active()&&index>=0&&index<TRAIN_DRILL_COUNT)start(index);
+}

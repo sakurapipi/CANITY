@@ -55,7 +55,7 @@ EM_JS(void, js_audio_init, (void), {
     window.addEventListener('keydown', unlock, { passive: true });
 });
 
-EM_JS(void, js_play, (int id, float vol, float pan), {
+EM_JS(void, js_play, (int id, float vol, float pan,int preview), {
     if (!Module._actx || !(vol>0)) return;
     var ctx = Module._actx;
     if (ctx.state === 'suspended') ctx.resume();
@@ -90,6 +90,7 @@ EM_JS(void, js_play, (int id, float vol, float pan), {
         Module._pannerSupported = false;
     }
     out.connect(sink);
+    if(preview)Module._archivePreviewOut=out;
 
     /* 2026-11-06（用户实测：**走路/怪物/低频全部听不见**）
        ------------------------------------------------------------------
@@ -311,7 +312,13 @@ EM_JS(void, js_set_volume, (float v), {
 void InitAudio(void) { js_audio_init(); }
 void ShutdownAudio(void) { /* PLATFORM_NOOP: WebAudio lifetime/panning is managed by the browser and individual sound emission. */ }
 
-void PlaySfx(int id, float vol) { if(!(vol*volumeF>0))return; if(id==SFX_SCREAM || id==SFX_WARDEN || id==SFX_GLASS)MusicDuck(.8f,.3f);js_play(id, vol*volumeF, 0.0f); }
+EM_JS(void, js_archive_stop, (), {
+    var out=Module._archivePreviewOut;
+    if(out){out.gain.value=0;try{out.disconnect();}catch(e){} Module._archivePreviewOut=null;}
+});
+void AudioArchiveStop(void){js_archive_stop();}
+void AudioArchivePlay(int id){AudioArchiveStop();if(id>=0&&id<SFX_COUNT&&volumeF>0)js_play(id,.66f*volumeF,0,1);}
+void PlaySfx(int id, float vol) { if(!(vol*volumeF>0))return; if(id==SFX_SCREAM || id==SFX_WARDEN || id==SFX_GLASS)MusicDuck(.8f,.3f);js_play(id, vol*volumeF, 0.0f,0); }
 
 /* 世界音效：先按听者朝向算声像与距离衰减，再交给合成器。
    这样"背后的脚步"和"正前方的脚步"听起来不一样。 */
@@ -342,7 +349,7 @@ void AudioPlayWorld(int id, float x, float y, float vol, float maxDist, int prio
         if (pan < -1.0f) pan = -1.0f;
         if (pan > 1.0f) pan = 1.0f;
     }
-    js_play(id, vol * gain * volumeF, pan);
+    js_play(id, vol * gain * volumeF, pan,0);
 }
 
 void AudioUpdateListener(float px, float py, float dx, float dy) { /* PLATFORM_NOOP: WebAudio lifetime/panning is managed by the browser and individual sound emission. */

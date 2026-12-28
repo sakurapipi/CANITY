@@ -14,6 +14,13 @@ enum {
 };
 int UiArchiveTab(void);
 void UiArchiveOpen(void);
+void UiArchiveClose(void);
+void UiArchiveTick(float dt);
+int UiArchivePreviewClick(int x,int y);
+int UiArchivePreviewMove(int x);
+int UiArchivePreviewDragBegin(int x,int y);
+void UiArchivePreviewRelease(void);
+int UiArchivePreviewWheel(int x,int y,int direction);
 void UiArchiveSetTab(int tab);
 int UiArchiveEntryCount(void);
 const char* UiArchiveEntryLabel(int index);

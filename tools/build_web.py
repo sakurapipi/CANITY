@@ -115,6 +115,7 @@ def main(argv):
         '-sEXPORTED_FUNCTIONS=_CanityWebSaveStatus,_CanityWebSaveSlot,_CanityWebVisibility,_CanityWebInputState,_CanityWebPointer,_CanityWebZoom,_CanityUiFlags,_CanityUiAccent,_HelpBookText,_main,_malloc,_free,_CanityProbeWorldSound,_CanityProbePanner,_CanityActionVk,_CanityActionMenu,_CanityActionPause,_CanityActionFlashlight,_CanityProbeFlashlight,_CanityProbeState,_CanityProbeMenu,_CanityProbeKeys,_CanityProbeUpdates,_CanityProbeDt,_CanityProbeGameKey,_CanityProbeDir,_CanityProbeLayout',
         '-sINCOMING_MODULE_JS_API=canvas,print,printErr,setStatus,onRuntimeInitialized,locateFile',
         '--shell-file', str(SHELL),
+        '--embed-file', str(ROOT / 'res' / 'depth.c3v')+'@/canity-depth.c3v',
     ]
     if single:
         # 2026-11-06：**单文件版** —— wasm 以 base64 内联进 HTML，
