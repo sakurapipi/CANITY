@@ -57,9 +57,14 @@ EM_JS(void,js_music_init,(int scene,int builtin),{
         }
         var source=ctx.createBufferSource(),v=ctx.createGain();
         source.buffer=m.stemBuffers[key];source.loop=true;v.gain.value=0;
-        source.connect(v);v.connect(m.gain);source.start(0,offset%source.buffer.duration);
-        v.gain.setTargetAtTime(1,now,.09);
-        m.stem={source:source,voice:v};m.stemStartedAt=now;m.stemOffset=offset;
+        source.connect(v);v.connect(m.gain);
+        /* PCM creation can take longer than a WebAudio render quantum.
+           Schedule the new source and its unchanged fade on one live clock,
+           not the possibly expired timestamp used to retire the old stem. */
+        var start=ctx.currentTime+.01;
+        v.gain.setValueAtTime(0,start);v.gain.setTargetAtTime(1,start,.09);
+        source.start(start,offset%source.buffer.duration);
+        m.stem={source:source,voice:v};m.stemStartedAt=start;m.stemOffset=offset;
     };
     Module._musicDecode=function(m,scene){
         var names=['menu','explore','chase','safe','victory','defeat'];
