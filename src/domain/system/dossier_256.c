@@ -158,13 +158,13 @@ void Sys256DossierObserveLive(float dt) {
         float d2=Dist2(x,y,posX,posY);
         /* Use actual clear line, facing, light and proximity; no spawn count,
            no remote ground truth in darkness and no monster AI side effects. */
-        int near=d2<=2.25f, clear=0;
+        int closeEnough=d2<=2.25f, clear=0;
         if(d2<=81.0f && hiddenIn<0)
             clear=HasLOS(posX,posY,x,y) && !SegmentInSmoke(posX,posY,x,y) &&
                   !Env256SightBlockedBySteamOrCurtain(posX,posY,x,y);
         float dot=(x-posX)*dirX+(y-posY)*dirY;
-        int seen=clear && (near || (flashlightOn && dot>0 && dot*dot>=d2*.38f));
-        int engaged=pursuit && (seen || (near && hiddenIn<0 && HasLOS(posX,posY,x,y)));
+        int seen=clear && (closeEnough || (flashlightOn && dot>0 && dot*dot>=d2*.38f));
+        int engaged=pursuit && (seen || (closeEnough && hiddenIn<0 && HasLOS(posX,posY,x,y)));
         if(seen || engaged) {
             Observe(slot,engaged);
             if(pursuit && MonsterInGlue(x,y))Sys256DossierCounterActor(slot,BST_COUNTER_GLUE);
