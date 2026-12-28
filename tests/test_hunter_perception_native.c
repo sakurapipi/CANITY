@@ -294,12 +294,48 @@ static void extended_hearing(void){
     SoundPropReset();CHECK(SoundEmit(&foot));hunterTick();
     CHECK(m->state==0 && m->sightHold==0);
 }
+static void specialists_reappear(void){
+    CanitySetRuleVersion(CANITY_RULES_256_RC1);
+    for(int h=1;h<3;h++){
+        scene(0);containerCount=hideSpotCount=hatchCount=0;breaker.active=safeRoom.active=0;
+        ClearFx();playDeadUsed=1;posX=5.5f;posY=8.5f;
+        Monster *m=&monHunters[h];
+        *m=(Monster){.active=1,.x=5.72f,.y=8.5f,.suspTarget=-1,.wanderTimer=120.f};
+        allTicks(1);
+        CHECK(sanity<100 && CatchCountThisFloor()==1); /* no contact windup */
+        CHECK(m->active && Dist2(m->x,m->y,posX,posY)>=64.f && !Blocked(m->x,m->y) &&
+              !m->stun && m->hitCooldown>0 && m->state==0 && m->suspTarget==-1);
+        CHECK(h!=1 || FxStrength(FX_SLOW)>0); /* retain #2's ongoing penalty */
+        CHECK(h!=2 || FxStrength(FX_SLOW)==0);
+        float hp=sanity,tx=m->tx,ty=m->ty;allTicks(45);
+        CHECK(sanity==hp && m->state==0 && m->tx==tx && m->ty==ty); /* silent player not acquired */
+
+        scene(0);ClearFx();*m=(Monster){.active=1,.x=5.7f,.y=8.5f,.suspTarget=-1,.wanderTimer=120.f};
+        posX=5.5f;posY=8.5f;hiddenIn=0;allTicks(1);
+        CHECK(m->active && m->x==5.7f && sanity==100 && CatchCountThisFloor()==0);
+        hiddenIn=-1;posX=8.26f;posY=7.70f;m->x=7.70f;m->y=8.26f;worldMap[7][7]=1;
+        m->wanderTimer=120.f;allTicks(1);
+        CHECK(sanity==100 && CatchCountThisFloor()==0 && m->active && m->x==7.70f);
+
+        scene(0);posX=4.5f;posY=8.5f;
+        for(int y=1;y<MAP_HEIGHT-1;y++)for(int x=1;x<MAP_WIDTH-1;x++)worldMap[y][x]=1;
+        worldMap[8][4]=worldMap[8][5]=0;
+        *m=(Monster){.active=1,.x=4.7f,.y=8.5f,.suspTarget=-1,.wanderTimer=120.f};
+        allTicks(1);CHECK(!m->active && sanity<100 && CatchCountThisFloor()==1);
+        /* No legal far landing: stay gone, not a frozen attacker in the wall. */
+        allTicks(150);CHECK(!m->active);
+        for(int x=6;x<=19;x++)worldMap[8][x]=0;
+        allTicks(150);
+        CHECK(m->active && !Blocked(m->x,m->y) && Dist2(m->x,m->y,posX,posY)>=64.f &&
+              CatchCountThisFloor()==1);
+    }
+}
 int main(int argc,char **argv){
     if(argc==2 && !strcmp(argv[1],"--save-roundtrip"))return save_roundtrip();
     pursuit_tests(); blocked_door();relay_is_latched();training_and_tier();specialists();
     subcell_lure();auditory_cues();fresh_deadline();repeated_cues();last_known_retreat();contact();
     mimic_tell(0,0);mimic_tell(0,1);mimic_tell(1,0);
-    extended_hearing();
+    extended_hearing();specialists_reappear();
     printf("Native hearing and attack routes: %d/%d passed\n",checks-failures,checks);
     return failures?1:0;
 }

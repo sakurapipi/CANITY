@@ -1045,6 +1045,55 @@ void TickSecondSpawn(float dt) {
 }
 
 
+/* Contacts by the two later hunters use an actual far-away replacement,
+ * not knockback. Flood the player's traversable component only after a hit;
+ * never place the new body in a closed wing, solid recess or adjacent room. */
+static int RespawnSpecialist(Monster *m){
+    int id=HunterIndex(m);
+    unsigned char seen[MAP_HEIGHT][MAP_WIDTH]={{0}};
+    int q[MAP_HEIGHT*MAP_WIDTH],head=0,tail=0;
+    int cx=(int)posX,cy=(int)posY;
+    if(!AiAnchorCell(posX,posY,&cx,&cy)||Blocked(cx+.5f,cy+.5f))return 0;
+    q[tail++]=cy*MAP_WIDTH+cx;seen[cy][cx]=1;
+    static const int dx[]={1,-1,0,0},dy[]={0,0,1,-1};
+    float bestX=0,bestY=0;int best=-1,choices=0;
+    while(head<tail){
+        int c=q[head++],x=c%MAP_WIDTH,y=c/MAP_WIDTH;
+        float px=x+.5f,py=y+.5f,d=Dist2(px,py,posX,posY);
+        if(d>=64.f && !SpawnOccupied(m,px,py) && SpotClear(px,py,1.4f,4,-1) &&
+           (!breakerOpen || Dist2(px,py,exitX,exitY)>=4.f)){
+            int score=(d<=256.f?2:0)+(!HasLOS(px,py,posX,posY)?4:0);
+            if(score>best){best=score;choices=0;}
+            if(score==best && DailyCandidateSimRandom()%(++choices)==0){bestX=px;bestY=py;}
+        }
+        for(int k=0;k<4;k++){
+            int nx=x+dx[k],ny=y+dy[k];
+            if(nx<1||ny<1||nx>=MAP_WIDTH-1||ny>=MAP_HEIGHT-1||seen[ny][nx] ||
+               Blocked(nx+.5f,ny+.5f) || !AiLaneClear(px,py,nx+.5f,ny+.5f))continue;
+            seen[ny][nx]=1;q[tail++]=ny*MAP_WIDTH+nx;
+        }
+    }
+    if(best<0)return 0;
+    m->active=1;m->state=0;m->x=m->tx=m->memX=m->prevX=bestX;
+    m->y=m->ty=m->memY=m->prevY=bestY;m->suspTarget=-1;
+    m->speed=HunterMoveSpeed(id,currentLevel,modSpeedMul,ThreatEffective());
+    m->stun=m->huntTimer=m->repath=m->stateTimer=m->stillTimer=m->memAge=m->sightHold=0.f;
+    m->pathLen=m->pathIdx=0;m->suspCool=.2f;m->wanderTimer=1.5f;
+    m->hitCooldown=HitCooldownFor(currentLevel);m->growlTimer=3.f;
+    m->walkPhase=0.f;
+    evolution.actors[id]=(EvoActor){.event=evolution.sequence,.flags=1u};
+    Pred256SetAction(id,PRED_ACT_PATROL,1.f);
+    return 1;
+}
+static void SpecialistDepart(Monster *m){
+    int id=HunterIndex(m);
+    Pred256ReleaseOwner(id);Pred256SetAction(id,PRED_ACT_DISENGAGE,0.f);
+    evolution.actors[id]=(EvoActor){.event=evolution.sequence,.flags=1u};
+    m->active=0;m->state=0;m->pathLen=m->pathIdx=0;m->suspTarget=-1;m->stun=0.f;
+    m->hitCooldown=1.f; /* inactive replacement due; resets on a new floor */
+    (void)RespawnSpecialist(m); /* first legal distant location is the new body */
+}
+
 /* 前向声明：UpdateMonster2 里命中玩家后要把怪推开（定义在本文件后面） */
 static void KnockbackMonster(Monster* m);
 
@@ -1236,7 +1285,7 @@ static int HunterResolveContact(Monster* M, float dt) {
     /* 抓到玩家：掉理智 + 怪被弹开（以后可以换成真正的地图事件） */
     if (!playerInSafe && !PlayerInsidePoweredExitSafety() &&
         M->hitCooldown <= 0.0f && pd2 < MONSTER_CATCH_R * MONSTER_CATCH_R) {
-        if(CanityRules256Active()){
+        if(CanityRules256Active() && HunterIndex(M)==0){
             int id=HunterIndex(M);
             if(Pred256GetAction(id)!=PRED_ACT_WINDUP){
                 Pred256SetAction(id,PRED_ACT_WINDUP,.36f);
@@ -1308,27 +1357,14 @@ static int HunterResolveContact(Monster* M, float dt) {
         healFlash = 0.18f;
         if (M == &monHunters[0]) {
             SpawnMonster();          /* 第一只：重生并换位置（老行为） */
+        } else if(CanityRules256Active()) {
+            SpecialistDepart(M);
+            return 0; /* do not animate a sweep from old body to the new spawn */
         } else {
-            /* 第二/第三只没有重生逻辑，必须自己补冷却 + 击退，
-               否则会站在原地每帧再判一次命中 → 秒杀。 */
+            /* Archived rules retain their earlier contact knockback. */
             M->hitCooldown = HitCooldownFor(currentLevel);
             KnockbackMonster(M);
         }
-        /* ============================================================
-         * 修：**第二只听声鬼「站着不动就把玩家秒了」**
-         * ============================================================
-         * 上面这句 SpawnMonster() 重生的是**第一只**（monster.），
-         * 它顺带把 monster.hitCooldown 设好、位置也换掉，所以玩家只挨一下。
-         *
-         * 但 M 既没设冷却、也没被挪走：
-         *   · 命中后它还在原地
-         *   · 玩家还在 0.55 格内
-         *   · hitCooldown 仍是 0
-         * → 下一帧再判一次命中 → 每秒 60 次扣理智 → 一瞬间归零。
-         * 玩家看到的就是「那只站着不动的听声鬼一碰就秒杀」。
-         *
-         * 现在补齐两件事：给冷却 + 把它推开（和第一只被重生挪走等价）。
-         * ============================================================ */
         }
     }
     /* v3.0：用实际位移更新朝向和走路相位（全局 M 单例） */
@@ -1358,9 +1394,14 @@ static void UpdateOneHunter(Monster* M, float dt) {
         return;
     }
     if (EventEntranceProtected()) return;
+    if(CanityRules256Active() && HunterIndex(M)>0 && !M->active && M->hitCooldown>0){
+        M->hitCooldown-=dt;
+        if(M->hitCooldown<=0 && !RespawnSpecialist(M))M->hitCooldown=1.f;
+        return;
+    }
     if (M->active) M->speed = HunterMoveSpeed((int)(M-monHunters),currentLevel,modSpeedMul*(EventBloodMoon()?1.06f:1),ThreatEffective());
     /* Plant the hunter through the tell. A dodge, cover or stun cancels this grab. */
-    if(CanityRules256Active() && M->active && Pred256GetAction(HunterIndex(M))==PRED_ACT_WINDUP){
+    if(CanityRules256Active() && HunterIndex(M)==0 && M->active && Pred256GetAction(HunterIndex(M))==PRED_ACT_WINDUP){
         int id=HunterIndex(M);
         if(hiddenIn>=0 || playerInSafe || PlayerInsidePoweredExitSafety() || M->stun>0 ||
            M->hitCooldown>0 || Dist2(posX,posY,M->x,M->y)>=MONSTER_CATCH_R*MONSTER_CATCH_R ||
