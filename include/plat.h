@@ -151,6 +151,9 @@ int PlatReadFilePath(const char* path, void* buf, int cap);         /* 字节数
 /* 原子写：先写临时文件 + 落盘 + 改名。0 = 成功，否则平台错误码。 */
 int PlatWriteFileAtomic(const char* path, const void* data, int len);
 /* Durable new file: never replace an existing snapshot. 0=success, otherwise error. */
+#ifndef CANITY_WEB
+int PlatPublishNewFile(const char *path, const void *data, int len);
+#endif
 int PlatWriteFileExclusive(const char* path, const void* data, int len);
 /* 文件最后修改时间（秒，越大越新）。取不到返回 0。 */
 double PlatFileTime(const char* path);

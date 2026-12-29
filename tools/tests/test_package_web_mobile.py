@@ -61,4 +61,7 @@ class TestWebPackage(unittest.TestCase):
         with ZipFile(next(self.root.glob('native_*.zip'))) as archive:
             files={Path(name).name: name for name in archive.namelist()}
             self.assertTrue(set(pkg.REQUIRED_WEB_FILES).issubset(files))
-            self.assertFalse(json.loads(archive.read(files['build-info.json']))['acceptance_tests_run'])
+            self.assertNotIn('build-info.json', files)
+            self.assertNotIn('标准化创作工作流.md', files)
+        receipt=next(self.root.glob('native_*_QA/build-info.json'))
+        self.assertFalse(json.loads(receipt.read_text(encoding='utf-8'))['acceptance_tests_run'])

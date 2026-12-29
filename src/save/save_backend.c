@@ -428,3 +428,7 @@ void SaveBackendTestResetCloudCache(void) {
     }
 }
 #endif
+
+#ifndef CANITY_WEB
+#include "legacy_launcher.inc"
+#endif

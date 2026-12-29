@@ -498,6 +498,19 @@ int PlatWriteFileExclusive(const char* path, const void* data, int len) {
     return error;
 }
 
+/* Same-volume commit with no replace flag. Never publish a partial file. */
+int PlatPublishNewFile(const char *path, const void *data, int len) {
+    char tmp[MAX_PATH];
+    int count=snprintf(tmp,sizeof tmp,"%s.recover-%lu",path,(unsigned long)GetCurrentProcessId());
+    if (count<0 || count>=(int)sizeof tmp) return ERROR_FILENAME_EXCED_RANGE;
+    int error=PlatWriteFileExclusive(tmp,data,len);
+    if (error) return error;
+    if (MoveFileExA(tmp,path,MOVEFILE_WRITE_THROUGH)) return 0;
+    error=(int)GetLastError();
+    PlatDeletePath(tmp);
+    return error;
+}
+
 int PlatSetFileTime(const char* path, double seconds) {
     if (!path || !isfinite(seconds) || seconds <= 0) return ERROR_INVALID_PARAMETER;
     long double ticks = (long double)seconds * 10000000.0L;

@@ -72,21 +72,20 @@ def write_renewal_launcher(path, mode=None, profile_name="CANITY-253-Renewal-Loc
 
 
 def windows_instructions(version, save_version, single_exe, web, acceptance, focused):
+    # QA and validation metadata remain in the sibling archive only.
     lines = [f'CANITY v{version}（存档格式 v{save_version}）', '',
-             '完整解压后双击 canity.exe。',
-             '音乐已嵌入 EXE，首次运行缓存到用户目录。' if single_exe else
-             '保留 music/ 和随包 DLL；双击“开始游戏.bat”和双击 EXE 使用相同存档。',
-             r'默认存档目录：%LOCALAPPDATA%\CANITY\saves。显式 CANITY_DATA_DIR 优先。',
-             '常规启动继续使用 v2.5.0 存档路径。升级 v46 时会保留原文件副本，也可继续在途对局。', '',
-             '要使用独立的旧预览存档，请设置 CANITY_PLAN20_PROFILE=1，并把 CANITY_DATA_DIR 指向该预览的存档目录。',
-             r'可选导入（需 Python 3）：py tools\import_plan20_profile.py "旧存档文件" "新的空候选目录"',
-             '独立预览的 v46 导入仅支持已结算存档。原正式版在途存档可通过常规启动继续。']
+             '请完整解压，再启动 canity.exe。',
+             '音乐已嵌入主程序。' if single_exe else '请保留 music 文件夹和其他随包文件。',
+             r'默认存档目录为 %LOCALAPPDATA%\CANITY\saves。自定义 CANITY_DATA_DIR 优先。']
+    if not single_exe:
+        lines.append('开始游戏.bat、纯CPU启动.cmd 和 GPU Combine 启动.cmd 与直接启动共用同一套存档。')
+    lines += ['', '旧启动器存档',
+              r'旧版渲染启动器可能把存档保存在 %LOCALAPPDATA%\CANITY-2.53-Local。',
+              '使用默认目录启动时，发现可导入的旧存档会提示选择。确认后先备份，再复制到空槽，保留原档。',
+              '选择“否”跳过，选择“取消”下次再询问。需要重新查看时，在游戏目录运行 canity.exe --recover-253。',
+              '没有空槽时不会覆盖进度。请先备份。可在设置中切换存档槽。']
     if web:
-        lines += ['', '附加网页版：通过 HTTP 打开 index.html；保留 index.js、index.wasm 和 music/。']
-    lines += ['', ('自动化步骤明细见“验收摘要.json”；编译步骤、自动断言和窗口启动均不等于完整对局。' if acceptance else
-                   '此包未附本轮自动化验收报告。')]
-    if focused:
-        lines.append('Plan 2.0 专项的逐组退出码、用时、日志路径及 SHA-256 见 evidence/plan20.json；不代表真人试玩或平衡性结论。')
+        lines += ['', '附加网页版可通过 HTTP 打开 index.html，请保留 index.js、index.wasm 和 music 文件夹。']
     return '\n'.join(lines) + '\n'
 
 
@@ -273,6 +272,13 @@ def verify_source_commit(root, commit, packaged_paths=()):
 
 
 
+def write_archive(folder, archive):
+    with ZipFile(archive, 'x', compression=ZIP_DEFLATED, compresslevel=6) as output:
+        for path in sorted(folder.rglob('*')):
+            if path.is_file():
+                output.write(path, folder.name+'/'+path.relative_to(folder).as_posix())
+
+
 def main():
     version = re.search(r'^#define\s+CANITY_VERSION_STR\s+"([^"]+)"',
                         (ROOT/'include/common.h').read_text(encoding='utf-8-sig'), re.M)[1]
@@ -305,10 +311,25 @@ def main():
         raise SystemExit('默认是 Lite 构建：EXE 不含 MP3，必须保留 music/ 目录。'
                          '只有用 build_validate.py --embed-music 重建后才可使用 --single-exe --embed-music。')
     static = [ROOT/relative for relative in ('LICENSE', 'l10n/OFL-NotoSansSC.txt', str(args.notes),
-              'docs/标准化创作工作流.md', 'third_party/minimp3/minimp3-LICENSE.txt')]
+              'third_party/minimp3/minimp3-LICENSE.txt')]
+    workflow_doc = ROOT/'docs/标准化创作工作流.md'
+    binary = ROOT/'canity_verify.exe'
+    profile_file = ROOT/'work/codex-build/compile-profile.json'
+    if not binary.is_file() or not profile_file.is_file():
+        raise SystemExit('先运行 build_validate.py --build-only，生成当前运行程序。')
+    profile = json.loads(profile_file.read_text(encoding='utf-8'))
+    isolated_rce = '-DCANITY_LOCAL_259_RCE=1' in profile.get('configuration',{}).get('flags',[])
+    if isolated_rce:
+        if args.local_renewal or args.single_exe:
+            parser.error('RCE uses its own isolated profile and the four standard launch methods.')
+        profile_name = 'CANITY-259-RCE-Local'
     if not args.single_exe and not args.local_renewal:
-        static += sorted((ROOT/'tools/launch-depth').glob('*.cmd'))
-    commit_verified = verify_source_commit(ROOT, args.source_commit, static)
+        for name in ('纯CPU启动.cmd', 'GPU Combine 启动.cmd'):
+            helper = ROOT/'tools/launch-depth'/name
+            if not helper.is_file():
+                raise SystemExit('Missing Windows launcher: '+name)
+            static.append(helper)
+    commit_verified = verify_source_commit(ROOT, args.source_commit, [*static, workflow_doc])
     acceptance = json.loads(args.acceptance_report.read_text(encoding="utf-8-sig")) if args.acceptance_report else None
     if args.acceptance_report:
         if not isinstance(acceptance,dict) or acceptance.get('validation_inputs_sha256') != validation_digest(ROOT):
@@ -317,11 +338,6 @@ def main():
                 not acceptance.get('stages') or any(s.get('returncode') != 0 for s in acceptance['stages'])):
             raise SystemExit('不能把仅编译或失败报告作为通过验收证据。')
         require_focused_stages(acceptance['stages'])
-    binary = ROOT/'canity_verify.exe'
-    profile_file = ROOT/'work/codex-build/compile-profile.json'
-    if not binary.is_file() or not profile_file.is_file():
-        raise SystemExit('先运行 build_validate.py --build-only，生成当前运行程序。')
-    profile = json.loads(profile_file.read_text(encoding='utf-8'))
     has_local_default = '-DCANITY_LOCAL_RENEWAL=1' in profile.get('configuration',{}).get('flags',[])
     has_horror2_default = '-DCANITY_LOCAL_HORROR2=1' in profile.get('configuration',{}).get('flags',[])
     has_horror3_default = '-DCANITY_LOCAL_HORROR3=1' in profile.get('configuration',{}).get('flags',[])
@@ -332,7 +348,7 @@ def main():
         raise SystemExit('Third-local-candidate profile mismatch: match --local-horror3 in build and package.')
     if has_horror2_default != args.local_horror2:
         raise SystemExit('Second-local-candidate profile mismatch: match --local-horror2 in build and package.')
-    if has_local_default != args.local_renewal:
+    if has_local_default != (args.local_renewal or isolated_rce):
         raise SystemExit('Candidate/retail profile mismatch: use the same --local-renewal flag to build and package.')
     if profile.get('configuration', {}).get('includes') != include_digest(ROOT):
         raise SystemExit('头文件已改变，请先重新编译再打包。')
@@ -357,6 +373,10 @@ def main():
         raise SystemExit('运行包名称不能包含路径。')
     folder = args.output/(args.label+'_'+stamp)
     folder.mkdir(parents=True, exist_ok=False)
+    qa = folder.with_name(folder.name+'_QA')
+    qa.mkdir(exist_ok=False)
+    if workflow_doc.is_file():
+        shutil.copy2(workflow_doc,qa/workflow_doc.name)
     shutil.copy2(binary, folder/'canity.exe')
     copy_external_music(folder, needed, args.single_exe, args.include_web)
     if args.include_web:
@@ -365,12 +385,12 @@ def main():
     for source in static:
         if source.is_file():
             shutil.copy2(source, folder/source.name)
-    # Local candidate helpers only: no stock profile is implicitly converted.
+    # For QA only. Import utilities must never ship in a player's archive.
     helpers = ('run_plan20_trials.py', 'import_plan20_profile.py')
     if all((ROOT/'tools'/name).is_file() for name in helpers):
-        (folder/'tools').mkdir()
+        (qa/'tools').mkdir()
         for name in helpers:
-            shutil.copy2(ROOT/'tools'/name, folder/'tools'/name)
+            shutil.copy2(ROOT/'tools'/name, qa/'tools'/name)
     compiler = os.environ.get('CANITY_GCC') or profile.get('configuration', {}).get('compiler', {}).get('path') or shutil.which('gcc')
     runtime = []
     strip = Path(compiler).resolve().parent/'strip.exe' if compiler else None
@@ -414,8 +434,8 @@ def main():
     save_version = int(re.search(r'^#define\s+SAVE_VERSION\s+(\d+)', save_header, re.M)[1])
     focused = 0
     if acceptance:
-        shutil.copy2(args.acceptance_report,folder/'验收摘要.json')
-        focused = copy_focused_evidence(ROOT,folder,acceptance['stages'])
+        shutil.copy2(args.acceptance_report,qa/'验收摘要.json')
+        focused = copy_focused_evidence(ROOT,qa,acceptance['stages'])
     instructions = windows_instructions(version,save_version,args.single_exe,args.include_web,acceptance,focused)
     if args.local_renewal:
         instructions = ('本地独立翻新版（不是 GitHub 新发行版）\n'
@@ -426,6 +446,11 @@ def main():
                         '自动回归与专项结果不等于真人完整通关。详见随包本地说明。\n')
     if args.local_horror2 or args.local_horror3 or args.local_horror4:
         instructions = instructions.replace('CANITY-253-Renewal-Local',profile_name)
+    if isolated_rce:
+        instructions = (f'CANITY {version} 本地候选版\n'
+                        '完整解压，保留 music 文件夹。直接启动或通过 BAT、CPU、GPU 三个入口均使用同一候选档。\n'
+                        f'默认位置为 %LOCALAPPDATA%\\{profile_name}，显式 CANITY_DATA_DIR 优先。\n'
+                        '候选版不自动导入旧档，不参与正式档同步。\n')
     (folder/'运行说明.txt').write_text(instructions,encoding='utf-8-sig')
     source_hashes, source_lf_hashes = source_file_hashes(ROOT)
     manifest = {'built_at':datetime.now().isoformat(timespec='seconds'),
@@ -433,7 +458,7 @@ def main():
                 'source_git_commit':args.source_commit, 'source_git_verified':commit_verified,
                 'source_git_verification_scope':'packaged_and_validation_inputs' if commit_verified else None,
                 'save_version':save_version,
-                'local_profile':profile_name if args.local_renewal else None,
+                'local_profile':profile_name if args.local_renewal or isolated_rce else None,
                 'game_version':version, 'handoff':args.notes.name,
                 'map_size':[36,36], 'container_slots':12, 'sprite_capacity':64,
                 # Preserve the byte-exact historical receipt; the additional
@@ -448,19 +473,19 @@ def main():
                 'native_window_coverage':native_window_coverage, 'acceptance_tests_run':bool(acceptance),
                 'acceptance_verdict':'AUTOMATED_PASS; interactive gameplay not implied' if acceptance else 'not_run',
                 'plan20_native_runs':focused,
-                'plan20_report_sha256':file_digest(folder/'evidence/plan20.json') if focused else None,
+                'plan20_report_sha256':file_digest(qa/'evidence/plan20.json') if focused else None,
                 'acceptance_report_sha256':file_digest(args.acceptance_report) if acceptance else None,
                 'files':source_hashes}
-    (folder/'build-info.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+'\n',encoding='utf-8')
-    # A version label contains dots; replacing its "suffix" truncates the name.
     archive = folder.parent/(folder.name+'.zip')
-    with ZipFile(archive, 'x', compression=ZIP_DEFLATED, compresslevel=6) as output:
-        for path in sorted(folder.rglob('*')):
-            if path.is_file():
-                output.write(path, folder.name+'/'+path.relative_to(folder).as_posix())
+    write_archive(folder,archive)
+    manifest['player_zip_sha256'] = file_digest(archive)
+    (qa/'build-info.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+'\n',encoding='utf-8')
+    qa_archive = qa.parent/(qa.name+'.zip')
+    write_archive(qa,qa_archive)
+    print('QA:',qa_archive)
     latest = ROOT/'work/latest_playable_path.txt'
     latest.parent.mkdir(parents=True, exist_ok=True)
-    latest.write_text(str(folder), encoding='utf-8')
+    latest.write_text(str(folder.resolve()), encoding='utf-8')
     print(folder)
     print(archive)
     print('ZIP %.1f MB'%(archive.stat().st_size/1024**2))

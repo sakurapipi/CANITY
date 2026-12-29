@@ -73,7 +73,7 @@ def write_profile(path, profile):
 VALIDATION_DIRECTORIES = ('src', 'include', 'tests', 'tools', 'l10n', 'third_party',
                           '.github', 'web', 'res', 'music')
 VALIDATION_SUFFIXES = {'.c', '.h', '.inc', '.py', '.json', '.tsv', '.yml', '.yaml',
-                       '.sav', '.html', '.js', '.rc', '.ico', '.manifest', '.mp3'}
+                       '.cmd', '.sav', '.html', '.js', '.rc', '.ico', '.manifest', '.mp3'}
 
 
 def is_validation_input(relative):

@@ -27,14 +27,17 @@ def require_web_package(package, source_info):
 
 def main():
     package=Path((ROOT/'work/latest_playable_path.txt').read_text(encoding='utf-8').strip())
-    source_info=json.loads((package/'build-info.json').read_text(encoding='utf-8'))
+    receipt = package.with_name(package.name+'_QA')/'build-info.json'
+    if not receipt.is_file():
+        receipt = package/'build-info.json'  # packages made before 2.5.9
+    source_info=json.loads(receipt.read_text(encoding='utf-8'))
     notes=source_info.get('handoff','')
     if not notes or Path(notes).name!=notes:
         raise SystemExit('Latest package must declare a local handoff filename.')
     require_web_package(package, source_info)
     target=package.parent/(package.name+'_网页手机版')
     target.mkdir(exist_ok=False)
-    for name in ('index.html','index.js','index.wasm','music','LICENSE','OFL-NotoSansSC.txt','minimp3-LICENSE.txt',notes,'标准化创作工作流.md'):
+    for name in ('index.html','index.js','index.wasm','music','LICENSE','OFL-NotoSansSC.txt','minimp3-LICENSE.txt',notes):
         src=package/name
         if src.is_dir(): shutil.copytree(src,target/name)
         elif src.is_file(): shutil.copy2(src,target/name)
@@ -50,7 +53,9 @@ def main():
     manifest['acceptance_tests_run']=False
     manifest['acceptance_verdict']='not_run'
     manifest['assets_sha256']={p.relative_to(target).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(target.rglob('*')) if p.is_file()}
-    (target/'build-info.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+    qa=target.with_name(target.name+'_QA')
+    qa.mkdir(exist_ok=False)
+    (qa/'build-info.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     archive=target.parent/(target.name+'.zip')
     with ZipFile(archive,'x',compression=ZIP_DEFLATED,compresslevel=6) as z:
         for p in sorted(target.rglob('*')):

@@ -80,6 +80,16 @@ int SaveChunkSchemaSupported(unsigned short id,unsigned short schema);
 /* Immutable, verified snapshots. Existing different bytes are never replaced. */
 int SaveBackendKeepSnapshot(const char* base, const char* kind, const void* data,
                              size_t length, char* savedPath, size_t pathCapacity);
+#ifndef CANITY_WEB
+typedef struct {
+    int from, to, version, hasRun, level, gold, backup;
+    double stamp;
+} LegacyLaunchSlot;
+typedef int (*LegacyLaunchOffer)(const LegacyLaunchSlot *slot);
+enum { LEGACY_IMPORT_FAILED=-1, LEGACY_IMPORT_NONE=0, LEGACY_IMPORT_SAVED=1,
+       LEGACY_IMPORT_UNREADABLE=2, LEGACY_IMPORT_FULL=3, LEGACY_IMPORT_SKIPPED=4 };
+int SaveBackendRecover253(int manual, LegacyLaunchOffer offer);
+#endif
 int SaveBackendReadSlotChoice(double *stamp);
 int SaveBackendWriteSlotChoice(int slot);
 int SaveBackendRecoverDelete(int slot);

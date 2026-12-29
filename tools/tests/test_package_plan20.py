@@ -145,7 +145,9 @@ class Plan20Package(unittest.TestCase):
         text = pkg.windows_instructions(*args, False, False, True, 2)
         for word in ('index.html', '网页', '手机', 'APK'):
             self.assertNotIn(word, text)
-        for word in ('CANITY v2.5.1', 'v46', '在途', '空候选目录', 'CANITY_DATA_DIR', 'evidence/plan20.json'):
+        for stale in ('随包 DLL','v46','evidence/plan20.json','验收摘要.json','import_plan20_profile.py'):
+            self.assertNotIn(stale,text)
+        for word in ('CANITY v2.5.1','空槽','CANITY_DATA_DIR','--recover-253','纯CPU启动.cmd','GPU Combine 启动.cmd'):
             self.assertIn(word, text)
         self.assertIn('index.html', pkg.windows_instructions(*args, False, True, False, 0))
         self.assertNotIn('evidence/plan20.json', pkg.windows_instructions(*args, True, False, False, 0))

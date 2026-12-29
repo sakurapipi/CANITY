@@ -14,7 +14,7 @@ class PreviewUi(unittest.TestCase):
     def test_release_identity(self):
         header = source("include/common.h")
         version = re.search(r'^#define CANITY_VERSION_STR "([^"]+)"', header, re.M)[1]
-        identity = re.fullmatch(r"(\d+\.\d+\.\d+)(?:-rc([1-9]\d*))?", version)
+        identity = re.fullmatch(r"(\d+\.\d+\.\d+)(?:-(?:rc([1-9]\d*)|rce))?", version)
         self.assertIsNotNone(identity, version)
         base, rc = identity.groups()
         display = re.search(r'^#define CANITY_DISPLAY_VERSION (.+)$', header, re.M)[1]
@@ -22,7 +22,7 @@ class PreviewUi(unittest.TestCase):
             title_prefix = 'CANITY | '
         else:
             major, minor, patch = base.split(".")
-            suffix = f"RC{rc}" if rc else "Final"
+            suffix = "RCE" if version.endswith("-rce") else f"RC{rc}" if rc else "Final"
             self.assertEqual(display, f'"{major}.{minor}{patch} {suffix}"')
             title_prefix = 'CANITY '
         self.assertIn(f'CreateWindowEx(0, CLASS_NAME, "{title_prefix}" CANITY_DISPLAY_VERSION',

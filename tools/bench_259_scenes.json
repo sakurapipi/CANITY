@@ -1,0 +1,40 @@
+{
+  "version": "2.5.9-rce",
+  "status": "planned",
+  "reference": {
+    "tag": "v2.5.8",
+    "commit": "809b89ff885fa8f7e9e8eeb90bd626e6fbcf22a7",
+    "windows_zip_sha256": "4105b2348d46d7459d9f8bcc2b809eea23e58e8e214819475b7cfc51731d3e41"
+  },
+  "protocol": {
+    "resolution": [2560, 1440],
+    "fullscreen": true,
+    "preset": "highest",
+    "render_scale": 1,
+    "dynamic_resolution": false,
+    "fps_cap": "unlimited",
+    "backends": ["cpu", "combine"],
+    "require_actual_backend": true,
+    "allow_software_gpu": false,
+    "require_foreground": true,
+    "profile": "disposable",
+    "seed": 183,
+    "warmup_seconds": 15,
+    "seconds": 60,
+    "samples_per_build": 3,
+    "order": ["reference", "candidate", "candidate", "reference", "reference", "candidate"],
+    "match": ["hardware", "driver", "display_hz", "power_mode", "seed", "floor", "deck", "position", "view_direction", "pitch", "fov", "door_opening", "hit_flash", "actor_state", "replay_time"],
+    "counters": ["fps_avg", "fps_low_1pct", "frame_p50_ms", "frame_p95_ms", "frame_p99_ms", "geometry_ms", "post_ms", "gpu_wait_ms", "readback_copy_ms", "peak_memory_mib"]
+  },
+  "scenes": [
+    {"id":"sector01-calm", "floor":1, "deck":1, "pose":"spawn", "sanity_pct":99},
+    {"id":"sector01-stress", "floor":1, "deck":1, "pose":"spawn", "sanity_pct":14, "combine_target_fps":110},
+    {"id":"station-clean", "floor":1, "deck":1, "pose":"station-west", "sanity_pct":99, "door_opening":0, "pursuers":0},
+    {"id":"station-hit", "floor":1, "deck":1, "pose":"station-west", "sanity_pct":14, "door_opening":0.5, "pursuers":1, "hit_flash":0.72, "combine_target_fps":85},
+    {"id":"stairs", "floor":3, "deck":1, "pose":"first-stair-midpoint", "sanity_pct":99},
+    {"id":"atrium-calm", "floor":8, "deck":2, "pose":"atrium-facing-opening", "sanity_pct":99},
+    {"id":"atrium-stress", "floor":8, "deck":2, "pose":"atrium-facing-opening", "sanity_pct":14, "combine_target_fps":85},
+    {"id":"endless-fog", "floor":11, "deck":2, "mode":"endless", "pose":"stair-landing", "sanity_pct":99},
+    {"id":"atrium-map", "floor":8, "deck":2, "pose":"atrium-facing-opening", "sanity_pct":14, "map":"full"}
+  ]
+}

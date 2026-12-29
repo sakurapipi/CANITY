@@ -195,7 +195,9 @@ static int SelectCandidateProfile(void){
     if (!GetEnvironmentVariableW(L"CANITY_DATA_DIR",NULL,0)) {
         DWORD count=GetEnvironmentVariableW(L"LOCALAPPDATA",localData,MAX_PATH);
         if(!count || count>=MAX_PATH-30)return 70;
-#if defined(CANITY_LOCAL_258_RC3)
+#if defined(CANITY_LOCAL_259_RCE)
+        const wchar_t* candidateDir=L"CANITY-259-RCE-Local";
+#elif defined(CANITY_LOCAL_258_RC3)
         const wchar_t* candidateDir=L"CANITY-258-RC3-Local";
 #elif defined(CANITY_LOCAL_258_RC2)
         const wchar_t* candidateDir=L"CANITY-258-RC2-Local";
@@ -241,6 +243,8 @@ static int SelectCandidateProfile(void){
     return 0;
 }
 #endif
+#include "platform/legacy_launch_dialog.inc"
+
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow) {
 #ifdef CANITY_LOCAL_RENEWAL
     if(lpCmdLine && !strcmp(lpCmdLine,"--qa-audio-device"))return AudioEndpointProbe();
@@ -257,6 +261,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
        previewProfile[0]==L'1' && !CombinePreviewProfileIsolated())return 71;
     SetUnhandledExceptionFilter(CanityCrashHandler);
     /* Failure leaves the existing built-in music fallback available. */
+    const int useDefaultProfile=!GetEnvironmentVariableW(L"CANITY_DATA_DIR",NULL,0);
     PrepareBundledMusic();
     PlatPresentLoadPreference();
 
@@ -287,6 +292,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     }
     if (SteamZoneReady()) for (int slot = 0; slot < SAVE_SLOTS; slot++)
         if (SaveBackendCloudBlocked(slot) && !startupCloudError) startupCloudError = SAVE_ERR_CLOUD_CONFLICT;
+    if (useDefaultProfile && !startupCloudError && !SaveUsesPreviewProfile())
+        OfferLauncherRecovery(lpCmdLine && !strcmp(lpCmdLine,"--recover-253"));
     InitAchievements();
     SaveDiag("BOOT start exe=%s", (const char*)"");
     hasSave = LoadSettings();

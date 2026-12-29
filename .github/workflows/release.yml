@@ -17,14 +17,15 @@ name: Build and Release
 #   pages job    -> 下载**同一个** web artifact 部署 Pages
 #
 # 触发：
-#   · 推 v* 标签  -> 全流程，发 Release + 部署 Pages
-#   · 手动触发    -> 只构建和部署 Pages，不发 Release（避免误发版）
+#   · 推正式版本标签 -> 发布成功后再部署 Pages，排除带连字符的候选标签
+#   · 手动触发    -> 仅 main 可部署 Pages，其他分支只生成构建产物
 # =====================================================================
 
 on:
   push:
     tags:
       - 'v*'
+      - '!v*-*'  # Never publish alpha, beta or RC tags.
       # These two releases use manually verified artifacts.
       - '!v2.5.2'
       - '!v2.5.2-ultimate'
@@ -111,6 +112,13 @@ jobs:
           if (!(Test-Path -LiteralPath $zip)) { Copy-Item -LiteralPath ($folder + '.zip') -Destination $zip }
 
 
+      - name: Archive separate Windows QA bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: canity-windows-qa
+          path: stage/*_QA.zip
+          if-no-files-found: error
+
       - uses: actions/upload-artifact@v4
         with:
           name: canity-windows
@@ -174,7 +182,7 @@ jobs:
   # 3) 发 Release（只在推送标签时）
   # ------------------------------------------------------------------
   release:
-    if: startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [windows, web]
     runs-on: ubuntu-latest
     steps:
@@ -243,7 +251,12 @@ jobs:
   # 4) 部署 Pages —— 复用 web job 的同一份产物
   # ------------------------------------------------------------------
   pages:
-    needs: [web]
+    # A candidate branch can build artifacts, but cannot replace the live site.
+    needs: [web, release]
+    if: >-
+      !cancelled() && needs.web.result == 'success' &&
+      (needs.release.result == 'success' ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
     permissions:
       actions: read
