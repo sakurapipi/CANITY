@@ -51,17 +51,52 @@ static float dot3(V3 a,V3 b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 static V3 cross3(V3 a,V3 b){return v3(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x);}
 static V3 unit3(V3 a){return times3(a,1/sqrtf(fmaxf(1e-12f,dot3(a,a))));}
 static int gallery3;
+/* A triangle is assigned to its centroid cell, including trims that cross
+   deck borders. The atlas layout depends on the deck count and viewer deck,
+   not the contents of the cell or the current camera heading. */
+typedef struct {int dx,dy;} GalleryShift3;
+static GalleryShift3 galleryShift3[MAP_HEIGHT][MAP_WIDTH];
+static void prepareGallery3(void){
+    static int lastDeck=-1,lastCount=-1;
+    int deck=VHDeck((int)posX,(int)posY),count=VHDeckCount();
+    if(lastDeck==deck && lastCount==count)return;
+    lastDeck=deck;lastCount=count;
+    int a,b;VHOffset(deck,&a,&b);
+    memset(galleryShift3,0,sizeof galleryShift3);
+    for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++){
+        int n=VHDeck(x,y),u,v;
+        if(n==deck || !VHCourt(x,y,3))continue;
+        VHOffset(n,&u,&v);
+        galleryShift3[y][x]=(GalleryShift3){a-u,b-v};
+    }
+}
 static int portalPreview3;
+static AirDoor previewDoor3;
+/* Intersect a ray through the cell with the door plane in cabin space.
+   Expand both sides for the entire cell, projecting trim and torch offset.
+   Keep the full aperture during closing; the moving shutter owns the seam. */
+static int portalCell3(float x,float y){
+    const int east=air.phase>=AIR_OPEN;
+    const float eye=east?6.f-air.x:air.x-1.f;
+    const AirDoor d=previewDoor3;
+    const float z=(d.x-x)*d.nx+(d.y-y)*d.ny;
+    if(eye<.25f || z<1.f)return 1;
+    const float side=(east?-1.f:1.f)*((y-d.y)*d.nx-(x-d.x)*d.ny);
+    const float offset=air.y-2.5f,half=.76f;
+    return fabsf(side*eye+offset*z)<=half*(eye+z)+1.05f*(eye+half+fabsf(offset));
+}
 static int near3(float x,float y,float radius){
-    if(gallery3 && VHDeck((int)x,(int)y)!=VHDeck((int)posX,(int)posY) &&
-       VHCourt((int)x,(int)y,3))return 1;
+    if(gallery3 && (unsigned)(int)x<MAP_WIDTH && (unsigned)(int)y<MAP_HEIGHT){
+        GalleryShift3 shift=galleryShift3[(int)y][(int)x];
+        if(shift.dx || shift.dy)return 1;
+    }
     float dx=x-posX,dy=y-posY;
     if(portalPreview3){
-        AirDoor d;
-        if(AirGetDoor(air.phase>=AIR_OPEN,&d)){
-            float z=AirPortalDepth(d,x,y);
-            return z> -1.1f && z<radius && fabsf(AirPortalSide(d,x,y))<2.2f+fmaxf(0,z)*1.75f;
-        }
+        const AirDoor d=previewDoor3;
+        float z=(d.x-x)*d.nx+(d.y-y)*d.ny;
+        float side=(y-d.y)*d.nx-(x-d.x)*d.ny;
+        return z> -1.1f && z<radius && (fabsf(side)<2.2f+(z>0?z*1.75f:0) ||
+            (z>0 && (air.phase>=AIR_OPEN?6.f-air.x:air.x-1.f)>=.25f && portalCell3(x,y)));
     }
     return dx*dx+dy*dy<radius*radius && dx*dirX+dy*dirY> -1.6f;
 }
@@ -69,6 +104,7 @@ static int reserve3(int n){
     if(sceneFailed)return 0;
     if(vertCount+n>vertCapacity){
         int cap=vertCapacity?vertCapacity*2:65536;
+        if(cap<vertCount+n)cap=vertCount+n;
         if(cap>2097152){sceneFailed=1;return 0;}
         VolVertex *buf=realloc(verts,sizeof(*buf)*cap);
         if(!buf){sceneFailed=1;return 0;}
@@ -172,6 +208,7 @@ void VolumeBeacon(float x,float y){
 }
 #ifndef CANITY_WALL_BASELINE
 #include "volume_wall_finish.inc"
+#include "volume_wall_cache.inc"
 #endif
 #include "volume_families.inc"
 #include "volume_stairs258.inc"
@@ -180,6 +217,10 @@ static void architecture3(void){
     const int dx[]={1,0,-1,0},dy[]={0,1,0,-1};
     for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++){
         if(worldMap[y][x]>0||!near3(x+.5f,y+.5f,21))continue;
+        if(portalPreview3 && !portalCell3(x+.5f,y+.5f)){
+            ++volumeCost.rejected;
+            continue;
+        }
         int stair=VerticalStair(x,y);
         if(stair){stairCell3(x,y,stair);continue;}
         int firstVertex=vertCount;
@@ -261,7 +302,7 @@ static void architecture3(void){
 #ifdef CANITY_WALL_BASELINE
             panel3(a,b,0,roof,mixPaint3(0xffffff,shell3[wm/3],12),wm);
 #else
-            wallFinish3(a,b,roof,wm,wallSeed3(xx,yy,k,wm/3));
+            cachedFinish3(x,y,k,a,b,roof,wm,wallSeed3(xx,yy,k,wm/3));
 #endif
             wallCount++;
             if(d2>72)continue;

@@ -2,6 +2,13 @@
    never move the camera or change depth, crossings, real objects or input.
    Two soft, independent creases let a sliver of the corridor bend back on
    itself. No change to illumination, no synthetic outline or timed flash. */
+/* Written only during scene construction, then immutable for echo workers.
+   Mark individual projected triangles so gaps between both hands stay open. */
+static int foldRowsActive;
+#ifndef CANITY_WEB
+#define FOLD_GRID ((MAX_SCREEN+7)/8)
+static unsigned char foldTiles[FOLD_GRID][FOLD_GRID];
+#endif
 static float FoldStrength(float t) {
     t=t<0?0:(t>1?1:t);
     return t*(.60f+.40f*t);
@@ -42,8 +49,14 @@ static void SanityEchoSource(int y0,int y1) {
                 int d=ix*2;
                 int folded=start+inward*(d+(shift>0?shift/4096:0)+slip/4096);
                 int splitPx=split/4096;
-                const unsigned *from=pixels+(size_t)FoldClamp(yy+lift/4096,renderH)*renderW;
-                unsigned a=from[FoldClamp(folded,renderW)],b=from[FoldClamp(folded+inward*splitPx,renderW)];
+                int sy=FoldClamp(yy+lift/4096,renderH);
+                int sx=FoldClamp(folded,renderW),sr=FoldClamp(folded+inward*splitPx,renderW);
+#ifndef CANITY_WEB
+                if(foldRowsActive && (foldTiles[yy>>3][(start+inward*d)>>3] ||
+                    foldTiles[sy>>3][sx>>3] || foldTiles[sy>>3][sr>>3]))continue;
+#endif
+                const unsigned *from=pixels+(size_t)sy*renderW;
+                unsigned a=from[sx],b=from[sr];
                 /* Offset the red plate only; green/blue retain the real
                    light. The original post blends this echo with the scene. */
                 unsigned rgb=(a&0x00ffffu)|(b&0xff0000u);

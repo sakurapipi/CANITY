@@ -109,6 +109,7 @@ void ShutdownWorkers(void);
 
 /* ---- 光栅化 ---- */
 void Render3D(void);
+void RenderHitFlash(void);
 void RenderSprites(void);
 int MapEventLaneWidth(void);
 void RenderMap(void);

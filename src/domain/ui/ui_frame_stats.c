@@ -7,6 +7,8 @@
 #include "present_api.h"
 #ifndef CANITY_WEB
 #include "wall_combine.h"
+#include "volume.h"
+#include <stdlib.h>
 #include "ui_theme.h"
 #include "lang.h"
 
@@ -61,6 +63,32 @@ void UiDrawFrameStats(void) {
             height+=FONT_H+pad;
         }else detail[0]=0;
     }
+#ifndef CANITY_WEB
+    static int breakdown=-1;
+    if(breakdown<0){
+        const char *env=getenv("CANITY_RENDER_TIMINGS");
+        breakdown=env && env[0]=='1' && !env[1];
+    }
+    char costs[4][100];
+    int costRows=0,top=height;
+    if(breakdown && winW>=720 && height+4*(FONT_H+pad)<winH-UIS(36)){
+        const VolumeFrameCost *c=&volumeCost;
+        const char *copy=c->copyMode==1?"ROWS":c->copyMode==2?"SERIAL":c->copyMode==3?"PAR":"OFF";
+        snprintf(costs[0],sizeof costs[0],"GEO %.2f ms  PORTAL %.2f",c->geometryMs,c->portalMs);
+        snprintf(costs[1],sizeof costs[1],"POST %.2f  ECHO %.2f  HIT %.2f ms",c->postMs,c->echoMs,c->hitMs);
+        snprintf(costs[2],sizeof costs[2],"WAIT %.2f  COPY %.2f ms  %s %u",c->mapWaitMs,c->readbackMs,copy,c->rowPitch);
+        snprintf(costs[3],sizeof costs[3],"WALL HIT %u MISS %u  CUT %u",c->hits,c->misses,c->rejected);
+        for(int i=0;i<4;i++){
+            int w=DrawTextSmallWidth(costs[i])+2*pad;
+            if(w>winW-UIS(18))break;
+            if(w>width)width=w;
+            height+=FONT_H+pad;
+            ++costRows;
+        }
+    }
+#else
+    int top=height;
+#endif
     int x=winW-UIS(9)-width,y;
     if(!UiFindFreeBand(x,UIS(18),width,height,winH-height,&y))y=winH-height;
     BlendRectWin(x,y,x+width,y+height,0x101922,.84f);
@@ -71,6 +99,10 @@ void UiDrawFrameStats(void) {
         UiFitSettingLine((RECT){x+pad,y0,x+width-pad,y0+wallH},wall.text,wall.color,-1);
     }
 #endif
-    if(detail[0])DrawTextSmallLiteralWin(x+pad,y+height-pad-FONT_H,detail,0x92bdb7);
+    if(detail[0])DrawTextSmallLiteralWin(x+pad,y+top-pad-FONT_H,detail,0x92bdb7);
+#ifndef CANITY_WEB
+    for(int i=0;i<costRows;i++)
+        DrawTextSmallLiteralWin(x+pad,y+top+i*(FONT_H+pad),costs[i],0x92bdb7);
+#endif
     UiTrack(x,y,width,height,"frame stats");
 }

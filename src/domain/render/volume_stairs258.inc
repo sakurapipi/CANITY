@@ -77,12 +77,13 @@ static void stairCell3(int x,int y,int id){
    prevents a shoulder over the handrail snapping to another level. */
 static void supportObjects3(int first){
     if(!VerticalActive())return;
+    const int triple=VHTriple();
     for(int i=first;i<vertCount;i++){
         V3 *v=&verts[i].p;
         float x=v->x,y=v->y;
-        if(!VHTriple() && x>20.65f && x<22.35f && y>=12 && y<16)x=21.5f;
-        if(!VHTriple() && y>19.65f && y<21 && x>=12 && x<14)y=20.5f;
-        if(!VHTriple() && x>13.65f && x<15.35f && y>=21 && y<23)x=14.5f;
+        if(!triple && x>20.65f && x<22.35f && y>=12 && y<16)x=21.5f;
+        if(!triple && y>19.65f && y<21 && x>=12 && x<14)y=20.5f;
+        if(!triple && x>13.65f && x<15.35f && y>=21 && y<23)x=14.5f;
         v->z+=VerticalHeight(x,y);
     }
 }
@@ -152,17 +153,15 @@ static void balcony3(V3 a,V3 b,int deck){
    Solid floors, reveals and ceilings remain in the same depth buffer. */
 static void projectGallery3(void){
     if(!gallery3)return;
-    int deck=VHDeck((int)posX,(int)posY),a,b;
-    VHOffset(deck,&a,&b);
     for(int i=0;i+2<vertCount;i+=3){
         const V3 p=verts[i].p,q=verts[i+1].p,r=verts[i+2].p;
         int x=(int)floorf((p.x+q.x+r.x)/3),y=(int)floorf((p.y+q.y+r.y)/3);
-        int n=VHDeck(x,y);
-        if(n==deck || !VHCourt(x,y,3))continue;
-        int u,v;VHOffset(n,&u,&v);
+        if((unsigned)x>=MAP_WIDTH || (unsigned)y>=MAP_HEIGHT)continue;
+        GalleryShift3 shift=galleryShift3[y][x];
+        if(!shift.dx && !shift.dy)continue;
         for(int j=i;j<i+3;j++){
-            verts[j].p.x+=a-u;
-            verts[j].p.y+=b-v;
+            verts[j].p.x+=shift.dx;
+            verts[j].p.y+=shift.dy;
         }
     }
 }

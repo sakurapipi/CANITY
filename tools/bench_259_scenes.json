@@ -1,5 +1,5 @@
 {
-  "version": "2.5.9-rc3",
+  "version": "2.5.9-rc4",
   "status": "planned",
   "reference": {
     "tag": "v2.5.8",
@@ -24,7 +24,7 @@
     "samples_per_build": 3,
     "order": ["reference", "candidate", "candidate", "reference", "reference", "candidate"],
     "match": ["hardware", "driver", "display_hz", "power_mode", "seed", "floor", "deck", "position", "view_direction", "pitch", "fov", "door_opening", "hit_flash", "actor_state", "replay_time"],
-    "counters": ["fps_avg", "fps_low_1pct", "frame_p50_ms", "frame_p95_ms", "frame_p99_ms", "geometry_ms", "post_ms", "gpu_wait_ms", "readback_copy_ms", "peak_memory_mib"]
+    "counters": ["fps_avg", "fps_low_1pct", "frame_p50_ms", "frame_p95_ms", "frame_p99_ms", "geometry_ms", "portal_ms", "post_ms", "echo_ms", "hit_ms", "gpu_wait_ms", "readback_copy_ms", "readback_mode", "row_pitch", "wall_hits", "wall_misses", "portal_rejected_cells", "peak_memory_mib"]
   },
   "scenes": [
     {"id":"sector01-calm", "floor":1, "deck":1, "pose":"spawn", "sanity_pct":99},

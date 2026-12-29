@@ -299,10 +299,45 @@ static int software3(void){
     return 1;
 }
 #include "volume_airlock.inc"
+static void protectHands3(int first){
+    if(first>=vertCount || !vignetteOn || perception.stress<=.04f ||
+       RenderCosmeticQuality()>=2 || renderW>MAX_SCREEN || renderH>MAX_SCREEN)return;
+    memset(foldTiles,0,((renderH+7)/8)*sizeof foldTiles[0]);
+    foldRowsActive=1;
+    const float hx=renderW*.5f,hy=renderH*.5f;
+    for(int i=first;i+2<vertCount;i+=3){
+        if(verts[i].mat!=VOL_HAND && verts[i].mat!=VOL_HAND_LIT)continue;
+        int l=renderW,r=-1,t=renderH,b=-1;
+        for(int j=0;j<3;j++){
+            V3 p=verts[i+j].p;
+            float z=p.z<.018f?.018f:p.z;
+            int x=(int)(hx*(1+p.x*camera3.tone[0]/z));
+            int y=(int)(hy*(1-p.y*camera3.tone[1]/z));
+            if(x-4<l)l=x-4;
+            if(x+4>r)r=x+4;
+            if(y-4<t)t=y-4;
+            if(y+4>b)b=y+4;
+        }
+        if(r<0||b<0||l>=renderW||t>=renderH)continue;
+        l=FoldClamp(l,renderW)>>3;r=FoldClamp(r,renderW)>>3;
+        t=FoldClamp(t,renderH)>>3;b=FoldClamp(b,renderH)>>3;
+        for(int y=t;y<=b;y++)memset(&foldTiles[y][l],1,r-l+1);
+    }
+}
+/* Cull the preview only when even the most forward corner of the
+   padded opening is behind the eye. Include pitch, torch and frame depth. */
+static int doorAhead3(int east){
+    float dx=(east?6.f:1.f)-air.x;
+    if((east?dx:-dx)<.25f)return 1;
+    float ahead=dx*dirX+(2.5f-air.y)*dirY;
+    float bound=ahead+.22f*fabsf(dirX)+.78f*fabsf(dirY);
+    return bound*camera3.lens[2]+.88f*fabsf(camera3.lens[3])>=-.12f;
+}
 static int scene3(int lightOn){
     sceneActive=0;gallery3=0;VHSetVolume(0);
     if(!load3()||renderW<1||renderH<1)return 0;
     sceneActive=1;vertCount=sceneFailed=0;
+    double geometryStart=PlatNow();
     VHSetVolume(1);
     if(VHOpen() && !air.phase && !VerticalStair((int)posX,(int)posY)){
         float x,y;VHCenter(VHDeck((int)posX,(int)posY),&x,&y);
@@ -311,6 +346,7 @@ static int scene3(int lightOn){
         /* Conservative perspective window including the corners of a 5m shaft. */
         gallery3=ahead>=-3.6f && side<=5.8f+fmaxf(0,ahead)*hypotf(planeX,planeY);
     }
+    if(gallery3)prepareGallery3();
     clock3=(float)g_timeSec;
     float theta=pitchLookEnabled?pitchRatio*VOLUME_LOOK_RADIANS:0;
     float plane=fmaxf(.12f,sqrtf(planeX*planeX+planeY*planeY));
@@ -331,9 +367,11 @@ static int scene3(int lightOn){
         AirDoor d;
         /* Look back through the same open doorway used by the pursuit AI.
            Render in door-local coordinates on either side of the cabin. */
-        if((east || AirEntryOpening()>0) && AirGetDoor(east,&d)){
+        if((east || AirEntryOpening()>0) && doorAhead3(east) && AirGetDoor(east,&d)){
             /* Only the old sector uses the portal frustum. Cabin actors are
                already in local space and must not be culled against the exit. */
+            double portalStart=PlatNow();
+            previewDoor3=d;
             portalPreview3=1;
             architecture3();int sceneryStart=vertCount;scenery3();walkers3();supportObjects3(sceneryStart);
             portalPreview3=0;
@@ -344,13 +382,14 @@ static int scene3(int lightOn){
                 float depth[3],high=-1,low=1;
                 for(int j=0;j<3;j++){
                     V3 p=verts[i+j].p;
-                    depth[j]=AirPortalDepth(d,p.x,p.y);
-                    high=fmaxf(high,depth[j]);low=fminf(low,depth[j]);
+                    depth[j]=(d.x-p.x)*d.nx+(d.y-p.y)*d.ny;
+                    if(depth[j]>high)high=depth[j];
+                    if(depth[j]<low)low=depth[j];
                 }
                 if(high<=.018f || low<-.08f)continue;
                 for(int j=0;j<3;j++){
                     VolVertex v=verts[i+j];
-                    float side=AirPortalSide(d,v.p.x,v.p.y);
+                    float side=(v.p.y-d.y)*d.nx-(v.p.x-d.x)*d.ny;
                     v.p.x=posX+(east?6:1)-air.x+sign*fmaxf(0,depth[j]);
                     v.p.y=posY+2.5f-air.y-sign*side;
                     v.p.z-=floorZ;
@@ -358,6 +397,7 @@ static int scene3(int lightOn){
                 }
             }
             vertCount=out;
+            volumeCost.portalMs=(PlatNow()-portalStart)*1000.;
         }
         chamber3();
     }else{
@@ -375,12 +415,16 @@ static int scene3(int lightOn){
     walkers3();effects3();supportObjects3(sceneryStart);projectGallery3();sectorMark3();
     }
     VHFrame((unsigned)vertCount/3,air.phase?0u:gallery3?(1u<<VHDeckCount())-1u:1u<<VHDeck((int)posX,(int)posY));
+    int handStart=vertCount;
     hands3();
+    protectHands3(handStart);
+    volumeCost.geometryMs=(PlatNow()-geometryStart)*1000.;
     if(!sceneFailed&&vertCount>0){
         ensureWear3();
         if(PlatVolumeDraw(verts,vertCount,&camera3,&wearAtlas3[0][0][0][0],s_wallAtlasGeneration,pixels,renderW,renderH))return 1;
         if(software3())return 1;
     }
+    foldRowsActive=0;
     VHSetVolume(0);sceneActive=0;
     return 0;
 }

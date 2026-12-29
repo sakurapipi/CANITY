@@ -11,6 +11,17 @@ typedef struct {
 } VolView;
 typedef char VolLayout[(sizeof(VolVertex)==28 && sizeof(VolView)==192)?1:-1];
 enum { VOL_SOLID=21,VOL_LAMP=22,VOL_WET=23,VOL_HAND=24,VOL_HAND_LIT=25,VOL_DARK=26,VOL_FLESH=27 };
+/* Durations are CPU wall time. Map wait includes outstanding GPU work,
+   not just the transfer. Values are reset at the start of each 3D frame. */
+typedef struct {
+    double geometryMs,portalMs,echoMs,postMs,hitMs,mapWaitMs,readbackMs;
+    unsigned hits,misses,rejected,rowPitch;
+    int copyMode;
+} VolumeFrameCost;
+extern VolumeFrameCost volumeCost;
+#ifndef CANITY_WEB
+void VolumeCopyMapped(unsigned *dst,const void *src,size_t pitch,int w,int h);
+#endif
 int PlatVolumeDraw(const VolVertex *vertices,int n,const VolView *camera,const unsigned *atlas,
                    uint32_t gen,unsigned *dst,int w,int h);
 #endif

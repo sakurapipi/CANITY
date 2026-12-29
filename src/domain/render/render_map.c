@@ -106,6 +106,47 @@ static void deckBounds(int *left,int *top,int *right,int *bottom){
     *right=x1+2<MAP_WIDTH?x1+2:MAP_WIDTH;
     *bottom=y1+2<MAP_HEIGHT?y1+2:MAP_HEIGHT;
 }
+/* Map cells use a small fixed palette. Clip once per rectangle and look
+   up the original floating point blend for each possible destination byte.
+   The background and cell passes stay separate to retain both truncations. */
+typedef struct {
+    unsigned color;
+    float alpha;
+    unsigned char r[256],g[256],b[256];
+} MapTint;
+static const MapTint *MapTintFor(unsigned color,float alpha){
+    static MapTint palette[12];
+    static unsigned used,next;
+    for(unsigned i=0;i<used;i++)
+        if(palette[i].color==color && palette[i].alpha==alpha)return &palette[i];
+    MapTint *t=&palette[next];
+    next=(next+1)%12;
+    if(used<12)++used;
+    t->color=color;t->alpha=alpha;
+    for(int i=0;i<256;i++){
+        float bg=i*(1.f-alpha);
+        t->r[i]=(unsigned char)(((color>>16)&255)*alpha+bg);
+        t->g[i]=(unsigned char)(((color>>8)&255)*alpha+bg);
+        t->b[i]=(unsigned char)((color&255)*alpha+bg);
+    }
+    return t;
+}
+static void MapTintRect(int x,int y,int width,int height,unsigned color,float alpha){
+    int right=x+width,bottom=y+height;
+    if(right>renderW)right=renderW;
+    if(bottom>renderH)bottom=renderH;
+    if(x<0)x=0;
+    if(y<0)y=0;
+    if(right<=x || bottom<=y)return;
+    const MapTint *t=MapTintFor(color,alpha);
+    for(;y<bottom;y++){
+        unsigned *p=pixels+(size_t)y*renderW;
+        for(int i=x;i<right;i++){
+            unsigned c=p[i];
+            p[i]=(t->r[(c>>16)&255]<<16)|(t->g[(c>>8)&255]<<8)|t->b[c&255];
+        }
+    }
+}
 void RenderMap(void) {
     int cellSize, mapW, mapH, mapStartX, mapStartY;
     int x0=0,y0=0,x1=MAP_WIDTH,y1=MAP_HEIGHT;
@@ -155,23 +196,8 @@ void RenderMap(void) {
 
     }
 
-    if (mapFullScreen) {
-        /* 全屏：整个画面压暗，突出地图 */
-        int pad = cellSize/2;
-        for (int y = mapStartY - pad; y < mapStartY + mapH + pad; y++)
-            for (int x = mapStartX - pad; x < mapStartX + mapW + pad; x++)
-                PutPixelBlend(x, y, 0x00000000, 0.72f);
-    } else {
-        /* 小窗：只给地图区域加个边框底板，不压暗整个画面 */
-        int pad = 2;
-        for (int y = mapStartY - pad; y < mapStartY + mapH + pad; y++) {
-            if (y < 0 || y >= renderH) continue;
-            for (int x = mapStartX - pad; x < mapStartX + mapW + pad; x++) {
-                if (x < 0 || x >= renderW) continue;
-                PutPixelBlend(x, y, 0x00000000, 0.82f);
-            }
-        }
-    }
+    int pad=mapFullScreen?cellSize/2:2;
+    MapTintRect(mapStartX-pad,mapStartY-pad,mapW+2*pad,mapH+2*pad,0,mapFullScreen?.72f:.82f);
 
     const int originX=mapStartX-x0*cellSize,originY=mapStartY-y0*cellSize;
     const int field=UiFieldCombine();
@@ -209,9 +235,7 @@ void RenderMap(void) {
             }
             int bx = originX + x * cellSize, by = originY + y * cellSize;
             int fill=(stair && (knownStairs&(1u<<stair)) && VHMapCell(x,y)) || cellSize<3?cellSize:cellSize-1;
-            for (int dy = 0; dy < fill; dy++)
-                for (int dx = 0; dx < fill; dx++)
-                    PutPixelBlend(bx + dx, by + dy, color, alpha);
+            MapTintRect(bx,by,fill,fill,color,alpha);
         }
     }
 

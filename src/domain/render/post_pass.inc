@@ -9,6 +9,8 @@ static int horrorReady=0,horrorW=0,horrorH=0;
 static void PrepareHorrorSource(void){
     horrorReady=0;if(perception.stress<.02f)return;
     horrorW=(renderW+1)/2;horrorH=(renderH+1)/2;
+    int radius=1+(int)(perception.stress*3);
+    if(horrorW<=2*radius || horrorH<=2*radius)return;
     size_t count=(size_t)horrorW*horrorH;
     if(count>horrorCapacity){unsigned int* next=(unsigned int*)realloc(horrorSource,count*sizeof(unsigned int));if(!next)return;horrorSource=next;horrorCapacity=count;}
 #ifndef CANITY_WEB
@@ -20,6 +22,9 @@ static void PrepareHorrorSource(void){
     horrorReady=1;
 }
 #include "render_post_tables.inc"
+#ifdef CANITY_POST_SSE2
+#include "post_four.inc"
+#endif
 #ifdef CANITY_LEGACY_POST_REFERENCE
 /* Kept byte-for-byte for differential render checks, not optimized away
    from history and not used during normal play. */
@@ -37,10 +42,6 @@ static void RenderPostBand(int y0,int y1) {
     const int dollFrame=ArtStyleDoll();
     const int doll=dollFrame && craftTex!=NULL;
     const float visibility=1-blind*.8f;
-#ifdef CANITY_POST_SSE2
-    const __m128i zero=_mm_setzero_si128();
-    const __m128 visibilityV=_mm_set1_ps(visibility);
-#endif
     for(int y=y0;y<y1;y++){
         unsigned int* row=pixels+(size_t)y*renderW;
         uint32_t noise=perception.seed^(uint32_t)(y*7919+107);
@@ -59,17 +60,20 @@ static void RenderPostBand(int y0,int y1) {
            Reuse its four-neighbour sum, not the pixel's own colour. */
         int prev=-1;
         float blurR=0,blurG=0,blurB=0;
+        int veinPhase=(veinOffset+128)%57,inkPhase=((y/23)%7)*11,x=0;
 #ifdef CANITY_POST_SSE2
-        __m128 blurV=_mm_setzero_ps(),blurKeepV=_mm_set1_ps(1-blur);
+        /* Four columns share two adjacent blur kernels. Keep odd phase
+           wobble and the final pixels on the general path. */
+        if(mid && !wobble && vignetteMask){
+            size_t base=(size_t)y*renderW;
+            x=PostFourRow(row,mid,up,down,vignetteMask+base,doll?craftTex+base:NULL,
+                          radius,quality,stress,visibility,&noise,&veinPhase,&inkPhase);
+        }
 #endif
-        for(int x=0;x<renderW;x++){
+        for(;x<renderW;x++){
             unsigned int c=row[x];unsigned mask=vignetteMask?vignetteMask[(size_t)y*renderW+x]:0;
             const PostMask *m=&postMask[mask];
-#ifdef CANITY_POST_SSE2
-            __m128i rgb=_mm_unpacklo_epi16(_mm_unpacklo_epi8(_mm_cvtsi32_si128((int)(c&0xffffffu)),zero),zero);
-#else
             int r=(c>>16)&255,g=(c>>8)&255,b=c&255;
-#endif
             if(horrorReady){
                 int sx=(x+wobble)/2;if(sx<radius)sx=radius;if(sx>=horrorW-radius)sx=horrorW-radius-1;
                 if(sx!=prev) {
@@ -77,48 +81,22 @@ static void RenderPostBand(int y0,int y1) {
                     unsigned rb=(a&0xff00ffu)+(d&0xff00ffu)+(u&0xff00ffu)+(v&0xff00ffu);
                     unsigned gg=((a>>8)&255)+((d>>8)&255)+((u>>8)&255)+((v>>8)&255);
                     blurR=blur*(rb>>16)*.25f;blurG=blur*gg*.25f;blurB=blur*(rb&1023)*.25f;
-#ifdef CANITY_POST_SSE2
-                    blurV=_mm_setr_ps(blurB,blurG,blurR,0);
-#endif
                     prev=sx;
                 }
-#ifdef CANITY_POST_SSE2
-                rgb=_mm_cvttps_epi32(_mm_add_ps(_mm_mul_ps(_mm_cvtepi32_ps(rgb),blurKeepV),blurV));
-#else
                 r=(int)(r*(1-blur)+blurR);
                 g=(int)(g*(1-blur)+blurG);
                 b=(int)(b*(1-blur)+blurB);
-#endif
             }
             noise=noise*1664525u+1013904223u;
             int speck=postSpeck[noise>>24];
-            int vein=quality<2 && (x+veinOffset+128)%57<2 && (noise&128);
+            int vein=quality<2 && veinPhase<2 && (noise&128);
             if(quality<2 && vignetteOn && stress>.12f && mask>=123){
                 /* Red/cyan ink separation on the border; preserve central navigation. */
-                int ink=((x/11+y/23)%7==0)?(int)(stress*14):0;
-#ifdef CANITY_POST_SSE2
-                rgb=_mm_add_epi32(rgb,_mm_setr_epi32(ink/3,-ink/2,ink,0));
-#else
+                int ink=(inkPhase<11)?(int)(stress*14):0;
                 r+=ink;b+=ink/3;g-=ink/2;
-#endif
             }
-#ifdef CANITY_POST_SSE2
-            /* Parallel channels with the original per-channel truncations,
-               not a lower quality or premultiplied light approximation. */
-            __m128 edit=_mm_mul_ps(_mm_mul_ps(_mm_cvtepi32_ps(rgb),_mm_set1_ps(m->shade)),postKeepV[mask]);
-            edit=_mm_add_ps(edit,_mm_setr_ps(0,0,m->addR,0));
-            if(vein)edit=_mm_sub_ps(edit,postVeinV[mask]);
-            rgb=_mm_add_epi32(_mm_cvttps_epi32(edit),_mm_setr_epi32(speck,speck,speck,0));
-            if(visibility!=1.0f)rgb=_mm_cvttps_epi32(_mm_mul_ps(_mm_cvtepi32_ps(rgb),visibilityV));
-            rgb=_mm_packs_epi32(rgb,zero);
-            rgb=_mm_packus_epi16(rgb,zero);
-            if(doll){
-                rgb=_mm_unpacklo_epi8(rgb,zero);
-                rgb=_mm_srli_epi16(_mm_mullo_epi16(rgb,_mm_set1_epi16(craftTex[(size_t)y*renderW+x])),7);
-                rgb=_mm_packus_epi16(rgb,zero);
-            }
-            row[x]=(unsigned)_mm_cvtsi128_si32(rgb);
-#else
+            if(++veinPhase==57)veinPhase=0;
+            if(++inkPhase==77)inkPhase=0;
             r=(int)(r*m->shade*m->keepR+m->addR-(vein?m->veinR:0))+speck;
             g=(int)(g*m->shade*m->keepG-(vein?m->veinG:0))+speck;
             b=(int)(b*m->shade*m->keepB-(vein?m->veinB:0))+speck;
@@ -139,7 +117,6 @@ static void RenderPostBand(int y0,int y1) {
                 b=(b*k)>>7;if(b>255)b=255;
             }
             row[x]=(unsigned)(r<<16|g<<8|b);
-#endif
         }
 #ifdef CANITY_WEB
         if(doll)CraftFrameRow(y,row);

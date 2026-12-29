@@ -1171,27 +1171,7 @@ static void RenderFrameScene(void) {
         /* Floor transitions no longer overwrite the frame with white. */
 
         /* v2.1：受伤红闪（越靠边缘越红）+ 枪口闪光 */
-        if (hitFlash > 0.0f) {
-            float a = hitFlash * 0.42f;
-            int cxx = renderW / 2, cyy = renderH / 2;
-            float maxd = (float)(cxx * cxx + cyy * cyy);
-            for (int y = 0; y < renderH; y++) {
-                unsigned int* row = pixels + (size_t)y * renderW;
-                for (int x = 0; x < renderW; x++) {
-                    float dx = (float)(x - cxx), dy = (float)(y - cyy);
-                    float t = (dx * dx + dy * dy) / maxd;      /* 0 中心 -> 1 角落 */
-                    if (t < 0.35f) continue;
-                    float k = (t - 0.35f) / 0.65f;
-                    float al = a * k;
-                    unsigned int d = row[x];
-                    int dr = (int)((d >> 16) & 0xFF), dg = (int)((d >> 8) & 0xFF), db = (int)(d & 0xFF);
-                    int nr = (int)(dr * (1.0f - al) + 220 * al);
-                    int ng = (int)(dg * (1.0f - al) + 20 * al);
-                    int nb = (int)(db * (1.0f - al) + 20 * al);
-                    row[x] = ((unsigned int)nr << 16) | ((unsigned int)ng << 8) | (unsigned int)nb;
-                }
-            }
-        }
+        if (hitFlash > 0.0f) RenderHitFlash();
         if (muzzleFlash > 0.0f) {
             /* 屏幕下方中央的一团暖光，像枪口焰 */
             int cxx = renderW / 2, cyy = (int)(renderH * 0.86f);

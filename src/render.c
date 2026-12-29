@@ -53,6 +53,8 @@
 #include "ui.h"
 #include "plat.h"
 #include "wall_combine.h"
+#include "volume.h"
+VolumeFrameCost volumeCost;
 #if defined(__SSE2__) && !defined(CANITY_WEB) && !defined(CANITY_SCALAR_POST)
 #include <emmintrin.h>
 #define CANITY_POST_SSE2 1
@@ -1557,6 +1559,7 @@ static void RenderFloorBand(int y0, int y1);
 static void RenderWallBand(int x0, int x1);
 static void RenderPostBand(int y0, int y1);
 static void SanityEchoSource(int y0,int y1);
+static void RenderHitBand(int y0,int y1);
 
 #ifdef CANITY_WEB
 /* ==================================================================
@@ -1854,6 +1857,7 @@ static WallRay CastWallRay(int x) {
 
 #include "domain/render/wall_pass.inc"
 #include "domain/render/post_pass.inc"
+#include "domain/render/hit_flash.inc"
 
 
 /* v2.1：落地阴影。全项目只有抛出的光球有假阴影，怪物/箱子全都没有，
@@ -1905,9 +1909,13 @@ static void DrawGroundShadow(int cx, int cyFloor, int halfW, float ty) {
 #endif
 
 static void FinishSceneFrame(void) {
+    double startPost=PlatNow();
     PrepareHorrorSource();
+    double startShade=PlatNow();
+    volumeCost.echoMs=(startShade-startPost)*1000.;
     PreparePostFrame();
     RunPhase(3);
+    volumeCost.postMs=(PlatNow()-startPost)*1000.;
 
     /* ==================================================================
      * 2026-11-06：**崩塌黑屏**（在所有后处理之后、送显之前）
@@ -2030,6 +2038,8 @@ static void FinishSceneFrame(void) {
 }
 
 void Render3D(void) {
+    volumeCost=(VolumeFrameCost){0};
+    foldRowsActive=0;
     SpritesSetEvolutionTier(CurrentRunThreatTier());
     s_frameDim256 = Pred256LightDimFactor();
     s_frameAmbient256 = Sys256BoonScale(END_BOON_DARK_ADAPT,.1f) * Pred256EclipseAmbientMul(posX, posY) *
@@ -2042,9 +2052,6 @@ void Render3D(void) {
        frame must not leave the vision blur running after Settings is closed. */
     if(!vignetteOn)perception=PerceptionEvaluate(1.0f,g_timeSec);
     int halfH = renderH / 2;
-
-    /* 只清上半屏（下半会被地板整片覆盖） */
-    memset(pixels, 0, (size_t)(halfH + 1) * renderW * sizeof(unsigned int));
 
     /* Stable illumination: no periodic low-charge or enemy-proximity strobe. */
     const float flick=perception.flicker * s_frameDim256;
@@ -2092,6 +2099,9 @@ void Render3D(void) {
     s_wallDefer=wallMayDefer;
     if(wallMayDefer)s_wallWitnessPhase=(s_wallWitnessPhase+17u)&63u;
 #endif
+    /* Both volume backends replace every pixel, including fog and sky.
+       Clear only when taking the classical column path. */
+    memset(pixels,0,(size_t)(halfH+1)*renderW*sizeof *pixels);
     RunPhase(2);
 #ifndef CANITY_WEB
     if(s_wallCollect){

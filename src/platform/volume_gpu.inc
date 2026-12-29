@@ -18,6 +18,7 @@ static struct {
     ID3D11RenderTargetView *rt;
     ID3D11DepthStencilView *ds;
     ID3D11RasterizerState *rs;
+    ID3D11BlendState *rgbOnly;
     ID3D11SamplerState *sampler;
     int capacity,w,h;
     uint32_t generation;
@@ -29,6 +30,7 @@ static void VolumeTargetsFree(void){
 }
 static void VolumeRelease(void){
     VolumeTargetsFree();
+    WALL_RELEASE(vol.rgbOnly);
     WALL_RELEASE(vol.compare);WALL_RELEASE(vol.writeShadow);WALL_RELEASE(vol.readShadow);
     WALL_RELEASE(vol.torch);WALL_RELEASE(vol.shadow);
     WALL_RELEASE(vol.atlas);WALL_RELEASE(vol.geometry);
@@ -53,6 +55,15 @@ int PlatVolumeDraw(const VolVertex *v,int count,const VolView *view,const unsign
         D3D11_RASTERIZER_DESC raster={0};
         raster.CullMode=D3D11_CULL_NONE;raster.FillMode=D3D11_FILL_SOLID;raster.DepthClipEnable=TRUE;
         VTRY(ID3D11Device_CreateRasterizerState(d,&raster,&vol.rs));
+        /* Keep the cleared alpha byte zero even with older prebuilt shaders.
+           Readback then has the CPU framebuffer's exact 0x00RRGGBB format. */
+        D3D11_BLEND_DESC blend={0};
+        D3D11_RENDER_TARGET_BLEND_DESC *rt=&blend.RenderTarget[0];
+        rt->SrcBlend=rt->SrcBlendAlpha=D3D11_BLEND_ONE;
+        rt->DestBlend=rt->DestBlendAlpha=D3D11_BLEND_ZERO;
+        rt->BlendOp=rt->BlendOpAlpha=D3D11_BLEND_OP_ADD;
+        rt->RenderTargetWriteMask=D3D11_COLOR_WRITE_ENABLE_RED|D3D11_COLOR_WRITE_ENABLE_GREEN|D3D11_COLOR_WRITE_ENABLE_BLUE;
+        VTRY(ID3D11Device_CreateBlendState(d,&blend,&vol.rgbOnly));
         D3D11_SAMPLER_DESC s={0};
         s.Filter=D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;s.MaxAnisotropy=1;
         s.AddressU=s.AddressV=s.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -113,7 +124,7 @@ int PlatVolumeDraw(const VolVertex *v,int count,const VolView *view,const unsign
     D3D11_VIEWPORT port={0,0,(float)w,(float)h,0,1};
     ID3D11DeviceContext_RSSetViewports(c,1,&port);
     ID3D11DeviceContext_RSSetState(c,vol.rs);
-    const FLOAT bg[]={view->haze[0],view->haze[1],view->haze[2],1};
+    const FLOAT bg[]={view->haze[0],view->haze[1],view->haze[2],0};
     ID3D11DeviceContext_ClearRenderTargetView(c,vol.rt,bg);
     ID3D11DeviceContext_ClearDepthStencilView(c,vol.ds,D3D11_CLEAR_DEPTH,1,0);
     D3D11_VIEWPORT torchPort={0,0,1536,1536,0,1};
@@ -132,6 +143,7 @@ int PlatVolumeDraw(const VolVertex *v,int count,const VolView *view,const unsign
         ID3D11DeviceContext_RSSetViewports(c,1,&port);
     }
     ID3D11DeviceContext_OMSetRenderTargets(c,1,&vol.rt,vol.ds);
+    ID3D11DeviceContext_OMSetBlendState(c,vol.rgbOnly,NULL,0xffffffffu);
     ID3D11DeviceContext_PSSetShaderResources(c,2,1,&vol.readShadow);
     ID3D11DeviceContext_PSSetSamplers(c,1,1,&vol.compare);
     ID3D11DeviceContext_IASetPrimitiveTopology(c,D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -143,14 +155,20 @@ int PlatVolumeDraw(const VolVertex *v,int count,const VolView *view,const unsign
     ID3D11DeviceContext_PSSetShaderResources(c,1,1,&vol.atlas);
     ID3D11DeviceContext_PSSetSamplers(c,0,1,&vol.sampler);
     ID3D11DeviceContext_Draw(c,count,0);
+    ID3D11DeviceContext_OMSetBlendState(c,NULL,NULL,0xffffffffu);
     ID3D11DeviceContext_OMSetRenderTargets(c,0,NULL,NULL);
     ID3D11DeviceContext_CopyResource(c,(ID3D11Resource*)vol.read,(ID3D11Resource*)vol.color);
     D3D11_MAPPED_SUBRESOURCE m={0};
+    double beforeMap=PlatNow();
     VTRY(ID3D11DeviceContext_Map(c,(ID3D11Resource*)vol.read,0,D3D11_MAP_READ,0,&m));
-    for(int y=0;y<h;y++){
-        const unsigned *row=(const unsigned*)((const unsigned char*)m.pData+y*m.RowPitch);
-        for(int x=0;x<w;x++)dst[y*w+x]=row[x]&0xffffff;
+    double beforeCopy=PlatNow();
+    volumeCost.mapWaitMs=(beforeCopy-beforeMap)*1000.;
+    if(!m.pData || m.RowPitch<(UINT)w*sizeof *dst){
+        ID3D11DeviceContext_Unmap(c,(ID3D11Resource*)vol.read,0);
+        return WallHResult("3D readback pitch",E_FAIL);
     }
+    VolumeCopyMapped(dst,m.pData,m.RowPitch,w,h);
+    volumeCost.readbackMs=(PlatNow()-beforeCopy)*1000.;
     ID3D11DeviceContext_Unmap(c,(ID3D11Resource*)vol.read,0);
     s_wall.route=PLAT_GPU_WALL_ACTIVE;s_wall.disposition=PLAT_GPU_WALL_DISP_VOLUME;
     return 1;
