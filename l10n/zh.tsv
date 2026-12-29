@@ -446,7 +446,7 @@ Search also drops loot, gold -25%	翻箱额外掉道具，金币 -25%	table
 Search noise -30%, noise -15%	翻箱噪声 -30%，全局噪声 -15%	table
 Select Bottle	选瓶子	table
 Select Flare	选荧光棒	table
-Select Slot 3	选第三槽	table
+Select Slot 3	选择第3个道具	table
 Settings	设置	table
 Skip one non-boss level per run	每局可跳过一层（首领层除外）	table
 Sprint	冲刺	table

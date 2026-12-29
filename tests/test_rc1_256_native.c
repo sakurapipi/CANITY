@@ -340,7 +340,7 @@ static void TestSurvivalAndEconomyCurves(void) {
         RC1_CHECK(Approx(ht, 0.f, 1e-4f), "leaving cover >= 10s resets segment");
     }
 
-    /* Hide repair pricing: 250 * 1.45^n, max 6 uses */
+    /* Hide repair pricing: 85 * 1.45^n, max 6 uses */
     static const int expRep[6] = { 85, 123, 179, 259, 376, 545 };
     for (int u = 0; u < 6; u++)
         RC1_CHECK(Config256HideRepairPrice(u) == expRep[u], "hide repair price matches 85*1.45^n");

@@ -15,7 +15,7 @@
  *      skippable cutscenes & replay/duplicate reward guard.
  *   8. Containment Archive (8 indexes): incremental 7x4 unlock ladder, continuous-chase anti-farm,
  *      preview state cleanup.
- *   9. Skill tree 50-node / 215,700 baseline, synthesis build preview, idempotent migration refund &
+ *   9. Skill tree 50-node / 213,000 baseline, synthesis build preview, idempotent migration refund &
  *      EN/ZH text + key rebind safety.
  */
 #include "game.h"
@@ -413,7 +413,7 @@ static void TestSkillTreeRefundAndKeyRebind(void) {
     Sys256ResetAll();
     CanitySetRuleVersion(CANITY_RULES_256_RC1);
 
-    /* 13.2 Verify 50 player-facing nodes & exact 215,700 gold total (SK_GEN_SELFTEST excluded) */
+    /* 13.2 Verify 50 player-facing nodes & exact 213,000 gold total (SK_GEN_SELFTEST excluded) */
     int playerNodes = 0, totalCost = 0;
     for (int i = 0; i < SKILL_COUNT; i++) {
         if (!SkillIsPlayerFacing(i)) continue;
@@ -423,7 +423,7 @@ static void TestSkillTreeRefundAndKeyRebind(void) {
     }
     RC5_CHECK(!SkillIsPlayerFacing(SK_GEN_SELFTEST), "Internal SK_GEN_SELFTEST is hidden from player tree");
     RC5_CHECK(playerNodes == 50, "Skill tree exposes exact 50 player-facing nodes");
-    RC5_CHECK(totalCost == 215700, "Skill tree total cost matches 215,700 baseline (not 216,700)");
+    RC5_CHECK(totalCost == 213000, "Skill tree total cost matches 213,000 baseline after 3 starter discounts");
 
     /* Synthesis preview responds accurately to difficulty windows */
     SysBuildPreview pe, pn, ph;
@@ -536,7 +536,7 @@ static void WriteReport(const char *path) {
     fprintf(f, "| Ch 11.5 | Daily Anomaly 10 Templates, Cross-Day Rollover & Idempotent 500g Cap | %s |\n", g_secPass[3] ? "PASS" : "FAIL");
     fprintf(f, "| Ch 11.6 | Training Center Sandbox, Isolated Tier Override & Zero Official Save Pollution | %s |\n", g_secPass[4] ? "PASS" : "FAIL");
     fprintf(f, "| Ch 12 & 13.1 | B-17 Story Script/Replay Guard + 8-Index Containment Archive & Anti-Farm Ladder | %s |\n", g_secPass[5] ? "PASS" : "FAIL");
-    fprintf(f, "| Ch 13.2 & 15.2 | Skill Tree 50 Nodes / 215,700 Baseline, Synthesis Preview, Refund Idempotency & Rebind | %s |\n", g_secPass[6] ? "PASS" : "FAIL");
+    fprintf(f, "| Ch 13.2 & 15.2 | Skill Tree 50 Nodes / 213,000 Baseline, Synthesis Preview, Refund Idempotency & Rebind | %s |\n", g_secPass[6] ? "PASS" : "FAIL");
     fclose(f);
 }
 

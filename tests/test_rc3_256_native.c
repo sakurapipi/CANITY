@@ -499,11 +499,14 @@ static void VerifyRolesAndWheel(void) {
     float reduced = ProtocolContactLoss(30.0f, 30.0f);
     RC3_CHECK(fabsf(reduced - 15.0f) < 0.05f, "Ward 2.56 blocks up to 50%");
 
+    RC3_CHECK(fabsf(ProtocolSprintDrain()-.8f)<.001f,"successful brace grants escape window");
     /* Sanity cost cannot kill player (no deduction if sanity <= cost) */
-    protocolRun.role = 2; protocolRun.cooldown = 0.0f; sanity = 8.0f;
+    protocolRun.role = 2; protocolRun.cooldown = 0.0f; sanity = 5.0f;
     ProtocolActivate();
-    RC3_CHECK(fabsf(sanity - 8.0f) < 0.01f && protocolRun.cooldown == 0.0f, "sanity skill never kills or deducts");
+    RC3_CHECK(fabsf(sanity - 5.0f) < 0.01f && protocolRun.cooldown == 0.0f, "sanity skill never kills or deducts");
 
+    sanity=8.f;ProtocolActivate();
+    RC3_CHECK(fabsf(sanity-3.f)<.01f && protocolRun.cooldown>0,"Lumen costs five sanity above threshold");
     /* 8.5 Tactical wheel: covers all 14 items, 40% slow <=2s real time, disabled in Hardcore */
     unsigned seenMask = 0u;
     for (int c = 0; c < WHEEL_CAT_COUNT; c++) {

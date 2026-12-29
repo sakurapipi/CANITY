@@ -11,7 +11,7 @@
  *   - 11.6 Training Center (sandbox config, isolated tier override, 8 drills, zero save pollution)
  *   - 12   B-17 Protocol script beats, Narrative/Survival toggle & replay reward guard
  *   - 13.1 8-index Containment Archive, 7x4 per-tier discovery, anti-farm chase dedup & preview
- *   - 13.2 Skill tree 50-node / 215,700 baseline build preview & idempotent migration refund
+ *   - 13.2 Skill tree 50-node / 213,000 baseline build preview & idempotent migration refund
  */
 #ifndef CANITY_SYSTEM_256_H
 #define CANITY_SYSTEM_256_H

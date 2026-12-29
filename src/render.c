@@ -1559,7 +1559,7 @@ static void RenderFloorBand(int y0, int y1);
 static void RenderWallBand(int x0, int x1);
 static void RenderPostBand(int y0, int y1);
 static void SanityEchoSource(int y0,int y1);
-static void RenderHitBand(int y0,int y1);
+static void RenderHitBand(int y0,int y1,int stride);
 
 #ifdef CANITY_WEB
 /* ==================================================================

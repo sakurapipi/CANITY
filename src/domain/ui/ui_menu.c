@@ -1317,7 +1317,9 @@ static void DrawBankPage(void) {
     snprintf(facts[1],160,"%s  %d / 15",Tr("GOLD PRESSURE","金币压力"),BankPreviewTier());
     snprintf(facts[2],160,"%s  x%.2f",Tr("AWARENESS","感知倍率"),(double)BankPreviewHearing());
     snprintf(facts[3],160,"%s  x%.2f",Tr("EXIT REWARD","撤离收益"),(double)BankRiskExitMul(bankRiskPlan));
-    snprintf(facts[4],160,Tr("ON DEATH   %d%% of remaining gold","本档阵亡返还   剩余局内金币的 %d%%"),ThreatTierRefundPercent(tier));
+    char refund[96];
+    snprintf(refund,sizeof refund,Tr("%d%% of remaining run gold","剩余局内金币的 %d%%"),ThreatTierRefundPercent(tier));
+    snprintf(facts[4],160,"%s  %s",Tr("ON DEATH AT THIS TIER","本档阵亡返还"),refund);
     int factScale=TextScale();
     for(int i=0;i<5;i++)
         while(factScale>1 && UiReadingHeight(facts[i],w,factScale)>rowH-2)--factScale;
