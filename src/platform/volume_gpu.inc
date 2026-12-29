@@ -113,7 +113,7 @@ int PlatVolumeDraw(const VolVertex *v,int count,const VolView *view,const unsign
     D3D11_VIEWPORT port={0,0,(float)w,(float)h,0,1};
     ID3D11DeviceContext_RSSetViewports(c,1,&port);
     ID3D11DeviceContext_RSSetState(c,vol.rs);
-    const FLOAT bg[]={.013f,.017f,.024f,1};
+    const FLOAT bg[]={view->haze[0],view->haze[1],view->haze[2],1};
     ID3D11DeviceContext_ClearRenderTargetView(c,vol.rt,bg);
     ID3D11DeviceContext_ClearDepthStencilView(c,vol.ds,D3D11_CLEAR_DEPTH,1,0);
     D3D11_VIEWPORT torchPort={0,0,1536,1536,0,1};

@@ -318,11 +318,11 @@ def main():
     if not binary.is_file() or not profile_file.is_file():
         raise SystemExit('先运行 build_validate.py --build-only，生成当前运行程序。')
     profile = json.loads(profile_file.read_text(encoding='utf-8'))
-    isolated_259 = '-DCANITY_LOCAL_259_RC1=1' in profile.get('configuration',{}).get('flags',[])
+    isolated_259 = '-DCANITY_LOCAL_259_RC2=1' in profile.get('configuration',{}).get('flags',[])
     if isolated_259:
         if args.local_renewal or args.single_exe:
-            parser.error('RC1 uses its own isolated profile and the four standard launch methods.')
-        profile_name = 'CANITY-259-RC1-Local'
+            parser.error('RC2 uses its own isolated profile and the four standard launch methods.')
+        profile_name = 'CANITY-259-RC2-Local'
     if not args.single_exe and not args.local_renewal:
         for name in ('纯CPU启动.cmd', 'GPU Combine 启动.cmd'):
             helper = ROOT/'tools/launch-depth'/name

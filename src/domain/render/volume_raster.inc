@@ -269,7 +269,12 @@ static int software3(void){
     if(!depth3||!image3)return 0;
     float scale=fminf(1,fminf((float)SOFT_W/renderW,(float)SOFT_H/renderH));
     sw3=(int)fmaxf(1,renderW*scale);sh3=(int)fmaxf(1,renderH*scale);
-    memset(depth3,0,sw3*sh3*sizeof *depth3);memset(image3,0,sw3*sh3*sizeof *image3);
+    memset(depth3,0,sw3*sh3*sizeof *depth3);
+    /* No fragment beyond the far limit should read as a black cut-out. */
+    const unsigned horizon=((unsigned)(camera3.haze[0]*255+.5f)<<16) |
+                           ((unsigned)(camera3.haze[1]*255+.5f)<<8) |
+                            (unsigned)(camera3.haze[2]*255+.5f);
+    for(int i=0;i<sw3*sh3;i++)image3[i]=horizon;
     activeParts3=g_workersBroken?1:g_parts;
     for(int x=0;x<renderW;x++){
         int u=(int)(((2*x+1)*128LL*sw3)/renderW)-128;

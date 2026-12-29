@@ -10,8 +10,8 @@ static inline int WristSelectResponsive(const Container *boxes,int count,int lev
     unsigned signature=2166136261u^(unsigned)level^seed^(live?0x80000000u:0),locked=0,available=0;
     for(int i=0;i<count&&i<MAX_CONTAINERS;i++){
         const Container *c=&boxes[i];
-        signature=(signature^(unsigned)(c->x*128))*16777619u;
-        signature=(signature^(unsigned)(c->y*128))*16777619u;
+        signature=(signature^(unsigned)(int)(c->x*128))*16777619u;
+        signature=(signature^(unsigned)(int)(c->y*128))*16777619u;
         if(!c->active||c->searched||c->mimicHost)continue;
         available|=1u<<i;
         if(c->locked)locked|=1u<<i;
@@ -26,7 +26,7 @@ static inline int WristSelectResponsive(const Container *boxes,int count,int lev
        consume a chest. Filter before prioritising or retaining a target. */
     unsigned nearby=0;
     for(int i=0;i<count&&i<MAX_CONTAINERS;i++)if(available&(1u<<i)){
-        if(abs((int)boxes[i].x-(int)x)<=4 && abs((int)boxes[i].y-(int)y)<=4)
+        if(abs((int)floorf(boxes[i].x)-(int)x)<=4 && abs((int)floorf(boxes[i].y)-(int)y)<=4)
             nearby|=1u<<i;
     }
     unsigned pending=locked&nearby;

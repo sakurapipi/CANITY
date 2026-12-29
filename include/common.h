@@ -182,8 +182,8 @@ typedef struct { LONG x, y; } POINT;
 
 /* v2.4.2：双端稳定性补丁 —— 旧档迁移 / 运行段隔离 / 相位与舱门 /
    网页动作绑定与存档导出。存档结构**未变**（仍是 v34）。 */
-#define CANITY_VERSION_STR "2.5.9-rc1"
-#define CANITY_DISPLAY_VERSION "2.59 RC1"
+#define CANITY_VERSION_STR "2.5.9-rc2"
+#define CANITY_DISPLAY_VERSION "2.59 RC2"
 
 /* ---- 游戏状态机（所有模块共用，定义放在公共头最前面） ---- */
 typedef enum {
@@ -357,9 +357,9 @@ extern int bestEndlessScore;
 /* 设置表的项数。定义在 game.c，这里给出常量供 .h 里的 extern 使用；
    game.c 里有编译期断言保证它与实际表项数一致。 */
 #ifdef CANITY_WEB
-#define SETTING_COUNT 46
-#else
 #define SETTING_COUNT 47
+#else
+#define SETTING_COUNT 48
 #endif
 /* 按键选项表的项数（None + 数字 + 字母 + 功能键 + 鼠标键） */
 #define OPT_KEY_COUNT 55
@@ -1143,7 +1143,7 @@ extern Leech leeches[LEECH_MAX];
  *
  * 约束：ACT_COUNT 必须小于 BINDING_SLOTS，否则会覆盖标记。
  * ================================================================ */
-#define BINDING_SCHEMA 2
+#define BINDING_SCHEMA 3
 
 /* HELP 页：前 10 行是按键说明书（按当前绑定动态生成），后面是玩法说明 */
 #define HELP_KEY_ROWS 10
@@ -1192,6 +1192,7 @@ typedef enum {
     ACT_DECOY,             /* v1.8 投石（默认 G） */
     ACT_DROP_GOLD,         /* v7 丢钱袋（默认 K，按住弹滑条） */
     ACT_PHASE_TELE,        /* 2026-11-06 相位信标：传送（默认 Q） */
+    ACT_WRIST,             /* Hold for guidance, double-tap for auto */
     ACT_COUNT
 } ActionId;
 
@@ -1215,7 +1216,7 @@ typedef char binding_slots_must_leave_room[(ACT_COUNT + 1 <= BINDING_SLOTS) ? 1 
     [ACT_MOVE_LEFT] = 'A', [ACT_MOVE_RIGHT] = 'D', \
     [ACT_SPRINT] = VK_SHIFT, \
     [ACT_INTERACT] = 'E', [ACT_CRANK] = 'R', [ACT_FLASHLIGHT] = 'F', \
-    [ACT_MAP] = 'M', \
+    [ACT_MAP] = 'M', [ACT_WRIST] = 'L', \
     [ACT_THROW] = VK_RBUTTON, [ACT_CANCEL_CHARGE] = VK_LBUTTON, \
     [ACT_SELECT_1] = '1', [ACT_SELECT_2] = '2', [ACT_SELECT_3] = '3', \
     [ACT_PAUSE] = VK_ESCAPE, \

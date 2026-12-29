@@ -128,6 +128,7 @@ SettingItem settings[] = {
 
     /* ========== 分类: KEY BINDINGS / ACTIONS ========== */
     /* 2026-11-06：相位信标（用户要求 Q 传送 / C 放置） */
+    {"Wrist Meter", SET_LIST, optKeys, OPT_KEY_COUNT, &g_bindings[ACT_WRIST], NULL, 0, 0, 0, 3},
     {"Phase: Teleport", SET_LIST,   optKeys,  OPT_KEY_COUNT, &g_bindings[ACT_PHASE_TELE],    NULL, 0, 0, 0, 4},
     {"Interact",        SET_LIST,   optKeys,  OPT_KEY_COUNT, &g_bindings[ACT_INTERACT],      NULL, 0, 0, 0, 4},
     {"Crank Battery",   SET_LIST,   optKeys,  OPT_KEY_COUNT, &g_bindings[ACT_CRANK],         NULL, 0, 0, 0, 4},

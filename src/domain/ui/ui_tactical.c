@@ -55,7 +55,7 @@ int TacticalPanelOpen(void) {
 static int KeyAllowed(int key) {
     if (key <= 0 || key >= 256 || key == VK_ESCAPE || key == VK_RETURN || key == VK_SPACE ||
         (key >= VK_F1 && key <= VK_F12) || key <= VK_MBUTTON || key == VK_SHIFT ||
-        key == VK_CONTROL || key == VK_MENU || strchr("1234567890ICEQTGBMR", key) ||
+        key == VK_CONTROL || key == VK_MENU || strchr("1234567890ICTB", key) ||
         TacticalQuickKeyConflicts(key))
         return 0;
     for (int i = 0; i < 4; i++)

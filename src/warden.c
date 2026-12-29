@@ -1,3 +1,4 @@
+#include "vertical258.h"
 #include "system_256.h"
 #include "training_drills_256.h"
 #include "map_rooms.h"
@@ -779,7 +780,8 @@ static int WardenCue(float *x,float *y){
     return 0;
 }
 static int WardenCanTouchPlayer(void) {
-    return hiddenIn<0 && Dist2(posX, posY, warden.x, warden.y) < WARDEN_TOUCH_R * WARDEN_TOUCH_R &&
+    return hiddenIn<0 && VerticalContact(warden.x,warden.y,posX,posY) &&
+           Dist2(posX, posY, warden.x, warden.y) < WARDEN_TOUCH_R * WARDEN_TOUCH_R &&
            HasLOS(warden.x, warden.y, posX, posY);
 }
 
@@ -1324,7 +1326,7 @@ static int WardenEvolution(float dt) {
             Pred256SetAction(EVO_WARDEN, PRED_ACT_ATTACK, 2.5f);
             /* Only penalises body displacement; turning view, turning off light or hiding behind wall/smoke stays safe. */
             if (moving && d2 <= 49.0f && d2 > 0.01f &&
-                HasLOS(warden.x, warden.y, posX, posY) &&
+                VerticalContact(warden.x,warden.y,posX,posY) && HasLOS(warden.x, warden.y, posX, posY) &&
                 !SegmentInSmoke(warden.x, warden.y, posX, posY)) {
                 PlayerSpendStamina(12.0f * dt);
             }
@@ -1345,7 +1347,7 @@ static int WardenEvolution(float dt) {
         }
         if (warden.state == WD_BLOCK && MonsterTierAtLeast(3) && a->cooldown <= 0.0f &&
             !(a->flags & 2u) && d2 > 0.01f && d2 <= 49.0f &&
-            HasLOS(warden.x, warden.y, posX, posY) &&
+            VerticalContact(warden.x,warden.y,posX,posY) && HasLOS(warden.x, warden.y, posX, posY) &&
             !SegmentInSmoke(warden.x, warden.y, posX, posY) &&
             !ControlActive() &&
             EvolutionPermit(EVO_WARDEN, warden.x, warden.y, 4.2f)) {
@@ -1371,7 +1373,7 @@ static int WardenEvolution(float dt) {
         if (a->timer <= 0) {
             float len = sqrtf(d2);
             if (moving && d2 <= 49 && len > .01f && (dx * a->aimX + dy * a->aimY) / len > .9f &&
-                HasLOS(warden.x, warden.y, posX, posY) &&
+                VerticalContact(warden.x,warden.y,posX,posY) && HasLOS(warden.x, warden.y, posX, posY) &&
                 !SegmentInSmoke(warden.x, warden.y, posX, posY))
                 PlayerSpendStamina(10);
             a->phase = 0;
@@ -1380,7 +1382,7 @@ static int WardenEvolution(float dt) {
         return 0;
     }
     if (warden.state == WD_BLOCK && MonsterTierAtLeast(3) && !(a->flags & 2u) && moving &&
-        d2 > .01f && d2 <= 49 && HasLOS(warden.x, warden.y, posX, posY) &&
+        d2 > .01f && d2 <= 49 && VerticalContact(warden.x,warden.y,posX,posY) && HasLOS(warden.x, warden.y, posX, posY) &&
         !SegmentInSmoke(warden.x, warden.y, posX, posY) &&
         EvolutionPermit(EVO_WARDEN, warden.x, warden.y, 1.8f)) {
         float len = sqrtf(d2);

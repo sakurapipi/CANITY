@@ -137,10 +137,10 @@ static void balcony3(V3 a,V3 b,int deck){
     unsigned brass=deck==2?0xb08b64:0x7e8889;
     for(int i=0;i<=2;i++){
         V3 c=plus3(a,times3(d,i*.5f)); c.z=.01f;
-        limb3(c,plus3(c,v3(0,0,.47f)),.021f,.016f,brass);
+        limb3(c,plus3(c,v3(0,0,VH_RAIL_TOP-.01f)),.021f,.016f,brass);
     }
     for(int i=0;i<2;i++){
-        a.z=b.z=i?.48f:.19f;
+        a.z=b.z=i?VH_RAIL_TOP:VH_RAIL_LOW;
         limb3(a,b,.02f,.02f,i?brass:0x403e38);
     }
     a.z=b.z=-.057f;

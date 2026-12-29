@@ -219,6 +219,7 @@ const EnvWorldObject *Env256WorldObjectAt(int index);
 int  Env256FindNearestObject(float px, float py, float maxDist);
 int  Env256InteractObject(int index, float px, float py, char *feedback, int cap);
 int  Env256CellBlockedByShutterOrShelf(float x, float y);
+int  Env256FlightBlocked(float x,float y,float height);
 /* Swept movement and hard sight share the live shutter's actual panel.
  * Older layout versions retain their original collision/LOS semantics. */
 int  Env256MovementSegmentBlocked(float x0,float y0,float x1,float y1);

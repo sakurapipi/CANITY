@@ -311,6 +311,7 @@ static const ActionNameRow kActionNames[] = {
     { "SWING",        ACT_CANCEL_CHARGE },
     { "ABILITY",      ACT_DECOY },
     { "DECOY",        ACT_DECOY },
+    { "WRIST",        ACT_WRIST },
     { "PHASE_TELE",   ACT_PHASE_TELE },
     { "SELECT_1",     ACT_SELECT_1 },
     { "SELECT_2",     ACT_SELECT_2 },

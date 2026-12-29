@@ -110,6 +110,7 @@ void ShutdownWorkers(void);
 /* ---- 光栅化 ---- */
 void Render3D(void);
 void RenderSprites(void);
+int MapEventLaneWidth(void);
 void RenderMap(void);
 /* 2026-11-08（审计 P1-3）：DrawParasiteSprite 无定义（跳脸怪已删），已删。 */
 

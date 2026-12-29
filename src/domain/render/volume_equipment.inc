@@ -130,7 +130,8 @@ static void hands3(void){
     V3 grip=v3(.184f-inset+bob-.052f*push,-.159f+lift+fabsf(bob)+.041f*push,.41f+.067f*push);
     elbow=plus3(elbow,v3(-.025f*watch,.134f*watch,-.084f*watch));
     grip=plus3(grip,v3(-.148f*watch,.10f*watch,-.107f*watch));
-    V3 axis=unit3(v3(.16f-.3f*push,.81f-.46f*push,.41f+push));
+    /* Roll the tool out of the cuff as the wrist turns towards the eye. */
+    V3 axis=unit3(v3(.16f-.3f*push+.44f*watch,.81f-.46f*push,.41f+push-.30f*watch));
     V3 side=unit3(cross3(axis,v3(0,0,1)));
     V3 top=plus3(grip,times3(axis,.154f));
     bar3(elbow,grip,.064f,.041f,0x343c40,VOL_HAND,24);
@@ -139,7 +140,7 @@ static void hands3(void){
     bar3(cuff,plus3(cuff,v3(-.003f,.017f,.012f)),.044f,.043f,0x5b584c,VOL_HAND,8);
     bulb3(plus3(grip,v3(.021f,-.003f,.012f)),.037f,.049f,.024f,0x49362b,VOL_HAND);
     bar3(plus3(grip,v3(-.02f,-.018f,-.019f)),plus3(grip,v3(.012f,.041f,-.021f)),.012f,.011f,0x80634c,VOL_HAND,7);
-    bar3(minus3(grip,times3(axis,.112f)),top,.016f,.014f,0x677277,VOL_HAND,8);
+    bar3(minus3(grip,times3(axis,.112f*(1-.65f*watch))),top,.016f,.014f,0x677277,VOL_HAND,8);
     for(int k=0;k<4;k++){
         V3 p=plus3(grip,times3(axis,.019f*k-.027f));
         bulb3(p,.032f,.015f,.028f,k%2?0x53433a:0x655346,VOL_HAND);

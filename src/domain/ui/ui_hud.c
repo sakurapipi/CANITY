@@ -215,8 +215,12 @@ static int DrawHudRunHeader(int effDetail) {
         StoryCell258 loc=VerticalCell(posX,posY);
         if(loc.stair){
             int start=loc.stair>2?2:1;
-            snprintf(buf,sizeof buf,Tr("%02d  %dF / %dF  %d%%","%02d 区  %dF / %dF  %d%%"),
-                currentLevel,start,start+1,(int)((loc.height/STORY_H-start+1)*100+.5f));
+            float ascent=loc.height/STORY_H-start+1;
+            if(ascent>=.95f || ascent<=.05f)
+                snprintf(buf,sizeof buf,Tr("SECTOR %02d   %dF / %dF","%02d 区   %dF / %dF"),
+                         currentLevel,start+(ascent>=.95f),VHDeckCount());
+            else snprintf(buf,sizeof buf,Tr("%02d  %dF / %dF  %d%%","%02d 区  %dF / %dF  %d%%"),
+                          currentLevel,start,start+1,(int)(ascent*100+.5f));
         }else snprintf(buf,sizeof buf,Tr("SECTOR %02d   %dF / %dF","%02d 区   %dF / %dF"),currentLevel,loc.story+1,VHDeckCount());
     }else snprintf(buf,sizeof buf,Tr("LEVEL %d","第 %d 层"),currentLevel);
     HudHeaderField(&g,buf,UI_FIELD_INK);
@@ -1210,6 +1214,33 @@ static void WebRelayGuide(void){
     FieldFittedLabel(winW/4,winH/6,winW/2,UIS(32),line,0xffc174,1);
 }
 #endif
+/* Keep meter guidance above the reticle. Skill text retains its own
+   bottom-left lane, even on a small browser framebuffer. */
+static void DrawWristGuidance(void){
+    if(currentState!=STATE_PLAYING || WristLift257()<=.1f || air.phase || lockActive ||
+       calibActive || exitChoiceOpen || (isMapOpen && mapFullScreen) || Tact256WheelOpen())return;
+    int h=UIS(27);
+    int glyph=(FONT_H*winH+renderH-1)/renderH;
+    if(h<glyph+4)h=glyph+4;
+    int width=winW*48/100,left=(winW-width)/2,top=winH*39/100-2*h;
+    if(top<0)top=0;
+    char title[128],detail[128];
+    snprintf(title,sizeof title,"%s",WristMode257());
+    snprintf(detail,sizeof detail,"%s x2   /   %s",VkName(g_bindings[ACT_WRIST]),Tr("AUTO","自动"));
+    if(VerticalActive() && VHWristGoal()>=0){
+        int delta=VHWristDelta();
+        if(VHLine()>=0)
+            snprintf(title,sizeof title,Tr("LINE %d   /   %d of %d","回路 %d   /   已接通 %d/%d"),VHLine()+1,grid257.done,grid257.count);
+        if(delta)
+            snprintf(detail,sizeof detail,Tr("%dF   /   %s %d   /   %d m","%dF   /   %s %d 层   /   %d 米"),
+                     VHWristGoal()+1,delta>0?Tr("UP","上行"):Tr("DOWN","下行"),abs(delta),VHWristSteps());
+        else snprintf(detail,sizeof detail,Tr("%dF   /   SAME FLOOR   /   %d m","%dF   /   同层   /   %d 米"),
+                      VHWristGoal()+1,VHWristSteps());
+    }
+    BlendRectWin(left,top,left+width,top+2*h,0x0b1719,.88f);
+    FieldFittedLabel(left,top,width,h,title,0xe0ce9a,1);
+    FieldFittedLabel(left,top+h,width,h,detail,0x8de6c7,1);
+}
 void DrawHUD(void) {
     /* 锁盘是模态层：解锁时整层 HUD 让位，避免“藏好了 / 空格小游戏 /
        T 商店”这些提示从锁盘边缘透出来，和面板文字挤在一起。 */
@@ -1283,16 +1314,6 @@ void DrawHUD(void) {
             FieldFittedLabel(0,winH-3*h,winW,h,line,0x7fddcf,1);
         }
         return;
-    }
-    if(WristLift257()>.1f){
-        char wrist[120];
-        snprintf(wrist,sizeof wrist,"%s   /   L x2  %s",WristMode257(),Tr("AUTO","自动"));
-        if(VHOpen() && VHWristGoal()>=0){
-            if(VHLine()>=0)snprintf(wrist,sizeof wrist,Tr("LINE %d  %d/3   /   %dF   /   %d m","回路 %d  %d/3   /   %dF   /   %d m"),
-                VHLine()+1,grid257.done,VHWristGoal()+1,VHWristSteps());
-            else snprintf(wrist,sizeof wrist,"%s   /   %dF   /   %d m",WristMode257(),VHWristGoal()+1,VHWristSteps());
-        }
-        FieldFittedLabel(winW/4,winH*3/4,winW/2,UIS(32),wrist,0x8de6c7,1);
     }
     int effDetail = keys[VK_TAB] ? 2 : hudDetail;
     const int vitalsY=DrawHudRunHeader(effDetail);
@@ -1428,4 +1449,5 @@ void DrawHUD(void) {
             HudPaintCaption(x,y,line,caption,color);
         }
     }
+    DrawWristGuidance();
 }

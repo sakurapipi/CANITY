@@ -8,6 +8,7 @@
    S3/S4：本文件不拥有任何全局状态，只读 explored/mapFullScreen 等既有符号。 */
 #include "common.h"
 #include "render.h"
+#include "events.h"
 #include "ui.h"
 #include "ui_text.h"
 #include "map_rooms.h"
@@ -99,18 +100,45 @@ static void DrawMapLegend(void) {
     DrawTextSmallLiteralWin(x+6,y+6+visible*row,note,0xA9B6C5);
 }
 
+/* Window-pixel gutters are shared with the event card. All terrain, glyphs
+   and player positions then use a single backing-pixel atlas transform. */
+int MapEventLaneWidth(void){
+    return EventDefinition(levelEvent)?winW*24/100:0;
+}
+static void deckBounds(int *left,int *top,int *right,int *bottom){
+    int x0=MAP_WIDTH,y0=MAP_HEIGHT,x1=-1,y1=-1;
+    for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++){
+        if(!VHMapCell(x,y) || (worldMap[y][x] && !VerticalStair(x,y)))continue;
+        if(x<x0)x0=x;
+        if(x>x1)x1=x;
+        if(y<y0)y0=y;
+        if(y>y1)y1=y;
+    }
+    if(x1<x0 || y1<y0)return;
+    *left=x0>0?x0-1:0;*top=y0>0?y0-1:0;
+    *right=x1+2<MAP_WIDTH?x1+2:MAP_WIDTH;
+    *bottom=y1+2<MAP_HEIGHT?y1+2:MAP_HEIGHT;
+}
 void RenderMap(void) {
     int cellSize, mapW, mapH, mapStartX, mapStartY;
+    int x0=0,y0=0,x1=MAP_WIDTH,y1=MAP_HEIGHT;
+    int left=0,right=winW,bar=0;
     if(!pixels || renderW<=0 || renderH<=0 || winW<=0 || winH<=0)return;
     if (mapFullScreen) {
-        int legendWidth=LegendWidth()*renderW/(winW>0?winW:1);
-        int available=renderW-legendWidth-16;
-        cellSize = (available < renderH ? available : renderH) / (MAP_WIDTH + 2);
-        if (cellSize < 3) cellSize = 3;
-        mapW = MAP_WIDTH * cellSize;
-        mapH = MAP_HEIGHT * cellSize;
-        mapStartX = (renderW - legendWidth - mapW) / 2;
-        mapStartY = (renderH - mapH) / 2;
+        if(VerticalActive())deckBounds(&x0,&y0,&x1,&y1);
+        left=MapEventLaneWidth()+UIS(6);
+        right=winW-LegendWidth()-UIS(16);
+        bar=UIS(40);
+        if(bar<winH/18)bar=winH/18;
+        if(bar>winH/8)bar=winH/8;
+        int begin=left*renderW/winW,end=right*renderW/winW;
+        int header=(bar+UIS(8))*renderH/winH;
+        int fitX=(end-begin)/(x1-x0+1),fitY=(renderH-header)/(y1-y0+1);
+        cellSize=fitX<fitY?fitX:fitY;
+        if(cellSize<1)return;
+        mapW=(x1-x0)*cellSize;mapH=(y1-y0)*cellSize;
+        mapStartX=begin+(end-begin-mapW)/2;
+        mapStartY=header+(renderH-header-mapH)/2;
     } else {
         /* This is the corner map in a fullscreen window, not the separate
          * fullscreen map screen. Keep the same world cells/markers and anchor. */
@@ -142,7 +170,7 @@ void RenderMap(void) {
 
     if (mapFullScreen) {
         /* 全屏：整个画面压暗，突出地图 */
-        int pad = cellSize;
+        int pad = cellSize/2;
         for (int y = mapStartY - pad; y < mapStartY + mapH + pad; y++)
             for (int x = mapStartX - pad; x < mapStartX + mapW + pad; x++)
                 PutPixelBlend(x, y, 0x00000000, 0.72f);
@@ -158,11 +186,25 @@ void RenderMap(void) {
         }
     }
 
+    const int originX=mapStartX-x0*cellSize,originY=mapStartY-y0*cellSize;
     const int field=UiFieldCombine();
     int gridReveal=RoomThemeMapRevealed() && (!VerticalActive() ||
         VHMapDeck()==(int)floorf(VerticalHeight(posX,posY)/STORY_H+.5f));
-    for (int y = 0; y < MAP_HEIGHT; y++) {
-        for (int x = 0; x < MAP_WIDTH; x++) {
+    unsigned knownStairs=0,knownUp=0,knownDown=0;
+    if(mapFullScreen && VerticalActive()){
+        for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++){
+            int id=VerticalStair(x,y);
+            if(!id || !VHMapCell(x,y))continue;
+            if(explored[y][x] || gridReveal)knownStairs|=1u<<id;
+            if(explored[y][x]){
+                float height=VerticalHeight(x+.5f,y+.5f)/STORY_H-(id>2);
+                if(height>.80f)knownUp|=1u<<id;
+                if(height<.20f)knownDown|=1u<<id;
+            }
+        }
+    }
+    for (int y = y0; y < y1; y++) {
+        for (int x = x0; x < x1; x++) {
             unsigned int color = 0;
             float alpha = 0.8f;
             if (!gridReveal && explored[y][x] == 0) { color = 0x00050505; alpha = 0.95f; }
@@ -175,29 +217,33 @@ void RenderMap(void) {
             if(!VHMapCell(x,y)){
                 color=0x00050505;alpha=.95f;
             }
-            else if(stair && (explored[y][x] || gridReveal)){
+            else if(stair && (explored[y][x] || gridReveal || (knownStairs&(1u<<stair)))){
                 color=stair%2?0xffb754:0x65d9d4;alpha=.97f;
             }
-            int bx = mapStartX + x * cellSize, by = mapStartY + y * cellSize;
-            for (int dy = 0; dy < cellSize - 1; dy++)
-                for (int dx = 0; dx < cellSize - 1; dx++)
+            int bx = originX + x * cellSize, by = originY + y * cellSize;
+            int fill=(stair && (knownStairs&(1u<<stair)) && VHMapCell(x,y)) || cellSize<3?cellSize:cellSize-1;
+            for (int dy = 0; dy < fill; dy++)
+                for (int dx = 0; dx < fill; dx++)
                     PutPixelBlend(bx + dx, by + dy, color, alpha);
         }
     }
 
-    DrawMapMarkers(mapStartX,mapStartY,cellSize);
+    DrawMapMarkers(originX,originY,cellSize);
     int here=(int)floorf(VerticalHeight(posX,posY)/STORY_H+.5f);
     if(VerticalActive() && mapFullScreen){
         unsigned marked=0;
         for(int y=1;y<MAP_HEIGHT-1;y++)for(int x=1;x<MAP_WIDTH-1;x++){
             int id=VerticalStair(x,y);
-            if(!id || !explored[y][x] || !VHMapCell(x,y) || (marked&(1u<<id)))continue;
+            if(!id || !(knownStairs&(1u<<id)) || !VHMapCell(x,y) || (marked&(1u<<id)))continue;
             marked|=1u<<id;
-            int bx=mapStartX+x*cellSize,by=mapStartY+y*cellSize;
+            int bx=originX+x*cellSize,by=originY+y*cellSize;
             int up=VHMapDeck()==(id>2);
             char label[12];
-            snprintf(label,sizeof label,"%c%d %dF",up?'^':'v',id,up?VHMapDeck()+2:VHMapDeck());
+            if((up?knownUp:knownDown)&(1u<<id))
+                snprintf(label,sizeof label,"%c%d %dF",up?'^':'v',id,up?VHMapDeck()+2:VHMapDeck());
+            else snprintf(label,sizeof label,"%c%d",up?'^':'v',id);
             int w=TextWidthRaw(label);
+            if(w>mapW)continue;
             if(bx+w>mapStartX+mapW)bx=mapStartX+mapW-w;
             for(int j=-1;j<=FONT_H;j++)for(int i=-1;i<=w;i++)PutPixelBlend(bx+i,by+j,0x10171e,.93f);
             PutTextRaw(bx,by,label,id%2?0xffb754:0x65d9d4);
@@ -205,8 +251,8 @@ void RenderMap(void) {
     }
     if(!VerticalActive() || VHMapDeck()==here){
     /* Player is last, but remains inside its own cell instead of masking neighbours. */
-    int pmX=mapStartX+(int)(posX*cellSize);
-    int pmY=mapStartY+(int)(posY*cellSize);
+    int pmX=originX+(int)(posX*cellSize);
+    int pmY=originY+(int)(posY*cellSize);
     int radius=(cellSize-1)/2;if(radius>2)radius=2;if(radius<1)radius=1;
     for(int dy=-radius;dy<=radius;dy++)for(int dx=-radius;dx<=radius;dx++)
         if(dx*dx+dy*dy<=radius*radius)PutPixel(pmX+dx,pmY+dy,field?UI_FIELD_ACCENT:0x30FF60);
@@ -239,29 +285,17 @@ void RenderMap(void) {
                                  (ty*winH+renderH-1)/renderH,label,0xCFDAE5u,scale);
             return;
         }
-        MapStatusText(label,sizeof(label),mapFullScreen);
-        if(TextWidthRaw(label)>renderW-4)
-            MapStatusTextMode(label,sizeof(label),mapFullScreen,1);
+        MapStatusText(label,sizeof label,1);
+        int fit=(right-left-UIS(12))*renderW/winW;
+        if(TextWidthRaw(label)>fit)MapStatusTextMode(label,sizeof label,1,1);
         if(VerticalActive()){
-            snprintf(label,sizeof label,Tr("YOU %dF   < VIEW %dF >   /   LEFT  RIGHT","当前 %dF   < 地图 %dF >   /   左  右"),here+1,VHMapDeck()+1);
-            if(TextWidthRaw(label)>renderW-6)snprintf(label,sizeof label,"%dF   < %dF >",here+1,VHMapDeck()+1);
+            snprintf(label,sizeof label,Tr("YOU %dF    < VIEW %dF >    LEFT / RIGHT","当前 %dF    < 地图 %dF >    左右键切层"),here+1,VHMapDeck()+1);
+            if(TextWidthRaw(label)>fit)snprintf(label,sizeof label,"%dF   < %dF >",here+1,VHMapDeck()+1);
         }
-        int tw = TextWidthRaw(label);
-        int tx = mapFullScreen ? mapStartX+(mapW-tw)/2 : mapStartX;
-        /* 小地图在右下角，标题从左往右排会顶出窗口 —— 夹回来 */
-        if (tx + tw > renderW - 2) tx = renderW - 2 - tw;
-        if (tx < 2) tx = 2;
-        int ty = mapFullScreen ? (mapStartY - cellSize * 2 - FONT_H) : (mapStartY - FONT_H - 2);
-        if (ty < 0) ty = 2;
-        /* 底下垫一条深色条，浅色文字才看得清 */
-        for (int y = ty - 2; y < ty + FONT_H + 2; y++) {
-            if (y < 0 || y >= renderH) continue;
-            for (int x = tx - 3; x < tx + tw + 3; x++) {
-                if (x < 0 || x >= renderW) continue;
-                PutPixelBlend(x, y, 0x00000000, 0.7f);
-            }
-        }
-        PutTextRaw(tx, ty, label, 0x00B0C0D0u);
+        RECT cap={left,UIS(4),right,bar+UIS(4)};
+        BlendRectWin(cap.left,cap.top,cap.right,cap.bottom,0x101b22,.92f);
+        FrameRectWin(cap.left,cap.top,cap.right,cap.bottom,UI_FIELD_EDGE,.9f,1);
+        UiFitSettingLine(cap,label,0x9ae1d1,0);
     }
     if (mapFullScreen) DrawMapLegend();   /* v3.0：全屏才画图例 */
 

@@ -12,13 +12,23 @@
 #include "lang.h"
 #include "plat.h"
 #include "lockbox.h"
+#include "room_theme.h"
+#include "config_256.h"
+#include "map_rooms.h"
+#include "system_256.h"
+#include "wrist_target.h"
+#include "tactical_tools.h"
+#include "tactical_256.h"
 
-enum { CHEST, SWITCH, ESCAPE, NOISE, PRESSURE, PAY };
-static int stairDirection,walkSteps,goalDeck=-1,line=-1;
+enum { CHEST, SWITCH, ESCAPE, NOISE, PRESSURE, PAY, CHEST_ROUTE };
+static int walkSteps,goalDeck=-1,line=-1,chest=-1;
 int VHWristGoal(void){return goalDeck;}
 int VHLine(void){return line;}
 static int field[MAP_HEIGHT*MAP_WIDTH],fieldOrigin=-1;
-int VHWristDelta(void){return stairDirection;}
+int VHWristDelta(void){
+    if(goalDeck<0 || !VerticalActive())return 0;
+    return goalDeck-(int)floorf(VerticalHeight(posX,posY)/STORY_H+.5f);
+}
 int VHWristSteps(void){return walkSteps;}
 /* A single bounded flood from the player ranks all live feeders. */
 int VHWalkDistance(float x,float y){
@@ -56,7 +66,7 @@ static int nextCell(float goalX,float goalY){
     enum { N=MAP_WIDTH*MAP_HEIGHT };
     int q[N],prev[N],head=0,tail=0;
     if(posX<0 || posY<0 || goalX<0 || goalY<0 || posX>=MAP_WIDTH || posY>=MAP_HEIGHT || goalX>=MAP_WIDTH || goalY>=MAP_HEIGHT)return -1;
-    walkSteps=0;stairDirection=0;
+    walkSteps=0;
     int start=(int)posY*MAP_WIDTH+(int)posX,end=(int)goalY*MAP_WIDTH+(int)goalX;
     memset(prev,-1,sizeof prev);prev[start]=start;q[tail++]=start;
     while(head<tail){
@@ -65,7 +75,6 @@ static int nextCell(float goalX,float goalY){
             VHRoute((unsigned)head);
             goalDeck=VHDeck(end%MAP_WIDTH,end/MAP_WIDTH);
             if(start==end)return start;
-            stairDirection=VHOpen()?VHDeck(end%MAP_WIDTH,end/MAP_WIDTH)-VHDeck(start%MAP_WIDTH,start/MAP_WIDTH):0;
             walkSteps=1;
             while(prev[i]!=start){walkSteps++;i=prev[i];}
             return i;
@@ -95,21 +104,54 @@ static int modeNow(void){
     if((grid257.count || fusesHeld>=fusesNeeded) && switchKnown())return SWITCH;
     return CHEST;
 }
+/* Project only for the 9x9 acquisition window. Route finding always uses
+   original atlas positions. A remote deck must have been explored first. */
+static int detectedChest(void){
+    int here=(int)floorf(VerticalHeight(posX,posY)/STORY_H+.5f),ox,oy,best=-1;
+    VHOffset(here,&ox,&oy);
+    Container candidates[MAX_CONTAINERS];
+    unsigned vault=0;
+    float nearest=1.e20f;
+    int live=CanityRules256Active();
+    for(int i=0;i<containerCount && i<MAX_CONTAINERS;i++){
+        Container *c=&candidates[i];*c=containers[i];
+        int x=(int)c->x,y=(int)c->y;
+        if(!c->active || c->searched || c->mimicHost || (unsigned)x>=MAP_WIDTH ||
+           (unsigned)y>=MAP_HEIGHT || !explored[y][x] || VerticalStair(x,y)){
+            c->active=0;continue;
+        }
+        int deck=VHDeck(x,y),a,b;
+        VHOffset(deck,&a,&b);
+        c->x+=ox-a;c->y+=oy-b;
+        /* Keep distant locks in the selector's history when leaving the window. */
+        if(abs((int)floorf(c->x)-(int)posX)>4 || abs((int)floorf(c->y)-(int)posY)>4)continue;
+        if(live && roomTheme.active && RoomThemeVaultChest(i))vault|=1u<<i;
+        if(c->content==1 && fusesHeld<fusesNeeded){
+            float d=Dist2(posX,posY,c->x,c->y);
+            if(d<nearest){nearest=d;best=i;}
+        }
+    }
+    if(best>=0)return best;
+    unsigned seed=(unsigned)roomSeedUsed^g_c256.runUidLo^(unsigned)here;
+    return WristSelectResponsive(candidates,containerCount,currentLevel,posX,posY,live,vault,
+              roomTheme.spent,floorTime,seed,.6f/Sys256BoonScale(END_BOON_MECH_INSTINCT,.15f));
+}
 void WristTick257(float dt){
     if(dt<0 || !air.enabled || lastLevel!=currentLevel){
-        fieldOrigin=goalDeck=line=-1;stairDirection=walkSteps=0;
+        fieldOrigin=goalDeck=line=chest=-1;walkSteps=0;
         lastLevel=currentLevel;manual=route=-1;refresh=held=lift=noise=tap=0;wasDown=0;
         stairHint=0;stairTip=NULL;
         if(dt<0 || !air.enabled)return;
     }
     noise=fmaxf(0,noise-dt*.85f);tap=fmaxf(0,tap-dt);
-    if((isMapOpen && mapFullScreen) || lockActive){wasDown=0;held=0;lift=0;return;}
-    int down=PlatFocused() && (GamepadWristDown() ||
-        (PlatKeyDown('L') && !LoopGameplayKeyBound('L')));
+    if((isMapOpen && mapFullScreen) || lockActive || TacticalPanelOpen() || Tact256WheelOpen()){wasDown=0;held=tap=lift=0;return;}
+    int down=PlatFocused() && (GamepadWristDown() || ActionIsDown(ACT_WRIST));
     if(VHSeries() && currentLevel==3 && !air.phase && hiddenIn<0 && !lockActive){
         if(!stairHint && !down && pickupMsgTimer<=0 &&
            (Dist2(posX,posY,21.5f,11.5f)<4.f || Dist2(posX,posY,11.5f,20.5f)<4.f)){
-            stairTip=Tr("WALK UP / HOLD L FOR ROUTE","向前上楼 / 长按 L 查看路线");
+            static char hint[128];
+            snprintf(hint,sizeof hint,Tr("WALK UP / HOLD %s FOR ROUTE","向前上楼 / 长按 %s 查看路线"),VkName(g_bindings[ACT_WRIST]));
+            stairTip=hint;
             pickupMsg=stairTip;pickupMsgTimer=3.f;stairHint=1;
         }
         if(stairTip && pickupMsg==stairTip && (down || VerticalStair((int)posX,(int)posY))){
@@ -130,6 +172,16 @@ void WristTick257(float dt){
     int m=modeNow();
     static int lastStep=-1,lastMode=-1,origin=-1;
     int here=(int)posY*MAP_WIDTH+(int)posX;
+    if(m==CHEST && VerticalActive()){
+        int id=detectedChest();
+        if(refresh<=0 || id!=chest || lastMode!=m || origin!=here){
+            chest=id;lastMode=m;origin=here;refresh=.18f;
+            line=goalDeck=route=-1;walkSteps=0;
+            if(id>=0)route=nextCell(containers[id].x,containers[id].y);
+        }
+        return;
+    }
+    chest=-1;
     if((m==ESCAPE && breakerOpen) || (m==SWITCH && (grid257.count || (VHOpen() && switchKnown())) && !breakerOpen)){
         if(refresh<=0 || lastStep!=grid257.done || lastMode!=m || origin!=here){
             fieldOrigin=-1;
@@ -147,7 +199,7 @@ void WristTick257(float dt){
             refresh=.18f;
             lastStep=grid257.done;lastMode=m;origin=here;
         }
-    }else{route=goalDeck=line=-1;refresh=0;stairDirection=walkSteps=0;}
+    }else{route=goalDeck=line=-1;refresh=0;walkSteps=0;}
 }
 float WristLift257(void){return lift*lift*(3-2*lift);}
 const char *WristMode257(void){
@@ -162,6 +214,18 @@ const char *WristMode257(void){
 }
 int WristRead257(float *angle,unsigned *pilot,int *number){
     int m=modeNow();
+    if(m==CHEST && VerticalActive()){
+        *number=-1;*angle=0;*pilot=0x634c37;
+        if(chest<0 || chest>=containerCount || route<0 || !containers[chest].active ||
+           containers[chest].searched || containers[chest].mimicHost)return CHEST_ROUTE;
+        int bend=route!=(int)posY*MAP_WIDTH+(int)posX;
+        float dx=(bend?route%MAP_WIDTH+.5f:containers[chest].x)-posX;
+        float dy=(bend?route/MAP_WIDTH+.5f:containers[chest].y)-posY;
+        float front=dx*dirX+dy*dirY;
+        *angle=.66f*fmaxf(-1,fminf(1,atan2f(dy*dirX-dx*dirY,front)/1.5707963f));
+        *pilot=front<0?0xee7646:0x68dbbb;*number=walkSteps;
+        return CHEST_ROUTE;
+    }
     if(!m)return 0;
     float value=0;
     *pilot=0x61ece1;

@@ -952,6 +952,7 @@ static const TrEntry kTrTable[] = {
     { "Actions", "局内操作" },
     { "Menu Keys", "菜单按键" },
     { "Difficulty", "难度" },
+    { "Wrist Meter", "抬腕查看" },
     { "Phase: Teleport", "相位传送" },
     { "Wrench / Cancel Throw", "扳手 / 取消投掷" },
     { "Run Ultimate", "本局终极技能" },

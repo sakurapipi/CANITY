@@ -1,3 +1,4 @@
+#include "vertical258.h"
 #include "system_256.h"
 #include "plan20_prototypes.h"
 #include "daily_candidate.h"
@@ -272,7 +273,7 @@ int MimicWrenchArc(float px,float py,float facing,float range,float minDot,int t
 
         float dx = m->x - px, dy = m->y - py;
         float d2 = dx * dx + dy * dy;
-        if (d2 > range * range || !HasLOS(px,py,m->x,m->y)) continue;
+        if (d2 > range * range || !VerticalContact(px,py,m->x,m->y) || !HasLOS(px,py,m->x,m->y)) continue;
 
         /* 朝向检查：只打身前半圆 */
         if (range > 0.01f) {
@@ -290,7 +291,7 @@ int MimicWrenchArc(float px,float py,float facing,float range,float minDot,int t
             for(int step=4;step>=1;step--) {
                 float push=impulse*step/(4*len);
                 float nx=m->x+dx*push,ny=m->y+dy*push;
-                if(AiMoveAllowed(m->x,m->y,nx,ny) && HasLOS(m->x,m->y,nx,ny)) {m->x=nx;m->y=ny;break;}
+                if(VerticalContact(m->x,m->y,nx,ny) && AiMoveAllowed(m->x,m->y,nx,ny) && HasLOS(m->x,m->y,nx,ny)) {m->x=nx;m->y=ny;break;}
             }
         }
         hitAny = 1;

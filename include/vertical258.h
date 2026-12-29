@@ -5,6 +5,8 @@
    regions of the existing 36x36 navigation/storage atlas. Local coordinates
    may coincide; atlas cells, fog bits and entity IDs never alias. */
 #define STORY_H 1.70f
+#define VH_RAIL_TOP .42f
+#define VH_RAIL_LOW .19f
 enum { VH_NONE=0, VH_EAST=1, VH_WEST=2 };
 typedef struct { int story,x,y,stair; float height; } StoryCell258;
 typedef struct { unsigned generation,stories,stair; float height; } StorySave258;
@@ -59,6 +61,7 @@ int VHVisible(float sx,float sy,float tx,float ty,float *distance);
 int VHVolume(void);
 void VHSetVolume(int on);
 int VHAudible(float sx,float sy,float tx,float ty,float *dx,float *dy);
+int VHFlightBlocked(float x,float y,float height);
 int VHFlight(float *x,float *y,float *z,float nx,float ny,float nz);
 int VHWristDelta(void);
 int VHWristSteps(void);

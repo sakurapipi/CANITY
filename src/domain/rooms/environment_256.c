@@ -1037,6 +1037,29 @@ int Env256InteractObject(int index, float px, float py, char *feedback, int cap)
     }
 }
 
+/* Projectile centre and height are local to the same supporting deck.
+   Do not reuse the walker's padded footprint or infinite vertical column. */
+int Env256FlightBlocked(float x,float y,float height){
+    if(height>1.46f || !CanityRules256Active())return 0;
+    if(Env256F8SideLaneBlockedAt(x,y))return 1;
+    for(int i=0;i<s_e.objCount;i++){
+        const EnvWorldObject *o=&s_e.objs[i];
+        if(!o->active || fabsf(x-o->x)>1 || fabsf(y-o->y)>1)continue;
+        if(o->kind==ENV_OBJ_ROLL_SHUTTER){
+            EnvBarrierGeometry g;
+            if(!Env256BarrierGeometry(o,&g) || height>g.height+.09f ||
+               !RoomPointInRectangle(&g,x,y,.02f))continue;
+            float side=fabsf((x-g.x)*g.axisX+(y-g.y)*g.axisY);
+            if((o->state && o->timer>0) || height>=g.height-.15f || side>=g.halfWidth-.06f)return 1;
+        }else if(o->kind==ENV_OBJ_MOVABLE_SHELF && height<=.94f &&
+                 fabsf(x-o->x)<=.30f && fabsf(y-o->y)<=.18f)return 1;
+        else if(height<1.1f && g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE &&
+                FixtureCanInlay(o->kind) && (int)x==(int)o->x && (int)y==(int)o->y &&
+                SpatialAlcoveGeometryAt(o->x,o->y,NULL,NULL,NULL,NULL))return 1;
+    }
+    return 0;
+}
+
 int Env256CellBlockedByShutterOrShelf(float x, float y) {
     if (Env256F8SideLaneBlockedAt(x, y)) return 1;
     for (int i = 0; i < s_e.objCount; i++) {

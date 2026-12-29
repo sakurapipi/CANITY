@@ -248,7 +248,7 @@ int ToolCanOffer(int tool) {
     }
 }
 int TacticalQuickKeyConflicts(int key) {
-    if (key=='J') return 1;
+    if (key=='J' || key=='H') return 1; /* Fixed inventory and wheel actions. */
     for (int action=0;action<ACT_COUNT;action++)
         if (key && g_bindings[action]==key) return 1;
     return 0;

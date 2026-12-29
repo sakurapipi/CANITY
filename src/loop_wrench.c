@@ -1,3 +1,4 @@
+#include "vertical258.h"
 #include "bestiary.h"
 #include "system_256.h"
 #include "progression.h"
@@ -58,6 +59,10 @@ static int WrenchSwingFrame(void) {
     return f;
 }
 
+static int WrenchReachable(float x,float y,float tx,float ty){
+    return VerticalContact(x,y,tx,ty) && HasLOS(x,y,tx,ty);
+}
+
 static int WrenchActorPos(int evoId, float *x, float *y) {
     if (evoId >= 0 && evoId < MON_HUNTER_MAX) {
         if (!monHunters[evoId].active) return 0;
@@ -113,7 +118,7 @@ static int WrenchPickPerfectTarget(void) {
         float d = sqrtf(fmaxf(0.0001f, d2));
         float dot = (dx * dirX + dy * dirY) / d;
         if (dot < spec.halfArcCos) continue;
-        if (!HasLOS(posX, posY, ax, ay)) continue;
+        if (!WrenchReachable(posX, posY, ax, ay)) continue;
 
         int better = 0;
         if (bestId < 0) better = 1;
@@ -136,7 +141,7 @@ static void PushMonsterSafely(Monster *target, float ux, float uy, float push) {
     float ox=target->x,oy=target->y;
     for(int step=1;step<=steps;step++){
         float travel=push*step/steps,nx=ox+ux*travel,ny=oy+uy*travel;
-        if(Blocked(nx,ny)||!HasLOS(target->x,target->y,nx,ny))break;
+        if(Blocked(nx,ny)||!WrenchReachable(target->x,target->y,nx,ny))break;
         target->x=nx;target->y=ny;
     }
 }
@@ -164,7 +169,7 @@ static void WrenchApplyHit256(void) {
         float d = sqrtf(fmaxf(0.0001f, d2));
         float ux = dx / d, uy = dy / d;
         if (ux * dirX + uy * dirY < spec.halfArcCos) continue;
-        if (!HasLOS(posX, posY, m->x, m->y)) continue;
+        if (!WrenchReachable(posX, posY, m->x, m->y)) continue;
 
         PushMonsterSafely(m, ux, uy, push);
         float finalStun = (stun + ProtocolWrenchStunBonus()) * Tact256GenericCcTierMul(CurrentRunThreatTier());
@@ -202,7 +207,7 @@ static void WrenchApplyHit256(void) {
             float d2 = dx * dx + dy * dy;
             float d = sqrtf(fmaxf(0.0001f, d2));
             if (d2 <= spec.range * spec.range && (dx * dirX + dy * dirY) / d >= spec.halfArcCos &&
-                HasLOS(posX, posY, SpiderX(), SpiderY())) {
+                WrenchReachable(posX, posY, SpiderX(), SpiderY())) {
                 SpawnParticles(SpiderX(), SpiderY(), 1);
                 Sys256DossierCounterActor(EVO_SPIDER,BST_COUNTER_WRENCH);
                 if (isHeavy || isPerfect) SpiderDispel();
@@ -219,7 +224,7 @@ static void WrenchApplyHit256(void) {
         float d2 = dx * dx + dy * dy;
         float d = sqrtf(fmaxf(0.0001f, d2));
         if (d2 <= spec.range * spec.range && (dx * dirX + dy * dirY) / d >= spec.halfArcCos &&
-            HasLOS(posX, posY, CollectorX(), CollectorY())) {
+            WrenchReachable(posX, posY, CollectorX(), CollectorY())) {
             Sys256DossierCounterActor(EVO_COLLECTOR,BST_COUNTER_WRENCH);
             if (isHeavy || isPerfect) CollectorBurstBounty();
             else CollectorHitByWrench(posX, posY);
@@ -234,7 +239,7 @@ static void WrenchApplyHit256(void) {
         float d2 = dx * dx + dy * dy;
         float d = sqrtf(fmaxf(0.0001f, d2));
         if (d2 <= spec.range * spec.range && (dx * dirX + dy * dirY) / d >= spec.halfArcCos &&
-            HasLOS(posX, posY, ScavengerX(), ScavengerY())) {
+            WrenchReachable(posX, posY, ScavengerX(), ScavengerY())) {
             Sys256DossierCounterActor(EVO_SCAV,BST_COUNTER_WRENCH);
             ScavengerWrenchImpact(posX, posY, push, stun, isPerfect);
             SpawnParticles(ScavengerX(), ScavengerY(), 1);
@@ -249,7 +254,7 @@ static void WrenchApplyHit256(void) {
         float d2 = dx * dx + dy * dy;
         float d = sqrtf(fmaxf(0.0001f, d2));
         if (d2 <= spec.range * spec.range && (dx * dirX + dy * dirY) / d >= spec.halfArcCos &&
-            HasLOS(posX, posY, WardenX(), WardenY())) {
+            WrenchReachable(posX, posY, WardenX(), WardenY())) {
             Sys256DossierCounterActor(EVO_WARDEN,BST_COUNTER_WRENCH);
             WardenWrenchImpact(posX, posY, push, stun, isPerfect);
             SpawnParticles(WardenX(), WardenY(), 1);
@@ -317,7 +322,7 @@ static void WrenchApplyHit(float power) {
         float dx = target->x - posX, dy = target->y - posY;
         float d2 = dx * dx + dy * dy;
         float reach = rng + 1.2f;
-        if (d2 < reach * reach && HasLOS(posX,posY,target->x,target->y)) {
+        if (d2 < reach * reach && WrenchReachable(posX,posY,target->x,target->y)) {
             float d = sqrtf(d2);
             float ux = (d > 0.01f) ? dx / d : dirX;
             float uy = (d > 0.01f) ? dy / d : dirY;
@@ -327,7 +332,7 @@ static void WrenchApplyHit(float power) {
             for(int step=4;step>=1;step--) {
                 nx=target->x+ux*push*step/4;
                 ny=target->y+uy*push*step/4;
-                if(!Blocked(nx,ny) && HasLOS(target->x,target->y,nx,ny)) {target->x=nx;target->y=ny;break;}
+                if(!Blocked(nx,ny) && WrenchReachable(target->x,target->y,nx,ny)) {target->x=nx;target->y=ny;break;}
             }
             wrenchHitMask|=tbits[ti];
             {  wrenchHitFlashT = 0.22f; }
@@ -354,7 +359,7 @@ static void WrenchApplyHit(float power) {
         if (SpiderActive() && !(wrenchHitMask & 32u)) {
             float sdx = SpiderX() - posX, sdy = SpiderY() - posY;
             float reach = RunUpgWrenchRange() + BenchKnockExtra() + 1.2f;
-            if (sdx * sdx + sdy * sdy < reach * reach) {
+            if (sdx * sdx + sdy * sdy < reach * reach && WrenchReachable(posX,posY,SpiderX(),SpiderY())) {
                 SpawnParticles(posX + sdx, posY + sdy, 1);
                 SpiderDispel();
                 wrenchHitMask |= 32u;
@@ -367,7 +372,7 @@ static void WrenchApplyHit(float power) {
     {
         if (CollectorActive() && !(wrenchHitMask&4u)) {
             float cdx = CollectorX() - posX, cdy = CollectorY() - posY;
-            if (cdx * cdx + cdy * cdy < 4.0f) { CollectorHitByWrench(posX, posY);wrenchHitMask|=4u;knockCountRun++; }
+            if (cdx * cdx + cdy * cdy < 4.0f && WrenchReachable(posX,posY,CollectorX(),CollectorY())) { CollectorHitByWrench(posX, posY);wrenchHitMask|=4u;knockCountRun++; }
         }
     }
 }

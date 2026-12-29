@@ -39,7 +39,7 @@ parser.add_argument('--local-256-rc1', action='store_true', help='CANITY 2.56 RC
 parser.add_argument('--local-256-rc2', action='store_true', help='CANITY 2.56 RC2 isolated local candidate.')
 parser.add_argument('--local-256-rc3', action='store_true', help='CANITY 2.56 RC3 isolated local candidate.')
 parser.add_argument('--local-256-rc4', action='store_true', help='CANITY 2.56 RC4 isolated local candidate.')
-parser.add_argument('--local-259-rc1', action='store_true', help='2.5.9 RC1, isolated local profile for all four Windows entry points.')
+parser.add_argument('--local-259-rc2', action='store_true', help='2.5.9 RC2, isolated local profile for all four Windows entry points.')
 parser.add_argument('--local-258-rc3', action='store_true', help='2.5.8 eight sectors, isolated profile.')
 parser.add_argument('--local-258-rc2', action='store_true', help='2.5.8 atrium, isolated profile.')
 parser.add_argument('--local-258-rc1', action='store_true', help='2.5.8 closed stairs, isolated profile.')
@@ -48,8 +48,8 @@ parser.add_argument('--local-257-rc2', action='store_true', help='Local 2.57 RC2
 parser.add_argument('--local-257-rc1', action='store_true', help='Local 2.57 RC1 with isolated profile.')
 parser.add_argument('--local-256-rc5', action='store_true', help='CANITY 2.56 RC5 isolated local candidate.')
 args = parser.parse_args()
-if args.local_259_rc1 and any(val for key,val in vars(args).items()
-                              if key.startswith('local_') and key!='local_259_rc1'):
+if args.local_259_rc2 and any(val for key,val in vars(args).items()
+                              if key.startswith('local_') and key!='local_259_rc2'):
     parser.error('Select a single local profile.')
 if sum((args.local_horror2,args.local_horror3,args.local_horror4)) > 1:
     parser.error('Select exactly one local Horror candidate.')
@@ -109,8 +109,8 @@ if args.local_256_rc5:
 sources = game_sources(root)
 profile_path = cache / 'compile-profile.json'
 previous = read_profile(profile_path)
-if args.local_259_rc1:
-    compile_flags.extend(['-DCANITY_LOCAL_RENEWAL=1','-DCANITY_LOCAL_259_RC1=1'])
+if args.local_259_rc2:
+    compile_flags.extend(['-DCANITY_LOCAL_RENEWAL=1','-DCANITY_LOCAL_259_RC2=1'])
 elif args.local_258_rc3:
     compile_flags.extend(['-DCANITY_LOCAL_RENEWAL=1','-DCANITY_LOCAL_258_RC3=1'])
 elif args.local_258_rc2:

@@ -108,7 +108,7 @@ const char* actionNames[ACT_COUNT] = {
     /* v2.7：这两项以前漏了，数组声明长度是 ACT_COUNT，缺的自动补 NULL，
        而 DrawRebindOverlay 会拿 actionNames[...] 去 strlen → 崩。
        今天它们还没进设置表所以摸不到，谁加一行改绑就立刻炸。 */
-    "Run Ultimate", "Character Ability", "Drop Gold", "Phase: Teleport"
+    "Run Ultimate", "Character Ability", "Drop Gold", "Phase: Teleport", "Wrist Meter"
 };
 /* 编译期守卫：表项数量必须与动作数一致，漏一个改绑框就会画到 NULL */
 /* 注意：sizeof(array)/sizeof(elem) 拿到的是**声明长度**（缺省元素补 0），

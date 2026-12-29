@@ -1,3 +1,4 @@
+#include "vertical258.h"
 #include "airlock.h"
 #include "map_rooms.h"
 #include "item_effects.h"
@@ -229,7 +230,7 @@ int SpiderSpawnNearPlayer(void) {
 }
 
 static int SpiderVisualLOS(float x,float y,float a,float b) {
-    return AiVisualLOS(x,y,a,b) && (!CanityRules256Active() || !SegmentInSmoke(x,y,a,b));
+    return VerticalContact(x,y,a,b) && AiVisualLOS(x,y,a,b) && (!CanityRules256Active() || !SegmentInSmoke(x,y,a,b));
 }
 void SpiderTick(float dt) {
     if (s_respawnCd > 0.0f) {
@@ -278,6 +279,7 @@ void SpiderTick(float dt) {
                     int hit = !playerHidden && !PlayerInsidePoweredExitSafety() &&
                               Pred256CanForceMove() &&
                               Dist2(posX, posY, ceil->targetX, ceil->targetY) <= 1.21f &&
+                              VerticalContact(ceil->targetX,ceil->targetY,posX,posY) &&
                               SpiderVisualLOS(ceil->x,ceil->y,posX,posY);
                     if(!hit && !playerHidden && Dist2(posX,posY,ceil->targetX,ceil->targetY)<=1.21f &&
                        AiVisualLOS(ceil->x,ceil->y,posX,posY) &&

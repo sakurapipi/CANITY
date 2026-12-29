@@ -748,7 +748,9 @@ static int RestoreEvolutionChunks(int tierOnly) {
                         Blocked(tactical.acoustic[k].x, tactical.acoustic[k].y))
                         tactical.acoustic[k].ttl = 0;
                 for (int k = 0; k < MAX_SHOTS; k++)
-                    if (flying[k].active && !Blocked(flying[k].x, flying[k].y))
+                    if (flying[k].active && (VHOpen() ?
+                        !VHFlightBlocked(flying[k].x,flying[k].y,flying[k].z*.44f) :
+                        !Blocked(flying[k].x,flying[k].y)))
                         shot[k] = flying[k];
             }
             break;
@@ -1710,10 +1712,25 @@ static void ApplyLoadedSettings(const LoadedSaveInfo* info) {
            旧存档没有这个标记（那一槽是 0）→ 0 必须补成默认值，
            否则新加的动作永远是"没绑定"，功能做了也按不出来。 */
         int saveSchema = g_save.bindings[BINDING_SLOTS - 1];
-        int needDefaults = (saveSchema != BINDING_SCHEMA);
+        int needDefaults = saveSchema<2; /* Schema 2 already allowed explicit unbinding. */
 
         for (int a = 0; a < ACT_COUNT; a++) {
             int vk = g_save.bindings[a];
+            if(a==ACT_WRIST && saveSchema<3){
+                /* Append only. Never steal an existing gameplay/menu binding. */
+                int candidate=defBindings[ACT_WRIST];
+                for(int k=0;k<ACT_WRIST;k++)if(g_bindings[k]==candidate){candidate=0;break;}
+                for(int j=0;candidate && j<s_carry.count;j++){
+                    const SaveCarryChunk *chunk=&s_carry.chunks[j];
+                    if(chunk->id!=SC_TACTICAL_ITEMS_V1 || chunk->schema!=1)continue;
+                    TacticalState old; Shot flying[MAX_SHOTS];
+                    if(TacticalWireDecode(&old,flying,chunk->data,(int)chunk->size)){
+                        for(int k=0;k<4;k++)if(old.key[k]==candidate)candidate=0;
+                    }
+                }
+                g_bindings[a]=candidate;
+                continue;
+            }
             if (vk == 0) {
                 /* 老存档：用默认键补上；新存档：尊重玩家的"显式无绑定" */
                 g_bindings[a] = needDefaults ? defBindings[a] : 0;

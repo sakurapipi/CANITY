@@ -45,18 +45,9 @@ static void wristMeter3(V3 elbow,V3 grip){
     const float response=Sys256BoonScale(END_BOON_MECH_INSTINCT,.15f);
     float reading=0;unsigned lamp=0;int digits=-1;
     int mode=WristRead257(&reading,&lamp,&digits);
-    const Container *targets=containers;
-    Container nearby[MAX_CONTAINERS];
-    if(!mode && VerticalActive()){
-        int deck=VerticalCell(posX,posY).story;
-        memcpy(nearby,containers,sizeof nearby);
-        for(int k=0;k<containerCount && k<MAX_CONTAINERS;k++)
-            if(deck<0 || VerticalCell(nearby[k].x,nearby[k].y).story!=deck)nearby[k].active=0;
-        targets=nearby;
-    }
-    int id=mode ? -1 : WristSelectResponsive(targets,containerCount,currentLevel,posX,posY,live,vaultMask,
+    int id=mode ? -1 : WristSelectResponsive(containers,containerCount,currentLevel,posX,posY,live,vaultMask,
                        roomTheme.spent,floorTime,needleKey,.6f/response);
-    bar3(MP(0,0,.03f),MP(0,0,.052f),r*.886f,r*.886f,0x938966,(mode || id>=0)?VOL_HAND_LIT:VOL_HAND,24);
+    bar3(MP(0,0,.03f),MP(0,0,.052f),r*.886f,r*.886f,0x938966,((mode && digits>=0) || id>=0)?VOL_HAND_LIT:VOL_HAND,24);
     for(int j=0;j<4;j++){
         float a=j*tau3/4+.7854f,x=.996f*cosf(a),y=.996f*sinf(a);
         bar3(MP(x,y,0),MP(x,y,.056f),r*.054f,r*.046f,0x454039,VOL_HAND,6);
@@ -86,7 +77,7 @@ static void wristMeter3(V3 elbow,V3 grip){
     if(id>=0 || (mode && digits>=0))bar3(pivot,MP(1.12f*sinf(angle),1.12f*cosf(angle)-.39f,.108f),
          .046f*r,.019f*r,0xac1810,VOL_HAND_LIT,6);
     bar3(pivot,MP(0,-.39f,.163f),r*.136f,r*.108f,0x29221e,VOL_HAND,9);
-    if(mode && digits>=0 && VHOpen() && VHWristDelta()){
+    if(mode && digits>=0 && VerticalActive() && VHWristDelta()){
         int ascend=VHWristDelta()>0;
         unsigned ink=ascend?0xffbd5b:0x61ece1;
         float t=ascend?1:-1;

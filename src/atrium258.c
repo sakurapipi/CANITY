@@ -7,6 +7,8 @@
 #include "item_effects.h"
 #include "state.h"
 #include "airlock.h"
+#include "map_rooms.h"
+#include "spatial_anchor.h"
 
 /* Project to the listener's deck only for sensory tests. Never feed the
    projected point to navigation, damage, item pickup or the economy. */
@@ -58,6 +60,21 @@ int VHAudible(float sx,float sy,float tx,float ty,float *dx,float *dy){
     if(VHVisible(sx,sy,tx,ty,NULL))return 1;
     return apart==1 && (*dx)*(*dx)+(*dy)*(*dy)<25.f?2:0;
 }
+int VHFlightBlocked(float x,float y,float height){
+    if(!isfinite(x) || !isfinite(y) || !isfinite(height) || x<0 || y<0 ||
+       x>=MAP_WIDTH || y>=MAP_HEIGHT || ShotBlocked(x,y))return 1;
+    if(height>1.46f)return 0; /* Air above the 1F floor in the open shaft. */
+    if(SpatialSolidRecessCell((int)x,(int)y) || SpatialVaultFaceBlocks(x,y) ||
+       Env256FlightBlocked(x,y,height))return 1;
+    if(height>1.15f)return 0;
+    for(int i=0;i<roomPropCount;i++){
+        const RoomProp *p=&roomProps[i];
+        if(!p->active || !p->blocks || (int)p->x!=(int)x || (int)p->y!=(int)y)continue;
+        float top=fmaxf(.36f,fminf(1.15f,p->height*1.22f));
+        if(height<=top)return 1;
+    }
+    return 0;
+}
 /* Ballistic coordinates are relative to the supporting deck, in world
    metres. Inside the shaft use 1F as the sole vertical reference. */
 int VHFlight(float *x,float *y,float *z,float nx,float ny,float nz){
@@ -75,21 +92,22 @@ int VHFlight(float *x,float *y,float *z,float nx,float ny,float nz){
             if(inside!=next){
                 float rel=h-(inside?target:deck)*STORY_H;
                 if(rel<0 || rel>1.46f)return 0;
-                if((inside?target:deck)>0 && rel<.51f){
+                if((inside?target:deck)>0 && rel<VH_RAIL_TOP+.045f){
                     float lo=VHTriple()?6:10,hi=VHTriple()?11:14;
                     float localX=u-a,localY=v-b;
                     int endX=fminf(fabsf(localX-lo),fabsf(localX-hi))<
                              fminf(fabsf(localY-lo),fabsf(localY-hi));
                     float along=endX?localY:localX;
-                    if(fabsf(rel-.19f)<.05f || rel>.435f ||
+                    if(fabsf(rel-VH_RAIL_LOW)<.05f || rel>VH_RAIL_TOP-.045f ||
                        fabsf(2*along-roundf(2*along))<.09f)return 0;
                 }
             }
             int p,q;VHOffset(target,&p,&q);
             u+=p-a;v+=q-b;
         }else if(h>VHCeiling(u,v))return 0;
-        if(ShotBlocked(u,v))return 0;
-        *x=u;*y=v;*z=h-VerticalHeight(u,v);
+        float localHeight=h-VerticalHeight(u,v);
+        if(VHFlightBlocked(u,v,localHeight))return 0;
+        *x=u;*y=v;*z=localHeight;
         if(*z<=0){*z=0;return 0;}
     }
     return 1;

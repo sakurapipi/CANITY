@@ -1,4 +1,5 @@
 #include "throwing.h"
+#include "lang.h"
 #include "throwing_runtime.h"
 #include "tactical_tools.h"
 #include "hints.h"
@@ -23,10 +24,17 @@ static void aimThrow258(Shot *s){
     s->vz+=speed*aimSlope258()/(.44f*scale);
 }
 
+int RejectHeartBeacon(void){
+    if(!VHSeries() || VHSlot(currentLevel)!=7)return 0;
+    pickupMsg=Tr("HEART / Phase beacon disabled here. No charge used.","借时心室禁用相位信标，未消耗次数");
+    pickupMsgTimer=1.8f;
+    return 1;
+}
+
 void ThrowItem(int type, float charge) {
-    {  HintOnce(0); }   /* v7 B4: 第一次投掷 */
-    g_throwOk = 0;
-    if(type==6 && VHSeries() && VHSlot(currentLevel)==7)return;
+    g_throwOk=0;
+    if(type==6 && RejectHeartBeacon())return;
+    HintOnce(0);
     if (charge < 0.1f) charge = 0.1f;
     if (charge > 1.0f) charge = 1.0f;
 
@@ -209,7 +217,7 @@ void UpdateShots(float dt) {
             if(VHVolume()){
                 float z=projectile->z*.44f,x=projectile->x,y=projectile->y;
                 int moving=VHFlight(&x,&y,&z,nx,ny,nz*.44f);
-                if(tactical && Blocked(x,y)){FinishShot(i);break;}
+                /* VHFlight checks the actual flight height, including the shaft. */
                 projectile->x=nx=x;projectile->y=ny=y;projectile->z=z/.44f;
                 if(!moving){FinishShot(i);break;}
             }else{

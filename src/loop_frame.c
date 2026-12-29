@@ -928,9 +928,8 @@ static void UpdatePhaseAndCrank(float dt) {
      * ================================================================ */
     if (IsActionPressed(ACT_PHASE_TELE)) {
         keyPressed[g_bindings[ACT_PHASE_TELE]] = 0;
-        if(VHSeries() && VHSlot(currentLevel)==7){
-            pickupMsg=Tr("HEART / BEACON DISABLED","心室 / 相位信标不可用");
-            pickupMsgTimer=1.4f;
+        if(RejectHeartBeacon()){
+            /* Keep processing movement and battery input. */
         }else if(hiddenIn>=0){
             pickupMsg=Tr("LEAVE COVER BEFORE TELEPORTING","先离开藏身点再传送");
             pickupMsgTimer=1.4f;
@@ -1585,10 +1584,8 @@ static int UpdateThrowInput(float dt) {
                 /* v2.7：先投，真生成了才扣。原来先扣再投，
                    池子满时 ThrowItem 静默不生成，东西凭空消失。 */
                 if(sel==6 && CanityRules256Active()){
-                    if(VHSeries() && VHSlot(currentLevel)==7){
-                        pickupMsg=Tr("HEART / BEACON DISABLED","心室 / 相位信标不可用");
-                        pickupMsgTimer=1.4f;
-                        mouseCharge=0;mouseLeftPrev=mouseLeftNow;mouseRightPrev=mouseRightNow;return 0;
+                    if(RejectHeartBeacon()){
+                        g_throwOk=0;mouseCharge=0;mouseLeftPrev=mouseLeftNow;mouseRightPrev=mouseRightNow;return 0;
                     }
                     int busy=Tact256PhaseCasting();
                     for(int i=0;i<MAX_SHOTS;i++)if(shot[i].active && shot[i].kind==12)busy=1;

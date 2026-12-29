@@ -972,6 +972,10 @@ int RebindConsumeKey(int vk) {
         uiDirty = 1;
         return 1;
     }
+    if(rebindingAct==ACT_WRIST && (vk=='J' || vk=='H')){
+        UiShowActionError(Tr("Reserved for inventory or wheel.","该键用于战术背包或轮盘。"));
+        return 1;
+    }
     if(!strcmp(VkName(vk),"?")){
         UiShowActionError(Tr("This key cannot be bound.","此按键无法绑定。"));
         return 1;
@@ -1277,9 +1281,14 @@ static void DrawEventReferenceCard(int map) {
     const EventDef *d=EventDefinition(levelEvent);
     if(!d)return;
     int pad=UIS(10),width=winW*36/100;
-    int bottom=map?winH/2:winH-UIS(16);
+    int bottom=winH-UIS(16);
     int step=TextMediumLiteralHeight()+UIS(4);
     int x=winW-width-pad*2,y=bottom-5*step-pad;
+    if(map){
+        x=2*pad;width=MapEventLaneWidth()-4*pad;
+        if(width<1)return;
+        y=bottom-12*step-pad;
+    }
     if(y<pad)y=pad;
     if(!map){
         /* An informational card must never cover actionable pause rows. */
@@ -1291,8 +1300,8 @@ static void DrawEventReferenceCard(int map) {
             if(y<clear)y=clear;
         }
     }
-    BlendRectWin(x-pad,y-pad,winW-pad,bottom,UI_BG_PANEL,.91f);
-    FrameRectWin(x-pad,y-pad,winW-pad,bottom,d->color,.8f,1);
+    BlendRectWin(x-pad,y-pad,x+width+pad,bottom,UI_BG_PANEL,.91f);
+    FrameRectWin(x-pad,y-pad,x+width+pad,bottom,d->color,.8f,1);
     y=UiDossierText(Tr(d->nameEn,d->nameZh),x,y,width,bottom-pad,d->color);
     y=UiDossierText(Tr(d->descEn,d->descZh),x,y,width,bottom-pad,UI_INK);
     UiDossierText(Tr(d->tipEn,d->tipZh),x,y,width,bottom-pad,UI_INK_DIM);

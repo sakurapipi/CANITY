@@ -1,3 +1,4 @@
+#include "vertical258.h"
 #include "system_256.h"
 #include "throwing_runtime.h"
 #include "echo_marks.h"
@@ -60,7 +61,7 @@ int ShotStoneLockNear(float x, float y, float radius) {
     for (int i = 0; i < containerCount && i < MAX_CONTAINERS; i++) {
         if (!containers[i].active || !containers[i].locked || containers[i].mimicHost) continue;
         float d = Dist2(x, y, containers[i].x, containers[i].y);
-        if (d < bestD && HasLOS(x, y, containers[i].x, containers[i].y)) {
+        if (d < bestD && VerticalContact(x,y,containers[i].x,containers[i].y) && HasLOS(x, y, containers[i].x, containers[i].y)) {
             bestD = d;
             best = i;
         }
@@ -164,7 +165,7 @@ void StoneHitTargets(Shot *stone, float radius, int landed) {
         unsigned bit=1u<<slot;
         if (!actor->active || (stone->hitMask & bit) ||
             Dist2(stone->x, stone->y, actor->x, actor->y) >= radius*radius ||
-            !HasLOS(stone->x, stone->y, actor->x, actor->y)) continue;
+            !VerticalContact(stone->x,stone->y,actor->x,actor->y) || !HasLOS(stone->x, stone->y, actor->x, actor->y)) continue;
         stone->hitMask |= bit;
         Sys256DossierCounterActor(slot,BST_COUNTER_SLING);
         if (landed) {
@@ -193,13 +194,13 @@ static void EndStoneFlight(int index) {
         (void)Env256StoneHitObject(x, y);
     }
     if (CollectorActive() && Dist2(x,y,CollectorX(),CollectorY())<1.44f &&
-        HasLOS(x,y,CollectorX(),CollectorY())) CollectorBurstBounty();
+        VerticalContact(x,y,CollectorX(),CollectorY()) && HasLOS(x,y,CollectorX(),CollectorY())) CollectorBurstBounty();
     if (!trainingMode) StoneHitTargets(stone,1.5f,1);
     stone->active = 0;
 }
 
 static int NearActor(float x, float y, float ax, float ay, float radius) {
-    return Dist2(x,y,ax,ay) < radius*radius && HasLOS(x,y,ax,ay);
+    return Dist2(x,y,ax,ay) < radius*radius && VerticalContact(x,y,ax,ay) && HasLOS(x,y,ax,ay);
 }
 
 static int OtherActorNear(float x, float y, float radius) {
