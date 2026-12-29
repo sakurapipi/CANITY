@@ -202,6 +202,49 @@ body.touchControls #entry{display:none}
 body.touchControls #entry.saveopen{display:flex;left:5px;right:auto;top:38px;bottom:auto;gap:4px;background:#091320;flex-wrap:wrap;max-width:90vw}
 body:not(.saveMenu) #saveToggle,body:not(.saveMenu) #entry,body:not(.saveMenu) #entry.saveopen{display:none}
 body.touchmenu #entry:not(.saveopen){bottom:53px}
+/* Keep browser controls outside the canvas. Pointer mapping reads the
+   actual canvas rectangle, including the changing letterbox. */
+body {
+  --top-edge:env(safe-area-inset-top,0px);
+  --bottom-edge:env(safe-area-inset-bottom,0px);
+  --left-edge:env(safe-area-inset-left,0px);
+  --right-edge:env(safe-area-inset-right,0px);
+  --bar:36px;
+  --below:0px;
+  --saves:0px;
+}
+#stage {
+  top:calc(var(--top-edge) + var(--bar) + var(--saves));
+  bottom:calc(var(--bottom-edge) + var(--below));
+  left:var(--left-edge);right:var(--right-edge);
+}
+#screenTools {
+  top:calc(var(--top-edge) + 3px);display:flex;gap:4px;white-space:nowrap;
+}
+#screenTools button {padding:2px 7px;opacity:1}
+body.saveMenu #saveToggle {display:block;left:calc(var(--left-edge) + 6px);top:calc(var(--top-edge) + 3px)}
+body.saveMenu #entry:not(.saveopen){display:none}
+body.saveMenu #entry.saveopen {
+  position:fixed;display:flex;flex-wrap:wrap;gap:4px;justify-content:center;
+  top:calc(var(--top-edge) + var(--bar));bottom:auto;left:var(--left-edge);
+  right:var(--right-edge);max-width:none;margin:0;transform:none;box-sizing:border-box;
+  padding:2px 4px;background:#091320;max-height:28vh;overflow:auto;
+}
+body.touchControls.touchmenu:not(.packOpen){--below:52px}
+body.touchControls.touchmenu.helpSearch,body.touchControls.touchmenu.achievements{--below:97px}
+body.touchControls.touchmenu.treeTouch #menuNav {
+  display:flex;left:50%;transform:translateX(-50%);top:auto;bottom:calc(var(--bottom-edge) + 5px);
+}
+body.touchControls.treeTouch #treeZoom {
+  top:calc(var(--top-edge) + 2px);right:calc(var(--right-edge) + 5px);gap:3px;
+}
+body.touchControls.treeTouch #treeZoom button{min-height:30px;height:30px;width:36px;font-size:18px}
+body:not(.touchControls) #treeZoom,body:not(.touchControls) #rhythmTouch{display:none!important}
+body.touchControls.calibrating {--below:calc(clamp(44px,11vh,68px) + 12px)}
+body.touchControls.calibrating #rhythmTouch{bottom:calc(var(--bottom-edge) + 5px)}
+body.touchControls.calibrating #rhythmTouch button{height:clamp(44px,11vh,68px)}
+body.touchControls #touch{top:calc(var(--top-edge) + var(--bar));bottom:var(--bottom-edge)}
+body.touchControls #achCategories,body.touchControls #touchSearch {bottom:calc(var(--bottom-edge) + 54px)}
 </style>
 </head>
 <body>
@@ -232,7 +275,7 @@ body.touchmenu #entry:not(.saveopen){bottom:53px}
     <button data-act="FLASHLIGHT">手电</button>
     <button data-act="CRANK">摇电</button>
     <button data-act="PAUSE">菜单</button>
-    <button id="roomGuideToggle" data-vk="88" style="display:none">房间引导</button><button data-vk="74">背包</button><button data-vk="84">补给</button><button data-act="PHASE_TELE">相位</button><button data-act="ABILITY">角色能力</button><button data-act="ULTIMATE">终极技能</button><button data-vk="67">激活诱饵</button><button data-act="SPRINT">冲刺</button><button id="practiceShortcut" data-vk="66" style="display:none">自由练习</button>
+    <button id="roomGuideToggle" data-vk="88" style="display:none">房间引导</button><button data-vk="74">背包</button><button data-vk="84">补给</button><button data-act="PHASE_TELE">相位</button><button data-act="ABILITY">角色能力</button><button data-act="ULTIMATE">终极技能</button><button data-vk="67">激活诱饵</button><button data-act="SPRINT">冲刺</button><button id="practiceShortcut" data-vk="66" style="display:none">自由训练场</button>
   </div>
 </div>
 
@@ -244,7 +287,7 @@ body.touchmenu #entry:not(.saveopen){bottom:53px}
   <a class="lnk" href="javascript:void(0)" id="rotBtn">点我尝试自动横屏</a>
 </div>
 
-<button id="saveToggle" type="button">存档</button>
+<button id="saveToggle" type="button" aria-controls="entry" aria-expanded="false">存档</button>
 <div id="entry">
 <select id="saveSlotChoice" aria-label="存档槽" data-aria-en="Save slot"><option value="-1">当前槽</option><option value="0">槽0</option><option value="1">槽1</option><option value="2">槽2</option></select>
   <a class="primary" href="https://github.com/sakurapipi/CANITY/releases/latest" target="_blank" rel="noopener noreferrer">下载完整版 (Windows)</a>
@@ -303,7 +346,7 @@ body.touchmenu #entry:not(.saveopen){bottom:53px}
       var match=/^(canity:canity[0-2]\.sav)(?:$|\.)/.exec(key);
       if(!match)return true;
       if(localStorage.getItem(match[1])===sessionSaves[match[1]])return true;
-      showExportFeedback('其他页面已更新此存档，请重新载入 / Save changed in another tab. Reload before saving.');
+      showExportFeedback('其他页面已更新此存档，请重新载入','Save changed in another tab. Reload before saving.');
       return false;
     };
     Module._saveDidWrite=function(key){
@@ -388,7 +431,8 @@ body.touchmenu #entry:not(.saveopen){bottom:53px}
     var file = document.getElementById('savFile');
 
     var exportFeedbackTimer;
-    function showExportFeedback(msg) {
+    function showExportFeedback(zh,en) {
+      var msg=(!Module._CanityWebLanguage || Module._CanityWebLanguage())?zh:en;
       var el = document.getElementById('saveFeedback');
       if (!el) return;
       clearTimeout(exportFeedbackTimer);
@@ -399,8 +443,8 @@ body.touchmenu #entry:not(.saveopen){bottom:53px}
     if (eBtn) eBtn.addEventListener('click', function () {
       var b;
       try { b=exportBytes(); }
-      catch(error){showExportFeedback('无法读取浏览器存档 / Browser storage unavailable');return;}
-      if (!b) { showExportFeedback('还没有存档可导出'); return; }
+      catch(error){showExportFeedback('无法读取浏览器存档','Browser storage unavailable');return;}
+      if (!b) { showExportFeedback('还没有存档可导出','No save to export yet.'); return; }
       var blob = new Blob([b], { type: 'application/octet-stream' });
       var a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
@@ -409,7 +453,7 @@ body.touchmenu #entry:not(.saveopen){bottom:53px}
       a.click();
       var url=a.href;
       setTimeout(function () { a.remove(); URL.revokeObjectURL(url); }, 1000);
-      showExportFeedback('已导出当前选择的存档');
+      showExportFeedback('已导出当前选择的存档','Selected save exported.');
     });
 
     if (iBtn && file) {
@@ -422,15 +466,15 @@ body.touchmenu #entry:not(.saveopen){bottom:53px}
         rd.onload = function () {
           var arr = new Uint8Array(rd.result);
           var r = importBytes(arr);
-          if (r === -1) { showExportFeedback('存档无效 / Invalid save'); return; }
-          if (r === -3) { showExportFeedback('存档已保护 / Save is protected'); return; }
-          if (r === -4) { showExportFeedback('请等游戏加载完成 / Wait for the game to load'); return; }
-          if (r === -2) { showExportFeedback('浏览器拒绝写入 / Browser storage write failed'); return; }
+          if (r === -1) { showExportFeedback('存档无效','Invalid save'); return; }
+          if (r === -3) { showExportFeedback('存档已保护','Save is protected'); return; }
+          if (r === -4) { showExportFeedback('请等游戏加载完成','Wait for the game to load'); return; }
+          if (r === -2) { showExportFeedback('浏览器拒绝写入','Browser storage write failed'); return; }
           Module._saveImportPending=true;
           if(Module._CanityWebVisibility)Module._CanityWebVisibility(1);
           location.reload();
         };
-        rd.onerror=function(){showExportFeedback('无法读取文件 / Cannot read the selected file');};
+        rd.onerror=function(){showExportFeedback('无法读取文件','Cannot read the selected file');};
         rd.readAsArrayBuffer(f);
       });
     }
@@ -803,7 +847,24 @@ body.touchmenu #entry:not(.saveopen){bottom:53px}
   });
 
 
-  document.getElementById('saveToggle').addEventListener('click',function(){document.getElementById('entry').classList.toggle('saveopen');});
+  (function(){
+    var toggle=document.getElementById('saveToggle'),drawer=document.getElementById('entry');
+    function fitDrawer(){
+      var open=drawer.classList.contains('saveopen');
+      toggle.setAttribute('aria-expanded',String(open));
+      document.body.style.setProperty('--saves',(open?drawer.offsetHeight:0)+'px');
+    }
+    toggle.addEventListener('click',function(){drawer.classList.toggle('saveopen');fitDrawer();});
+    if(window.ResizeObserver)new ResizeObserver(fitDrawer).observe(drawer);
+    new MutationObserver(fitDrawer).observe(drawer,{attributes:true,attributeFilter:['class']});
+    window.addEventListener('resize',fitDrawer);
+    document.addEventListener('keydown',function(e){
+      if(e.key==='Escape' && drawer.classList.contains('saveopen')){
+        e.preventDefault();e.stopImmediatePropagation();drawer.classList.remove('saveopen');
+        fitDrawer();document.getElementById('canvas').focus();
+      }
+    },true);
+  })();
   // RC4: optional browser capabilities must never abort the Wasm runtime.
   (function(){
     var cv=Module.canvas,active=null,start=null;
@@ -928,7 +989,7 @@ body.touchmenu #entry:not(.saveopen){bottom:53px}
     setInterval(function(){
       if(!Module._CanityUiFlags)return;
       var flags=Module._CanityUiFlags();
-      document.getElementById('treeZoom').style.display=(flags&8)?'flex':'none';
+      document.getElementById('treeZoom').style.display=(flags&8)&&document.body.classList.contains('touchControls')?'flex':'none';
       var closeMap=document.getElementById('mapClose');if(closeMap)closeMap.style.display=Module._CanityWebInputState && Module._CanityWebInputState(0)===3?'inline-block':'none';
       document.getElementById('roomGuideToggle').style.display=(flags&17)===17?'inline-block':'none';
       if(previous!==(flags&15)){
@@ -966,7 +1027,7 @@ body.touchmenu #entry:not(.saveopen){bottom:53px}
     '确认':'Confirm','投掷':'Throw','取消投掷':'Cancel throw','地图':'Map','手电':'Light',
     '摇电':'Crank','菜单':'Pause','房间引导':'Room guide','背包':'Inventory','补给':'Supplies',
     '相位':'Phase','角色能力':'Ability','终极技能':'Ultimate','激活诱饵':'Arm decoy',
-    '冲刺':'Sprint','自由练习':'Practice arena','退出':'Exit','返回':'Back','收起地图':'Close map',
+    '冲刺':'Sprint','自由训练场':'Practice arena','退出':'Exit','返回':'Back','收起地图':'Close map',
     '存档':'Saves','导出存档':'Export save','导入存档':'Import save',
     '下载完整版 (Windows)':'Download for Windows','上一类':'Previous category','下一类':'Next category'
   };

@@ -8,7 +8,11 @@
 #define HINT_CARRY_TIER  4
 #define HINT_CAUGHT      5
 #define HINT_WRENCH      6
-#define HINT_COUNT       7
+#define HINT_BATTERY     7
+#define HINT_COUNT       8
+void HintCoverRequired(void);
+void HintCancelAction(void);
+void HintUpdateAction(void);
 
 void HintsReset(void);
 void HintOnce(int id);

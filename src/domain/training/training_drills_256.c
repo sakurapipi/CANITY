@@ -25,7 +25,7 @@
 int PracticeDrillActive256(void){return trainingMode && !guideMode && CanityRules256Active() && Sys256TrainingCfg()->activeDrill>=0;}
 static const char *cue(int d){
  static const char *const hint[][2]={
-  {"Lead the listener away with sound.","用声源将听声怪引开。"},{"Distract the hunter with a light.","用光源引走追光怪。"},
+  {"Throw a stone away from you. A dampener suppresses sound.","向远处投石引开听声鬼。吸声胶囊会压低声音。"},{"Distract the hunter with a light.","用光源引走追光怪。"},
   {"Clear the web across the east aisle.","清理东侧过道的蛛网。"},{"Recover the stolen cache in the east aisle.","取回东侧过道的失窃物资。"},
   {"Erase the hide trace in the recovery bay.","清除休整区藏身处的痕迹。"},{"Stop as the gatekeeper scans.","守门人扫描时保持静止。"},
   {"Probe the suspicious crate to identify the mimic.","探查可疑箱子，识破拟态。"},{"Evade both hunters and find cover.","避开两种追击者，抵达藏身点。"}};
@@ -47,7 +47,7 @@ static void start(int d){
  for(int k=0;k<TOOL_COUNT;k++)tactical.inventory[k]=ToolCapacity(k);
  cfg->activeDrill=d;cfg->aiPaused=0;
  switch(d){
- case TRAIN_DRILL_LURE_SOUND:hunter();throwSelected=TOOL_FIRST_ITEM+TOOL_ACOUSTIC;break;
+ case TRAIN_DRILL_LURE_SOUND:hunter();if(bottles<1)bottles=1;throwSelected=1;break;
  case TRAIN_DRILL_DIVERT_LIGHT:light();throwSelected=0;break;
  case TRAIN_DRILL_CLEAR_WEB:Pred256PlaceWebPatch(21.5f,18.5f,1.1f,35,0);throwSelected=TOOL_FIRST_ITEM+TOOL_SOLVENT;break;
  case TRAIN_DRILL_RECOVER_GOLD:Pred256CollectorPlaceStash(22.5f,18.5f,50);throwSelected=TOOL_FIRST_ITEM+TOOL_TETHER;break;
@@ -61,7 +61,7 @@ static void start(int d){
    mimics[0]=(Mimic){.state=MIM_DISGUISED,.x=box->x,.y=box->y,.containerIdx=idx};mimicCount=1;throwSelected=TOOL_FIRST_ITEM+TOOL_REVEAL;break;}
  case TRAIN_DRILL_MULTI_ESCAPE:hunter();light();throwSelected=2;break;
  }
- cfg->toolSlot=throwSelected;pickupMsg=cue(d);pickupMsgTimer=4.f;uiDirty=1;
+ cfg->toolSlot=throwSelected;pickupMsg=NULL;pickupMsgTimer=0;uiDirty=1;
 }
 int PracticeDrillInput256(int vk,int repeat){
  if(currentState!=STATE_PLAYING||!trainingMode||guideMode||!CanityRules256Active()||

@@ -1,3 +1,8 @@
+#include "hints.h"
+#include "loop_private.h"
+#include "training_drills_256.h"
+#include "system_256.h"
+#include "config_256.h"
 /* Foreground notifications; composition order remains in ui.c. */
 #include "ui_overlay.h"
 #include "ui_field_style.h"
@@ -136,7 +141,7 @@ void DrawTutorialPanel(void) {
         DrawTextCenterWin(x,y,Tr("BASIC COURSE COMPLETE","基础课程完成"),UI_ACCENT);
         if(TutorialRewardReady()) {
             char controls[120];
-            snprintf(controls,sizeof controls,Tr("%s: practice arena / %s: main menu","%s 进入训练场 / %s 返回主菜单"),
+            snprintf(controls,sizeof controls,Tr("%s: practice arena / %s: main menu","%s 进入自由训练场 / %s 返回主菜单"),
                 VkName(g_bindings[ACT_MENU_CONFIRM]),VkName(g_bindings[ACT_MENU_CANCEL]));
             DrawTextCenterWin(x,y+UIS(40),controls,UI_INK);
         } else {
@@ -148,20 +153,48 @@ void DrawTutorialPanel(void) {
         return;
     }
     if (!guideMode) {
-        int station = TrainingStationAt(posX, posY);
-        if (station < 0) return;
-        char sign[240];
-        snprintf(sign,sizeof(sign),"%s",TrainingStationText(station));
-        UiTrimSmallText(sign,winW-UIS(40));
-        int width=TextSmallLiteralWidth(sign), x=(winW-width)/2;
-        BlendRectWin(x-UIS(8),UIS(9),x+width+UIS(8),UIS(43),UI_BG_PANEL,.95f);
-        DrawTextSmallLiteralWin(x,UIS(17),sign,UI_INK);
+        if(isMapOpen || TacticalPanelOpen() || Tact256WheelOpen() || exitChoiceOpen)return;
+        int station=TrainingStationAt(posX,posY),drill=PracticeDrillActive256();
+        int x=winW/2,top=UiWalletBottom()+4,right=winW-UIS(12),pad=6;
+        int width=right-x-2*pad;
+        const char *rows[4];int n=0;
+        char tier[96],tools[128];
+        if(CanityRules256Active()){
+            static const char *const numerals[]={"I","II","III","IV"};
+            int tierIndex=Sys256TrainingTierOverride();
+            snprintf(tier,sizeof tier,Tr("%sSIMULATED THREAT %s   /   %s%s","%s模拟威胁 %s   /   %s%s"),
+                LoopGameplayKeyBound(0x75)?"":"F6  ",numerals[(unsigned)tierIndex<4?tierIndex:0],
+                LoopGameplayKeyBound(0x76)?"":"F7  ",Sys256TrainingCfg()->aiPaused?Tr("Resume AI","恢复行动"):Tr("Pause AI","暂停行动"));
+            rows[n++]=tier;
+            snprintf(tools,sizeof tools,"%s%s%s%s",LoopGameplayKeyBound(VK_F9)?"":"F9  ",
+                drill?Sys256TrainingDrillName(Sys256TrainingCfg()->activeDrill):Tr("Drill","情境"),
+                LoopGameplayKeyBound(VK_F10)?"":"   /   F10  ",LoopGameplayKeyBound(VK_F10)?"":Tr("Change role","切换角色"));
+            rows[n++]=tools;
+            if(drill)rows[n++]=PracticeDrillPrompt256();
+        }
+        if(station>=0)rows[n++]=TrainingStationText(station);
+        if(!n)return;
+        int scale=UiReadScale(),height;
+        for(;;){
+            height=pad;
+            for(int i=0;i<n;i++)height+=UiReadingHeight(rows[i],width,scale)+pad;
+            if(scale==1 || height<winH/4)break;
+            --scale;
+        }
+        BlendRectWin(x,top,right,top+height,UI_BG_PANEL,.94f);
+        UiTrack(x,top,right-x,height,"practice controls");
+        int y=top+pad;
+        for(int i=0;i<n;i++){
+            int h=UiReadingHeight(rows[i],width,scale);
+            UiReadingAt((RECT){x+pad,y,right-pad,y+h},rows[i],i?UI_INK:UI_ACCENT,scale);
+            y+=h+pad;
+        }
         return;
     }
     const int top=UiWalletBottom(),pad=UIS(9),gap=UIS(4);
     const char *objective=TutorialObjective(),*hint=TutorialHint();
-    const char *assist=TutorialNeedsHelp()
-        ? Tr("STUCK? B: FREE PRACTICE", "卡住了？按 B 自由练习")
+    const char *assist=LoopGameplayKeyBound('B')?"":TutorialNeedsHelp()
+        ? Tr("STUCK? B: PRACTICE ARENA", "卡住了？按 B 进入自由训练场")
         : Tr("B: PRACTICE ARENA","B：自由训练场");
     char heading[64];
     snprintf(heading,sizeof heading,Tr("COURSE %d/%d","课程 %d/%d"),TutorialStepNumber(),TutorialStepTotal());
@@ -351,6 +384,11 @@ void DrawPickupToast(void) {
     /* 锁盘打开时不画任何拾取/藏身 toast；它原来画在锁盘之后，
        会和锁盘底部说明文字直接叠在一起。 */
     /* The rhythm panel owns the same center area while a chart is active. */
+    if(currentState==STATE_PLAYING && (lockActive || calibActive || TacticalPanelOpen() ||
+        Tact256WheelOpen() || (isMapOpen && mapFullScreen) || (guideMode && tutorialDone))){
+        HintCancelAction();
+        return;
+    }
     if (lockActive || calibActive) return;
     if (DrawRescueCard()) return;
     const char *radio=ProtocolRadioLine();
@@ -359,17 +397,13 @@ void DrawPickupToast(void) {
         int w=winW*58/100;
         if(UiDossierMeasure(radio,w-2*pad)>winH/6)w=winW*76/100;
         const int height=UiDossierMeasure(radio,w-2*pad)+2*pad;
-        int x=(winW-w)/2,y=winH*44/100;
-        if(y+height>winH*61/100)y=winH*61/100-height;
-        if(y<UIS(20))y=UIS(20);
+        int x=(winW-w)/2,y=winH*62/100,freeY;
+        /* Both rendering paths reserve the lower subtitle band first. */
+        if(UiFindFreeBand(x,y,w,height,winH-UIS(8),&freeY) ||
+           UiFindFreeBand(x,winH/4,w,height,winH/2,&freeY))y=freeY;
+        if(y+height>winH-UIS(6))y=winH-UIS(6)-height;
+        if(y<0)y=0;
         if(UiFieldCombine()) {
-            /* Radio is a caption, not a pause screen. Keep the crosshair and
-               the lesson objective visible, give the busy lower HUD priority. */
-            int freeY;
-            y=winH*64/100;
-            if(UiFindFreeBand(x,y,w,height,winH-UIS(8),&freeY))y=freeY;
-            if(y+height>winH-UIS(6))y=winH-UIS(6)-height;
-            if(y<0)y=0;
             UiFieldPlate(x,y,x+w,y+height,1);
         }else{
             BlendRectWin(x,y,x+w,y+height,UI_BG_PANEL,.97f);
@@ -391,7 +425,15 @@ void DrawPickupToast(void) {
 
 
     if (!pickupMsg || pickupMsgTimer <= 0.0f) return;
-    if(currentState==STATE_PLAYING && MonsterChaseActive())return;
+    if(currentState==STATE_PLAYING && !PracticeDrillActive256() && MonsterChaseActive())return;
+    if(AchievementReceiptVisible()){
+        if(currentState!=STATE_PLAYING || hiddenIn>=0 || isMapOpen)return;
+        int y=winH*26/100,h=UiReadHeight()+8,x=winW/4,freeY;
+        if(!UiFindFreeBand(x,y,winW-2*x,h,winH*43/100,&freeY))return;
+        BlendRectWin(x,freeY,winW-x,freeY+h,UI_BG_PANEL,.93f);
+        UiFitSettingLine((RECT){x+4,freeY+3,winW-x-4,freeY+h-3},pickupMsg,UI_GOLD,0);
+        return;
+    }
 
     /* ===== v2.4.52 **只在游玩中显示** =====
        用户截图：暂停菜单上浮着一行 "AT THE EXIT: LEAVE, OR GO DEEPER."

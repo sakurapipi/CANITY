@@ -973,8 +973,8 @@ static void LockDrawTuneBody(int hit, int ha) {
         if(onTarget)BlendRectWin(kn.x0,kn.y0,kn.x1,kn.y0+LUIS(5),0x38faff,1);
         LockTuneReadout(kn, lockTuneVal[k], onTarget);
 
-        DrawTextCenterWin((kn.x0 + kn.x1) / 2, kn.y1 + LUIS(10), knobNames[k],
-                          onTarget ? 0x00BCFFFFu : 0x00A8B0B8u);
+        UiFitSettingLine((RECT){dec.x0+3,kn.y1+LUIS(6),inc.x1-3,kn.y1+LUIS(6)+TextHeightWin()},
+                         knobNames[k],onTarget?0x00BCFFFFu:0x00A8B0B8u,0);
     }
 }
 

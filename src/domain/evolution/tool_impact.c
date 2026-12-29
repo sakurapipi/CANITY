@@ -1,3 +1,4 @@
+#include "training_drills_256.h"
 #include "vertical258.h"
 #include "render.h"
 #include "bestiary.h"
@@ -280,6 +281,9 @@ void TacticalImpact(int kind, float x, float y) {
             if (tactical.acoustic[i].ttl <= 0) {
                 tactical.acoustic[i] =
                     (ToolZone){x, y, ProgressionToolValue(PG_DAMP_TIME), TOOL_ACOUSTIC};
+                    if(PracticeDrillActive256() && Sys256TrainingCfg()->activeDrill==TRAIN_DRILL_LURE_SOUND){
+                        pickupMsg=Tr("DAMPENER ACTIVE / SOUND REDUCED","吸声区域已开启 / 声音减弱");pickupMsgTimer=1.6f;
+                    }
                 break;
             }
     } else if (tool == TOOL_SOLVENT) {

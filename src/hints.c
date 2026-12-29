@@ -16,12 +16,40 @@
 #include "world_api.h"
 #include "present_api.h"
 #include "hints.h"
+#include "calibration.h"
+#include "lockbox.h"
+#include "state.h"
+#include "loop_private.h"
+#include "tactical_tools.h"
+#include "tactical_256.h"
 #include "audio.h"
 #include "lang.h"
 
 static int hintSeen[HINT_COUNT];
+static char actionText[176];
+static int actionId=-1;
+void HintCancelAction(void){
+    if(pickupMsg==actionText){pickupMsg=NULL;pickupMsgTimer=0;}
+    actionId=-1;
+}
+static void actionHint(int id,const char *en,const char *zh,int action){
+    actionId=id;
+    snprintf(actionText,sizeof actionText,Tr(en,zh),VkName(g_bindings[action]));
+    pickupMsg=actionText;pickupMsgTimer=2.f;
+}
+void HintCoverRequired(void){
+    actionHint(HINT_HIDE_SHOP,"Use %s to hide, then T for supplies.","按 %s 藏身，再按 T 打开补给。",ACT_INTERACT);
+}
+void HintUpdateAction(void){
+    if(actionId<0)return;
+    if(pickupMsg!=actionText || currentState!=STATE_PLAYING || lockActive || calibActive ||
+       (isMapOpen && mapFullScreen) || TacticalPanelOpen() || Tact256WheelOpen() ||
+       hiddenIn>=0 || (actionId==HINT_THROW && !isCharging) ||
+       (actionId==HINT_BATTERY && (cranking || battery>=BatteryMax()*.2f)))HintCancelAction();
+}
 
 void HintsReset(void) {
+    HintCancelAction();
     for (int i = 0; i < HINT_COUNT; i++) hintSeen[i] = 0;
 }
 
@@ -45,15 +73,13 @@ void HintOnce(int id) {
     const char* en = "";
     switch (id) {
     case HINT_THROW:
-#ifdef CANITY_WEB
-        zh = "按住投掷键蓄力，松开发射。"; en = "HOLD THROW TO CHARGE, RELEASE TO THROW.";
-#else
-        zh = "按住右键蓄力，松开发射。";      en = "HOLD RMB TO CHARGE, RELEASE TO THROW.";
-#endif
-        break;
+        actionHint(id,"Hold %s to charge, release to throw.","按住 %s 蓄力，松开投掷。",ACT_THROW);
+        return;
     case HINT_HIDE_SHOP:
-        zh = "按 T 可以开商店。";             en = "PRESS T TO OPEN THE SHOP.";
-        break;
+        return; /* The cover HUD owns the shop prompt. */
+    case HINT_BATTERY:
+        actionHint(id,"Low battery / Hold %s to crank.","电量不足 / 按住 %s 手摇充电。",ACT_CRANK);
+        return;
     case HINT_GOLD:
         zh = "金币会在结算时进银行。";        en = "GOLD GOES TO THE BANK WHEN YOU SETTLE.";
         break;

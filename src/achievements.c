@@ -135,13 +135,14 @@ void InitAchievements(void) {
     }
 }
 
+static char abuf[160];
+int AchievementReceiptVisible(void){return pickupMsg==abuf && pickupMsgTimer>0;}
 static void AnnounceAchievement(int idx,int credited) {
     MusicNotify(MUSIC_EVENT_ACHIEVEMENT);
 
     {
         /* Several achievements can unlock before the HUD draws. Fold only a
          * still-visible achievement receipt, never an unrelated pickup. */
-        static char abuf[160];
         static int count,total;
         if(pickupMsg!=abuf || pickupMsgTimer<=0){count=0;total=0;}
         count++;total+=credited;

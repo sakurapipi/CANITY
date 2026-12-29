@@ -305,6 +305,7 @@ static void StockRoll256(int level){
 
 void ShopOpen(int level) {
     if(!ShopCanOpen())return;
+    pickupMsg=NULL;pickupMsgTimer=0;
     shopOverlayOpen=0;
     /* ================================================================
      * v6 第 ㉚ 轮：**"打开"函数必须自己打开**

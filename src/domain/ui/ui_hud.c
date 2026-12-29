@@ -252,11 +252,11 @@ static int DrawHudRunHeader(int effDetail) {
     snprintf(buf,sizeof buf,Tr("THREAT %s %.1f","威胁 %s %.1f"),roman[tier],(double)ThreatValue());
     /* The printed threat is still the true rules tier. Training borrows the
        selected visual tone without suggesting it gained rewards or enemies. */
-    HudHeaderField(&g,buf,UI_FIELD_ACCENT);
+    if(!trainingMode || guideMode || !CanityRules256Active())HudHeaderField(&g,buf,UI_FIELD_ACCENT);
 
     if(effDetail>=1 && levelMod>=0 && levelMod<MOD_COUNT &&
-       g.x+HudHeaderWidth(modNames[levelMod])<=g.right)
-        HudHeaderField(&g,modNames[levelMod],0x00C08040u);
+       g.x+HudHeaderWidth(Transl(modNames[levelMod]))<=g.right)
+        HudHeaderField(&g,Transl(modNames[levelMod]),0x00C08040u);
     {
         const int hy = g.y + 5*g.row;
         if (dailyMode) {
@@ -271,9 +271,9 @@ static int DrawHudRunHeader(int effDetail) {
                 int avail = winW - UIS(24);
                 /* v7 第 61 轮：**DailyGoalTextZh 全工程 0 调用点**
                    中文界面下每日任务全程英文，玩家读不懂自己该干什么。 */
-                sprintf(buf, "DAILY %d/%d  %s", cur, goal,
+                snprintf(buf,sizeof buf,Tr("DAILY %d/%d  %s","每日 %d/%d  %s"), cur, goal,
                         (g_lang == LANG_ZH) ? DailyGoalTextZh() : DailyGoalTextEn());
-                if (HudWidth(buf) > avail) sprintf(buf, "DAILY %d/%d", cur, goal);
+                if (HudWidth(buf) > avail) snprintf(buf,sizeof buf,Tr("DAILY %d/%d","每日 %d/%d"), cur, goal);
                 HudText(UIS(12), hy, buf, PAL_CYAN);
             }
         }        /* v3.0：**删掉 HUD 上的 PENDING N** ——
@@ -382,7 +382,7 @@ static void DrawHudActiveWarnings(int hudTH,int eventHeight) {
             float shown = s;
             if (i == FX_SLOW)  shown = s * 0.45f;    /* 实际减速百分比 */
             if (i == FX_DRAIN) shown = s * 1.5f;     /* 实际额外消耗 */
-            sprintf(buf, "%s %d%%", fxName[i], (int)(shown * 100.0f + 0.5f));
+            sprintf(buf, "%s %d%%", Transl(fxName[i]), (int)(shown * 100.0f + 0.5f));
             HudText(UIS(20), fy, buf, 0x00FF6060u);
             fy += hudTH + UIS(4);
         }
@@ -806,7 +806,7 @@ static void DrawHudCoverAndThreat(void) {
            「按空格开始小游戏 (冷却 Ns)」「T - 打开商店」画在 winH-134，
            正好落在藏身遮罩的黑色区域里 —— 玩家完全看不见，属于无意义提示，删除。
            （藏身状态下按空格仍可开小游戏；安全屋界面里也有入口。） */
-        if (hideSpotNear >= 0 && hideSpotNear < HIDESPOT_MAX && currentState == STATE_PLAYING &&
+        if (hiddenIn < 0 && hideSpotNear >= 0 && hideSpotNear < HIDESPOT_MAX && currentState == STATE_PLAYING &&
             (hoverKind == 0 || (!hideSpots[hideSpotNear].broken && (hoverKind == 3 || hoverKind == 4)))) {
             /* ===== v2.4.21 **坏掉的藏身点要报修复金额** =====
                用户反馈：柜子坏了之后只提示 "NOT ENOUGH GOLD"，
@@ -1285,7 +1285,7 @@ void DrawHUD(void) {
         if(air.phase>=AIR_READY && dirX>.62f && CounterRow()<0){
             AirForecast(line,sizeof line);
             if(air.phase>=AIR_DRAFT && levelMod>=0 && levelMod<MOD_COUNT)
-                snprintf(line+strlen(line),sizeof line-strlen(line),"   /   %s",modNames[levelMod]);
+                snprintf(line+strlen(line),sizeof line-strlen(line),"   /   %s",Transl(modNames[levelMod]));
             FieldFittedLabel(0,2*h+h/4,winW,h,line,0x87d8c3,1);
         }
         if(CounterRow()==4){
@@ -1330,13 +1330,6 @@ void DrawHUD(void) {
     DrawHudLightBar(&bars);
     DrawHudPerception();
     DrawHudActionHints(&bars);
-    if(trainingMode && !guideMode && CanityRules256Active() && !isMapOpen){
-        char hints[224];
-        snprintf(hints,sizeof hints,Tr("F6 Tier %d   F7 %s   F9 Drill   F10 Role %d","F6 档位 %d   F7 %s   F9 情境   F10 角色 %d"),
-                 Sys256TrainingTierOverride()+1,Sys256TrainingCfg()->aiPaused?Tr("Resume AI","恢复行动"):Tr("Pause AI","暂停行动"),protocolRun.role+1);
-        HudText((winW-HudWidth(hints))/2,UIS(12),hints,UI_INK_DIM);
-        if(PracticeDrillActive256()){const char *d=Sys256TrainingDrillName(Sys256TrainingCfg()->activeDrill);HudText((winW-HudWidth(d))/2,UIS(32),d,UI_INK_DIM);}
-    }
     if (currentState == STATE_PLAYING && CanityRules256Active()) {
         if(!hoverKind && hiddenIn<0 && hideSpotNear<0 && !calibActive && !exitChoiceOpen &&
            !isCharging && !protocolRun.story && !Tact256PhaseCasting() && !(isMapOpen&&mapFullScreen)){

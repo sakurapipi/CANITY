@@ -37,32 +37,14 @@ static const struct {int kind;const char* en;const char* zh;} items[]={
     {MAP_ICON_THREAT,"ECHO THREAT","回声威胁"}, {MAP_ICON_MIMIC,"MIMIC","宝箱怪"},{MAP_ICON_CACHE,"SUPPLY CACHE","异常补给"}
 };
 
-static int LegendIsUpscaled(void) {
-#ifdef CANITY_WEB
-    if (renderScaleIndex == 0) return 0;
-#endif
-    return renderW > 0 && renderW < winW;
-}
-
-static int LegendWidth(void) {
-    int width=winW*30/100;
-    if(width>UIS(170))width=UIS(170);
-    if(width<96)width=96;
-    if(LegendIsUpscaled()) {
-        int glyphWidth=TextSmallLiteralWidth(Tr("WHITE DOT: SHARED CELL","白点：同格多项"));
-        for (unsigned i=0;i<sizeof(items)/sizeof(items[0]);i++) {
-            const int text=TextSmallLiteralWidth(g_lang==LANG_ZH?items[i].zh:items[i].en);
-            if(text>glyphWidth)glyphWidth=text;
-        }
-        const int fittingWidth=(glyphWidth*winW+renderW-1)/renderW+25;
-        const int cap=winW*45/100;
-        if(width<fittingWidth && width<cap)width=fittingWidth<cap?fittingWidth:cap;
+static int LegendWidth(void){
+    int glyphs=TextSmallLiteralWidth(Tr("WHITE DOT: SHARED CELL","白点：同格多项"));
+    for(unsigned i=0;i<sizeof(items)/sizeof(items[0]);++i){
+        int w=TextSmallLiteralWidth(g_lang==LANG_ZH?items[i].zh:items[i].en);
+        if(w>glyphs)glyphs=w;
     }
-    return width;
-}
-static int LegendGlyphBudget(int width) {
-    /* Small literal text paints in framebuffer pixels, not window pixels. */
-    return LegendIsUpscaled() ? width*renderW/winW : width;
+    int ideal=(glyphs*UiReadScale()*winW+renderW-1)/renderW+28;
+    return ideal<winW/3?ideal:winW/3;
 }
 static void DrawMapLegend(void) {
     int indices[sizeof(items)/sizeof(items[0])],count=0;
@@ -72,11 +54,19 @@ static void DrawMapLegend(void) {
         if (kind>=0 && !(visibleIcons&(1u<<kind))) continue;
         indices[count++]=(int)i;
     }
-    int row=UIS(18);if(row<FONT_H+5)row=FONT_H+5;
-    int width=LegendWidth(),height=row*(count+1)+UIS(12);
-    int visible=count;
-    while(height>winH-12 && row>FONT_H+1){row--;height=row*(count+1)+UIS(12);}
-    while(height>winH-12 && visible>1){visible--;height=row*(visible+1)+UIS(12);}
+    int width=LegendWidth(),visible=count,scale=UiReadScale();
+    const char *note=Tr("WHITE DOT: SHARED CELL","白点：同格多项");
+    int row,height;
+    for(;;){
+        row=(FONT_H*scale*winH+renderH-1)/renderH+4;
+        height=row*count+UiReadingHeight(note,width-12,scale)+16;
+        if(scale<=1 || height<=winH-UIS(16))break;
+        --scale;
+    }
+    if(height>winH-12 && count){
+        row-=(height-winH+11+count)/count;
+        height=row*count+UiReadingHeight(note,width-12,scale)+16;
+    }
     int x=winW-width-UIS(8),y=(winH-height)/2;
     if(y<UIS(6))y=UIS(6);
     if(UiFieldCombine())UiFieldPlate(x,y,x+width,y+height,1);
@@ -92,12 +82,9 @@ static void DrawMapLegend(void) {
             if(items[i].kind<0?(gx==2 || gy==2):MapIconPixel(items[i].kind,gx,gy))
                 BlendRectWin(ix+gx*2,iy+gy*2,ix+gx*2+2,iy+gy*2+2,color,1);
         char label[80];snprintf(label,sizeof(label),"%s",g_lang==LANG_ZH?items[i].zh:items[i].en);
-        UiTrimSmallText(label,LegendGlyphBudget(width-25));
-        DrawTextSmallLiteralWin(x+22,iy,label,0xC5D7E8);
+        UiFitSettingLine((RECT){x+22,iy,x+width-3,iy+row-1},label,0xC5D7E8,-1);
     }
-    char note[96];snprintf(note,sizeof(note),"%s",Tr("WHITE DOT: SHARED CELL","白点：同格多项"));
-    UiTrimSmallText(note,LegendGlyphBudget(width-12));
-    DrawTextSmallLiteralWin(x+6,y+6+visible*row,note,0xA9B6C5);
+    UiReadingAt((RECT){x+6,y+8+visible*row,x+width-6,y+height-4},note,0xA9B6C5,scale);
 }
 
 /* Window-pixel gutters are shared with the event card. All terrain, glyphs
@@ -245,7 +232,9 @@ void RenderMap(void) {
             int w=TextWidthRaw(label);
             if(w>mapW)continue;
             if(bx+w>mapStartX+mapW)bx=mapStartX+mapW-w;
-            for(int j=-1;j<=FONT_H;j++)for(int i=-1;i<=w;i++)PutPixelBlend(bx+i,by+j,0x10171e,.93f);
+            if(by+FONT_H*UiReadScale()>mapStartY+mapH)by=mapStartY+mapH-FONT_H*UiReadScale();
+            int h=FONT_H*UiReadScale();
+            for(int j=-1;j<=h;j++)for(int i=-1;i<=w;i++)PutPixelBlend(bx+i,by+j,0x10171e,.93f);
             PutTextRaw(bx,by,label,id%2?0xffb754:0x65d9d4);
         }
     }

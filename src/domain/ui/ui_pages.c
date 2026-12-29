@@ -339,7 +339,7 @@ void BankSliderRect(int slider,RECT* rect) {
  * must agree about their logical bounds, including the gaps between cards. */
 void BankTierRect(int tier,RECT* rect) {
     int pad=UIS(35),w=(winW-2*pad)/4,y=winH*81/100,h=UIS(23);
-    int textH=FONT_H*winH/(renderH>0?renderH:1);
+    int textH=UiReadHeight();
     if(h<textH+UIS(4))h=textH+UIS(4);
     *rect=(RECT){pad+tier*w,y,pad+(tier+1)*w-UIS(5),y+h};
 }

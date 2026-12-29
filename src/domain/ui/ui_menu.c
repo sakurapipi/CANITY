@@ -1,3 +1,4 @@
+#include "tactical_256.h"
 #include "airlock.h"
 #include "ui_field_style.h"
 #include "audio.h"
@@ -636,56 +637,57 @@ int MainMenuUnlockRole(int x,int y) {
     return 1;
 }
 static void DrawRoleDetails(RECT card,int role) {
-    int pad=UIS(10),th=TextMediumLiteralHeight();
-    int x=card.left+pad,right=card.right-pad,y=card.top+pad;
+    int pad=UIS(10),gap=UIS(4),x=card.left+pad,right=card.right-pad,y=card.top+pad;
     int width=right-x;
-    RECT button=RoleTrialRect(card);
+    RECT button=RoleTrialRect(card),unlock=RoleUnlockRect(card);
     int locked=!ProtocolRoleUnlocked(role),freeReward=ProtocolFreeRoleReward();
-    RECT unlock=RoleUnlockRect(card);
-    int bottom=(locked?unlock.top:button.top)-UIS(8);
-    if(locked)bottom-=th+UIS(4);
-    if (width<UIS(60)) return;
+    int bottom=(locked?unlock.top:button.top)-gap;
+    if(width<=0 || bottom<=y)return;
     unsigned color=roleColors[role];
-    int portrait=width/4;
-    if (portrait>bottom-y) portrait=bottom-y;
-    if (portrait>=UIS(52) && card.bottom-card.top>UIS(160)) {
-        int pixel=portrait/21;
-        BlendRectWin(x,y,x+portrait,y+portrait,0x101a23,1);
-        FrameRectWin(x,y,x+portrait,y+portrait,color,.5f,1);
-        UiDrawCharacterPortrait(role,x+portrait/2,y+portrait/2,pixel);
-        x+=portrait+pad;width=right-x;
-    }
-    y=UiDossierText(ProtocolRoleName(role),x,y,width,bottom,color)+UIS(6);
-    char line[160];
-    snprintf(line,sizeof line,Tr("SAN %d   CELL %d   STA %d","理智 %d   电量 %d   体力 %d"),
+    char stats[120];
+    snprintf(stats,sizeof stats,Tr("SAN %d   CELL %d   STA %d","理智 %d   电量 %d   体力 %d"),
              ProtocolRoleBase(role,0),ProtocolRoleBase(role,1),ProtocolRoleBase(role,2));
-    y=UiDossierText(line,x,y,width,bottom,UI_INK)+UIS(7);
-    if (!locked) {
-        const char *status=protocolProfile.selected==(unsigned)role?
-            Tr("Selected by default. Daily uses Survivor.","已设为默认角色。每日挑战固定使用幸存者。"):Tr("Enter to select","回车选择此角色");
-        y=UiDossierText(status,x,y,width,bottom,UI_INK_DIM)+UIS(12);
-    }
-    y=UiDossierText(ProtocolAbilityName(role),x,y,width,bottom,color)+UIS(5);
-    y=UiDossierText(ProtocolRoleAbility(role),x,y,width,bottom,UI_INK)+UIS(10);
-    UiDossierText(ProtocolRoleBio(role),x,y,width,bottom,UI_INK_DIM);
-    if(locked){
-        const char *hint=freeReward?Tr("Choose one character as your story reward.","剧情已通关，可免费选择一位角色。"):
+    const char *hint=locked?(freeReward?Tr("Choose one character as your story reward.","剧情已通关，可免费选择一位角色。"):
             (protocolProfile.endings&PROTOCOL_STORY_ROLE_CLAIMED)?
             Tr("Your free story character has been claimed.","本档已领取剧情赠送角色。"):
-            Tr("Finish the story to unlock one character free.","通关剧情可免费解锁一位角色。");
-        UiDossierText(hint,unlock.left,bottom,unlock.right-unlock.left,unlock.top-2,UI_INK_DIM);
+            Tr("Finish the story to unlock one character free.","通关剧情可免费解锁一位角色。")):
+            (protocolProfile.selected==(unsigned)role?Tr("Selected by default. Daily uses Survivor.","已设为默认角色。每日挑战固定使用幸存者。"):Tr("Enter to select","回车选择此角色"));
+    /* Reserve the action and every line of the unlock condition first.
+       Only the identity strip shares its width with the portrait. */
+    const char *ability=ProtocolRoleAbility(role),*bio=ProtocolRoleBio(role);
+    int head=(bottom-y)/5,scale=TextScale(),hintH,bodyH;
+    if(head>width/4)head=width/4;
+    for(;;){
+        hintH=UiReadingHeight(hint,width,scale);
+        bodyH=UiReadingHeight(ability,width,scale);
+        if(scale==1 || head+UiReadHeight()+bodyH+hintH+4*gap+
+           UiReadingHeight(bio,width,UiReadScale())<=bottom-y)break;
+        --scale;
+    }
+    if(head>=42)UiDrawCharacterPortrait(role,x+head/2,y+head/2,head/21);
+    int left=x+(head>=42?head+gap:0);
+    UiFitSettingLine((RECT){left,y,right,y+head/2},ProtocolRoleName(role),color,-1);
+    UiFitSettingLine((RECT){left,y+head/2,right,y+head},stats,UI_INK,-1);
+    y+=head+gap;
+    UiFitSettingLine((RECT){x,y,right,y+UiReadHeight()},ProtocolAbilityName(role),color,-1);
+    y+=UiReadHeight()+gap;
+    UiReadingAt((RECT){x,y,right,y+bodyH},ability,UI_INK,scale);
+    y+=bodyH+gap;
+    UiFitReadingBlock((RECT){x,y,right,bottom-hintH-gap},bio,UI_INK_DIM);
+    UiReadingAt((RECT){x,bottom-hintH,right,bottom},hint,UI_INFO,scale);
+    if(locked){
         int affordable=freeReward || WalletCanPayBank(PROTOCOL_ROLE_PRICE);
         unsigned edge=affordable?color:UI_INK_DIM;
         BlendRectWin(unlock.left,unlock.top,unlock.right,unlock.bottom,UI_BG_SEL,1);
         FrameRectWin(unlock.left,unlock.top,unlock.right,unlock.bottom,edge,.85f,1);
         const char *action=freeReward?Tr("U / CLAIM FREE","U / 免费解锁"):
             Tr("U / BUY FOR 10,000 GOLD","U / 购买：10,000 银行金币");
-        UiDossierText(action,unlock.left+pad,unlock.top+UIS(5),unlock.right-unlock.left-2*pad,unlock.bottom,edge);
+        UiFitSettingLine((RECT){unlock.left+4,unlock.top+2,unlock.right-4,unlock.bottom-2},action,edge,0);
     }
     BlendRectWin(button.left,button.top,button.right,button.bottom,0x183039,1);
     FrameRectWin(button.left,button.top,button.right,button.bottom,color,.65f,1);
-    DrawTextSmallLiteralWin(button.left+pad,button.top+(button.bottom-button.top-FONT_H)/2,
-                            Tr("T / TRY IN PRACTICE","T / 进入训练场试用"),color);
+    UiFitSettingLine((RECT){button.left+4,button.top+2,button.right-4,button.bottom-2},
+                     Tr("T / TRY IN PRACTICE","T / 进入训练场试用"),color,0);
 }
 
 static void DrawMainMenuDetails(const MainMenuLayout *M) {
@@ -750,9 +752,11 @@ static void DrawMainMenu(const MainMenuLayout* M) {
     }
     DrawMainMenuDetails(M);
     BlendRectWin(M->panel.left,M->footRuleY,winW-UIS(20),M->footRuleY+1,UI_EDGE,.85f);
-    /* Literal 1x glyphs occupy render pixels before the final screen stretch. */
-    int brandWidth = TextSmallLiteralWidth(CANITY_DISPLAY_VERSION)*winW/(renderW>0?renderW:1);
-    DrawTextSmallLiteralWin(winW-brandWidth-UIS(20),M->footY,CANITY_DISPLAY_VERSION,UI_INK_DIM);
+    int edge=winW-UIS(20),end=M->footY+UiReadHeight();
+    UiFitSettingLine((RECT){winW*66/100,M->footY,edge,end},CANITY_DISPLAY_VERSION,UI_INK_DIM,1);
+    if(!WelcomeOpen() && mainMenuMore==PM_ROOT)
+        UiFitSettingLine((RECT){M->panel.left,M->footY,winW*65/100,end},
+            Tr("2.59  /  AIRLOCK & WRIST ROUTES    [H] GUIDE","2.59  /  气闸反击与腕表引路    [H] 生存指南"),UI_ACCENT,-1);
 }
 
 static void DrawGenericMenuTitle(MenuGeo g) {
@@ -1458,24 +1462,32 @@ static void DrawRecoveryDetail(void) {
     UiDossierText(ShopServiceStatus(row),x,y,w,bottom-UIS(10),ShopServiceCanUse(row)?UI_OK:UI_INFO);
 }
 static void DrawUpgradeCard(int row,RECT r) {
-    int pad=UIS(8),x=r.left+pad,right=r.right-pad,y=r.top+pad,scale=ShopReadScale();
-    int h=ShopGlyphHeight(scale),bottom=r.bottom-pad;
-    if(bottom-y<4*h)h=ShopGlyphHeight(1);
-    ShopBlock((RECT){x,y,right,y+h},Tr(RunUpgName(row),RunUpgNameZh(row)),UI_INK_TITLE,scale);
-    y+=h+UIS(3);
-    int level=RunUpgLevel(row),pip=UIS(10);
-    for(int i=0;i<RUN_UPG_MAX;i++) {
-        int x=r.left+pad+i*(pip+UIS(5));
-        if(i<level)BlendRectWin(x,y,x+pip,y+pip,UI_ACCENT,1.0f);
-        else FrameRectWin(x,y,x+pip,y+pip,UI_EDGE,.95f,1);
+    int pad=4,x=r.left+pad,right=r.right-pad,y=r.top+pad,bottom=r.bottom-pad;
+    int level=RunUpgLevel(row),cost=RunUpgCost(row),h=(bottom-y)/4;
+    const char *desc=Tr(RunUpgDesc(row),RunUpgDescZh(row));
+    char effect[144],price[72];
+    if(row==4 && CanityRules256Active()){
+        WrenchActionSpec light,heavy;
+        Tact256WrenchSpec(WRENCH_ACT_LIGHT,level,&light);
+        Tact256WrenchSpec(WRENCH_ACT_HEAVY,level,&heavy);
+        snprintf(effect,sizeof effect,Tr("CD %.1f/%.1fs  Heavy push %.1fm","轻/重冷却 %.1f/%.1f秒  重击退 %.1f格"),
+            (double)light.cooldown,(double)heavy.cooldown,(double)heavy.knockback);
+        desc=effect;
+    }else if(row==RUN_UPG_MINIMAP){
+        snprintf(effect,sizeof effect,Tr("Drain %.0f/s  Full map free","耗电 %.0f/秒  大地图免费"),(double)RunUpgMapDrainPct());
+        desc=effect;
     }
-    y+=pip+UIS(8);
-    ShopBlock((RECT){x,y,right,bottom-h},Tr(RunUpgDesc(row),RunUpgDescZh(row)),UI_INK_DIM,scale);
-    char price[64];
-    int cost=RunUpgCost(row);
-    if(cost<0)snprintf(price,sizeof(price),"%s",Tr("MAX LEVEL","已满级"));
-    else snprintf(price,sizeof(price),Tr("LV %d/%d / %d GOLD","等级 %d/%d / %d 金币"),level,RUN_UPG_MAX,cost);
-    ShopLine((RECT){x,bottom-h,right,bottom},price,cost>=0&&WalletCanPayRun(cost)?UI_GOLD:UI_INK_DIM,scale,-1);
+    if(cost<0)snprintf(price,sizeof price,"%s",Tr("MAX LEVEL","已满级"));
+    else snprintf(price,sizeof price,Tr("LV %d/%d / %d GOLD","等级 %d/%d / %d 金币"),level,RUN_UPG_MAX,cost);
+    int one=(FONT_H*winH+renderH-1)/renderH;
+    if(h<one)h=one;
+    UiFitSettingLine((RECT){x,y,right,y+h},Tr(RunUpgName(row),RunUpgNameZh(row)),UI_INK_TITLE,-1);
+    y+=h;
+    int pip=(right-x)/RUN_UPG_MAX;
+    for(int i=0;i<RUN_UPG_MAX;i++)
+        BlendRectWin(x+i*pip,y,x+(i+1)*pip-3,y+2,i<level?UI_ACCENT:UI_EDGE,1);
+    UiFitReadingBlock((RECT){x,y+3,right,bottom-h},desc,UI_INK);
+    UiFitSettingLine((RECT){x,bottom-h,right,bottom},price,cost>=0&&WalletCanPayRun(cost)?UI_GOLD:UI_INK_DIM,-1);
 }
 static void DrawSafehousePage(void) {
     MenuGeo g=GetMenuGeo();
@@ -1529,24 +1541,13 @@ static void BankFact(int x,int y,int w,int h,const char *label,const char *value
         DrawTextMediumLiteralWin(x,y+(h-mh)/2,line,color);
         return;
     }
-    int sw=TextSmallLiteralWidth(line)*winW/(renderW>0?renderW:1);
-    int sh=FONT_H*winH/(renderH>0?renderH:1);
-    if(sw<=w) {
-        DrawTextSmallLiteralWin(x,y+(h-sh)/2,line,color);
-        return;
-    }
-    int top=y+(h-2*sh)/2;
-    DrawTextSmallLiteralWin(x,top,label,UI_INK_DIM);
-    DrawTextSmallLiteralWin(x,top+sh,value,color);
+    UiFitReadingBlock((RECT){x,y,x+w,y+h-2},line,color);
 }
 static void BankSmallLine(int x,int y,int width,const char *line,unsigned color) {
-    char text[160];
-    snprintf(text,sizeof text,"%s",line);
-    UiTrimSmallText(text,width);
-    DrawTextSmallLiteralWin(x,y,text,color);
+    UiFitSettingLine((RECT){x,y,x+width,y+UiReadHeight()},line,color,-1);
 }
 static void BankSliderHelp(int slider,RECT r,int endY) {
-    const int smallH=FONT_H*winH/(renderH>0?renderH:1);
+    const int smallH=UiReadHeight();
     const int y=r.bottom+UIS(12),width=r.right-r.left;
     if(y+smallH>endY)return;
     const char *first=slider
@@ -1576,12 +1577,12 @@ static void DrawBankPage(void) {
     UiTitle(winW/2,winH*14/100,Tr("EXPEDITION CONTROL","行动风险中枢"));
     char text[200];int pad=UIS(35);
     snprintf(text,sizeof(text),Tr("BANK: %d GOLD","银行存款：%d 金币"),WalletBank());
-    DrawTextSmallLiteralWin(pad,winH*23/100,text,UI_ACCENT);
+    BankSmallLine(pad,winH*23/100,winW/2,text,UI_ACCENT);
     for(int slider=0;slider<2;slider++) {
         RECT r;BankSliderRect(slider,&r);
         if(slider==0)snprintf(text,sizeof(text),Tr("CARRY %d%% / %d GOLD","带入 %d%% / %d 金币"),bankCarryPct*BANK_STEP_PCT,BankCarryAmount());
         else snprintf(text,sizeof(text),Tr("CONTRACT: %s","风险契约：%s"),BankRiskName(bankRiskPlan));
-        UiTrimSmallText(text,r.right-r.left);DrawTextSmallLiteralWin(r.left,r.top-UIS(30),text,UI_INK_TITLE);
+        BankSmallLine(r.left,r.top-UIS(30),r.right-r.left,text,UI_INK_TITLE);
         int limit=slider?3:BANK_CARRY_STEPS-1,value=slider?bankRiskPlan:bankCarryPct;
         int handle=r.left+(r.right-r.left)*value/limit;
         BlendRectWin(r.left,r.top,r.right,r.bottom,UI_BG_ROW,1);
@@ -1593,7 +1594,7 @@ static void DrawBankPage(void) {
         const int helpEnd=slider?winH*81/100-UIS(4):next.top-UIS(34);
         BankSliderHelp(slider,r,helpEnd);
     }
-    int x=winW*62/100,right=winW-pad,y=winH*26/100,bottom=winH*81/100;
+    int x=winW*62/100,right=winW-pad,y=winH*26/100,bottom=winH*81/100-UIS(12);
     UiPanel(x-UIS(14),y-UIS(12),right+UIS(10),bottom,UI_PANEL_NORMAL);
     int rowH=(bottom-y)/6,w=right-x,tier=PreviewThreatTier();
     DrawTextMediumLiteralWin(x,y,Tr("NEW RUN BASELINE","新局基础预测"),UI_INK_TITLE);
@@ -1610,7 +1611,7 @@ static void DrawBankPage(void) {
     /* All four plans remain selectable without a minimum bank balance. */
     const char* tierNames[4] = {Tr("I / BLUE","I / 冷蓝"),Tr("II / VIOLET","II / 蓝紫"),
                                 Tr("III / AMBER","III / 琥珀"),Tr("IV / BLOOD","IV / 血红")};
-    int smallH=FONT_H*winH/(renderH>0?renderH:1);
+    int smallH=UiReadHeight();
     RECT chip;
     for(int stage=0;stage<4;stage++) {
         BankTierRect(stage,&chip);
@@ -1675,6 +1676,10 @@ static const char* MainMenuVisibleLabel(int index) {
     MainMenuAction action=MenuActionAt(index);
     if (action>=MENU_ROLE_0 && action<=MENU_ROLE_3) return ProtocolRoleName(action-MENU_ROLE_0);
     return action==MENU_NONE?"":Tr(labels[action][0],labels[action][1]);
+}
+int MainMenuGuideShortcut(void){return !WelcomeOpen() && mainMenuMore==PM_ROOT;}
+void MainMenuRefocus(MainMenuAction action){
+    OpenMenu(action==MENU_BESTIARY?PM_MORE:PM_ROOT,action);
 }
 static void OpenMenu(int page,MainMenuAction focus) {
     mainMenuMore=page;menuSelection=0;uiDirty=1;

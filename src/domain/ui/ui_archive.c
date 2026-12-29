@@ -206,11 +206,7 @@ static int DossierFlow(const char* text,int x,int y,int width,int bottom,unsigne
             fit=used;
         }
         if(!fit)break;
-        if(text[fit] && text[fit]!='\n' && text[fit]!=' ') {
-            for(int split=fit-1;split>0;split--) {
-                if(text[split]==' '){fit=split;break;}
-            }
-        }
+        fit=UiWrapBytes(text,fit);
         line[fit]=0;
         if(skip>0)skip--;
         else {if(draw)DrawTextMediumLiteralWin(x,y,line,color);y+=step;}
@@ -298,6 +294,8 @@ void UiArchivePreviewRelease(void){previewDragging=0;}
 int UiArchivePreviewWheel(int x,int y,int direction){if(previewVisible()&&rectHit(previewImage,x,y)){zoomArchive(direction);return 1;}return 0;}
 static void archiveButton(RECT r,const char *label,int hot,int usable){
     UiPanel(r.left,r.top,r.right,r.bottom,hot&&usable?UI_PANEL_HOT:UI_PANEL_NORMAL);
+    /* Leave the distressed border visible and keep the label field clear. */
+    BlendRectWin(r.left+3,r.top+2,r.right-3,r.bottom-2,hot&&usable?UI_BG_SEL:UI_BG_PANEL,1);
     UiFitSettingLine((RECT){r.left+2,r.top+2,r.right-2,r.bottom-2},label,usable?UI_INK:0x58616a,0);
 }
 static const char *const basicEn[7]={"Quiet movement and changing direction help you escape.","Break sight; extinguish the flashlight when necessary.","Keep distance and leave yourself an alternate path.","Do not chase stolen gold into an unknown dead end.","Keep moving between distinct hiding places.","Stop moving when the powered sentinel gives warning.","Be cautious around suspicious containers."};
@@ -382,7 +380,7 @@ static void DrawMonsterArchive(MenuGeo g) {
     int footer=bottom-UIS(8),width=right-x,step=TextMediumLiteralHeight()+UIS(4);int needed=UiDossierMeasure(body,width),slots=(footer-y)/step;if(slots<1)slots=1;detailScrollMax=(needed+step-1)/step-slots;if(detailScrollMax<0)detailScrollMax=0;if(detailScroll>detailScrollMax)detailScroll=detailScrollMax;if(detailScroll<0)detailScroll=0;
     UiDossierScrolled(body,x,y,width,footer,UI_INK,detailScroll,NULL);
     if(detailScrollMax){for(int b=0;b<2;b++){RECT r=DetailButtonRect(g,b);archiveButton(r,b?"V":"^",0,b?detailScroll<detailScrollMax:detailScroll>0);}}
-    snprintf(text,sizeof text,"%s",Tr("Drag: rotate / Wheel: zoom / 1-4 discovered forms / PgUp PgDn details","拖动旋转／滚轮缩放／1-4已发现形态／翻页键阅读详情"));UiTrimSmallText(text,width-UIS(125));DrawTextSmallWin(x,bottom,text,UI_INK_DIM);
+    snprintf(text,sizeof text,"%s",Tr("Drag: rotate / Wheel: zoom / 1-4 discovered forms / PgUp PgDn details","拖动旋转／滚轮缩放／1-4已发现形态／翻页键阅读详情"));UiFitReadingBlock((RECT){x,bottom,detailScrollMax?DetailButtonRect(g,0).left-4:right,g.panel.bottom-2},text,UI_INK_DIM);
 }
 
 /* The scrolling text pass never touches gameplay state or the live room event timer. */
@@ -569,8 +567,7 @@ static void DrawRoomArchive(MenuGeo g){
     DrawDetailButtons(g);
     RECT firstButton=DetailButtonRect(g,0);
     char hint[96];snprintf(hint,sizeof(hint),"%s",Tr("PGUP / PGDN","上下翻页"));
-    UiTrimSmallText(hint,firstButton.left-x-UIS(8));
-    if(firstButton.left-x>UIS(24))DrawTextSmallWin(x,g.panel.bottom-th-UIS(6),hint,UI_INK_DIM);
+    UiFitSettingLine((RECT){x,g.panel.bottom-th-UIS(6),firstButton.left-UIS(8),g.panel.bottom-3},hint,UI_INK_DIM,-1);
 }
 static int EventArchiveBody(const EventDef *event,int x,int y,int width,int top,int bottom,int draw) {
     char facts[128];
@@ -785,10 +782,8 @@ void UiDrawArchivePage(MenuGeo g){
             FrameRectWin(r.left,r.top,r.right,r.bottom,UI_EDGE_HOT,.95f,1);}
         char label[96];snprintf(label,sizeof(label),"%s",Sys256ArchiveTabName(tab));
         if(tab==archiveTab)BlendRectWin(r.left,r.bottom-UIS(2),r.right,r.bottom,UI_ACCENT,1);
-        UiTrimSmallText(label,r.right-r.left-UIS(6));
-        int sh = (TextHeightWin() * 3) / 4;
-        if (sh < 8) sh = 8;
-        DrawTextSmallWin(r.left+UIS(3),r.top+(r.bottom-r.top-sh)/2,label,tab==archiveTab?UI_ACCENT:UI_INK_DIM);
+        UiFitSettingLine((RECT){r.left+3,r.top+1,r.right-3,r.bottom-UIS(2)},label,
+                         tab==archiveTab?UI_ACCENT:UI_INK_DIM,0);
     }
 }
 

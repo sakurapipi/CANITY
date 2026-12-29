@@ -1,8 +1,10 @@
+#include "tactical_256.h"
 /* Tutorial progression and arena: private timers, event-driven input. */
 #include "protocol.h"
 #include "common.h"
 #include "training_stations.h"
 #include "tutorial.h"
+#include "hints.h"
 #include "entity.h"
 #include "state.h"
 #include "loop_api.h"
@@ -175,17 +177,29 @@ const char* TutorialHint(void) {
     case TUT_SEARCH:snprintf(hint,sizeof(hint),LangTr("Hold %s at the marked supply box to collect its fuse.","到标记的补给箱前，按住 %s 取走保险丝。"),VkName(g_bindings[ACT_INTERACT]));return hint;
     case TUT_CRANK:snprintf(hint,sizeof(hint),LangTr("Hold %s until the battery bar rises. Cranking makes noise.","按住 %s 直到电量上升。手摇会制造声音。"),VkName(g_bindings[ACT_CRANK]));return hint;
     case TUT_SELECT:snprintf(hint,sizeof hint,LangTr("Select a different item with %s, %s, %s, or the wheel.","按 %s、%s、%s 或滚动滚轮，切换为另一种道具。"),VkName(g_bindings[ACT_SELECT_1]),VkName(g_bindings[ACT_SELECT_2]),VkName(g_bindings[ACT_SELECT_3]));return hint;
-    case TUT_THROW:snprintf(hint,sizeof(hint),LangTr("Select a stone. Hold %s, aim down the corridor, then release.","选择投石，按住 %s 蓄力，朝走廊瞄准后松开。左键可以取消投掷。"),VkName(g_bindings[ACT_THROW]));return hint;
+    case TUT_THROW:snprintf(hint,sizeof(hint),LangTr("Select a stone. Hold %s, aim down the corridor, then release.","选择投石，按住 %s 蓄力，朝走廊瞄准后松开。"),VkName(g_bindings[ACT_THROW]));return hint;
     case TUT_BEACON:snprintf(hint,sizeof hint,LangTr("Throw a phase beacon, walk away, then press %s to return.","投出相位信标，离开锚点，再按 %s 返回。"),VkName(g_bindings[ACT_PHASE_TELE]));return hint;
-    case TUT_DECOY:return LangTr("Select and throw a DECOY, then press C to arm it.","滚轮选择诱饵玩偶并投出，等落地后按C激活；用来引开听声鬼。");
-    case TUT_KNOCK:return LangTr("Get close to the marked dummy and hit it with a wrench swing.","靠近标记的训练靶，蓄力挥击并命中。");
+    case TUT_DECOY:return LangTr("Place a DECOY, then press C to arm it.","滚轮选择诱饵玩偶，放下后按 C 激活，引开听声鬼。");
+    case TUT_KNOCK:{
+        WrenchActionSpec spec;
+        Tact256WrenchSpec(WRENCH_ACT_HEAVY,RunUpgWrenchLevel(),&spec);
+        snprintf(hint,sizeof hint,LangTr("Face the dummy within %.2f tiles. Hold %s to charge, then release.",
+            "靠近训练靶至 %.2f 格内，对准后按住 %s 蓄力，松开挥击。"),(double)spec.range,VkName(g_bindings[ACT_CANCEL_CHARGE]));
+        return hint;
+    }
     case TUT_HIDE:snprintf(hint,sizeof(hint),LangTr("At (18,22), use %s to enter a hiding place. Use it again to leave.","到（18,22）的藏身点，按 %s 进入；之后再按一次离开。"),VkName(g_bindings[ACT_INTERACT]));return hint;
-    case TUT_PULSE:snprintf(hint,sizeof(hint),LangTr("Leave cover, then use %s to activate your character ability.","离开藏身点后，按 %s 使用角色能力。"),VkName(g_bindings[ACT_DECOY]));return hint;
+    case TUT_PULSE:
+        if(protocolRun.cooldown>0){
+            snprintf(hint,sizeof hint,LangTr("Ability ready in %.1fs. Leave cover, then press %s.",
+                "能力冷却剩余 %.1f 秒。离开藏身点，冷却结束后按 %s。"),(double)protocolRun.cooldown,VkName(g_bindings[ACT_DECOY]));
+            return hint;
+        }
+        snprintf(hint,sizeof(hint),LangTr("Leave cover, then use %s to activate your character ability.","离开藏身点后，按 %s 使用角色能力。"),VkName(g_bindings[ACT_DECOY]));return hint;
     case TUT_LOCKS:return LangTr("Open any marked lockbox. The other locks are available for free practice.",
         "打开任意一个上锁的练习箱。其余锁具可留到自由训练场练习。");
     case TUT_SHOP:return LangTr("Enter a hiding place, then T opens supplies. Buy one item, Esc returns. Practice gold: 1200.","先进入南侧藏身点，再按T开商店。买一件商品后ESC返回。练习金币1200，不带出。");
     case TUT_UPGRADE:return LangTr("While hidden, T opens the shop. Switch to UPGRADES and buy one rank.","留在藏身点中，按T进入属性强化，买一级后返回。");
-    case TUT_RHYTHM:return LangTr("T > REST > RHYTHM CONSOLE. QWER hits four lanes; complete one 40-second chart. Esc cancels.","留在藏身点：T → 修整 → 节律校准台。QWER击打音符，完成谱面。");
+    case TUT_RHYTHM:return LangTr("T > RECOVERY > RHYTHM CONSOLE. Play QWER to the end. Esc or double Space exits.","藏身后按 T，进入休整服务的节律校准台。用 QWER 完成谱面。Esc 或双击空格退出。");
     case TUT_BREAKER:snprintf(hint,sizeof(hint),LangTr("Take the fuse to (29,18), hold %s to restore exit power.","带保险丝到（29,18）的配电箱前，按住 %s 接通出口。"),VkName(g_bindings[ACT_INTERACT]));return hint;
     case TUT_EXIT:return LangTr("Reach the powered exit to enter the practice arena.","走到已通电的出口，完成后进入自由训练场。");
     default:return rewardResult==1?LangTr("1500 STARTER GOLD DEPOSITED. Entering the arena.","1500启动金币已存入银行，即将进入训练场。"):rewardResult==2?LangTr("Course complete. Starter gold was already claimed on this profile.","课程完成。本存档已领取过启动资金，不重复发放。"):LangTr("Reward save failed. Keep this window open to retry; no reward has been confirmed.","奖励保存失败，将重试；尚未确认发放，请暂时保留此窗口。");
@@ -195,6 +209,7 @@ const char* TutorialHint(void) {
 
 static void TutorialAdvance(void) {
     if(tutorialStep>=TUT_DONE)return;
+    HintCancelAction();
     tutorialStep++;tutorialTimer=tutorialActionTimer=stepElapsed=0;
     lessonX=posX;lessonY=posY;lessonBattery=battery;
     tutorialLightOff=tutorialThrown=tutorialMapOpened=0;lessonSlot=throwSelected;
@@ -208,7 +223,7 @@ static void TutorialAdvance(void) {
         Hunter0()->state=2; Hunter0()->speed=0;
     }
     if(tutorialStep==TUT_HIDE) Hunter0()->active=0;
-    if(tutorialStep==TUT_THROW && bottles<2)bottles=2;
+    if(tutorialStep==TUT_THROW){if(bottles<2)bottles=2;throwSelected=1;}
     if(tutorialStep==TUT_BEACON && phaseBeacons<2)phaseBeacons=2;
     if(tutorialStep==TUT_DECOY && decoys<2)decoys=2;
     if(tutorialStep==TUT_RHYTHM)calibCooldown=0;
@@ -299,7 +314,15 @@ void TutorialTarget(float* x,float* y) {
     else if((tutorialStep==TUT_SHOP || tutorialStep==TUT_UPGRADE || tutorialStep==TUT_RHYTHM) && hiddenIn<0){*x=hideSpots[0].x;*y=hideSpots[0].y;}
     else if(tutorialStep==TUT_SEARCH){*x=containers[0].x;*y=containers[0].y;}
     else if(tutorialStep==TUT_HIDE){*x=hideSpots[0].x;*y=hideSpots[0].y;}
-    else if(tutorialStep==TUT_LOCKS){for(int i=1;i<=LOCK_TYPE_COUNT;i++)if(containers[i].locked){*x=containers[i].x;*y=containers[i].y;break;}}
+    else if(tutorialStep==TUT_LOCKS){
+        float best=1.e20f;
+        for(int i=1;i<containerCount && i<=LOCK_TYPE_COUNT;i++){
+            const Container *c=&containers[i];
+            if(!c->active || !c->locked || c->searched)continue;
+            float d=Dist2(posX,posY,c->x,c->y);
+            if(d<best){best=d;*x=c->x;*y=c->y;}
+        }
+    }
     else if(tutorialStep==TUT_BREAKER){*x=breaker.x;*y=breaker.y;}
     else if(tutorialStep==TUT_EXIT){*x=exitX;*y=exitY;}
 }

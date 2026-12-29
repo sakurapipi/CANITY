@@ -515,7 +515,7 @@ static void UpdateHideInput(void) {
                     Env256HideBeginEnter(hiddenIn);
                     Pred256ScavNotifyHideEnter(hiddenIn);
                 }
-        {  HintOnce(1); }   /* v7 B4 */
+        HintCancelAction();
         {  hideStreak++; }   /* v7：清道夫触发条件 */
                 hideCount++;   /* v3.3：逃生向成就用 */
                 float entryX=posX,entryY=posY;
@@ -1268,7 +1268,7 @@ static void CompleteHeldContainer(void) {
                 PlaySfx(SFX_PICKUP, 0.55f);
                 MakeActionNoise(posX,posY,8.0f*SkillSearchNoiseMul(),NOISE_SEARCH);
                 if (c->content == 1) {
-                    fusesHeld++; fusesCollectedRun++; pickupMsg = "+FUSE";
+                    fusesHeld++; fusesCollectedRun++; pickupMsg = Tr("+FUSE","+保险丝");
                     if (CanityRules256Active()) Pred256ScavNotifyFuse();
                 }
                 else if (c->content == 4 || c->content == 5) {
@@ -1330,7 +1330,7 @@ static void CompleteHeldContainer(void) {
             else if (r2 == 3) { if (gluePots < RunItemCap(3)) { gluePots++; pickupMsg = "+GLUE"; } }
             else if (r2 == 4) { if (echoBolts < RunItemCap(4)) { echoBolts++; pickupMsg = "+ECHO"; } }
             else { if (decoys < RunItemCap(5)) { decoys++; pickupMsg = "+DECOY"; } }
-            if(c->content==1)pickupMsg="+FUSE";
+            if(c->content==1)pickupMsg=Tr("+FUSE","+保险丝");
         }
         /* ============================================================
          * 2026-11-05：**宝箱怪空壳的额外奖励**
@@ -1537,6 +1537,7 @@ static int UpdateThrowInput(float dt) {
     } else if (mouseLeftNow && !mouseLeftPrev && throwCd <= 0.0f && !holdingNow && !cranking) {
         /* 未按下 -> 按下：开始蓄力 */
         isCharging = 1;
+        if(!guideMode && pickupMsgTimer<=0 && InventoryCount(throwSelected)>0)HintOnce(HINT_THROW);
         mouseCharge = 0.0f;
     }
     if (isCharging) {
@@ -1547,6 +1548,7 @@ static int UpdateThrowInput(float dt) {
         if (mouseRightNow && !mouseRightPrev) {
             WrenchConsumeCancelPress();
             isCharging = 0;
+            HintCancelAction();
             mouseCharge = 0.0f;
         } else if (mouseLeftNow) {
             /* 持续按住：累积蓄力（仅当选中道具有库存时） */
@@ -1561,6 +1563,7 @@ static int UpdateThrowInput(float dt) {
         } else {
             /* 松开左键：发射（v1.16：0..4 = 荧光棒/瓶/砖/酸/烟） */
             isCharging = 0;
+            HintCancelAction();
             int counts[ITEM_SLOT_COUNT]; InventoryCounts(counts);
             int sel = throwSelected;
             if (sel < 0 || sel >= ITEM_SLOT_COUNT) sel = 0;
@@ -2069,6 +2072,11 @@ static void AdvanceStoryExit(void) {
 }
 
 static void UpdateExitProgression(float dt) {
+    HintUpdateAction();
+    if(!trainingMode && !air.phase && !exitChoiceOpen && currentState==STATE_PLAYING && hiddenIn<0 && !cranking &&
+       battery<BatteryMax()*.2f && pickupMsgTimer<=0 && !lockActive && !calibActive &&
+       !isMapOpen && !isCharging && !TacticalPanelOpen() && !Tact256WheelOpen())
+        HintOnce(HINT_BATTERY);
     /* 拾取提示计时 */
     if (pickupMsgTimer > 0.0f) {
         pickupMsgTimer -= dt;
@@ -2257,6 +2265,7 @@ static void UpdateExitProgression(float dt) {
         for (int i = 0; i < MAX_SHOTS; i++) shot[i].active = 0;
         flashTime = air.phase ? 0 : 0.15f;
         UpdateExplored();
+        HintCancelAction();
         if(air.phase){ AirAfterSwap(); return; }
         if(!trainingMode && !campaignMode && !isEndlessRun && !dailyMode && !protocolRun.story &&
            Sys256ClassicShouldPlayElevator(currentLevel-1))

@@ -1,3 +1,4 @@
+#include "training_drills_256.h"
 #include "vertical258.h"
 #include "system_256.h"
 #include "throwing_runtime.h"
@@ -185,6 +186,9 @@ static void EndStoneFlight(int index) {
             ? Tact256StoneNoiseRadius(Tact256SurfaceAt(x, y))
             : (8.0f + 12.0f * stone->charge);
         MakeActionNoise(x,y,noiseR,CanityRules256Active()?NOISE_LURE:NOISE_WORLD);
+        if(PracticeDrillActive256() && Sys256TrainingCfg()->activeDrill==TRAIN_DRILL_LURE_SOUND){
+            pickupMsg=Tr("STONE IMPACT / SOUND SOURCE","投石落地 / 制造声源");pickupMsgTimer=1.6f;
+        }
         AudioPlayWorld(SFX_IMPACT, x, y, .45f + .25f * stone->charge, noiseR, 2);
         AddShake(.09f, .06f / (1 + .3f * sqrtf(Dist2(posX, posY, x, y))));
     }

@@ -330,13 +330,17 @@ void CanityMenuAction(void) {
             bankEditing=0;
         }
         currentState=STATE_MAIN_MENU;
-        menuSelection=0;
+        MainMenuRefocus(MENU_BANK);
         ForceCursor(1);
         uiDirty=1;
         break;
     case STATE_HUB:
         LoopClearPurchaseConfirmations();
-        /* fall through */
+        SaveGame();
+        currentState=STATE_MAIN_MENU;
+        MainMenuRefocus(MENU_UPGRADES);
+        ForceCursor(1);
+        break;
     case STATE_ACHIEVEMENTS:
     case STATE_BESTIARY:
     case STATE_SETTINGS:
@@ -610,7 +614,7 @@ void CanityMouseClick(int mx, int my) {
         int row=UiArchiveRowAt(mx,my);
         if(row>=0){
             UiArchiveSelect(row);
-            if(row==UiArchiveEntryCount()){UiArchiveClose();currentState=STATE_MAIN_MENU;menuSelection=0;}
+            if(row==UiArchiveEntryCount()){UiArchiveClose();currentState=STATE_MAIN_MENU;MainMenuRefocus(MENU_BESTIARY);}
         }
         return;
     }
@@ -697,7 +701,7 @@ void CanityMouseClick(int mx, int my) {
             LoopClearPurchaseConfirmations();
             SaveGame();
             currentState = STATE_MAIN_MENU;
-            menuSelection = 0;
+            MainMenuRefocus(MENU_UPGRADES);
             ForceCursor(1);
             uiDirty = 1;
             return;
@@ -809,6 +813,7 @@ static void KeyHandleMainMenu(const MenuKeyInput* key) {
     const int menuDown = key->down;
     const int menuConfirm = key->confirm;
     if (!key->repeat && key->cancel && MainMenuBack()) return;
+    if (!key->repeat && vk=='H' && MainMenuGuideShortcut()){HelpBookOpen();return;}
     if (!key->repeat && vk=='U' && MainMenuUnlockRole(-1,-1))return;
     if (!key->repeat && vk=='T') {
         int role=MainMenuTrialRole(-1,-1);
@@ -1034,7 +1039,7 @@ static void KeyHandleHub(const MenuKeyInput* key) {
                 LoopClearPurchaseConfirmations();
                 SaveGame();
                 currentState = STATE_MAIN_MENU;
-                menuSelection = 0;
+                MainMenuRefocus(MENU_UPGRADES);
                 ForceCursor(1);
                 uiDirty = 1;
                 return;
@@ -1100,7 +1105,7 @@ static void KeyHandleBank(const MenuKeyInput* key) {
 
 
 static void KeyHandleBestiary(const MenuKeyInput* key) {
-    if(key->cancel){UiArchiveClose();currentState=STATE_MAIN_MENU;menuSelection=0;uiDirty=1;return;}
+    if(key->cancel){UiArchiveClose();currentState=STATE_MAIN_MENU;MainMenuRefocus(MENU_BESTIARY);uiDirty=1;return;}
     if(!key->repeat && key->vk==VK_TAB){UiArchiveSetTab((UiArchiveTab()+1)%ARCHIVE_TAB_COUNT);return;}
     if(key->left){UiArchiveSetTab((UiArchiveTab()+ARCHIVE_TAB_COUNT-1)%ARCHIVE_TAB_COUNT);return;}
     if(key->right){UiArchiveSetTab((UiArchiveTab()+1)%ARCHIVE_TAB_COUNT);return;}
@@ -1110,7 +1115,7 @@ static void KeyHandleBestiary(const MenuKeyInput* key) {
     if(key->up)UiArchiveSelect((selected+count-1)%count);
     if(key->down)UiArchiveSelect((selected+1)%count);
     if(key->confirm && UiArchiveSelection()==UiArchiveEntryCount()){
-        UiArchiveClose();currentState=STATE_MAIN_MENU;menuSelection=0;uiDirty=1;
+        UiArchiveClose();currentState=STATE_MAIN_MENU;MainMenuRefocus(MENU_BESTIARY);uiDirty=1;
     }
 }
 
@@ -1409,7 +1414,7 @@ static int KeyPrepareInput(int* code, int repeat) {
          * 不依赖 Update 走到哪一行。
          * ================================================================ */
         if (!air.phase && currentState == STATE_PLAYING && vk == 'T' && !LoopGameplayKeyBound(vk) && !repeat) {
-            if(!ShopCanOpen()){pickupMsg=Tr("HIDE BEFORE OPENING SUPPLIES","进入藏身点后才能打开局内商店");pickupMsgTimer=1.6f;return 1;}
+            if(!ShopCanOpen()){HintCoverRequired();return 1;}
             /* v7 第 ㊿ 轮：**改回切状态**
                崩溃的真正原因是 ShopPriceAt() 无限递归（已修），
                不是这条状态路径。而这条路径是进改造树 / 局内强化 /
@@ -1754,7 +1759,7 @@ static LRESULT WindowLeftDown(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam
                     if (HubBackButtonAt(dx, dy)) {
                         SaveGame();
                         currentState = STATE_MAIN_MENU;
-                        menuSelection = 0;
+                        MainMenuRefocus(MENU_UPGRADES);
                         ForceCursor(1);
                         uiDirty = 1;
                         return 0;

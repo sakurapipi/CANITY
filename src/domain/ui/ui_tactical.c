@@ -1,3 +1,4 @@
+#include "hints.h"
 #include "ui_field_style.h"
 #include "world_api.h"
 #include "loop_private.h"
@@ -157,12 +158,14 @@ int TacticalInputKey(int key, int repeat) {
     }
     if (CanityRules256Active() && key == 'H' && !repeat && !opened && hiddenIn<0 && !isCharging && !Tact256PhaseCasting() &&
         !ControlActive() && !exitChoiceOpen && !lockActive && !calibActive && !(isMapOpen && mapFullScreen)) {
+        HintCancelAction();
         Tact256WheelSetOpen(1);
         uiDirty = 1;
         return 1;
     }
     if (key == 'J' && !repeat && !ControlActive() && !exitChoiceOpen && !lockActive &&
         !calibActive && !(isMapOpen && mapFullScreen)) {
+        HintCancelAction();
         opened = 1;
         selected = throwSelected >= 0 && throwSelected < ITEM_SLOT_COUNT ? throwSelected : 0;
         feedback = "";
@@ -182,7 +185,7 @@ int TacticalInputKey(int key, int repeat) {
 }
 static RECT Button(int i) {
     int x = winW * 65 / 100, y = winH * (34 + i * 7) / 100;
-    return (RECT){x, y, winW * 90 / 100, y + FONT_H + UIS(8)};
+    return (RECT){x, y, winW * 90 / 100, y + UiReadHeight() + UIS(10)};
 }
 int TacticalInputClick(int x, int y) {
     if (!TacticalPanelOpen())
@@ -237,8 +240,11 @@ void TacticalDrawPanel(void) {
         char line[120];
         snprintf(line, sizeof(line), "%d  %s x%d [%s]", i + 1, InventoryName(tactical.quick[i]),
                  InventoryCount(tactical.quick[i]), VkName(tactical.key[i]));
-        UiTrimSmallText(line, r.right - r.left - UIS(12));
-        DrawTextSmallLiteralWin(r.left + UIS(6), r.top + UIS(6), line, UI_ACCENT);
+        RECT label={r.left+6,r.top+3,r.right-6,r.bottom-3};
+        BlendRectWin(label.left,label.top,label.right,label.bottom,i==quickSlot?UI_BG_SEL:UI_BG_PANEL,1);
+        if(UiReadingHeight(line,label.right-label.left,1)>label.bottom-label.top)
+            snprintf(line,sizeof line,"%d  x%d [%s]",i+1,InventoryCount(tactical.quick[i]),VkName(tactical.key[i]));
+        UiFitReadingBlock(label,line,UI_ACCENT);
     }
     int top = winH * 27 / 100, lineH = TextHeightWin() + UIS(10), first = First();
     char text[180];
@@ -247,14 +253,12 @@ void TacticalDrawPanel(void) {
         snprintf(text,sizeof text,"%02d  %s  x%d",position+1,InventoryName(item),InventoryCount(item));
         if (item == selected)
             BlendRectWin(left, y, winW * 60 / 100, y + lineH, UI_BG_SEL, 1);
-        UiTrimSmallText(text, winW * 50 / 100);
-        DrawTextSmallLiteralWin(left + UIS(8), y + UIS(5), text,
-                                item == selected ? UI_ACCENT : UI_INK);
+        UiFitSettingLine((RECT){left+UIS(8),y+2,winW*60/100-4,y+lineH-2},text,
+                         item==selected?UI_ACCENT:UI_INK,-1);
     }
     int x = winW * 65 / 100, y = top;
     snprintf(text,sizeof text,"%s  x%d",InventoryName(selected),InventoryCount(selected));
-    UiTrimSmallText(text,right-x);
-    DrawTextSmallLiteralWin(x,y,text,UI_INK);
+    UiFitSettingLine((RECT){x,y,right,Button(0).top-3},text,UI_INK,-1);
     const char *labels[]={
         Tr("MOVE UP / PGUP","上移"),Tr("MOVE DOWN / PGDN","下移"),
         Tr("PRIORITIZE / HOME","设为第一优先"),Tr("BIND / ENTER","绑定到快捷槽"),
@@ -266,10 +270,9 @@ void TacticalDrawPanel(void) {
         if(field)UiFieldPlate(r.left,r.top,r.right,r.bottom,0);
         else UiPanel(r.left,r.top,r.right,r.bottom,UI_PANEL_NORMAL);
         snprintf(text,sizeof text,"%s",labels[i]);
-        UiTrimSmallText(text,r.right-r.left-UIS(10));
-        DrawTextSmallLiteralWin(r.left+UIS(5),r.top+UIS(4),text,UI_ACCENT);
+        UiFitSettingLine((RECT){r.left+6,r.top+2,r.right-6,r.bottom-2},text,UI_ACCENT,0);
     }
-    DrawTextSmallLiteralWin(left, winH * 79 / 100, feedback, UI_WARN);
+    UiFitSettingLine((RECT){left,winH*79/100,right,winH*84/100},feedback,UI_WARN,-1);
     UiDossierText(
         Tr("Order applies to the item wheel and number keys. Space / tap below to equip. J closes the pack.",
            "排序用于滚轮和数字键。按空格或点击下方选用，按 J 关闭背包。"),

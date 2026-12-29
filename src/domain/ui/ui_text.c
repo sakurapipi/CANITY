@@ -274,15 +274,44 @@ void DrawTextCenterWin(int cxWin, int yWin, const char* t, unsigned int color) {
     DrawTextWin(cxWin - halfWindow, yWin, t, color);
 }
 
-/* 在**渲染坐标**上画 1:1 的点阵字（小地图标题用）。
+/* Measure in framebuffer pixels once. TextSmallLiteralWidth stays a 1x
+ * metric for the HUD and other clients with their own explicit scales. */
+int UiReadScale(void){
+    int dpi=96;
+#if defined(_WIN32) && !defined(CANITY_WEB)
+    typedef UINT (WINAPI *DpiFn)(HWND);
+    static DpiFn query;
+    static int looked;
+    if(!looked){
+        HMODULE user=GetModuleHandleA("user32.dll");
+        if(user){
+            FARPROC proc=GetProcAddress(user,"GetDpiForWindow");
+            memcpy(&query,&proc,sizeof query);
+        }
+        looked=1;
+    }
+    if(query && g_hwnd){UINT value=query(g_hwnd);if(value>=96 && value<=384)dpi=(int)value;}
+#endif
+    int target=(winH+360)/720;
+    int logical=(dpi+48)/96;
+    if(target<logical)target=logical;
+    int scale=winH>0?(target*renderH+winH/2)/winH:1;
+    if(scale>renderH/480)scale=renderH/480;
+    if(scale>4)scale=4;
+    return scale<1?1:scale;
+}
+int UiReadHeight(void){
+    return (FONT_H*UiReadScale()*winH+renderH-1)/(renderH>0?renderH:1);
+}
+/* 在**渲染坐标**上画点阵字（小地图标题用）。
    与 DrawTextWin 的区别：那个用窗口坐标（会缩放），这个直接落在渲染缓冲上。 */
 void PutTextRaw(int x, int y, const char* t, unsigned int color) {
-    DrawUiTextRaw(x, y, t, color, 1);
+    DrawUiTextRaw(x, y, t, color, UiReadScale());
 }
 
-/* 渲染坐标下的文字宽度（1:1 点阵） */
+/* 与 PutTextRaw 使用同一倍率。 */
 int TextWidthRaw(const char* t) {
-    return (int)strlen(t) * FONT_W;
+    return TextBaseWidth(t)*UiReadScale();
 }
 
 void UiFitSettingLine(RECT box,const char* text,unsigned color,int align) {
@@ -305,34 +334,63 @@ void UiFitSettingLine(RECT box,const char* text,unsigned color,int align) {
     DrawUiTextRaw(px,py,text,color,scale);
 }
 
-/* Fit complete UTF-8 text into the available rows. Prefer word boundaries,
- * but do not split a glyph or silently truncate a long translated label. */
-static int ReadingRows(RECT box,const char *p,int scale,unsigned color,int paint) {
-    const int width=(box.right-box.left)*renderW/winW, height=(box.bottom-box.top)*renderH/winH;
+/* Move a whole character with closing punctuation to the next line.
+ * Fit is the maximum byte count already known to end on a UTF-8 boundary. */
+int UiWrapBytes(const char *text,int fit){
+    if(fit<=0 || !text[fit] || text[fit]=='\n' || text[fit]==' ')return fit;
+    if((unsigned char)text[fit]<128 && (unsigned char)text[fit-1]<128){
+        for(int i=fit-1;i>0 && (unsigned char)text[i]<128;i--)
+            if(text[i]==' '){fit=i;break;}
+    }
+    while(fit>0){
+        int prev=fit-1;
+        while(prev>0 && ((unsigned char)text[prev]&0xc0)==0x80)--prev;
+        if(!prev)break;
+        const char *q=text+fit,*r=text+prev;
+        unsigned next=CjkDecodeOne(&q),last=CjkDecodeOne(&r);
+        if(next!=0x3002 && next!=0xff0c && next!=0x3001 && next!=0xff1b &&
+           next!=0xff1a && next!=0xff01 && next!=0xff1f && next!=0xff09 &&
+           next!=0x300b && next!=0x201d && last!=0xff08 && last!=0x300a && last!=0x201c)break;
+        fit=prev;
+    }
+    return fit;
+}
+static int ReadingRows(RECT box,const char *p,int scale,unsigned color,int paint){
+    if(!p || !*p || winW<=0 || winH<=0 || renderW<=0 || renderH<=0 || scale<1)return 0;
+    const int width=(box.right-box.left)*renderW/winW;
     int y=0;
-    while(*p) {
-        char line[256];const char *end=p,*space=NULL;int w=0;
+    while(*p){
+        char line[256];const char *end=p;int w=0;
         while(*end && *end!='\n'){
             const char *next=end;unsigned cp=CjkDecodeOne(&next);
-            const int advance=TextCellW(cp)*scale;
+            int advance=TextCellW(cp)*scale;
             if(w+advance>width || next-p>=(int)sizeof line)break;
-            if(cp==' ')space=end;
             end=next;w+=advance;
         }
-        if(*end && *end!=' ' && *end!='\n' && space && space>p)end=space;
-        if(end==p || y+FONT_H*scale>height)return 0;
-        memcpy(line,p,(size_t)(end-p));line[end-p]=0;
-        if(paint)UiDrawLiteralAtScale(box.left,box.top+(y*winH+renderH-1)/renderH,line,color,scale);
-        p=end;while(*p==' ')++p;if(*p=='\n')++p;
-        y+=(FONT_H+1)*scale;
+        if(end==p && *end!='\n')return 0x100000;
+        int bytes=UiWrapBytes(p,(int)(end-p));
+        int bottom=box.top+((y+FONT_H*scale)*winH+renderH-1)/renderH;
+        if(paint && bottom>box.bottom)break;
+        if(paint && bytes){
+            memcpy(line,p,(size_t)bytes);line[bytes]=0;
+            UiDrawLiteralAtScale(box.left,box.top+(y*winH+renderH-1)/renderH,line,color,scale);
+        }
+        p+=bytes;while(*p==' ')++p;if(*p=='\n')++p;
+        y+=(FONT_H+2)*scale;
     }
-    return 1;
+    return y?((y-2*scale)*winH+renderH-1)/renderH:0;
+}
+int UiReadingHeight(const char *text,int width,int scale){
+    return ReadingRows((RECT){0,0,width,0},text,scale,0,0);
+}
+void UiReadingAt(RECT box,const char *text,unsigned color,int scale){
+    ReadingRows(box,text,scale,color,1);
 }
 void UiFitReadingBlock(RECT box,const char *text,unsigned color){
-    if(!text || !*text || winW<=0 || winH<=0 || renderW<=0 || renderH<=0)return;
-    for(int s=TextScale();s>0;--s)if(ReadingRows(box,text,s,color,0)){
-        ReadingRows(box,text,s,color,1);return;
-    }
+    for(int s=TextScale();s>0;--s)
+        if(UiReadingHeight(text,box.right-box.left,s)<=box.bottom-box.top){
+            UiReadingAt(box,text,color,s);return;
+        }
 }
 
 int TextSmallLiteralWidth(const char* text) { return TextBaseWidth(text)+2; }

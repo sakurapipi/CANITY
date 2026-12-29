@@ -125,6 +125,7 @@ typedef struct {
     int flags[ACH_FLAG_COUNT];
 } AchSnap;
 
+int AchievementReceiptVisible(void);
 void InitAchievements(void);
 void AchCheck(const AchSnap* s);
 void AchCheckBankAfterSettlement(void);

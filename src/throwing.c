@@ -34,7 +34,6 @@ int RejectHeartBeacon(void){
 void ThrowItem(int type, float charge) {
     g_throwOk=0;
     if(type==6 && RejectHeartBeacon())return;
-    HintOnce(0);
     if (charge < 0.1f) charge = 0.1f;
     if (charge > 1.0f) charge = 1.0f;
 

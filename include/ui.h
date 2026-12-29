@@ -37,6 +37,8 @@ typedef enum {
 MainMenuAction MainMenuResolve(void);
 int MainMenuContinueFocused(void);
 int MainMenuBack(void);
+int MainMenuGuideShortcut(void);
+void MainMenuRefocus(MainMenuAction action);
 int MainMenuTrialRole(int x,int y);
 int MainMenuUnlockRole(int x,int y);
 void MainMenuOpenRoleReward(void);
@@ -67,6 +69,11 @@ int  TextScale(void);
 void DrawTextSmallWin(int xWin, int yWin, const char* t, unsigned int color);
 int  DrawTextSmallWidth(const char* t);
 void DrawTextSmallLiteralWin(int x,int y,const char* text,unsigned int color);
+int UiReadScale(void);
+int UiReadHeight(void);
+int UiWrapBytes(const char *text,int fit);
+int UiReadingHeight(const char *text,int width,int scale);
+void UiReadingAt(RECT box,const char *text,unsigned color,int scale);
 int TextSmallLiteralWidth(const char* text);
 /* Input is translated literal text; bounds/alignment use the same logical box
  * as the pointer target. Font size is picked from actual framebuffer metrics. */

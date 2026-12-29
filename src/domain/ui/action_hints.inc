@@ -269,7 +269,7 @@ static void DrawHudCalibrationHints(const HudBarLayout* layout) {
                 cdc = 0x0060FF90u;
             } else {
                 snprintf(cd,sizeof(cd),"%s",Tr("CALIB - HIDE TO USE", "校准 - 需躲进藏身点"));
-                cdc = 0x00505050u;   /* 压暗，不抢视线 */
+                cdc = 0x00c7d5dfu;
             }
         }
         HudText(labelX, y2 + rowGap - UIS(6), cd, cdc);
@@ -286,11 +286,6 @@ static void DrawHudCalibrationHints(const HudBarLayout* layout) {
 
 
 
-            if (guideMode) {
-                const char* gtxt = Tr("[B] TRAINING ARENA", "[B] 进入训练场");
-                HudText(px2, py2, gtxt, 0x004A9480u);
-                px2 += HudWidth(gtxt) + UIS(18);
-            }
             {
                 int unarmed = 0;
                 for (int di = 0; di < MAX_DECOY; di++)

@@ -328,7 +328,7 @@ static void Wrap(Flow *f,const char *s,unsigned col,int scale){
         while(*s==' ')s++;
         if(!*s)break;
         if(*s=='\n'){s++;FlowLine(f,"",col,scale);continue;}
-        char line[256];int n=0,space=-1;
+        char line[256];int n=0;
         const char *p=s;
         while(*p && *p!='\n'){
             const char *next=p;CjkDecodeOne(&next);
@@ -336,13 +336,9 @@ static void Wrap(Flow *f,const char *s,unsigned col,int scale){
             if(n+bytes>=(int)sizeof line)break;
             memcpy(line+n,p,(size_t)bytes);line[n+bytes]=0;
             if(Width(line,scale)>f->w && n>0)break;
-            if(*p==' ')space=n;
             n+=bytes;p=next;
         }
-        /* Break an ASCII word as a unit. CJK has no word spaces; never
-           orphan a numbered step merely because its prefix contains a space. */
-        if(*p && *p!='\n' && *p!=' ' && (unsigned char)*p<128 &&
-           space>0 && (unsigned char)line[space+1]<128)n=space;
+        n=UiWrapBytes(s,n);
         if(n<=0)break;
         line[n]=0;FlowLine(f,line,col,scale);s+=n;
         while(*s==' ')s++;
