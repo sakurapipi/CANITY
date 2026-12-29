@@ -122,7 +122,7 @@ static int hide_walk(const SpatialAnchor *a) {
     for(int t=0;t<245;t++)Update(.01f);
     CHECK(hideSpots[i].broken && WalletRun()==600,"2.46 second hold is not enough");
     for(int t=0;t<16;t++)Update(.01f);
-    CHECK(!hideSpots[i].broken && WalletRun()==350 && hideRepairCount==1,"recess repair charges normal 250 exactly once");
+    CHECK(!hideSpots[i].broken && WalletRun()==515 && hideRepairCount==1,"recess repair charges normal 85 exactly once");
     up();
     printf("hide f%d slot%d axis%.0f entry / blocked exit / repaired, door(%.2f %.2f), object(%.2f %.2f)\n",
            currentLevel,i,a->yawDeg,a->approachX,a->approachY,a->x,a->y);

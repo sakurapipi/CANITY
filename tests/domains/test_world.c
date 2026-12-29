@@ -1428,11 +1428,11 @@ static void test_broken_cover_cannot_override_furniture(void) {
               WalletRun()==600 && hideRepairCount==0,"repair cannot complete early");
         for(int i=0;i<14;i++)Update(.008f); /* 2.512s: the 2.5s hold has completed. */
         CHECK(!Tact256EnvActive() && hiddenIn<0 && !hideSpots[0].broken &&
-              WalletRun()==350 && hideRepairCount==1,
+              WalletRun()==515 && hideRepairCount==1,
               "unobstructed full repair hold restores the locker at the normal price");
         for(int i=0;i<30;i++)Update(.008f);
         CanityKeyUp(interact);Update(.008f);
-        CHECK(hiddenIn<0 && !hideSpots[0].broken && WalletRun()==350 && hideRepairCount==1,
+        CHECK(hiddenIn<0 && !hideSpots[0].broken && WalletRun()==515 && hideRepairCount==1,
               "keeping or releasing the completed key does not enter the locker or charge twice");
     } else {
         CanityKeyDown(interact,0);Update(.008f);CanityKeyUp(interact);

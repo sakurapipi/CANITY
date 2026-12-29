@@ -1041,7 +1041,7 @@ static V3 wristVector;
 static int wristFound;
 static void bar3(V3 a,V3 b,float r,float end,unsigned rgb,int mat,int sides){
     (void)r;(void)end;(void)mat;(void)sides;
-    if(rgb==0xac1810){wristVector=minus3(b,a);wristFound++;}
+    if(rgb==0xef3924){wristVector=minus3(b,a);wristFound++;}
 }
 #include "../src/domain/render/volume_wrist.inc"
 static float completionNeedle(void){

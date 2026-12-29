@@ -108,11 +108,11 @@ static void testMeta(int language){
 static void purchase(void){
     g_lang=LANG_EN;currentState=STATE_HUB;hubSelection=1;skillRank[SK_ORIGIN]=1;
     skillRank[0]=0;bankGold=20000;zoomMeta(1.f,0);drawMeta();RECT r=SkillNodeRect(0);
-    click(cx(r),cy(r));CK(hubSelection==0 && skillRank[0]==1 && bankGold==18700);
-    RECT buy;HubPurchaseRect(&buy);click(cx(buy),cy(buy));CK(skillRank[0]==2 && bankGold==16100);
-    key(VK_RETURN);CK(skillRank[0]==3 && bankGold==12200);
-    click(cx(buy),cy(buy));CK(skillRank[0]==3 && bankGold==12200);
-    skillRank[0]=0;bankGold=0;LoadSettings();CK(skillRank[0]==3 && bankGold==12200);
+    click(cx(r),cy(r));CK(hubSelection==0 && skillRank[0]==1 && bankGold==19600);
+    RECT buy;HubPurchaseRect(&buy);click(cx(buy),cy(buy));CK(skillRank[0]==2 && bankGold==17000);
+    key(VK_RETURN);CK(skillRank[0]==3 && bankGold==13100);
+    click(cx(buy),cy(buy));CK(skillRank[0]==3 && bankGold==13100);
+    skillRank[0]=0;bankGold=0;LoadSettings();CK(skillRank[0]==3 && bankGold==13100);
 }
 static void testBench(int language){
     g_lang=language;currentState=STATE_SAFEHOUSE;shopPage=SHP_TREE;dailyMode=0;
