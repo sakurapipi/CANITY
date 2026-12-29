@@ -61,6 +61,13 @@ static void actor3(int model,int slot,float x,float y,float yaw,float phase,floa
     if(model>=7)base.z+=.018f;
     shadow3(x,y,scale*(model<7?.213f:.26f));
     int tier=CurrentRunThreatTier(),figure=model+10*tier;
+    /* Let listeners cock an ear and light hunters search with the head,
+       never rotating the torso off its locomotion axis. Drop the secondary
+       motion as the actual attack tell takes over. */
+    float attention=stun?0:(1.f-fminf(1.f,fabsf(speed)))*(1.f-warning);
+    float listen=0;
+    if(model<3)listen=attention*(.065f+.009f*tier)*sinf(clock3*1.83f+model*2.2f);
+    if(model==3)listen=attention*.052f*sinf(clock3*1.23f+1.7f);
     unsigned alertColor=ThreatTierColor(tier);
     unsigned packColor=CollectorHasMoney()?0xd8a639:0x9f9284;
     int warningLight=(model==6&&WardenChasing())||(model==5&&(ScavengerWarnT()>0||ScavengerRifling()));
@@ -81,6 +88,8 @@ static void actor3(int model,int slot,float x,float y,float yaw,float phase,floa
         }else{
             int parent=i==4||i==5||i==8||i==9;
             float root=i<6?-.55f*stride:.53f*stride-.17f-.89f*warning;
+            /* Keep the affected upper arm and its elbow on one root. */
+            if(model<=3 && i>=6 && (i&1))root-=attention*(.051f+.013f*tier);
             bend=root;
             if(parent){
                 V3 anchor=figures[figure][i-2].part->pivot;
@@ -90,6 +99,7 @@ static void actor3(int model,int slot,float x,float y,float yaw,float phase,floa
         }
         float cb=cosf(bend),sb=sinf(bend);
         float roll=spiderRoll3(i,webLift),cr=1,sr=0;
+        if(i==1 && model<=3)roll=listen;
         if(roll!=0){cr=cosf(roll);sr=sinf(roll);}
         for(unsigned n=0;n<p->nv;n++){
             V3 a=mesh->p[n];
@@ -99,10 +109,15 @@ static void actor3(int model,int slot,float x,float y,float yaw,float phase,floa
         }
         /* load3 bounds each part at 8192 faces, below the initial buffer
            and each growth increment. Reserve once per part, not per face. */
+        /* Localized patina on the hanging forearm and jaw. Retain original
+           face segmentation, warning lenses and threat-tier swatches. */
+        int patina=model<=3 && (i==9 || i==1) ? (i==9?8:4)+tier*2 : 0;
+        unsigned stain=model==3?0x626853u:0x733e36u;
         if(!reserve3(3*(int)p->nf))return;
         for(unsigned n=0;n<p->nf;n++){
             VolFace f=mesh->faces[n];
             unsigned tag=f.color>>24,rgb=f.color&0xffffff;
+            if(!tag && patina && (rgb&0xe0e0e0u))rgb=mixPaint3(rgb,stain,patina);
             if(tag==2)rgb=alertColor;
             if(tag==3)rgb=packColor;
             if(tag==1&&warningLight)rgb=0xff2720;

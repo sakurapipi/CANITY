@@ -154,7 +154,7 @@ void DrawTutorialPanel(void) {
     }
     if (!guideMode) {
         if(isMapOpen || TacticalPanelOpen() || Tact256WheelOpen() || exitChoiceOpen)return;
-        int station=TrainingStationAt(posX,posY),drill=PracticeDrillActive256();
+        int station=PracticeAtrium259()?-1:TrainingStationAt(posX,posY),drill=PracticeDrillActive256();
         int x=winW/2,top=UiWalletBottom()+4,right=winW-UIS(12),pad=6;
         int width=right-x-2*pad;
         const char *rows[4];int n=0;

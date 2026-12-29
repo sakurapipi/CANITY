@@ -22,6 +22,7 @@
 #include "config_256.h"
 #include "environment_256.h"
 #include "system_256.h"
+#include "domain/rooms/landmarks_259.inc"
 RoomThemeState roomTheme={0};
 static int eventKind=-1,runMadness=0;
 static float eventTime=0,noteTime=0;
@@ -211,6 +212,7 @@ static void RoomThemeAmbience(float dt) {
 void RoomThemeTick(float dt) {
     if(!(dt>0) || !isfinite(dt))return;
     if (CanityRules256Active()) Env256Tick(dt);
+    TrailTick259(dt);
     roomTheme.timer=fmaxf(0,roomTheme.timer-dt);noteTime=fmaxf(0,noteTime-dt);
     if(eventTime>0) {
         eventTime=fmaxf(0,eventTime-dt);

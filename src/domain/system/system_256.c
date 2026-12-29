@@ -594,11 +594,12 @@ int Sys256TrainingTierOverride(void) {
 const char *Sys256TrainingDrillName(SysTrainDrill drill) {
     static const char *en[TRAIN_DRILL_COUNT] = {
         "Sound Lure Drill", "Light Diversion Drill", "Web Clearance Drill", "Gold Recovery Drill",
-        "Trace Erase Drill", "Scan Freeze Drill", "Mimic Detection Drill", "Multi-Threat Escape Drill"
+        "Trace Erase Drill", "Scan Freeze Drill", "Mimic Detection Drill", "Multi-Threat Escape Drill",
+        "Seal the Shutter", "Atrium Drop", "Lure and Dampen"
     };
     static const char *zh[TRAIN_DRILL_COUNT] = {
         "诱声演练", "转光演练", "解网演练", "追钱演练",
-        "清痕演练", "扫描静止演练", "拟态识破演练", "多怪脱险演练"
+        "清痕演练", "扫描静止演练", "拟态识破演练", "多怪脱险演练", "关门脱身", "跨层投掷", "诱声与隔噪"
     };
     if ((unsigned)drill >= TRAIN_DRILL_COUNT) return "";
     return Tr(en[drill], zh[drill]);

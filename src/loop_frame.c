@@ -1,4 +1,6 @@
 #include "vertical258.h"
+#include "landmarks_259.h"
+#include "training_drills_256.h"
 #include "airlock.h"
 #include "campaign_ops.h"
 #include "event_runtime.h"
@@ -114,6 +116,7 @@ static int PracticeFrozen(void){
     return trainingMode && !guideMode && CanityRules256Active() && Sys256TrainingCfg()->aiPaused;
 }
 static void UpdateTrainingPad(float dt) {
+        PracticeFieldTick259();
         /* v3.3：投掷物重做后训练场要给全六种，方便逐个试手感。
            对应槽位：光球 / 投石 / 烟雾 / 胶水 / 回声 / 诱饵 */
         flares = 99;
@@ -2106,7 +2109,7 @@ static void UpdateExitProgression(float dt) {
     }
     if(atExit && !trainingMode && isEndlessRun && CanityRules256Active() && currentLevel%5)exitGoDeeper=1;
     if(!atExit && exitGoDeeper)exitGoDeeper=0;
-    if(!trainingMode && atExit && !air.phase && !WardenBlocking())RunEconomyFloorGold();
+    if(!trainingMode && atExit && !air.phase && !WardenBlocking()){TrailExit259();RunEconomyFloorGold();}
 
     /* v6 **出口二选一：弹窗** ——
        只有「还没弹过、也不是刚选了深入」才弹。 */

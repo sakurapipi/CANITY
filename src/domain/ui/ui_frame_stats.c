@@ -8,6 +8,7 @@
 #ifndef CANITY_WEB
 #include "wall_combine.h"
 #include "volume.h"
+#include "landmarks_259.h"
 #include <stdlib.h>
 #include "ui_theme.h"
 #include "lang.h"
@@ -69,7 +70,7 @@ void UiDrawFrameStats(void) {
         const char *env=getenv("CANITY_RENDER_TIMINGS");
         breakdown=env && env[0]=='1' && !env[1];
     }
-    char costs[4][100];
+    char costs[6][100];
     int costRows=0,top=height;
     if(breakdown && winW>=720 && height+4*(FONT_H+pad)<winH-UIS(36)){
         const VolumeFrameCost *c=&volumeCost;
@@ -78,7 +79,15 @@ void UiDrawFrameStats(void) {
         snprintf(costs[1],sizeof costs[1],"POST %.2f  ECHO %.2f  HIT %.2f ms",c->postMs,c->echoMs,c->hitMs);
         snprintf(costs[2],sizeof costs[2],"WAIT %.2f  COPY %.2f ms  %s %u",c->mapWaitMs,c->readbackMs,copy,c->rowPitch);
         snprintf(costs[3],sizeof costs[3],"WALL HIT %u MISS %u  CUT %u",c->hits,c->misses,c->rejected);
-        for(int i=0;i<4;i++){
+        const TrailStats259 *record=TrailRead259();
+        int count=4;
+        if(record && height+6*(FONT_H+pad)<winH-UIS(36)){
+            snprintf(costs[count++],sizeof costs[0],"FUSE %.1f / %.1f s   BACK %d",
+                record->firstFuse,record->secondFuse,record->returns);
+            snprintf(costs[count++],sizeof costs[0],"EXIT SAN %.0f BAT %.0f   CUES %d",
+                record->exitSanity,record->exitBattery,record->cues);
+        }
+        for(int i=0;i<count;i++){
             int w=DrawTextSmallWidth(costs[i])+2*pad;
             if(w>winW-UIS(18))break;
             if(w>width)width=w;

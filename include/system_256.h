@@ -97,7 +97,10 @@ typedef enum {
     TRAIN_DRILL_SCAN_FREEZE,      /* 扫描静止 */
     TRAIN_DRILL_MIMIC_DETECT,     /* 拟态识破 */
     TRAIN_DRILL_MULTI_ESCAPE,     /* 多怪脱险 */
-    TRAIN_DRILL_COUNT = 8
+    TRAIN_DRILL_SEAL,
+    TRAIN_DRILL_ATRIUM,
+    TRAIN_DRILL_SOUND_FIELD,
+    TRAIN_DRILL_COUNT
 } SysTrainDrill;
 
 typedef struct {
@@ -111,7 +114,7 @@ typedef struct {
     int wrenchLevel;      /* 0..3 */
     int lockResources;    /* 0/1 */
     int aiPaused;         /* 0/1 */
-    int activeDrill;      /* -1 or 0..7 */
+    int activeDrill;      /* -1 or a SysTrainDrill */
 } SysTrainingConfig;
 
 /* ---- 13.1 Monster Archive Incremental Progress ---- */

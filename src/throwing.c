@@ -1,4 +1,6 @@
 #include "throwing.h"
+#include "training_drills_256.h"
+#include "loop_api.h"
 #include "lang.h"
 #include "throwing_runtime.h"
 #include "tactical_tools.h"
@@ -64,6 +66,7 @@ void ThrowItem(int type, float charge) {
             shot[i].ignoreTargetTime = 0.0f;
             shot[i].hitMask = 0;
             aimThrow258(&shot[i]);
+            if(trainingMode)PracticeStoneLaunch259(i,posX,posY);
             shot[i].active = 1; g_throwOk = 1;
             break;
         }
@@ -213,7 +216,8 @@ void UpdateShots(float dt) {
             float nx=projectile->x+projectile->vx*stepTime;
             float ny=projectile->y+projectile->vy*stepTime;
             float nz=projectile->z+(projectile->vz-.5f*gravity*stepTime)*stepTime*verticalScale;
-            if(VHVolume()){
+            /* A flat renderer still uses actual deck transitions in the range. */
+            if(VHVolume() || (stone && PracticeAtrium259() && VHOpen())){
                 float z=projectile->z*.44f,x=projectile->x,y=projectile->y;
                 int moving=VHFlight(&x,&y,&z,nx,ny,nz*.44f);
                 /* VHFlight checks the actual flight height, including the shaft. */

@@ -186,6 +186,7 @@ static void EndStoneFlight(int index) {
             ? Tact256StoneNoiseRadius(Tact256SurfaceAt(x, y))
             : (8.0f + 12.0f * stone->charge);
         MakeActionNoise(x,y,noiseR,CanityRules256Active()?NOISE_LURE:NOISE_WORLD);
+        if(trainingMode)PracticeStoneImpact259(index,x,y,stone->z<=0.f);
         if(PracticeDrillActive256() && Sys256TrainingCfg()->activeDrill==TRAIN_DRILL_LURE_SOUND){
             pickupMsg=Tr("STONE IMPACT / SOUND SOURCE","投石落地 / 制造声源");pickupMsgTimer=1.6f;
         }

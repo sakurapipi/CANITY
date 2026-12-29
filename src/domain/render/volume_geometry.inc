@@ -212,6 +212,36 @@ void VolumeBeacon(float x,float y){
 #endif
 #include "volume_families.inc"
 #include "volume_stairs258.inc"
+/* No emissive paint. Flanges are deep enough to sit over trim without
+   occupying a walkable tile. The organic pair has a slight breathing seam. */
+static void trailRelief3(int code,V3 a,V3 b){
+    int id=code-1,mat=id/2;
+    FamilyWall3 face={a,b.x-a.x,b.y-a.y};
+    const unsigned *ink=trailInk[mat];
+    float pulse=mat==6 && vignetteOn?.003f*sinf(clock3*1.6f+a.x+a.y):0;
+    for(int i=0;trailLines[id][i].width;i++){
+        const TrailStroke *s=&trailLines[id][i];
+        float x=s->x/24.f,z=(6+s->y)/24.f,u=s->u/24.f,v=(6+s->v)/24.f;
+        float w=s->width/24.f;
+        float raised=.064f+.004f*s->ink+pulse+.0002f*i;
+        unsigned paint=mixPaint3(ink[s->ink],ink[0],(i*7+id*3)%23);
+        mould3(face,x,z,u,v,w,raised,paint);
+        if(s->width>1){
+            float ox=(v-z)*.012f,oz=(x-u)*.012f;
+            mould3(face,x+ox,z+oz,u+ox,v+oz,.009f,raised+.003f,
+                   mixPaint3(paint,ink[2],48));
+        }
+    }
+    if(mat!=6){
+        /* Riveted side brackets. Do not repurpose the fixture lighting or
+           introduce flicker that could be confused with a powered relay. */
+        for(int n=0;n<2;n++){
+            float x=n?.91f:.09f,z=(id&1)?.98f:.48f;
+            mould3(face,x,z-.055f,x,z+.055f,.042f,.051f,ink[0]);
+            mould3(face,x-.012f,z,x+.012f,z,.024f,.056f,ink[2]);
+        }
+    }
+}
 static void architecture3(void){
     const float roof=1.46f;
     const int dx[]={1,0,-1,0},dy[]={0,1,0,-1};
@@ -305,6 +335,8 @@ static void architecture3(void){
             cachedFinish3(x,y,k,a,b,roof,wm,wallSeed3(xx,yy,k,wm/3));
 #endif
             wallCount++;
+            int mark=TrailFace259(x,y,k);
+            if(mark)trailRelief3(mark,a,b);
             if(d2>72)continue;
             V3 p=v3(x+.5f+dx[k]*.488f,y+.5f+dy[k]*.488f,.053f);
 #ifdef CANITY_WALL_BASELINE

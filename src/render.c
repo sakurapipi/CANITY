@@ -1855,6 +1855,7 @@ static WallRay CastWallRay(int x) {
     return result;
 }
 
+#include "domain/render/trail_art_259.inc"
 #include "domain/render/wall_pass.inc"
 #include "domain/render/post_pass.inc"
 #include "domain/render/hit_flash.inc"
@@ -2040,6 +2041,7 @@ static void FinishSceneFrame(void) {
 void Render3D(void) {
     volumeCost=(VolumeFrameCost){0};
     foldRowsActive=0;
+    TrailPrepare259();
     SpritesSetEvolutionTier(CurrentRunThreatTier());
     s_frameDim256 = Pred256LightDimFactor();
     s_frameAmbient256 = Sys256BoonScale(END_BOON_DARK_ADAPT,.1f) * Pred256EclipseAmbientMul(posX, posY) *
@@ -2099,6 +2101,7 @@ void Render3D(void) {
     s_wallDefer=wallMayDefer;
     if(wallMayDefer)s_wallWitnessPhase=(s_wallWitnessPhase+17u)&63u;
 #endif
+    BakeTrailStamps();
     /* Both volume backends replace every pixel, including fog and sky.
        Clear only when taking the classical column path. */
     memset(pixels,0,(size_t)(halfH+1)*renderW*sizeof *pixels);

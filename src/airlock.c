@@ -2,6 +2,8 @@
    on a valid tile throughout, even if a save happens between two ticks. */
 #include "vertical258.h"
 #include "airlock.h"
+#include "landmarks_259.h"
+#include "training_drills_256.h"
 #include "common.h"
 #include "state.h"
 #include "plat.h"
@@ -62,6 +64,7 @@ void AirForecast(char *line,int size){
 }
 int AirSpan(void){return air.enabled && air.span ? air.span : 36;}
 void AirNewRun(int enabled){
+    TrailReset259();
     VerticalNewRun(0);
     resetPortal();
     grid257=(Circuit257){0};
@@ -121,6 +124,7 @@ void AirAfterSwap(void){
     SaveGame();
 }
 void AirResume(void){
+    TrailReset259();
     held=1;actionTime=0;
     AirPlanDoors();
     if(!air.phase){clearPursuit();return;}
@@ -199,6 +203,7 @@ int AirTick(float dt){
         actionTime=0;held=1;
         if(air.phase==AIR_READY)CounterReset();
     }
+    const int practice=PracticeDrillActive256() && Sys256TrainingCfg()->activeDrill==TRAIN_DRILL_SEAL;
     int use=ActionIsDown(ACT_INTERACT);
     int press=use && !held;held=use;
     if(!AirCombatActive())resetInputState=0;
@@ -210,8 +215,9 @@ int AirTick(float dt){
         WrenchTick(dt);
         /* The release pulse wins ties with a bite on the final pressure tick. */
         if(air.phase==AIR_PRESSURE && air.time>=1.2f)pressurePulse();
-        else AirTickAdmitted(dt);
-        sanity+=Sys256EmergencyBreath(currentLevel,sanity);
+        else if(!practice || !Sys256TrainingCfg()->aiPaused)AirTickAdmitted(dt);
+        if(practice)sanity=SanityMax();
+        else sanity+=Sys256EmergencyBreath(currentLevel,sanity);
         if(sanity<=0)return -1;
     }
     switch(air.phase){
@@ -222,11 +228,15 @@ int AirTick(float dt){
     case AIR_SEAL:
         if(air.time>=.85f){
             step(AIR_PRESSURE);flashlightOn=0;
-            PlaySfx(SFX_GATE,.72f);SaveGame();
+            PlaySfx(SFX_GATE,.72f);if(!practice)SaveGame();
         }break;
     case AIR_PRESSURE:
         if(air.time-dt<.19f && air.time>=.19f)PlaySfx(SFX_IMPACT,.34f);
         if(air.time-dt<.76f && air.time>=.76f)PlaySfx(SFX_METAL_SCRAPE,.18f);
+        if(practice && air.time>=1.2f){
+            endPursuit();PracticeSealComplete259();PlaySfx(SFX_POWER,.45f);
+            return 0;
+        }
         if(air.time>=1.2f){step(AIR_READY);CounterReady();SaveGame();PlaySfx(SFX_POWER,.45f);}
         break;
     case AIR_READY:{

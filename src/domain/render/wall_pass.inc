@@ -109,7 +109,31 @@ static void RenderWallReplayBand(int x0,int x1) {
 #endif
 
 #include "legacy/render_246_wall.inc"
+#include "training_drills_256.h"
 static int RenderPortalColumn(int x, const WallRay* ray) {
+    /* Portable range: the upper aperture is solid to walkers but not
+       to stones. Draw the rail and recessed lower landing in that span. */
+    if(trainingMode && PracticeAtrium259() && !VHVolume() &&
+       !ray->side && ray->stepX>0 && VHAperture(ray->mapX,ray->mapY)){
+        float d=ray->perpWallDist,scale=RenderProjectionScale(d);
+        float top=pitchLookEnabled?RenderProjectHeight(1,scale):renderH*.5f-renderH*.5f/d;
+        float bot=pitchLookEnabled?RenderProjectHeight(0,scale):renderH*.5f+renderH*.5f/d;
+        if(bot<=top)return 1;
+        int lo=(int)fmaxf(0,top),hi=(int)fminf((float)renderH,bot);
+        float u=posY+d*ray->rayDirY;
+        float post=fabsf(2.f*u-roundf(2.f*u));
+        RecordOpaqueWall(x,lo,hi);
+        for(int y=lo;y<hi;y++){
+            float v=(y-top)/(bot-top),z=(1.f-v)*1.46f;
+            unsigned c=v<.09f?0x363838:v<.58f?0x161e25:0x354344;
+            if(v>.22f && v<.25f && post>.20f)c=0x998664;
+            if(z<VH_RAIL_TOP && post<.072f)c=0x635644;
+            if(fabsf(z-VH_RAIL_TOP)<.023f)c=0xbc9259;
+            if(fabsf(z-VH_RAIL_LOW)<.020f)c=0x685a49;
+            pixels[(size_t)y*renderW+x]=ArtScale(c,fminf(1.f,2.7f/d));
+        }
+        return 1;
+    }
     int gate=VerticalStair(ray->mapX,ray->mapY);
     if(gate && VHOpen() && !VHVolume()){
         float d=ray->perpWallDist,scale=RenderProjectionScale(d);
@@ -180,7 +204,8 @@ static int WallTextureColumn(const WallRay* ray) {
 
 static void RenderWallSurface(int x, const WallRay* ray) {
     if(RenderPortalColumn(x,ray))return;
-    if(!pitchLookEnabled) { RenderWallSurfaceLegacy246(x,renderH/2,ray); return; }
+    int mark=TrailRayCode(ray);
+    if(!pitchLookEnabled && !mark) { RenderWallSurfaceLegacy246(x,renderH/2,ray); return; }
     float rayDirX = ray->rayDirX;
     float rayDirY = ray->rayDirY;
     int mapX = ray->mapX;
@@ -196,6 +221,10 @@ static void RenderWallSurface(int x, const WallRay* ray) {
     float unit = RenderProjectionScale(perpWallDist);
     int yBottom = (int)RenderProjectHeight(0.0f, unit);
     int yTop = (int)RenderProjectHeight(1.0f, unit);
+    if(!pitchLookEnabled){
+        float lift=.5f*renderH/fmaxf(.05f,perpWallDist);
+        yTop=(int)(renderH/2-lift);yBottom=(int)(renderH/2+lift);
+    }
     if (yBottom <= yTop) return;
     int startF = yTop;
     int drawStart = yTop < 0 ? 0 : yTop;
@@ -305,7 +334,7 @@ static void RenderWallSurface(int x, const WallRay* ray) {
     int aoBot = (architectureMaterial>=0?yBottom:drawEnd) - 16;
     int aoTop = (architectureMaterial>=0?yTop:drawStart) + 16;
 #ifndef CANITY_WEB
-    if(s_wallCollect&&WallCombineRecord(x,drawStart,drawEnd,aoTop,aoBot,texX,architectureMaterial,mipLod,
+    if(!mark&&s_wallCollect&&WallCombineRecord(x,drawStart,drawEnd,aoTop,aoBot,texX,architectureMaterial,mipLod,
                       k8,addR,addG,addB,eventFog,texPos,step,perpWallDist))return;
 #endif
 
@@ -331,6 +360,7 @@ static void RenderWallSurface(int x, const WallRay* ray) {
         unsigned int t = architectureMaterial>=0
             ?sceneTexture[architectureMaterial][0][texY&~1][texX&~1]
             :mipSrc[((texY >> mipShift) & mipMaskY) * mipW + (texX >> mipShift)];
+        if(mark)t=TrailTint(mark,texX,texY,t);
         int vy = (int)(((float)(y - drawStart) * 64.0f) / (float)(drawEnd - drawStart + 1));
         /* The current room's lighting is attached to the actual wall, not
            the clipped viewport span: walking closer cannot stretch the wash. */
