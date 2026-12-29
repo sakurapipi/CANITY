@@ -356,7 +356,8 @@ void BenchNodeBoxSize(int* width, int* height) {
     int w = (int)((BENCH_NODE_WX - 46.0f) * treeVK);
     int h = (int)((BENCH_NODE_WY - 52.0f) * treeVK);
     float separation=1e9f;
-    for(int i=0;i<BENCH_COUNT;i++)for(int j=i+1;j<BENCH_COUNT;j++){
+    int nodes=BenchGraphCount();
+    for(int i=0;i<nodes;i++)for(int j=i+1;j<nodes;j++){
         float dx=fabsf(BenchNodeWorldX(i)-BenchNodeWorldX(j))*treeVK;
         float dy=fabsf(BenchNodeWorldY(i)-BenchNodeWorldY(j))*treeVK;
         if(dx>w+4 || dy>h+4)continue;

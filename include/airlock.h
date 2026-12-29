@@ -32,6 +32,7 @@ typedef struct {
 #define AIR_WIRE_V1_BYTES offsetof(AirFollowWire,stun)
 int AirCombatActive(void);
 int AirFollowerStunned(int i);
+float AirStunRemaining(int i);
 int AirWrenchContact(float reach,float arc,float push,float stun);
 int AirCanInteract(void);
 float AirExitOpening(void);

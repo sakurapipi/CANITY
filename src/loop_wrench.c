@@ -530,7 +530,9 @@ void WrenchKnockUpdate(float dt) {
         if (wrenchCharge > 1.0f) wrenchCharge = 1.0f;
     } else if (down) {
         if (wrenchArmed) {
+            float previousCharge=wrenchCharge;
             wrenchCharge += dt / (0.45f*Sys256BoonScale(END_BOON_MECH_WRIST,-.15f));
+            if(previousCharge<1.f && wrenchCharge>=1.f)PlaySfx(SFX_METAL_SCRAPE,.12f);
             if (wrenchCharge > 1.0f) wrenchCharge = 1.0f;
         }
     } else if (!down && wrenchPrev) {

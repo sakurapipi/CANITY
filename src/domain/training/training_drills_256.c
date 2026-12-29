@@ -105,12 +105,13 @@ static void sealArena(void){
 void PracticeSealComplete259(void){
  if(!currentDrill(TRAIN_DRILL_SEAL))return;
  AirNewRun(0);LoopCancelTransientInput();
- TrainingBuildArena();Hunter0()->active=0;
+ TrainingBuildArena();flashlightOn=1;Hunter0()->active=0;
  drillStep=1;uiDirty=1;
 }
 static void atriumArena(void){
  /* Isolated two-storey range. Use real rails, floor and slab collisions. */
  VerticalNewRun(1);VerticalSector(3,1);
+ memset(explored,0,sizeof explored);
  containerCount=hideSpotCount=0;breaker.active=0;
  int ox,oy;VHOffset(1,&ox,&oy);
  for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++){
@@ -118,6 +119,7 @@ static void atriumArena(void){
     int landing=x>=7 && x<=19 && y>=8 && y<=14;
     int ledge=u>=7 && u<=9 && v>=10 && v<=13;
     worldMap[y][x]=!(landing || ledge);
+    explored[y][x]=landing || ledge;
  }
  posX=ox+8.5f;posY=oy+11.5f;
  dirX=1;dirY=0;ApplyFov();
@@ -165,7 +167,7 @@ void PracticeFieldTick259(void){
 static void start(int d){
  SysTrainingConfig *cfg=Sys256TrainingCfg();
  drillReset();
- TrainingBuildArena();
+ TrainingBuildArena();flashlightOn=1;
  Pred256ResetFloor();EvolutionResetFloor();MimicReset();SpiderReset();WardenReset();TacticalResetFloor();
  for(int k=0;k<MON_HUNTER_MAX;k++)monHunters[k].active=0;
  for(int k=0;k<LIGHTBEAST_MAX;k++)lightBeasts[k].active=0;

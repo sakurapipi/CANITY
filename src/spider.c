@@ -282,6 +282,7 @@ void SpiderTick(float dt) {
                               VerticalContact(ceil->targetX,ceil->targetY,posX,posY) &&
                               SpiderVisualLOS(ceil->x,ceil->y,posX,posY);
                     if(!hit && !playerHidden && Dist2(posX,posY,ceil->targetX,ceil->targetY)<=1.21f &&
+                       VerticalContact(posX,posY,ceil->x,ceil->y) && VerticalContact(posX,posY,ceil->targetX,ceil->targetY) &&
                        AiVisualLOS(ceil->x,ceil->y,posX,posY) &&
                        SegmentInSmoke(ceil->x,ceil->y,posX,posY))
                         Sys256DossierCounterActor(EVO_SPIDER,BST_COUNTER_SMOKE);

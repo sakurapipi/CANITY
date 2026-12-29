@@ -407,7 +407,7 @@ void Sys256EndlessBoonDesc(SysEndlessBoon b,char *out,int cap){
         text=Tr("Once per sector: +8 sanity when above 0 and below 20","每区一次，理智大于 0 且低于 20 时恢复 8 点");break;
     case END_BOON_MECH_INSTINCT:unit=15;text=Tr("Wrist needle response","腕表指针响应速度");break;
     case END_BOON_TACT_SALVAGE:
-        text=Tr("First bottle or glue pot thrown each sector costs no stock","每区首次成功投出玻璃瓶或胶水罐时免消耗，二者共用一次");break;
+        text=Tr("First stone or glue pot thrown each sector costs no stock","每区首次使用投石或胶水罐免消耗，二者共用一次");break;
     case END_BOON_DESP_COUNTER:unit=15;text=Tr("Wrench knockback below 30 sanity","理智低于 30 时的扳手击退");break;
     default:return;
     }

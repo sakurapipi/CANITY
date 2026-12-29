@@ -327,7 +327,7 @@ static int SkillRouteParent(int id) {
 }
 static const unsigned rankInk[4]={0x83909E,0xF2C36B,0x76CAF0,0xE1D4FB};
 static const unsigned rankFill[4]={0x202A33,0x382F23,0x203746,0x342F43};
-static void SkillCardRank(RECT r,int rank,int canBuy,int selected,const char* name) {
+static void SkillCardRank(RECT r,int id,int rank,int canBuy,int selected,const char* name) {
     int w=r.right-r.left,h=r.bottom-r.top;
     unsigned ink=rank?rankInk[rank]:(canBuy?UI_INK:UI_INK_DIM);
     if(UiFieldCombine())UiFieldPlate(r.left,r.top,r.right,r.bottom,selected);
@@ -353,7 +353,7 @@ static void SkillCardRank(RECT r,int rank,int canBuy,int selected,const char* na
     if(rank && rank*(glyphW+unit)>w-4){unit=stem=1;glyphW=3;}
     int total=rank?rank*glyphW+(rank-1)*unit:0, pad=w/19+2;
     char label[40];snprintf(label,sizeof label,"%s",name);
-    UiTrimSmallText(label,(w-pad*2)*renderW/winW);
+    if(TextSmallLiteralWidth(label)-2>(w-pad*2)*renderW/winW)snprintf(label,sizeof label,"%02d",id+1);
     int textH=(FONT_H*winH+renderH-1)/renderH;
     int show=*label && h-4>=(rank?glyphH+textH+6:textH);
     if(rank) {
@@ -393,19 +393,22 @@ static void DrawSkillTreeCanvas(const SkillTreeDrawContext* context) {
             }
         }
     }
+    int hovered=-1;
     /* Selected card on top in an extremely tight overview; input mirrors it. */
     for(int k=0;k<=SKILL_LIST_COUNT;++k) {
         int id=k==SKILL_LIST_COUNT?sel:kSkillList[k];
         if(k<SKILL_LIST_COUNT && id==sel)continue;
         RECT r=boxes[id];
         if(!TreeContains(area,r))continue;
-        SkillCardRank(r,SkillClampRank(id,skillRank[id]),SkillNodeBuyable(id),id==sel,SkillShortName(id));
+        if(g_mousePos.x>=r.left && g_mousePos.x<r.right && g_mousePos.y>=r.top && g_mousePos.y<r.bottom)hovered=id;
+        SkillCardRank(r,id,SkillClampRank(id,skillRank[id]),SkillNodeBuyable(id),id==sel,SkillShortName(id));
     }
     if(sel!=SK_ORIGIN) {
         int tip=TreeRouteTip(sel,SKILL_COUNT,SkillRouteParent,SkillArchetype);
         TreeDrawTerminal(tip,SkillArchetypeName(SkillArchetype(sel),g_lang==LANG_ZH),
                          area,SKILL_COUNT,boxes,UI_INFO);
     }
+    if(hovered>=0)TreeHoverName(area,boxes[hovered],hovered,SkillDisplayName(hovered));
 }
 
 static int BuildPreviewHeight(void){

@@ -1,3 +1,4 @@
+#include "vertical258.h"
 #include "system_256.h"
 #include "daily_candidate.h"
 #include "event_runtime.h"
@@ -440,7 +441,8 @@ static void UpdateCollectorMotion(float dt) {
                 if (d < 0) continue;
                 if (d > bestD) { bestD = d; bestI = i; }
             }
-            if(MonsterTierAtLeast(1) && !(a->flags&1u) && Dist2(collector.x,collector.y,posX,posY)<=5.76f && bestI>=0){
+            if(MonsterTierAtLeast(1) && !(a->flags&1u) && Dist2(collector.x,collector.y,posX,posY)<=5.76f && bestI>=0 &&
+               VerticalContact(posX,posY,collector.x,collector.y)){
                 int alternate=-1;for(int i=0;i<4;i++){int nx=cx+dxs[i],ny=cy+dys[i];if(nx>0 && ny>0 && nx<MAP_WIDTH-1 && ny<MAP_HEIGHT-1 && i!=bestI && colB[ny][nx]>=here && colB[ny][nx]>=bestD-1 && !Blocked(nx+.5f,ny+.5f))alternate=i;}
                 if(alternate>=0){a->flags|=1;a->phase=1;a->timer=.18f;a->signal=.5f;a->event=(unsigned)alternate;
                     if(MonsterTierAtLeast(3)){evolution.zones[2]=(EvoZone){collector.x,collector.y,.6f,2.5f,EVO_ZONE_COINS};SuspicionAdd(collector.x,collector.y,18,12,2.5f,SUSP_THROW);AudioPlayWorld(SFX_GLASS,collector.x,collector.y,.22f,6,1);}return;}
@@ -526,7 +528,7 @@ static void UpdateCollectorMotion(float dt) {
         float dx = posX - collector.x, dy = posY - collector.y;
         float d = sqrtf(dx * dx + dy * dy);
         if (hiddenIn<0 && !CollectorProtectedPlayer() && d<COLLECTOR_TOUCH &&
-            HasLOS(collector.x,collector.y,posX,posY)) {
+            VerticalContact(posX,posY,collector.x,collector.y) && HasLOS(collector.x,collector.y,posX,posY)) {
 
             int pct;
             if (CanityRules256Active()) {
@@ -596,7 +598,7 @@ int CollectorMagneticPull(int apply) {
     EvoActor *a = &evolution.actors[EVO_COLLECTOR];
     if (!collector.active || collector.fleeTimer <= 0 || collector.bounty <= 0 || (a->flags & 2u) ||
         Dist2(posX, posY, collector.x, collector.y) > ProgressionToolValue(PG_TETHER_RANGE)*ProgressionToolValue(PG_TETHER_RANGE) ||
-        !HasLOS(posX, posY, collector.x, collector.y))
+        !VerticalContact(posX,posY,collector.x,collector.y) || !HasLOS(posX, posY, collector.x, collector.y))
         return 0;
     int amount = CanityRules256Active() ? ((collector.bounty + 1) / 2) : (collector.bounty / 4);
     if (amount < 1)

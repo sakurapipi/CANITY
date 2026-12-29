@@ -100,11 +100,11 @@ const int optKeyVKs[] = {
 
 /* 改绑提示框用的动作名（下标 = ActionId） */
 const char* actionNames[ACT_COUNT] = {
-    "MOVE FORWARD", "MOVE BACKWARD", "MOVE LEFT", "MOVE RIGHT",
-    "SPRINT", "INTERACT", "CRANK BATTERY", "FLASHLIGHT", "TOGGLE MAP",
-    "THROW", "Wrench / Cancel Throw", "Select Slot 1", "Select Slot 2", "Select Slot 3",
-    "PAUSE", "MENU UP", "MENU DOWN", "MENU LEFT", "MENU RIGHT",
-    "MENU CONFIRM", "MENU CANCEL", "DODGE (QTE)",
+    "Move Forward", "Move Backward", "Move Left", "Move Right",
+    "Sprint", "Interact", "Crank Battery", "Flashlight", "Toggle Map",
+    "Throw", "Wrench / Cancel Throw", "Select Slot 1", "Select Slot 2", "Select Slot 3",
+    "Pause", "Menu Up", "Menu Down", "Menu Left", "Menu Right",
+    "Menu Confirm", "Menu Cancel", "Dodge (QTE)",
     /* v2.7：这两项以前漏了，数组声明长度是 ACT_COUNT，缺的自动补 NULL，
        而 DrawRebindOverlay 会拿 actionNames[...] 去 strlen → 崩。
        今天它们还没进设置表所以摸不到，谁加一行改绑就立刻炸。 */

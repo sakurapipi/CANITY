@@ -374,13 +374,18 @@ static void DrawMonsterArchive(MenuGeo g) {
                                    "楼上可以从开口看到灯光。先关灯退到墙后，再换层。"));
         if(stage>=4)ADD_ARCHIVE("%s\n%s\n",Tr("COUNTERMEASURE","完整反制"),Tr(entry->counterEn,entry->counterZh));
         else ADD_ARCHIVE("%s\n",Tr("Full countermeasures unlock after 5 effective encounters.","累计5次有效遭遇解锁完整反制。"));
-        if(modern&&d&&d->counterMask){ADD_ARCHIVE("%s",Tr("DISCOVERED COUNTERS: ","已验证反制："));for(int m=0;m<16;m++)if(d->counterMask&(1u<<m))ADD_ARCHIVE("%s / ",Tr(methodEn[m],methodZh[m]));ADD_ARCHIVE("\n");}
+        if(modern&&d&&d->counterMask){ADD_ARCHIVE("%s",Tr("DISCOVERED COUNTERS: ","已验证反制："));for(int m=0,first=1;m<16;m++)if(d->counterMask&(1u<<m)){ADD_ARCHIVE("%s%s",first?"":" / ",Tr(methodEn[m],methodZh[m]));first=0;}ADD_ARCHIVE("\n");}
     }
 #undef ADD_ARCHIVE
     int footer=bottom-UIS(8),width=right-x,step=TextMediumLiteralHeight()+UIS(4);int needed=UiDossierMeasure(body,width),slots=(footer-y)/step;if(slots<1)slots=1;detailScrollMax=(needed+step-1)/step-slots;if(detailScrollMax<0)detailScrollMax=0;if(detailScroll>detailScrollMax)detailScroll=detailScrollMax;if(detailScroll<0)detailScroll=0;
     UiDossierScrolled(body,x,y,width,footer,UI_INK,detailScroll,NULL);
     if(detailScrollMax){for(int b=0;b<2;b++){RECT r=DetailButtonRect(g,b);archiveButton(r,b?"V":"^",0,b?detailScroll<detailScrollMax:detailScroll>0);}}
-    snprintf(text,sizeof text,"%s",Tr("Drag: rotate / Wheel: zoom / 1-4 discovered forms / PgUp PgDn details","拖动旋转／滚轮缩放／1-4已发现形态／翻页键阅读详情"));UiFitReadingBlock((RECT){x,bottom,detailScrollMax?DetailButtonRect(g,0).left-4:right,g.panel.bottom-2},text,UI_INK_DIM);
+    snprintf(text,sizeof text,"%s",Tr("Drag: rotate / Wheel: zoom / 1-4 discovered forms / PgUp PgDn details","拖动旋转／滚轮缩放／1-4已发现形态／翻页键阅读详情"));{
+        RECT foot={x,bottom,detailScrollMax?DetailButtonRect(g,0).left-4:right,g.panel.bottom-2};
+        int sc=2;
+        if(UiReadingHeight(text,foot.right-foot.left,sc)>foot.bottom-foot.top)sc=1;
+        UiReadingAt(foot,text,UI_INK_DIM,sc);
+    }
 }
 
 /* The scrolling text pass never touches gameplay state or the live room event timer. */

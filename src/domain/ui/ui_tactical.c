@@ -22,8 +22,16 @@
 #include "lang.h"
 static int opened = 0, selected = 0, quickSlot = 0, capture = 0;
 static const char *feedback = "";
+static int PackLineHeight(void){
+    int h=TextHeightWin()+UIS(10),cap=winH*49/900;
+    if(h>cap && cap>=TextHeightWin()+2)h=cap;
+    return h;
+}
+static RECT PackClose(void){
+    return (RECT){winW*82/100,winH*6/100,winW*92/100,winH*13/100};
+}
 static int Rows(void) {
-    int n = (winH * 48 / 100) / (TextHeightWin() + UIS(10));
+    int n = (winH * 49 / 100) / PackLineHeight();
     return n < 3 ? 3 : n > 9 ? 9 : n;
 }
 static int First(void) {
@@ -190,7 +198,8 @@ static RECT Button(int i) {
 int TacticalInputClick(int x, int y) {
     if (!TacticalPanelOpen())
         return 0;
-    if (y < winH * 14 / 100 && x > winW * 83 / 100) {
+    RECT close=PackClose();
+    if (y>=close.top && y<close.bottom && x>=close.left && x<close.right) {
         Close();
         return 1;
     }
@@ -201,7 +210,7 @@ int TacticalInputClick(int x, int y) {
             return 1;
         }
     }
-    int top = winH * 27 / 100, line = TextHeightWin() + UIS(10), row = (y - top) / line;
+    int top = winH * 27 / 100, line = PackLineHeight(), row = (y - top) / line;
     if (x >= winW * 8 / 100 && x < winW * 60 / 100 && y >= top && row < Rows()) {
         selected = InventoryAt(First()+row);
         uiDirty=1;
@@ -232,7 +241,9 @@ void TacticalDrawPanel(void) {
     }else BlendRectWin(0,0,winW,winH,UI_BG_PANEL,.98f);
     int left = winW * 8 / 100, right = winW * 92 / 100;
     DrawTextWin(left, winH * 7 / 100, Tr("TACTICAL INVENTORY", "战术背包"), UI_INK_TITLE);
-    DrawTextSmallLiteralWin(winW * 85 / 100, winH * 8 / 100, Tr("CLOSE", "关闭"), UI_ACCENT);
+    RECT close=PackClose();
+    FrameRectWin(close.left,close.top,close.right,close.bottom,UI_EDGE_HOT,1,2);
+    UiFitSettingLine(close,Tr("CLOSE","关闭"),UI_ACCENT,0);
     for (int i = 0; i < 4; i++) {
         RECT r = QuickRect(i);
         if(field)UiFieldPlate(r.left,r.top,r.right,r.bottom,i==quickSlot);
@@ -246,7 +257,7 @@ void TacticalDrawPanel(void) {
             snprintf(line,sizeof line,"%d  x%d [%s]",i+1,InventoryCount(tactical.quick[i]),VkName(tactical.key[i]));
         UiFitReadingBlock(label,line,UI_ACCENT);
     }
-    int top = winH * 27 / 100, lineH = TextHeightWin() + UIS(10), first = First();
+    int top = winH * 27 / 100, lineH = PackLineHeight(), first = First();
     char text[180];
     for (int row = 0; row < Rows(); row++) {
         int position=first+row,item=InventoryAt(position),y=top+row*lineH;
@@ -255,6 +266,11 @@ void TacticalDrawPanel(void) {
             BlendRectWin(left, y, winW * 60 / 100, y + lineH, UI_BG_SEL, 1);
         UiFitSettingLine((RECT){left+UIS(8),y+2,winW*60/100-4,y+lineH-2},text,
                          item==selected?UI_ACCENT:UI_INK,-1);
+    }
+    if(Rows()<ITEM_SLOT_COUNT){
+        int bx=winW*61/100,track=Rows()*lineH;
+        BlendRectWin(bx,top,bx+4,top+track,UI_EDGE,1);
+        BlendRectWin(bx,top+track*first/ITEM_SLOT_COUNT,bx+4,top+track*(first+Rows())/ITEM_SLOT_COUNT,UI_ACCENT,1);
     }
     int x = winW * 65 / 100, y = top;
     snprintf(text,sizeof text,"%s  x%d",InventoryName(selected),InventoryCount(selected));
@@ -273,8 +289,7 @@ void TacticalDrawPanel(void) {
         UiFitSettingLine((RECT){r.left+6,r.top+2,r.right-6,r.bottom-2},text,UI_ACCENT,0);
     }
     UiFitSettingLine((RECT){left,winH*79/100,right,winH*84/100},feedback,UI_WARN,-1);
-    UiDossierText(
-        Tr("Order applies to the item wheel and number keys. Space / tap below to equip. J closes the pack.",
-           "排序用于滚轮和数字键。按空格或点击下方选用，按 J 关闭背包。"),
-        left, winH * 85 / 100, right - left, winH * 98 / 100, UI_INK_DIM);
+    UiFitReadingBlock((RECT){left,winH*85/100,right,winH*95/100},
+        Tr("Wheel / keys follow order. Space or tap here to equip. J closes.",
+           "滚轮和数字键按此排序。空格或点此选用，J 关闭。"),UI_INK_DIM);
 }

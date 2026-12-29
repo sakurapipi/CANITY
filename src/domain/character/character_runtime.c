@@ -83,7 +83,7 @@ const char *ProtocolRoleAbility(int role) {
         if (role == 0) {
             snprintf(detail256[0], sizeof detail256[0], "%s", LangTr(
                 "Costs 4 sanity. Restores 20 stamina, +15% sprint speed & -20% sprint drain for 5s. Cooldown 42s.",
-                "消耗4点理智，恢复20点体力；5秒内冲刺速度+15%、体耗-20%。冷却42秒。"));
+                "理智-4，体力+20。5秒内冲刺提速15%、体耗-20%。冷却42秒。"));
             return detail256[0];
         }
         if (role == 1) {
@@ -94,14 +94,14 @@ const char *ProtocolRoleAbility(int role) {
         }
         if (role == 2) {
             snprintf(detail256[2], sizeof detail256[2], LangTr(
-                "Spend 8 sanity for a %.1fs moving sound lure (up to 6 tiles). Cooldown 42s.",
-                "消耗8点理智，放出持续%.1f秒的移动声源（最远6格）。冷却42秒。"),
+                "Spend 5 sanity for a %.1fs moving sound lure (up to 6 tiles). Cooldown 42s.",
+                "消耗5点理智，放出持续%.1f秒的移动声源（最远6格）。冷却42秒。"),
                 (double)AbilityDuration(role, 0, 0));
             return detail256[2];
         }
         snprintf(detail256[3], sizeof detail256[3], "%s", LangTr(
-            "Spend 12 stamina. First eligible contact hit within 4s loses up to 50% damage. Cooldown 35s.",
-            "消耗12点体力。4秒内首次合格接触伤害最多减免50%。冷却35秒。"));
+            "Spend 12 stamina. First eligible contact hit within 4s loses up to 50% damage. Sprint drain -20% for 1s on block. Cooldown 35s.",
+            "体力-12。4秒内首次接触减伤至多50%，随后1秒冲刺体耗-20%。冷却35秒。"));
         return detail256[3];
     }
     if (role==2) {
@@ -192,9 +192,9 @@ void ProtocolActivate(void) {
     static const float baseCooldown[]={45,36,40,38};
     static const float baseCooldown256[]={42,38,42,35}; /* 5.3 */
     static const float baseCost[]={4,12,6,16};
-    static const float baseCost256[]={4,15,8,12};      /* 5.3 */
+    static const float baseCost256[]={4,15,5,12};      /* 5.3 */
     static const float cheapCost[]={4,9,4,12};
-    static const float cheapCost256[]={4,12,6,9};
+    static const float cheapCost256[]={4,12,4,9};
     int role=protocolRun.role;
     if (protocolRun.cooldown>0) return;
     if (hiddenIn>=0 || ControlActive()) {
@@ -338,6 +338,7 @@ float ProtocolContactLoss(float loss,float raw) {
         PlaySfx(SFX_IMPACT,.75f);
         SpawnParticles(posX+dirX*.4f,posY+dirY*.4f,0);
         if (Own(3)) stamina=fminf(StaminaMax(),stamina+8);
+        if(CanityRules256Active())guardSprint=fmaxf(guardSprint,1.f);
         if (Own(5)) guardSprint=Own(8)?4:2;
         if (Own(6)) wrenchWindow=8;
         guardFollowup=Own(7);guardFollowupTime=1;

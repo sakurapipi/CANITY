@@ -112,6 +112,9 @@ int AirFollowerAt(int i,float *x,float *y){
     if(y)*y=followers.actors[i].y;
     return 1;
 }
+float AirStunRemaining(int i){
+    return AirFollowerAt(i,NULL,NULL)?followers.stun[i]:0.f;
+}
 int AirFollowerStunned(int i){
     return AirFollowerAt(i,NULL,NULL) && followers.stun[i]>0;
 }
@@ -168,7 +171,7 @@ void AirFollowLoad(const AirFollowWire *in){
         AirFollower *v=&loaded.actors[i];
         if((unsigned)v->entered>1 || !isfinite(v->x) || !isfinite(v->y) || !isfinite(v->hit) ||
            (v->entered && (v->x<.75f || v->x>5.9f || v->y<1.2f || v->y>3.4f || v->hit<0 || v->hit>3)))return;
-        if(!isfinite(loaded.stun[i]) || loaded.stun[i]<0 || loaded.stun[i]>3 ||
+        if(!isfinite(loaded.stun[i]) || loaded.stun[i]<0 || loaded.stun[i]>6 ||
            !isfinite(loaded.speed[i]) || loaded.speed[i]<0 || loaded.speed[i]>3.8f)return;
         if(!v->entered)continue;
         v->x=fminf(5.76f,fmaxf(1.19f,v->x));v->y=cabinY(v->x,v->y);
@@ -181,7 +184,10 @@ static void interruptFollower(int i,float seconds){
     followers.actors[i].hit=fmaxf(followers.actors[i].hit,.35f);
 }
 static void pressurePulse(void){
-    for(int i=0;i<AIR_THREAT_SLOTS;i++)if(AirFollowerAt(i,NULL,NULL))interruptFollower(i,3.f);
+    for(int i=0;i<AIR_THREAT_SLOTS;i++)if(AirFollowerAt(i,NULL,NULL)){
+        interruptFollower(i,6.f);
+        wrenchCd=fminf(wrenchCd,3.f);
+    }
 }
 int AirWrenchContact(float reach,float arc,float push,float stun){
     int hits=0;
@@ -256,8 +262,9 @@ void AirTickAdmitted(float dt){
             if(v->y<1.43f || v->y>3.28f)tx=v->x;
         }
         float dx=tx-v->x,dy=ty-v->y,dist=hypotf(dx,dy);
-        float stop=(tx==air.x && ty==air.y)?.24f:0;
-        float f=fminf(travel,fmaxf(0,dist-stop))/fmaxf(.001f,dist);
+        float stop=(tx==air.x && ty==air.y)?.55f:0;
+        float f=fminf(travel,dist-stop)/fmaxf(.001f,dist);
+        if(stop>0 && dist<.001f){dx=dirX;dy=dirY;f=stop;}
         moveFollower(v,dx*f,dy*f);
         v->hit=fmaxf(0,v->hit-dt);
         if(v->hit<=0 && hypotf(air.x-v->x,air.y-v->y)<.58f && cabinClear(v->x,v->y,air.x,air.y)){

@@ -82,7 +82,7 @@ int SaveBackendKeepSnapshot(const char* base, const char* kind, const void* data
                              size_t length, char* savedPath, size_t pathCapacity);
 #ifndef CANITY_WEB
 typedef struct {
-    int from, to, version, hasRun, level, gold, backup;
+    int from, to, version, hasRun, level, gold, bank, backup;
     double stamp;
 } LegacyLaunchSlot;
 typedef int (*LegacyLaunchOffer)(const LegacyLaunchSlot *slot);

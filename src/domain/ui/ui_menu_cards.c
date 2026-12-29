@@ -372,7 +372,7 @@ static void DrawRecoveryDetail(void) {
     UiDossierText(ShopServiceStatus(row),x,y,w,bottom-UIS(10),ShopServiceCanUse(row)?UI_OK:UI_INFO);
 }
 static void DrawUpgradeCard(int row,RECT r) {
-    int pad=4,x=r.left+pad,right=r.right-pad,y=r.top+pad,bottom=r.bottom-pad;
+    int pad=4,x=r.left+pad+UIS(4),right=r.right-pad,y=r.top+pad,bottom=r.bottom-pad;
     int level=RunUpgLevel(row),cost=RunUpgCost(row),h=(bottom-y)/4;
     const char *desc=Tr(RunUpgDesc(row),RunUpgDescZh(row));
     char effect[144],price[72];

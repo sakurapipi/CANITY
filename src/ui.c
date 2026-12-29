@@ -920,14 +920,18 @@ int HubZoomButtonAt(int mx, int my) {
  * 成就页面专用渲染：精确布局
  * ============================================================ */
 
+static const char* RebindName(int id){
+    if(id==ACT_MAP)return Tr("TOGGLE MAP","切换地图");
+    if(id==ACT_PHASE_TELE)return Tr("PHASE TELEPORT","相位传送");
+    return Transl(actionNames[id]);
+}
 static void DrawRebindOverlay(void) {
     if (currentState != STATE_SETTINGS || rebindingAct < 0 || rebindingAct >= ACT_COUNT) return;
 
     int pad = UIS(26), titlePx = UIS(34);
     int panelW = UIS(520);
     if (panelW > winW - 80) panelW = winW - 80;
-    const char* action=rebindingAct==ACT_MAP?Tr("TOGGLE MAP","切换地图"):
-                       rebindingAct==ACT_PHASE_TELE?Tr("PHASE TELEPORT","相位传送"):Transl(actionNames[rebindingAct]);
+    const char* action=RebindName(rebindingAct);
     int textW=TextWidthWin(action);
     if (panelW < textW + UIS(60)) panelW = textW + UIS(60);
     int panelH = pad * 2 + titlePx + UIS(24) + TextHeightWin() * 3 + UIS(24);
@@ -945,11 +949,11 @@ static void DrawRebindOverlay(void) {
         /* 冲突确认：告诉玩家会顶掉哪个动作的绑定，再按一次才生效 */
         char cbuf[96];
         if(rebindConflict<ACT_COUNT)
-            snprintf(cbuf,sizeof cbuf,"%s USES THIS KEY",actionNames[rebindConflict]);
+            snprintf(cbuf,sizeof cbuf,Tr("%s USES THIS KEY","%s 正在使用此键"),RebindName(rebindConflict));
         else
             snprintf(cbuf,sizeof cbuf,Tr("ITEM SHORTCUT %d USES THIS KEY","道具快捷键 %d 正在使用此键"),
                      rebindConflict-ACT_COUNT+1);
-        DrawTextCenterWin(winW / 2, bottom - pad - TextHeightWin() * 2, cbuf, UI_ACCENT);
+        UiFitSettingLine((RECT){left+8,bottom-pad-2*TextHeightWin(),right-8,bottom-pad-TextHeightWin()},cbuf,UI_ACCENT,0);
         DrawTextCenterWin(winW / 2, bottom - pad - TextHeightWin(), Tr("PRESS AGAIN TO REPLACE", "再按一次替换"), 0x008C8C8Cu);
     } else {
         DrawTextCenterWin(winW / 2, bottom - pad - TextHeightWin() * 2, Tr("PRESS ANY KEY", "按任意键"), 0x008C8C8Cu);
@@ -1318,7 +1322,7 @@ static void RenderFrameMenus(void) {
            小窗地图则照常画 HUD（它只是右下角一个叠加层）。 */
         DrawEventReferenceCard(1);
     } else {
-        DrawHUD();
+        if(!TacticalPanelOpen())DrawHUD();
         /* The course board is composited after cover occlusion. */
     }
 }
@@ -1390,7 +1394,7 @@ void RenderFrame(void) {
     DrawTutorialPanel();
     UiDrawThreatNotice();
     RenderFrameCalibration();
-    if (showFps && currentState==STATE_PLAYING && !calibActive && !lockActive &&
+    if (showFps && !TacticalPanelOpen() && currentState==STATE_PLAYING && !calibActive && !lockActive &&
         !exitChoiceOpen && !(isMapOpen && mapFullScreen)) UiDrawFrameStats();
     DrawRunReplacement();
     TacticalDrawPanel();

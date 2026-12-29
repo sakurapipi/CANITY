@@ -446,7 +446,7 @@ static const TrEntry kTrTable[] = {
     { "Search noise -30%, noise -15%", "翻箱噪声 -30%，全局噪声 -15%" },
     { "Select Bottle", "选瓶子" },
     { "Select Flare", "选荧光棒" },
-    { "Select Slot 3", "选第三槽" },
+    { "Select Slot 3", "选择第3个道具" },
     { "Settings", "设置" },
     { "Skip one non-boss level per run", "每局可跳过一层（首领层除外）" },
     { "Sprint", "冲刺" },

@@ -3,6 +3,7 @@
 #include "landmarks_259.h"
 #include "common.h"
 #include "airlock.h"
+#include "environment_256.h"
 #include "render.h"
 #include "state.h"
 #include "calibration.h"
@@ -11,7 +12,7 @@
 #include "tactical_tools.h"
 typedef struct {int x,y,side,code;} TrailMark;
 static struct {
-    int ready,level,seed,material,count,lastCell,lastFuse,lastHeld;
+    int ready,level,seed,material,count,lastCell,lastFuse,lastHeld,lastRelay;
     unsigned char nearby[3*THEME_COUNT*2];
     float quiet,cooldown;
     unsigned char faces[MAP_HEIGHT][MAP_WIDTH][4],seen[MAP_HEIGHT][MAP_WIDTH];
@@ -28,12 +29,22 @@ int TrailFace259(int x,int y,int side){
     if(!trail.ready || (unsigned)x>=MAP_WIDTH || (unsigned)y>=MAP_HEIGHT || (unsigned)side>=4)return 0;
     return trail.faces[y][x][side];
 }
+static int TrailOccupied259(int x,int y){
+    for(int i=0;i<grid257.count;++i)
+        if(abs((int)grid257.panel[i].x-x)+abs((int)grid257.panel[i].y-y)<=1)return 1;
+    for(int i=0;i<Env256WorldObjectCount();++i){
+        const EnvWorldObject *o=Env256WorldObjectAt(i);
+        if(o && o->active && abs((int)o->x-x)+abs((int)o->y-y)<=1)return 1;
+    }
+    return 0;
+}
 static int TrailClear259(int x,int y){
     if(worldMap[y][x] || VerticalStair(x,y) || VHCourt(x,y,0) || RoomPropAt(x+.5f,y+.5f)>=0)return 0;
     for(int i=0;i<hideSpotCount;i++)
         if((int)hideSpots[i].x==x && (int)hideSpots[i].y==y)return 0;
     for(int i=0;i<containerCount;i++)
         if((int)containers[i].x==x && (int)containers[i].y==y)return 0;
+    if(TrailOccupied259(x,y))return 0;
     if((int)breaker.x==x && (int)breaker.y==y)return 0;
     for(int i=0;i<2;i++){
         AirDoor door;
@@ -62,7 +73,7 @@ void TrailPrepare259(void){
        trail.material==themeId)return;
     TrailReset259();
     trail.level=currentLevel;trail.seed=g_c256.floorSeed256;trail.material=themeId;
-    trail.ready=1;trail.lastFuse=fusesCollectedRun;trail.lastHeld=fusesHeld;trail.cooldown=8.f;
+    trail.ready=1;trail.lastFuse=fusesCollectedRun;trail.lastHeld=fusesHeld;trail.lastRelay=grid257.done;trail.cooldown=8.f;
     int mode=TrailMode259();
     if(!mode)return;
     const int dx[]={1,0,-1,0},dy[]={0,1,0,-1};
@@ -81,7 +92,7 @@ void TrailPrepare259(void){
             if(open<2 || open>3 || (unsigned)deck>=3)continue;
             for(int k=0;k<4;k++){
                 int u=x+dx[k],v=y+dy[k];
-                if(worldMap[v][u]!=1 || VHAperture(u,v))continue;
+                if(worldMap[v][u]!=1 || VHAperture(u,v) || TrailOccupied259(u,v))continue;
                 const CellMeta *m=&cellMeta[v][u];
                 int mat=(m->roomId || (m->flags&CELLFLAG_ROOMWALL)) && m->themeId<THEME_COUNT?m->themeId:themeId;
                 if((unsigned)mat>=THEME_COUNT || (mode==1 && mat!=5 && mat!=1))continue;
@@ -132,8 +143,10 @@ static void TrailTick259(float dt){
         if(added && trail.stats.secondFuse<0)trail.stats.secondFuse=floorTime;
         trail.quiet=0;
     }
+    if(grid257.done>trail.lastRelay)trail.quiet=0;
+    trail.lastRelay=grid257.done;
     trail.quiet+=dt;trail.cooldown-=dt;
-    if(!trail.count || trail.cooldown>0 || breakerOpen || fusesHeld>=fusesNeeded ||
+    if(!trail.count || trail.cooldown>0 || breakerOpen || (grid257.count?grid257.done>=grid257.count:fusesHeld>=fusesNeeded) ||
        (trail.quiet<55.f && sanity>.32f*SanityMax()) || isMapOpen || hiddenIn>=0 ||
        lockActive || calibActive || MonsterChaseActive() || TacticalNoiseMul(posX,posY)<1.f)return;
     /* Soft non-spatial playback only when the mark is in the same local

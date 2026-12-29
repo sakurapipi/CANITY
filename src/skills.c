@@ -35,12 +35,12 @@
  *     这样技能树里画出来的竖线才有真实含义（不是你随便点，是真的有路）。 */
 const SkillDef skillDefs[] = {
     /* ---- 列 0：静（噪声的时与地） ---- */
-    {"LINKED SILENCE", "Link two dampeners with a quiet corridor; maximum span 6/8/10 cells",                          0, 3, {1300,2600,3900},       0, 25, 0},
+    {"LINKED SILENCE", "Link two dampeners with a quiet corridor; maximum span 6/8/10 cells",                          0, 3, {400,2600,3900},       0, 25, 0},
     {"QUIET LID",    "Searching makes NO noise at max rank", 0, 3, {1300,2600,3900}, 0, 0, 0},
     {"GHOST STEP",   "In darkness, rank I reduces step noise 35%, rank II 70%, and rank III silences it.", 0, 3, {1300,2600,3900}, 0, 1, 0},
     {"EMERGENCY SUPPLY", "After escaping a pursuit, hide for one stone per floor. Not available in Daily or B-17.", 0, 1, {4500,0,0},  1, 2, 0},
     /* ---- 列 1：筹（风险与经济） ---- */
-    {"SIPHON",       "Light off: refill to 25% at 2/3/4 per second, with 20% extra sanity drain and +25 maximum battery per rank",                          1, 3, {1300,2600,3900},       0, 25, 0},
+    {"SIPHON",       "Light off: refill to 25% at 2/3/4 per second, with 20% extra sanity drain and +25 maximum battery per rank",                          1, 3, {400,2600,3900},       0, 25, 0},
     {"CRANK WALK",   "Crank while walking; movement penalty drops to 20/12/6%", 1, 3, {1300,2600,3900}, 0, 4, 0},
     {"CATCH YOUR BREATH", "After 3s in cover recover 6/9/12 sanity once per floor; passive drain falls 10% per rank",                          1, 3, {1300,2600,3900},       0, 5, 0},
     {"METABOLISM",   "Battery covers half of passive sanity loss (3 charge per point); at zero charge, passive loss is 2.5x.",    1, 1, {4500,0,0}, 0, 6, 0},
@@ -48,7 +48,7 @@ const SkillDef skillDefs[] = {
        v3.0：整列重做。原来 4 个节点全是伤害（HEAVY HAND / STAGGER /
        TYPE WORK / RELOAD RHYTHM），无战斗后完全无效。
        换成逃生玩法的核心：怎么躲、怎么脱身。 */
-    {"COVER SCOUT", "Mark hiding spots within 4/6/8 cells on the minimap", 2, 3, {1300,2600,3900}, 0, 25, 0},
+    {"COVER SCOUT", "Mark hiding spots within 4/6/8 cells on the minimap", 2, 3, {400,2600,3900}, 0, 25, 0},
     {"SIGNAL BREAK", "Wrench hits cancel hunter evolution signals for 4/6/8 seconds",                          2, 3, {1300,2600,3900},       0, 8, 0},
     {"SALVAGE POCKETS", "Find an extra throwable in eligible supply cases; crate gold x0.75/0.90/1.00", 2, 3, {1300,2600,3900}, 0, 9, 0},
     {"PLAY DEAD",    "Once per run: escape a grab",        2, 1, {4500,0,0},  1, 10, 0},

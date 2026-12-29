@@ -266,7 +266,7 @@ void RenderMap(void) {
     /* Player is last, but remains inside its own cell instead of masking neighbours. */
     int pmX=originX+(int)(posX*cellSize);
     int pmY=originY+(int)(posY*cellSize);
-    int radius=(cellSize-1)/2;if(radius>2)radius=2;if(radius<1)radius=1;
+    int radius=(cellSize-1)/2;int cap=mapFullScreen?4:2;if(radius>cap)radius=cap;if(radius<1)radius=1;
     for(int dy=-radius;dy<=radius;dy++)for(int dx=-radius;dx<=radius;dx++)
         if(dx*dx+dy*dy<=radius*radius)PutPixel(pmX+dx,pmY+dy,field?UI_FIELD_ACCENT:0x30FF60);
     for(float t=0;t<.5f;t+=.1f)PutPixel(pmX+(int)(dirX*t*cellSize),pmY+(int)(dirY*t*cellSize),0xFFFFFF);

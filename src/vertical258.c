@@ -2,6 +2,7 @@
 #include "entity.h"
 #include "present_api.h"
 #include "vertical258.h"
+#include "training_drills_256.h"
 #include "world_api.h"
 #include "state.h"
 #include "player_api.h"
@@ -102,7 +103,7 @@ static int stairFor(int count,int x,int y){
     if((y==20 && x>=12 && x<=14) || (x==14 && y>=21 && y<=22))return VH_WEST;
     return VH_NONE;
 }
-static int stairAt(int x,int y){return stairFor(active,x,y);}
+static int stairAt(int x,int y){return PracticeAtrium259()?0:stairFor(active,x,y);}
 int VerticalStair(int x,int y){return active?stairAt(x,y):0;}
 static float heightFor(int count,float x,float y){
     if(count==3){

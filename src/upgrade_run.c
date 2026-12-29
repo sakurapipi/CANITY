@@ -118,7 +118,7 @@ const char* RunUpgDescZh(int kind) {
     case 4: return CanityRules256Active()
         ? "轻击6/5.5/5/5秒、重击8/7/6/5秒(1.75-1.90格/2.8-3.5击退)、精准反制5秒。"
         : "冷却8/7/6/5秒；逐级提升击退与硬直。";
-    case RUN_UPG_ROLE: return "每级技能冷却缩短3秒，持续时间增加0.5秒。";
+    case RUN_UPG_ROLE: return "每级冷却-3秒，持续+0.5秒。";
     default: return "每级小地图每秒少耗 2 点电（10 → 4）";
     }
 }

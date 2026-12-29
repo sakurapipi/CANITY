@@ -109,7 +109,7 @@ int CounterTick(float dt,int press,int use){
     }else if((taps&4) && !shopRefreshUsed && ShopRefreshCooldown()<=0){
         ShopRefresh();SaveGame();
         notify(g_saveState==1?Tr("Stock refreshed","补给已刷新"):Tr("Save failed","存档失败"));
-    }else if(press){
+    }else if(press && ShopCooldownOf(row)<=0){
         if(ShopCanBuyProduct(row)){
             shopPage=SHP_SHOP;shopRow=row;ShopActivate();drawers[row]=1;
             SaveGame();notify(g_saveState==1?Tr("Purchased","购买成功"):Tr("Save failed","存档失败"));
@@ -134,6 +134,8 @@ int CounterLabel(char *line,int size){
         float gain=0;int cost=quote(&gain);
         if(cost)snprintf(line,size,Tr("<  >   [%s] Charge +%.0f%%   %dG","<  >   [%s] 充电 +%.0f%%   %dG"),key,gain*100/BatteryMax(),cost);
         else snprintf(line,size,"%s",airServices&AIR_CHARGED?Tr("Charger used","已充电"):Tr("Battery full","电量已满"));
+    }else if(ShopCooldownOf(focus)>0){
+        snprintf(line,size,Tr("%s   Restocking %.0fs","%s   补货中 %.0f秒"),ShopProductName(focus),ceilf(ShopCooldownOf(focus)));
     }else snprintf(line,size,"[%s]  %s   %dG",key,ShopProductName(focus),ShopPriceAt(focus));
     return 1;
 }

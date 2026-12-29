@@ -163,7 +163,7 @@ void Config256HideRegenStep(float* hideTime, float* outsideTime, int hiding,
 int Config256HideRepairPrice(int uses) {
     if (uses < 0) uses = 0;
     if (uses >= 6) return -1;
-    return (int)floor(250.0 * pow(1.45, (double)uses) + .5);
+    return (int)floor(85.0 * pow(1.45, (double)uses) + .5);
 }
 
 /* ------------------------------------------------------------------ */

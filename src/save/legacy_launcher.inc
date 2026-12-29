@@ -33,7 +33,8 @@ static int recoverySummary(const unsigned char *data, int size, LegacyLaunchSlot
     slot->version=info.version;
     slot->level=info.hasRun ? info.level : info.bestLevel;
     slot->hasRun=info.hasRun;
-    slot->gold=info.carryGold;
+    slot->gold=info.hasRun?info.carryGold:0;
+    slot->bank=info.bankGoldSave;
     return 1;
 }
 
@@ -52,7 +53,7 @@ int SaveBackendRecover253(int manual, LegacyLaunchOffer offer) {
     if (!offer || !local || !*local || !dest || !*dest || !automatic ||
         strcmp(automatic,"1") || SaveUsesPreviewProfile() ||
         strlen(local)>MAX_PATH-64 || strlen(dest)>MAX_PATH-64) return LEGACY_IMPORT_NONE;
-    int result=LEGACY_IMPORT_NONE;
+    int result=LEGACY_IMPORT_NONE, imported=0;
     for (int i=0;i<SAVE_SLOTS;++i) {
         char path[MAX_PATH], marker[MAX_PATH];
         LegacyLaunchSlot slot={.from=i,.to=-1};
@@ -87,21 +88,21 @@ int SaveBackendRecover253(int manual, LegacyLaunchOffer offer) {
             char notice[MAX_PATH+8];
             snprintf(notice,sizeof notice,"%s.full",marker);
             free(data);
-            if (!manual && PlatPathExists(notice)!=0) return LEGACY_IMPORT_SKIPPED;
+            if (!manual && PlatPathExists(notice)!=0) return imported?LEGACY_IMPORT_SAVED:LEGACY_IMPORT_SKIPPED;
             if (!manual) PlatWriteFileExclusive(notice,"1",1);
-            return LEGACY_IMPORT_FULL;
+            return imported?LEGACY_IMPORT_SAVED:LEGACY_IMPORT_FULL;
         }
         int choice=offer(&slot);
         if (choice>0 && !recoveryInstall(&slot,data,n)) {
             free(data);return LEGACY_IMPORT_FAILED;
         }
         free(data);
-        if (choice<0) return LEGACY_IMPORT_SKIPPED;
+        if (choice<0) return imported?LEGACY_IMPORT_SAVED:LEGACY_IMPORT_SKIPPED;
         if (!choice && manual) continue;
         if (choice>0) SaveBackendWrite(marker,"1",1);
         else PlatWriteFileExclusive(marker,"0",1);
-        if (choice>0) return LEGACY_IMPORT_SAVED;
+        if (choice>0) {imported=1;continue;}
         result=LEGACY_IMPORT_SKIPPED;
     }
-    return result;
+    return imported?LEGACY_IMPORT_SAVED:result;
 }

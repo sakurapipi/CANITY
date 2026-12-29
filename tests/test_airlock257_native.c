@@ -168,7 +168,7 @@ static void wallAndPursuit(void){
     float fx,fy;CHECK(AirFollowerAt(0,&fx,&fy) && fx<1.7f);
     float hp=sanity;tick(0,17);CHECK(sanity==hp);
     tick(0,95);CHECK(sanity<hp);
-    CHECK(AirFollowerAt(0,&fx,&fy) && fx>3);
+    CHECK(AirFollowerAt(0,&fx,&fy) && fx>3 && hypotf(fx-4.3f,fy-2.5f)>=.54f);
     resume();CHECK(air.phase==AIR_ENTRY);
     CHECK(AirFollowerAt(0,&fx,&fy) && fx>3);
     pose(1.55f,3.05f,-.45f,.893f);tick(1,1);CHECK(air.phase==AIR_SEAL);
@@ -179,11 +179,11 @@ static void wallAndPursuit(void){
     CHECK(AirFollowerStunned(0));
     hp=sanity;tick(0,50);CHECK(sanity==hp);
     AirFollowWire saved;
-    CHECK(AirFollowSave(&saved) && saved.stun[0]>0 && saved.stun[0]<2);
+    CHECK(AirFollowSave(&saved) && saved.stun[0]>4 && saved.stun[0]<5);
     resume();CHECK(air.phase==AIR_READY && AirFollowerAt(0,NULL,NULL));
     AirFollowWire loaded;
     CHECK(AirFollowSave(&loaded) && fabsf(loaded.stun[0]-saved.stun[0])<.001f);
-    tick(0,90);CHECK(!AirFollowerStunned(0));
+    tick(0,90);CHECK(AirFollowerStunned(0));tick(0,150);CHECK(!AirFollowerStunned(0));
     tick(0,130);CHECK(sanity<hp);
     pose(5.1f,2.5f,1,0);tick(1,1);
     CHECK(AirDraft() && !AirFollowerAt(0,NULL,NULL));

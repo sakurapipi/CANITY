@@ -130,7 +130,7 @@ void UiDrawAchievementsPage(MenuGeo g) {
     int inner = right - left;
     UiPanel9(a.panel.left, a.panel.top, a.panel.right, a.panel.bottom, 0);
     DrawTextCenterWin((left + right) / 2, a.titleY, Tr("ACHIEVEMENTS", "成就"), UI_ACCENT);
-    DrawTextSmallLiteralWin(left, a.titleY, Tr(AchCatNameEn(achFilter), AchCatNameZh(achFilter)), UI_INK);
+    UiFitSettingLine((RECT){left,a.titleY,left+(right-left)/3,a.titleY+TextHeightWin()}, Tr(AchCatNameEn(achFilter), AchCatNameZh(achFilter)), UI_INK,-1);
     int done = AchUnlockedInFilter(), total = AchVisibleCount();
     char count[24];
     snprintf(count, sizeof(count), "%d/%d", done, total);
@@ -183,7 +183,7 @@ void UiDrawAchievementsPage(MenuGeo g) {
             : Tr(def->descEn, def->descZh);
     }
     UiDossierText(detail,left,a.stripY1,inner,a.stripY2,UI_INK);
-    DrawTextSmallLiteralWin(left, a.stripY2, Tr("TAB / Q / E: CATEGORY", "TAB / Q / E：切换分类"), UI_INK_DIM);
+    UiFitSettingLine((RECT){left,a.stripY2,right,a.panel.bottom},Tr("TAB / Q / E: CATEGORY","TAB / Q / E：切换分类"),UI_INK_DIM,-1);
 }
 
 /* ------------------------------------------------------------------

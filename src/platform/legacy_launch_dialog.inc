@@ -15,12 +15,12 @@ static int ConfirmLauncherRecovery(const LegacyLaunchSlot *slot) {
                                         : (zh?L"最远区域":L"Best sector");
     swprintf(message,640,zh?
         L"发现旧版 CPU / Combine 启动器的%ls。槽位 %d，格式 v%d，%ls\n"
-        L"%ls %d，携带金币 %d。\n\n要先备份，再复制到空槽 %d 吗？原档和已有进度都将保留。"
+        L"%ls %d，携带金币 %d，银行 %d。\n\n要先备份，再复制到空槽 %d 吗？原档和已有进度都将保留。"
         L"\n\n选择“否”可跳过这份存档，选择“取消”可下次再决定。":
         L"Found a %ls from the old CPU / Combine launcher. Slot %d, format v%d, %ls\n"
-        L"%ls %d, carried gold %d.\n\nBack up and copy to empty slot %d? Existing saves will be kept."
+        L"%ls %d, carried gold %d, bank %d.\n\nBack up and copy to empty slot %d? Existing saves will be kept."
         L"\n\nNo skips this save. Cancel asks again next time.",
-        kind,slot->from+1,slot->version,date,progress,slot->level,slot->gold,slot->to+1);
+        kind,slot->from+1,slot->version,date,progress,slot->level,slot->gold,slot->bank,slot->to+1);
     int answer=MessageBoxW(NULL,message,L"CANITY - Save recovery",MB_YESNOCANCEL|MB_DEFBUTTON3|MB_ICONQUESTION);
     return answer==IDYES?1:answer==IDNO?0:-1;
 }

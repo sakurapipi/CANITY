@@ -41,7 +41,7 @@ static DWORD WINAPI WorkerMain(LPVOID param) {
         if (WaitForSingleObject(w->hStart, INFINITE) != WAIT_OBJECT_0) break;
         if (g_stop) break;
         if(w->phase==VOLUME_READBACK)CopyMappedBand(w->y0,w->y1);
-        else if(w->phase==HIT_OVERLAY)RenderHitBand(w->y0,w->y1);
+        else if(w->phase==HIT_OVERLAY)RenderHitBand(w->y0,w->y1,g_parts);
         else if (w->phase == 1) RenderFloorBand(w->y0, w->y1);
         else if (w->phase == 2) RenderWallBand(w->x0, w->x1);
         else if (w->phase == 3) RenderPostBand(w->y0, w->y1);
@@ -106,14 +106,16 @@ static void RunExclusiveBands(int phase,int h){
     int dispatched=0;
     for(int i=0;i<g_workerCount;i++){
         Worker *wkr=&g_workers[i];
-        SplitRange(0,h,i,g_parts,&wkr->y0,&wkr->y1);
+        /* Interleave flash rows so edge-heavy work is shared by all workers. */
+        if(phase==HIT_OVERLAY){wkr->y0=i;wkr->y1=h;}
+        else SplitRange(0,h,i,g_parts,&wkr->y0,&wkr->y1);
         wkr->phase=phase;
         if(!SetEvent(wkr->hStart)){g_workersBroken=1;break;}
         ++dispatched;
     }
     int first,last;
     SplitRange(0,h,dispatched,g_parts,&first,&last);
-    if(phase==HIT_OVERLAY)RenderHitBand(first,h);
+    if(phase==HIT_OVERLAY){for(int i=dispatched;i<g_parts;i++)RenderHitBand(i,h,g_parts);}
     else CopyMappedBand(first,h);
     for(int i=0;i<dispatched;i++)WaitForSingleObject(g_workers[i].hDone,INFINITE);
 }

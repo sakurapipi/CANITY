@@ -59,7 +59,7 @@ void __wrap_UiDrawFloatingText(int x,int y,const char *text,unsigned color,int s
 }
 void __real_DrawTextWin(int x,int y,const char *text,unsigned color);
 void __wrap_DrawTextWin(int x,int y,const char *text,unsigned color){
-    if(!strcmp(text,"COST 1300"))++skillPrice;
+    if(!strcmp(text,"COST 400"))++skillPrice;
     __real_DrawTextWin(x,y,text,color);
 }
 void __real_DrawTextSmallLiteralWin(int x,int y,const char *text,unsigned color);

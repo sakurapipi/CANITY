@@ -1231,11 +1231,10 @@ static void DrawWristGuidance(void){
         int delta=VHWristDelta();
         if(VHLine()>=0)
             snprintf(title,sizeof title,Tr("LINE %d   /   %d of %d","回路 %d   /   已接通 %d/%d"),VHLine()+1,grid257.done,grid257.count);
-        if(delta)
-            snprintf(detail,sizeof detail,Tr("%dF   /   %s %d   /   %d m","%dF   /   %s %d 层   /   %d 米"),
-                     VHWristGoal()+1,delta>0?Tr("UP","上行"):Tr("DOWN","下行"),abs(delta),VHWristSteps());
-        else snprintf(detail,sizeof detail,Tr("%dF   /   SAME FLOOR   /   %d m","%dF   /   同层   /   %d 米"),
-                      VHWristGoal()+1,VHWristSteps());
+        size_t used=strlen(title);
+        const char *floorDir=delta>0?Tr("UP","上层"):delta<0?Tr("DOWN","下层"):Tr("SAME","同层");
+        snprintf(title+used,sizeof title-used,"  /  %s %dF",floorDir,VHWristGoal()+1);
+        snprintf(detail,sizeof detail,Tr("%d m   /   %s x2  AUTO","%d 米   /   %s 双击自动"),VHWristSteps(),VkName(g_bindings[ACT_WRIST]));
     }
     BlendRectWin(left,top,left+width,top+2*h,0x0b1719,.88f);
     FieldFittedLabel(left,top,width,h,title,0xe0ce9a,1);
@@ -1247,14 +1246,18 @@ static void DrawCabinHud(void){
     int h=UIS(32),w=winW/4,x=winW-w-UIS(14),y=winH/3;
     if(h>winH/24)h=winH/24;
     if(AirCombatActive()){
-        int count=0,stunned=0;
+        int count=0,stunned=0;float wake=6.f;
         for(int i=0;i<AIR_THREAT_SLOTS;i++){
             count+=AirFollowerAt(i,NULL,NULL);
-            stunned+=AirFollowerStunned(i);
+            if(AirFollowerStunned(i)){stunned++;wake=fminf(wake,AirStunRemaining(i));}
         }
         if(count){
             unsigned tint=stunned==count?0x8acde5:0xff9771;
             snprintf(line,sizeof line,Tr("Pursuers %d  /  Stunned %d  /  Sanity %.0f","追兵 %d  /  硬直 %d  /  理智 %.0f"),count,stunned,sanity);
+            if(stunned){
+                if(wake<=1.5f || count>stunned)tint=UI_WARN;
+                snprintf(line,sizeof line,Tr("Active %d/%d  Wake %.1fs  Sanity %.0f","活动 %d/%d  苏醒 %.1f秒  理智 %.0f"),count-stunned,count,ceilf(wake*10)*.1f,sanity);
+            }
             FieldFittedLabel(UIS(12),0,winW/2,h,line,tint,0);
             int left=UIS(12),width=winW/4;
             DrawFloatMeter(left,h,width,h/6,stamina/StaminaMax(),stamina<25?UI_WARN:UI_FIELD_ACCENT);
@@ -1279,10 +1282,16 @@ static void DrawCabinHud(void){
     }
     if(CounterMenu()){
         BlendRectWin(x,y,x+w,y+5*h,0x101817,.87f);
+        char rows[5][256];
+        int scale=HudCaptionScale(),pad=UIS(8);
         for(int i=0;i<5;i++){
-            CounterText(i,line,sizeof line);
+            CounterText(i,rows[i],sizeof rows[i]);
+            while(scale>1 && (HudCaptionHeight(scale)>h || HudCaptionWidth(rows[i],scale)>w-2*pad))--scale;
+        }
+        for(int i=0;i<5;i++){
             if(i==CounterRow())BlendRectWin(x,y+i*h,x+w,y+(i+1)*h,0x785430,.64f);
-            FieldFittedLabel(x+UIS(8),y+h*i,w-UIS(16),h,line,i==CounterRow()?0xffdfad:0xb7d4c9,0);
+            HudCaption c=HudFitCaption(rows[i],w-2*pad,scale);
+            HudPaintCaption(x+pad,y+i*h+(h-c.height)/2,rows[i],c,i==CounterRow()?0xffdfad:0xb7d4c9);
         }
     }
     if(CounterRow()==5)snprintf(line,sizeof line,Tr("Carry %dG   Bank %dG   Extraction estimate %+dG","携带 %dG   银行 %dG   撤离预计 %+dG"),WalletRun(),WalletBank(),BankPreviewGain(1));
@@ -1299,13 +1308,25 @@ static void DrawCabinHud(void){
         FieldFittedLabel(0,winH-3*h,winW,h,line,0x7fddcf,1);
     }
 }
+static void DrawChargeArc(void){
+    if(wrenchCharge<=0 || Tact256WheelOpen() || calibActive || exitChoiceOpen)return;
+    int full=wrenchCharge>=1.f,r=UIS(18),d=UIS(full?4:3);
+    if(d<2)d=2;
+    for(int i=0;i<24;i++){
+        float angle=2.36f+i*(4.704f/23.f);
+        int x=winW/2+(int)(r*cosf(angle))-d/2,y=winH/2+(int)(r*sinf(angle))-d/2;
+        int lit=i<wrenchCharge*24.f;
+        BlendRectWin(x-1,y-1,x+d+1,y+d+1,0x0c1215,.6f);
+        BlendRectWin(x,y,x+d,y+d,full?0xffec9a:lit?0x91e9d4:0x566664,lit?1.f:.55f);
+    }
+}
 void DrawHUD(void) {
     /* 锁盘是模态层：解锁时整层 HUD 让位，避免“藏好了 / 空格小游戏 /
        T 商店”这些提示从锁盘边缘透出来，和面板文字挤在一起。 */
     if (lockActive) return;
     fieldDisplay=UiFieldCombine();
     /* Keep this order: later units intentionally overlay earlier drawing. */
-    if (currentState == STATE_PLAYING && !isMapOpen) DrawCrosshair();
+    if (currentState == STATE_PLAYING && !isMapOpen) {DrawCrosshair();DrawChargeArc();}
 #ifdef CANITY_WEB
     if(currentState==STATE_PLAYING){
         if(air.phase)DrawFlatCabin();
@@ -1318,13 +1339,13 @@ void DrawHUD(void) {
         DrawCabinHud();
         return;
     }
-    int effDetail = keys[VK_TAB] ? 2 : hudDetail;
-    const int vitalsY=DrawHudRunHeader(effDetail);
-    DrawHudVitalsAndStatus(effDetail,vitalsY);
     if(currentState==STATE_PLAYING && CanityRules256Active() && Tact256WheelOpen()){
         DrawFieldSelector();
         return;
     }
+    int effDetail = keys[VK_TAB] ? 2 : hudDetail;
+    const int vitalsY=DrawHudRunHeader(effDetail);
+    DrawHudVitalsAndStatus(effDetail,vitalsY);
     DrawHudInventory();
     DrawHudWorldHints();
     HudBarLayout bars = HudBuildBarLayout();

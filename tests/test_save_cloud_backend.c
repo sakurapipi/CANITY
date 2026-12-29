@@ -278,6 +278,10 @@ static int acceptLegacy(const LegacyLaunchSlot* slot) {
     assert(slot->to==1 && !slot->backup);
     return 1;
 }
+static int acceptBoth(const LegacyLaunchSlot* slot) {
+    assert(slot->from==offers && slot->to==offers+1);
+    ++offers;return 1;
+}
 static void test_legacy_launcher(void) {
     const char *src="mock\\CANITY-2.53-Local\\canity0.sav";
 #ifdef _WIN32
@@ -301,6 +305,12 @@ static void test_legacy_launcher(void) {
     assert(!find("canity1.sav") && !find("canity2.sav"));
     reset(1);put(src,"bad",3);
     assert(SaveBackendRecover253(1,acceptLegacy)==LEGACY_IMPORT_UNREADABLE && offers==1);
+    reset(1);offers=0;
+    put(src,cloud,cloudLen);
+    put("mock\\CANITY-2.53-Local\\canity1.sav",cloud,cloudLen);
+    assert(SaveBackendRecover253(0,acceptBoth)==LEGACY_IMPORT_SAVED && offers==2);
+    assert(find("canity1.sav") && find("canity2.sav"));
+    assert(SaveBackendRecover253(1,acceptBoth)==LEGACY_IMPORT_SKIPPED && offers==2);
     puts("Legacy launcher: imported intact, protected occupied slots, duplicate and corrupt inputs");
 }
 int main(void) {

@@ -55,4 +55,15 @@ static inline void TreeDrawTerminal(int tip,const char *name,RECT area,int count
         }
     }
 }
+/* Show a full label opposite the pointer, without changing hit boxes. */
+static inline void TreeHoverName(RECT area,RECT node,int id,const char *name) {
+    if(!TreeContains(area,node) || !name || renderH<=0)return;
+    int h=(FONT_H+3)*winH/renderH+8;
+    int y=node.top+node.bottom>area.top+area.bottom?area.top:area.bottom-h;
+    RECT box={area.left,y,area.right,y+h};
+    if(!TreeContains(area,box) || TreeIntersects(box,node))return;
+    char text[160];snprintf(text,sizeof text,"%02d  /  %s",id+1,name);
+    BlendRectWin(box.left,y,box.right,y+h,0x101920,1);
+    UiFitSettingLine(box,text,0xF2C36B,0);
+}
 #endif

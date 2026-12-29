@@ -11,6 +11,7 @@
 #include "player_api.h"
 #include "player_tick.h"
 #include "wrench.h"
+#include "shop.h"
 #include "loop_api.h"
 #include "loop_private.h"
 #include "present_api.h"
@@ -194,6 +195,7 @@ int AirCanInteract(void){
     if(air.phase==AIR_DRAFT)return AirTarget()>=0;
     if(air.phase!=AIR_READY)return 0;
     int ids[3];
+    if(CounterMenu())return ShopCooldownOf(CounterRow())<=0;
     return CounterRow()>=0 || atExtraction() || AirTarget()>=0 ||
            (atEast() && !Sys256EndlessOffer(currentLevel,ids,NULL));
 }

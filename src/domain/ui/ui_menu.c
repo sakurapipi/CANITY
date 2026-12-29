@@ -528,7 +528,7 @@ void DrawMenuPanels(void) {
 y - TH/2，主菜单第 10 行「Quit」正好被这条线横切
                （用户截图：Quit 上有条小横线）。
                现在先算出最后一行的底边，线放它下面 4px。 */
-            int lastRowBottom = g.firstY + (g.count - 1) * g.rowH + TextHeightWin();
+            int lastRowBottom = g.firstY + (g.count - 1) * g.rowH + (g.rowH + TextHeightWin())/2;
             /* v3.3：**间距从 4 加到 12** ——
                TextHeightWin() 只算了字高，实际字形（尤其是带下伸笔画的字母）
                会再往下多出几个像素，4 的间距不够，线会切到最后一行的字。
@@ -659,7 +659,7 @@ static void DrawRoleDetails(RECT card,int role) {
     for(;;){
         hintH=UiReadingHeight(hint,width,scale);
         bodyH=UiReadingHeight(ability,width,scale);
-        if(scale==1 || head+UiReadHeight()+bodyH+hintH+4*gap+
+        if(scale==1 || head+TextHeightWin()+bodyH+hintH+4*gap+
            UiReadingHeight(bio,width,UiReadScale())<=bottom-y)break;
         --scale;
     }
@@ -668,8 +668,8 @@ static void DrawRoleDetails(RECT card,int role) {
     UiFitSettingLine((RECT){left,y,right,y+head/2},ProtocolRoleName(role),color,-1);
     UiFitSettingLine((RECT){left,y+head/2,right,y+head},stats,UI_INK,-1);
     y+=head+gap;
-    UiFitSettingLine((RECT){x,y,right,y+UiReadHeight()},ProtocolAbilityName(role),color,-1);
-    y+=UiReadHeight()+gap;
+    UiFitSettingLine((RECT){x,y,right,y+TextHeightWin()},ProtocolAbilityName(role),color,-1);
+    y+=TextHeightWin()+gap;
     UiReadingAt((RECT){x,y,right,y+bodyH},ability,UI_INK,scale);
     y+=bodyH+gap;
     UiFitReadingBlock((RECT){x,y,right,bottom-hintH-gap},bio,UI_INK_DIM);
@@ -1047,7 +1047,7 @@ static void DrawMenuScrollIndicator(MenuGeo g) {
             DrawTextCenterWin(g.panel.left + (g.panel.right - g.panel.left) / 2, g.firstY - UIS(20), "^", UI_ACCENT);
         }
         if (g.scrollOffset + g.maxVisibleRows < g.count) {
-            DrawTextCenterWin(g.panel.left + (g.panel.right - g.panel.left) / 2, g.panel.bottom + UIS(4), "v", UI_ACCENT);
+            UiFitSettingLine((RECT){barX-UIS(24),g.panel.bottom-TextHeightWin()-UIS(5),barX-1,g.panel.bottom-UIS(4)},"v",UI_ACCENT,0);
         }
     }
 }
@@ -1204,7 +1204,7 @@ static void DrawBenchTree(MenuGeo g) {
         BlendRectWin(x,y,x+w,y+h,owned?0x0031474Au:0x00182432u,.97f);
         FrameRectWin(x,y,x+w,y+h,i==id?UI_ACCENT:colors[group],available||owned?1.0f:.45f,i==id?2:1);
         char name[40];snprintf(name,sizeof name,"%s",BenchShortName(i));
-        UiTrimSmallText(name,(w-6)*renderW/winW);
+        if(TextSmallLiteralWidth(name)-2>(w-6)*renderW/winW)snprintf(name,sizeof name,"%02d",i+1);
         int costRow=treeVK>.5f && h>=th+18 ? (FONT_H*winH+renderH-1)/renderH+2 : 0;
         if(name[0] && h-costRow>=FONT_H*winH/renderH+2){
             UiFitSettingLine((RECT){x+2,y+1,x+w-2,y+h-costRow},name,owned?0xBCF0C9u:0xBCC8D5u,0);
@@ -1222,6 +1222,8 @@ static void DrawBenchTree(MenuGeo g) {
         UiTrimSmallText(role,winW*2/3-UIS(22));
         DrawTextSmallLiteralWin(x,y,role,branchColor);
     }
+    int hovered=BenchNodeAt(g_mousePos.x,g_mousePos.y);
+    if(hovered>=0 && hovered<count)TreeHoverName(area,boxes[hovered],hovered,BenchNodeName(hovered));
     /* The field log is independent of pan/zoom. Its lower action and the
        pointer handler use the exact same rectangle, not the text bounds. */
     const int pad=UIS(8),left=(int)ceilf(winW*.30f),right=winW-UIS(28);
@@ -1253,18 +1255,6 @@ static void DrawBenchTree(MenuGeo g) {
 }
 
 
-/* Each fact owns a row: a wrapped upper line must not push the refund off the panel.
- * Prefer the large literal font; use two native-pixel lines when a locale is wider. */
-static void BankFact(int x,int y,int w,int h,const char *label,const char *value,unsigned color) {
-    char line[160];
-    snprintf(line,sizeof line,"%s  %s",label,value);
-    int mh=TextMediumLiteralHeight();
-    if(TextMediumLiteralWidth(line)<=w && mh<=h) {
-        DrawTextMediumLiteralWin(x,y+(h-mh)/2,line,color);
-        return;
-    }
-    UiFitReadingBlock((RECT){x,y,x+w,y+h-2},line,color);
-}
 static void BankSmallLine(int x,int y,int width,const char *line,unsigned color) {
     UiFitSettingLine((RECT){x,y,x+width,y+UiReadHeight()},line,color,-1);
 }
@@ -1321,15 +1311,18 @@ static void DrawBankPage(void) {
     int rowH=(bottom-y)/6,w=right-x,tier=PreviewThreatTier();
     DrawTextMediumLiteralWin(x,y,Tr("NEW RUN BASELINE","新局基础预测"),UI_INK_TITLE);
     y+=rowH;
-    BankFact(x,y,w,rowH,Tr("STARTING MIN.","出发档位下限"),ThreatTierLabel(tier),ThreatTierColor(tier)); y+=rowH;
-    snprintf(text,sizeof text,"%d / 15",BankPreviewTier());
-    BankFact(x,y,w,rowH,Tr("GOLD PRESSURE","金币压力"),text,UI_ACCENT); y+=rowH;
-    snprintf(text,sizeof text,"x%.2f",(double)BankPreviewHearing());
-    BankFact(x,y,w,rowH,Tr("AWARENESS","感知倍率"),text,UI_INK); y+=rowH;
-    snprintf(text,sizeof text,"x%.2f",(double)BankRiskExitMul(bankRiskPlan));
-    BankFact(x,y,w,rowH,Tr("EXIT REWARD","撤离收益"),text,UI_INK); y+=rowH;
-    snprintf(text,sizeof text,Tr("%d%% of remaining run gold","剩余局内金币的 %d%%"),ThreatTierRefundPercent(tier));
-    BankFact(x,y,w,rowH,Tr("ON DEATH AT THIS TIER","本档阵亡返还"),text,UI_INK);
+    char facts[5][160];
+    unsigned inks[]={ThreatTierColor(tier),UI_ACCENT,UI_INK,UI_INK,UI_INK};
+    snprintf(facts[0],160,"%s  %s",Tr("STARTING MIN.","出发档位下限"),ThreatTierLabel(tier));
+    snprintf(facts[1],160,"%s  %d / 15",Tr("GOLD PRESSURE","金币压力"),BankPreviewTier());
+    snprintf(facts[2],160,"%s  x%.2f",Tr("AWARENESS","感知倍率"),(double)BankPreviewHearing());
+    snprintf(facts[3],160,"%s  x%.2f",Tr("EXIT REWARD","撤离收益"),(double)BankRiskExitMul(bankRiskPlan));
+    snprintf(facts[4],160,Tr("ON DEATH   %d%% of remaining gold","本档阵亡返还   剩余局内金币的 %d%%"),ThreatTierRefundPercent(tier));
+    int factScale=TextScale();
+    for(int i=0;i<5;i++)
+        while(factScale>1 && UiReadingHeight(facts[i],w,factScale)>rowH-2)--factScale;
+    for(int i=0;i<5;i++,y+=rowH)
+        UiReadingAt((RECT){x,y,x+w,y+rowH-2},facts[i],inks[i],factScale);
     /* All four plans remain selectable without a minimum bank balance. */
     const char* tierNames[4] = {Tr("I / BLUE","I / 冷蓝"),Tr("II / VIOLET","II / 蓝紫"),
                                 Tr("III / AMBER","III / 琥珀"),Tr("IV / BLOOD","IV / 血红")};

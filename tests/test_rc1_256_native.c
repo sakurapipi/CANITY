@@ -341,9 +341,9 @@ static void TestSurvivalAndEconomyCurves(void) {
     }
 
     /* Hide repair pricing: 250 * 1.45^n, max 6 uses */
-    static const int expRep[6] = { 250, 363, 526, 762, 1105, 1602 };
+    static const int expRep[6] = { 85, 123, 179, 259, 376, 545 };
     for (int u = 0; u < 6; u++)
-        RC1_CHECK(Config256HideRepairPrice(u) == expRep[u], "hide repair price matches 250*1.45^n");
+        RC1_CHECK(Config256HideRepairPrice(u) == expRep[u], "hide repair price matches 85*1.45^n");
     RC1_CHECK(Config256HideRepairPrice(6) == -1, "hide repair stops after 6 uses");
 
     /* Chapter 6: refund, staged bonus, shop pricing, vault, idempotent settle */

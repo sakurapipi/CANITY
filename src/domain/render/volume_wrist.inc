@@ -75,7 +75,7 @@ static void wristMeter3(V3 elbow,V3 grip){
     V3 pivot=MP(0,-.39f,.107f);
     if(mode){angle=reading;pilot=lamp;}
     if(id>=0 || (mode && digits>=0))bar3(pivot,MP(1.12f*sinf(angle),1.12f*cosf(angle)-.39f,.108f),
-         .046f*r,.019f*r,0xac1810,VOL_HAND_LIT,6);
+         .055f*r,.024f*r,0xef3924,VOL_HAND_LIT,6);
     bar3(pivot,MP(0,-.39f,.163f),r*.136f,r*.108f,0x29221e,VOL_HAND,9);
     if(mode && digits>=0 && VerticalActive() && VHWristDelta()){
         int ascend=VHWristDelta()>0;

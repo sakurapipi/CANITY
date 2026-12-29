@@ -1,3 +1,4 @@
+#include "vertical258.h"
 #include "item_effects.h"
 #include "suspicion.h"
 #include "system_256.h"
@@ -754,7 +755,7 @@ static int ScavengerEncounter(float d,float dt) {
         if (hiddenIn < 0) {
             float cdx = posX - scavenger.x, cdy = posY - scavenger.y;
             if (cdx * cdx + cdy * cdy < SCAV_CATCH_R * SCAV_CATCH_R &&
-                !PlayerInsidePoweredExitSafety() && HasLOS(scavenger.x, scavenger.y, posX, posY)) {
+                !PlayerInsidePoweredExitSafety() && VerticalContact(posX,posY,scavenger.x,scavenger.y) && HasLOS(scavenger.x, scavenger.y, posX, posY)) {
                 if(CounterRepelsCatch())return 0;
                 /* 理智：25 起，按层成长，封顶 50 */
                 float loss = SCAV_CATCH_SAN_MIN

@@ -163,6 +163,8 @@ void RoomThemePopulateVault(int containerLimit) {
     int target = CanityRules256Active()
         ? Config256VaultChestCount(rng_world_next())
         : (3 + (int)(rng_world_next() % 8));
+    /* First vault: at most four new locks. Preserve existing placements. */
+    if(CanityRules256Active() && currentLevel==2 && target>3)--target;
     if (target < count) target = count;
     if (target > maxVault) target = maxVault;
     /* Slots stay capped at twelve. Fuse, mimic and sole guaranteed supply slots are never repurposed. */

@@ -34,11 +34,11 @@ static void TintHitSpan(unsigned *row,int first,int last,int cx,float dy2,float 
         row[x]=(nr<<16)|(ng<<8)|nb;
     }
 }
-static void RenderHitBand(int y0,int y1){
+static void RenderHitBand(int y0,int y1,int stride){
     const int cx=renderW/2,cy=renderH/2;
     const float maxd=(float)(cx*cx+cy*cy),a=hitFlash*.42f;
     if(maxd<=0)return;
-    for(int y=y0;y<y1;y++){
+    for(int y=y0;y<y1;y+=stride){
         unsigned *row=pixels+(size_t)y*renderW;
         float dy=(float)(y-cy),dy2=dy*dy;
         float radius2=.35f*maxd-dy2;
@@ -58,6 +58,6 @@ void RenderHitFlash(void){
         RunExclusiveBands(HIT_OVERLAY,renderH);
     else
 #endif
-        RenderHitBand(0,renderH);
+        RenderHitBand(0,renderH,1);
     volumeCost.hitMs=(PlatNow()-start)*1000.;
 }

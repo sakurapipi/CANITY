@@ -292,8 +292,17 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     }
     if (SteamZoneReady()) for (int slot = 0; slot < SAVE_SLOTS; slot++)
         if (SaveBackendCloudBlocked(slot) && !startupCloudError) startupCloudError = SAVE_ERR_CLOUD_CONFLICT;
-    if (useDefaultProfile && !startupCloudError && !SaveUsesPreviewProfile())
-        OfferLauncherRecovery(lpCmdLine && !strcmp(lpCmdLine,"--recover-253"));
+    if (useDefaultProfile && !startupCloudError && !SaveUsesPreviewProfile()) {
+        int manual=0;
+        const char *args=lpCmdLine?lpCmdLine:"";
+        while(*args) {
+            args+=strspn(args," \t");
+            size_t n=strcspn(args," \t");
+            if(n==sizeof("--recover-253")-1 && !strncmp(args,"--recover-253",n))manual=1;
+            args+=n;
+        }
+        OfferLauncherRecovery(manual);
+    }
     InitAchievements();
     SaveDiag("BOOT start exe=%s", (const char*)"");
     hasSave = LoadSettings();

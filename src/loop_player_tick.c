@@ -217,9 +217,11 @@ static PlayerFrameInput MovementIntent(float dt,int acceptInput,int cabin) {
     /* The perks waive drain only after the exhaustion lock has cleared. */
     int roleGrace=ProtocolSprintGrace(dt,recovered);
     sprinting = (wantSprint && moving && !sprintExhausted);
-    if (sprinting) {
+    if (sprinting && !cabin) {
         sprintedThisLevel = 1;  /* 标记本局冲刺过 */
         sprintedAnyFloor = 1;   /* v3.3：跨层不清零，SILENT SHADOW 用 */
+    }
+    if(sprinting){
         if (secondWindTimer<=0.0f && !roleGrace)
             PlayerSpendStamina(STAMINA_DRAIN * BenchSprintCostMul() * RunUpgStaminaMul() * ProtocolSprintDrain() * dt);   /* v3.0 体能强化 */
         staminaIdle = 0.5f;
