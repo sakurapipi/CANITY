@@ -97,36 +97,118 @@ static void calcDoorDistances(void){
         }
     }
 }
+/* All followers live on the west side of the sector swap. Never consult
+   a new sector's actors for old cabin damage, drawing or serialization. */
+int AirCombatActive(void){
+    return air.enabled && air.level==currentLevel && air.phase>=AIR_ENTRY && air.phase<=AIR_READY;
+}
+static void clearPursuit(void){
+    memset(&followers,0,sizeof followers);
+    hatchFieldRefresh=0;
+}
 int AirFollowerAt(int i,float *x,float *y){
-    if(i<0 || i>=AIR_THREAT_SLOTS || !followers.actors[i].entered || !air.phase)return 0;
+    if(!AirCombatActive() || (unsigned)i>=AIR_THREAT_SLOTS || !followers.actors[i].entered)return 0;
     if(x)*x=followers.actors[i].x;
     if(y)*y=followers.actors[i].y;
     return 1;
 }
+int AirFollowerStunned(int i){
+    return AirFollowerAt(i,NULL,NULL) && followers.stun[i]>0;
+}
+static float followerSpeed(int i){
+    Monster *m=i<3?&monHunters[i]:&lightBeasts[i-3];
+    return fminf(3.8f,fmaxf(1.1f,m->speed));
+}
 int AirFollowSave(AirFollowWire *out){
-    if(!air.enabled || !air.phase)return 0;
+    if(!out || !AirCombatActive())return 0;
     for(int i=0;i<AIR_THREAT_SLOTS;i++)if(followers.actors[i].entered){
         *out=followers;out->floor=currentLevel;out->seed=roomSeedUsed;return 1;
     }
     return 0;
 }
+
+/* Continuous usable band between the north terminals and the south
+   counter. Include the front lip of each unit, plus a body radius. */
+static float cabinNorth(float x){
+    for(int i=0;i<3;i++)if(fabsf(x-(2.5f+i))<=.53f)return 1.43f;
+    return 1.32f;
+}
+static float cabinSouth(float x){
+    return x>=1.82f && x<=5.18f?3.28f:3.33f;
+}
+static float cabinY(float x,float y){
+    return fmaxf(cabinNorth(x),fminf(y,cabinSouth(x)));
+}
+static int cabinClear(float x,float y,float tx,float ty){
+    /* Intersect the segment with the front edge of each solid footprint.
+       The open central lane is convex and bypasses the edge cases. */
+    if(fminf(y,ty)>=1.43f && fmaxf(y,ty)<=3.28f)return 1;
+    for(int k=0;k<4;k++){
+        float lo=k==3?1.82f:1.97f+k,hi=k==3?5.18f:3.03f+k;
+        if(fmaxf(x,tx)<lo || fminf(x,tx)>hi)continue;
+        float a=y,b=ty;
+        if(fabsf(tx-x)>.00001f){
+            float left=fmaxf(lo,fminf(x,tx)),right=fminf(hi,fmaxf(x,tx));
+            a=y+(left-x)/(tx-x)*(ty-y);b=y+(right-x)/(tx-x)*(ty-y);
+        }
+        if(k==3?fmaxf(a,b)>3.2801f:fminf(a,b)<1.4299f)return 0;
+    }
+    return 1;
+}
+static void moveFollower(AirFollower *v,float dx,float dy){
+    float x=fminf(5.76f,fmaxf(1.19f,v->x+dx)),y=cabinY(x,v->y+dy);
+    if(cabinClear(v->x,v->y,x,y)){v->x=x;v->y=y;}
+    else v->y=cabinY(v->x,v->y+dy);
+}
 void AirFollowLoad(const AirFollowWire *in){
-    if(!in || !air.enabled || !air.phase ||
-       in->floor!=currentLevel || in->seed!=roomSeedUsed)return;
+    if(!AirCombatActive()){clearPursuit();return;}
+    if(!in || in->floor!=currentLevel || in->seed!=roomSeedUsed)return;
+    AirFollowWire loaded=*in;
     for(int i=0;i<AIR_THREAT_SLOTS;i++){
-        const AirFollower *v=&in->actors[i];
+        AirFollower *v=&loaded.actors[i];
         if((unsigned)v->entered>1 || !isfinite(v->x) || !isfinite(v->y) || !isfinite(v->hit) ||
            (v->entered && (v->x<.75f || v->x>5.9f || v->y<1.2f || v->y>3.4f || v->hit<0 || v->hit>3)))return;
+        if(!isfinite(loaded.stun[i]) || loaded.stun[i]<0 || loaded.stun[i]>3 ||
+           !isfinite(loaded.speed[i]) || loaded.speed[i]<0 || loaded.speed[i]>3.8f)return;
+        if(!v->entered)continue;
+        v->x=fminf(5.76f,fmaxf(1.19f,v->x));v->y=cabinY(v->x,v->y);
+        if(loaded.speed[i]<1.1f)loaded.speed[i]=followerSpeed(i);
     }
-    followers=*in;
+    followers=loaded;
+}
+static void interruptFollower(int i,float seconds){
+    followers.stun[i]=fmaxf(followers.stun[i],seconds);
+    followers.actors[i].hit=fmaxf(followers.actors[i].hit,.35f);
+}
+static void pressurePulse(void){
+    for(int i=0;i<AIR_THREAT_SLOTS;i++)if(AirFollowerAt(i,NULL,NULL))interruptFollower(i,3.f);
+}
+int AirWrenchContact(float reach,float arc,float push,float stun){
+    int hits=0;
+    for(int i=0;i<AIR_THREAT_SLOTS;i++){
+        if(!AirFollowerAt(i,NULL,NULL))continue;
+        AirFollower *v=&followers.actors[i];
+        float dx=v->x-air.x,dy=v->y-air.y,d=hypotf(dx,dy);
+        if(d>reach || !cabinClear(air.x,air.y,v->x,v->y))continue;
+        if(d>.01f){dx/=d;dy/=d;}else{dx=dirX;dy=dirY;}
+        if(dx*dirX+dy*dirY<arc)continue;
+        moveFollower(v,dx*push,dy*push);
+        interruptFollower(i,stun);
+        hits++;
+    }
+    return hits;
 }
 void AirTickAdmitted(float dt){
-    if(!air.phase)return;
+    if(!AirCombatActive())return;
     if((air.phase==AIR_ENTRY || air.phase==AIR_SEAL) && (hatchFieldRefresh-=dt)<=0)calcDoorDistances();
     for(int i=0;i<AIR_THREAT_SLOTS;i++){
         AirFollower *v=&followers.actors[i];Monster *m=i<3?&monHunters[i]:&lightBeasts[i-3];
         if(!v->entered && (!m->active || (air.phase!=AIR_ENTRY && air.phase!=AIR_SEAL)))continue;
-        float speed=fminf(3.8f,fmaxf(1.1f,m->speed)),travel=dt*speed;
+        if(v->entered && followers.stun[i]>0){
+            followers.stun[i]=fmaxf(0,followers.stun[i]-dt);
+            continue;
+        }
+        float speed=v->entered?followers.speed[i]:followerSpeed(i),travel=dt*speed;
         if(!v->entered && m->stun>0){m->stun=fmaxf(0,m->stun-dt);continue;}
         if(!v->entered){
             int x=(int)m->x,y=(int)m->y;
@@ -154,6 +236,7 @@ void AirTickAdmitted(float dt){
                 /* Commit to the inner side immediately. The old sector copy is
                    retained as a save anchor only, never drawn or simulated twice. */
                 *v=(AirFollower){1,1.19f,transferY(m->x,m->y),.45f};
+                followers.speed[i]=speed;
                 PlaySfx(SFX_STEP,.43f);
             }else{
                 if(d==0 && !AiLaneClear(m->x,m->y,tx,ty)){
@@ -165,10 +248,19 @@ void AirTickAdmitted(float dt){
                 continue;
             }
         }
-        float dx=air.x-v->x,dy=air.y-v->y,dist=hypotf(dx,dy);
-        float f=fminf(travel,fmaxf(0,dist-.24f))/fmaxf(.001f,dist);
-        v->x+=dx*f;v->y+=dy*f;v->hit=fmaxf(0,v->hit-dt);
-        if(dist<.58f && v->hit<=0){
+        float tx=air.x,ty=air.y;
+        if(!cabinClear(v->x,v->y,tx,ty)){
+            /* Move out of the furniture recess, then follow the clear aisle
+               until directly opposite the player's recess. */
+            ty=fminf(3.20f,fmaxf(1.51f,ty));
+            if(v->y<1.43f || v->y>3.28f)tx=v->x;
+        }
+        float dx=tx-v->x,dy=ty-v->y,dist=hypotf(dx,dy);
+        float stop=(tx==air.x && ty==air.y)?.24f:0;
+        float f=fminf(travel,fmaxf(0,dist-stop))/fmaxf(.001f,dist);
+        moveFollower(v,dx*f,dy*f);
+        v->hit=fmaxf(0,v->hit-dt);
+        if(v->hit<=0 && hypotf(air.x-v->x,air.y-v->y)<.58f && cabinClear(v->x,v->y,air.x,air.y)){
             float loss=(i<3?12.f:10.f);
             sanity=fmaxf(0,sanity-ProtocolContactLoss(loss*RunDamageTakenMul(),loss));
             floorTookDamage=tookDamage=1;AddHitFlash(.72f);PlaySfx(SFX_IMPACT,.64f);v->hit=2.2f;

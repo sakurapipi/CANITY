@@ -161,6 +161,12 @@ int LoopRunClockLive(void) {
     return currentState == STATE_PLAYING || (currentState == STATE_SAFEHOUSE && runInProgress);
 }
 
+static void TickWrenchCooldown(float dt){
+    if(wrenchCd>0)wrenchCd=fmaxf(0,wrenchCd-dt*SkillCounterCooldownRate());
+    if(CanityRules256Active() && Tact256WrenchReadyCueCheck(wrenchCd))
+        PlaySfx(SFX_PICKUP,.32f);
+}
+
 static int UpdatePreflight(float dt) {
     const int live = LoopRunClockLive();
     const int fullMapPaused = currentState == STATE_PLAYING && isMapOpen && mapFullScreen;
@@ -216,14 +222,7 @@ static int UpdatePreflight(float dt) {
         if(live && !exitChoiceOpen && !ProtocolStoryActive()) {
             if(!PracticeFrozen()){ScavengerTickTrigger(dt); UpdateScavenger(dt);}
         }
-        if(live && wrenchCd > 0.0f) {
-            wrenchCd -= dt*SkillCounterCooldownRate();
-            if(wrenchCd < 0.0f) wrenchCd = 0.0f;
-        }
-        if (CanityRules256Active() && live &&
-            Tact256WrenchReadyCueCheck(wrenchCd)) {
-            PlaySfx(SFX_PICKUP, 0.32f); /* 13.3: single mechanical ready click */
-        }
+        if(live)TickWrenchCooldown(dt);
     }
 
     /* Playable timers are advanced only after the pause/map gate. */
@@ -2280,6 +2279,11 @@ void LoopTickStationWorld(float dt) {
     if(!(dt>0) || !isfinite(dt))return;
     gameTime+=dt;runTime+=dt;floorTime+=dt;
     SoundEventTick();SuspicionTick(dt);EventTick(dt);
+    TickWrenchCooldown(dt);
+    PresentTickFeedback(dt);
+    wrenchHitFlashT=fmaxf(0,wrenchHitFlashT-dt);
+    wrenchSwingFxT=fmaxf(0,wrenchSwingFxT-dt);
+    retaliateT=fmaxf(0,retaliateT-dt);
     RoomThemeTick(dt);UpdateTimers(dt);CalibTick(dt);HushTick(dt);
     if(air.phase!=AIR_READY || currentState==STATE_SAFEHOUSE)ShopTickCooldown(dt);
     PlayerTickBattery(dt);

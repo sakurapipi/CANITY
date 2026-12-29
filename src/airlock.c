@@ -7,7 +7,10 @@
 #include "plat.h"
 #include "world_api.h"
 #include "player_api.h"
+#include "player_tick.h"
+#include "wrench.h"
 #include "loop_api.h"
+#include "loop_private.h"
 #include "present_api.h"
 #include "run_rewards.h"
 #include "skills.h"
@@ -81,9 +84,15 @@ static void step(int phase){
 static void faceEast(void){
     dirX=1;dirY=0;ApplyFov();
 }
+static void endPursuit(void){
+    clearPursuit();
+    WrenchFenceSpace();
+    sprinting=0;
+    LoopCancelTransientInput();
+}
 void AirEnter(void){
     air.level=currentLevel;
-    memset(&followers,0,sizeof followers);
+    endPursuit();
     calcDoorDistances();
     air.x=1.32f;air.y=transferY(posX,posY);
     isMapOpen=0;mapFullScreen=0;
@@ -105,6 +114,7 @@ static void chamberDraft(void){
     held=1;
 }
 void AirAfterSwap(void){
+    endPursuit();
     air.level=currentLevel;
     airServices=0;CounterReset();
     chamberDraft();
@@ -113,10 +123,11 @@ void AirAfterSwap(void){
 void AirResume(void){
     held=1;actionTime=0;
     AirPlanDoors();
-    memset(&followers,0,sizeof followers);
+    if(!air.phase){clearPursuit();return;}
+    endPursuit();
+    if(air.level!=currentLevel || air.phase<AIR_ENTRY || air.phase>AIR_LEAVE){step(AIR_OUT);return;}
     if(air.phase==AIR_ENTRY || air.phase==AIR_SEAL)calcDoorDistances();
-    if(!air.phase)return;
-    if(air.level!=currentLevel){step(AIR_OUT);return;}
+    air.y=cabinY(air.x,air.y);
     if(air.phase==AIR_READY)CounterReady();
     if(AirDraft())chamberDraft();
     /* Loading must not seal an open hatch or skip the lever. */
@@ -138,8 +149,9 @@ int AirOption(int i,char *title,int n,char *detail,int cap){
     }
     int ids[3];
     if(air.phase!=AIR_READY || i>=Sys256EndlessOffer(currentLevel,ids,NULL))return 0;
-    if(title)snprintf(title,n,"%s",Sys256EndlessBoonName(ids[i]));
-    if(detail)snprintf(detail,cap,"%s",Tr("Endless boon","无尽奖励"));
+    int rank=Sys256EndlessBoonRank(ids[i]);
+    if(title)snprintf(title,n,"%s   Lv.%d > %d / %d",Sys256EndlessBoonName(ids[i]),rank,rank+1,Sys256EndlessBoonMaxRank(ids[i]));
+    if(detail)Sys256EndlessBoonDesc(ids[i],detail,cap);
     return 1;
 }
 int AirTarget(void){
@@ -147,29 +159,59 @@ int AirTarget(void){
     return AirOption(i,NULL,0,NULL,0)?i:-1;
 }
 static void walk(float dt){
-    float f=ActionIsDown(ACT_MOVE_FWD)-ActionIsDown(ACT_MOVE_BACK);
-    float s=ActionIsDown(ACT_MOVE_RIGHT)-ActionIsDown(ACT_MOVE_LEFT);
-    float d=dt*MOVE_SPEED*(f && s?.7071068f:1);
+    PlayerFrameInput input=PlayerCabinMovement(dt);
+    float f=input.forward,s=input.strafe;
+    float d=PlayerMoveDistance(dt,1)*(f && s?.7071068f:1);
     float x=air.x+d*(dirX*f-dirY*s),y=air.y+d*(dirY*f+dirX*s);
-    float maxX=(air.phase==AIR_LEAVE && fabsf(y-2.5f)<.33f)?6.66f:5.76f;
     if(air.x>5.76f)y=fminf(2.82f,fmaxf(2.18f,y));
+    float maxX=(air.phase==AIR_LEAVE && fabsf(y-2.5f)<.33f)?6.66f:5.76f;
     air.x=fminf(maxX,fmaxf(1.24f,x));
-    air.y=fminf(3.28f,fmaxf(1.32f,y));
+    air.y=cabinY(air.x,y);
 }
 static int atEntryLever(void){
     /* Actual lever grip on the west jamb, not a button anywhere on entry. */
     float dx=1.30f-air.x,dy=3.54f-air.y,d=hypotf(dx,dy);
-    return d<1.13f && dx*dirX+dy*dirY>.42f*d;
+    return d<=1.55f && dx*dirX+dy*dirY>.30f*d;
+}
+float AirExitOpening(void){
+    return air.phase==AIR_LEAVE?1.f:air.phase==AIR_OPEN?fminf(1,air.time/.9f):0;
+}
+static int atExtraction(void){
+    if(air.phase!=AIR_READY || !canExtract() || air.x>=2.2f ||
+       fabsf(air.y-2.5f)>=.72f || dirX>=-.35f)return 0;
+    float y=air.y+(1.f-air.x)*dirY/dirX;
+    return fabsf(y-2.5f)<.56f;
+}
+static int atEast(void){
+    return air.phase==AIR_READY && air.x>4.65f && dirX>.35f;
+}
+int AirCanInteract(void){
+    if(air.phase==AIR_ENTRY)return atEntryLever();
+    if(air.phase==AIR_DRAFT)return AirTarget()>=0;
+    if(air.phase!=AIR_READY)return 0;
+    int ids[3];
+    return CounterRow()>=0 || atExtraction() || AirTarget()>=0 ||
+           (atEast() && !Sys256EndlessOffer(currentLevel,ids,NULL));
 }
 int AirTick(float dt){
-    if(!PlatFocused())return 0;
+    if(!PlatFocused()){actionTime=0;held=1;return 0;}
+    if(resetInputState){
+        actionTime=0;held=1;
+        if(air.phase==AIR_READY)CounterReset();
+    }
     int use=ActionIsDown(ACT_INTERACT);
     int press=use && !held;held=use;
+    if(!AirCombatActive())resetInputState=0;
     air.time+=dt;
-    stamina=fminf(StaminaMax(),stamina+12*dt);
     walk(dt);
-    {
-        AirTickAdmitted(dt);
+    if(AirCombatActive()){
+        WrenchKnockUpdate(dt);
+        resetInputState=0;
+        WrenchTick(dt);
+        /* The release pulse wins ties with a bite on the final pressure tick. */
+        if(air.phase==AIR_PRESSURE && air.time>=1.2f)pressurePulse();
+        else AirTickAdmitted(dt);
+        sanity+=Sys256EmergencyBreath(currentLevel,sanity);
         if(sanity<=0)return -1;
     }
     switch(air.phase){
@@ -189,9 +231,9 @@ int AirTick(float dt){
         break;
     case AIR_READY:{
         if(CounterTick(dt,press,use)){actionTime=0;break;}
-        if(canExtract() && air.x<2.2f && dirX<-.35f && use){
+        if(atExtraction() && use && (press || actionTime>0)){
             actionTime+=dt;
-            if(actionTime>=1.15f){step(AIR_OUT);AirExtract();}
+            if(actionTime>=1.15f){endPursuit();step(AIR_OUT);AirExtract();}
             break;
         }
         actionTime=0;
@@ -201,7 +243,8 @@ int AirTick(float dt){
             if(press && t>=0 && t<n && Sys256EndlessPickBoon(currentLevel/5,t)){
                 PlaySfx(SFX_PICKUP,.48f);SaveGame();
             }
-        }else if(press && air.x>4.65f && dirX>.35f){
+        }else if(press && atEast()){
+            clearPursuit();
             air.span=spanFor(currentLevel+1);
             return 1;
         }
@@ -229,7 +272,7 @@ int AirTick(float dt){
                 float dx=-d.nx*dirX+d.ny*dirY,dy=-d.ny*dirX-d.nx*dirY;
                 dirX=dx;dirY=dy;ApplyFov();
             }
-            step(AIR_OUT);PlaySfx(SFX_GATE,.45f);
+            endPursuit();step(AIR_OUT);PlaySfx(SFX_GATE,.45f);
             memset(keyPressed,0,sizeof keyPressed);SaveGame();
         }break;
     }
@@ -237,34 +280,36 @@ int AirTick(float dt){
 }
 void AirLabel(char *line,int size){
     if(CounterLabel(line,size))return;
-    const char *label="";
-    int k=g_bindings[ACT_INTERACT],t=terminal(),ids[3],n=0;
-    if(air.phase==AIR_READY && canExtract() && air.x<2.2f && dirX<-.35f){
-        snprintf(line,size,Tr("Hold to extract  %d%%","长按撤离  %d%%"),(int)(actionTime*100/1.15f));return;
+    const char *key=VkName(g_bindings[ACT_INTERACT]);
+    if(atExtraction()){
+        snprintf(line,size,Tr("[%s] Hold to extract  %d%%","[%s] 长按撤离  %d%%"),key,(int)(actionTime*100/1.15f));return;
     }
-    if(air.phase==AIR_READY)n=Sys256EndlessOffer(currentLevel,ids,NULL);
-    if(AirDraft() || n){
-        if(t>=0 && n && t<n)label=Sys256EndlessBoonName(ids[t]);
-        else if(t>=0 && AirDraft() && skillPickOptions[t]>=0){
-            int id=skillPickOptions[t];
-            label=pickMode?Tr(relicDefs[id].nameEn,relicDefs[id].nameZh):Tr(inRunDefs[id].name,inRunDefs[id].nameZh);
-        }else label=Tr("Face the three amber terminals on the north wall","面向左侧三台终端选择奖励");
-        if(t<0 || (n?t>=n:skillPickOptions[t]<0)){
-            snprintf(line,size,"%02d   /   %s",currentLevel,Tr("Face the three terminals on the north wall","面向左侧三台终端选择奖励"));
-            return;
-        }
-    }else switch(air.phase){
-    case AIR_ENTRY:label=atEntryLever()?Tr("Seal entry","关闭入口"):Tr("Return to the entry lever","返回入口拉杆");break;
+    int t=AirTarget();
+    if(t>=0){
+        char name[160];
+        AirOption(t,name,sizeof name,NULL,0);
+        snprintf(line,size,"[%s]  %s",key,name);return;
+    }
+    const char *label="";
+    switch(air.phase){
+    case AIR_ENTRY:
+        label=atEntryLever()?Tr("Seal west shutter","关闭西门卷帘"):
+              Tr("Approach and face the lever beside the west door","靠近并面向西门旁的入口拉杆");break;
     case AIR_SEAL:label=Tr("Sealing","正在关闭");break;
     case AIR_PRESSURE:label=Tr("Equalizing","气压平衡");break;
-    case AIR_READY:
-        if(actionTime>0){snprintf(line,size,Tr("Hold to extract  %d%%","长按撤离  %d%%"),(int)(actionTime*100/1.15f));return;}
-        label=canExtract()?Tr("East: continue   /   South: trade   /   West: extract","向前深入   /   右侧商店   /   入口长按撤离"):Tr("Open the east door","向前开门深入");break;
-    case AIR_OPEN:label=Tr("Opening","正在开启");break;
-    case AIR_LEAVE:label=Tr("Walk through the green door","走过绿色出口");break;
+    case AIR_READY:{
+        int ids[3];
+        if(Sys256EndlessOffer(currentLevel,ids,NULL))
+            label=Tr("North terminals: choose a boon before continuing","前往北侧终端选择恩赐后可开启东门");
+        else if(atEast())label=Tr("Open east door","开启东门深入");
+        else if(dirY<-.55f)label=Tr("North terminals offline  /  Open east door for next draft","北侧终端待机  /  开启东门后查看下一区奖励");
+        else label=canExtract()?Tr("East: continue   /   South: trade   /   West: extract","东门深入   /   南侧商人   /   西门撤离"):
+            Tr("East: continue   /   South: trade","东门深入   /   南侧商人");
+        break;}
+    case AIR_DRAFT:label=Tr("Choose a reward at the north terminals","面向北侧终端选择奖励");break;
+    case AIR_OPEN:label=Tr("Opening east door","东门正在开启");break;
+    case AIR_LEAVE:label=Tr("Walk through the green east door","穿过绿色东门");break;
     }
-    if(air.phase==AIR_SEAL || air.phase==AIR_PRESSURE || air.phase>=AIR_OPEN){
-        snprintf(line,size,"%02d   /   %s",currentLevel,label);return;
-    }
-    snprintf(line,size,"%02d   /   [%c]  %s",currentLevel,k>=32&&k<127?k:'*',label);
+    if(AirCanInteract())snprintf(line,size,"%02d   /   [%s]  %s",currentLevel,key,label);
+    else snprintf(line,size,"%02d   /   %s",currentLevel,label);
 }

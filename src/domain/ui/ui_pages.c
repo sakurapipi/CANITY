@@ -232,6 +232,9 @@ void UiDrawExitChoice(void) {
             UiFitSettingLine(r,line,i?UI_INK:UI_ACCENT,-1);
         }
         RECT foot={first.left,last.bottom,first.right,last.bottom+row};
+        Sys256EndlessBoonDesc(ids[pick],line,sizeof line);
+        UiFitSettingLine(foot,line,UI_ACCENT,-1);
+        foot.top+=row;foot.bottom+=row;
         UiFitSettingLine(foot,Tr("Space to descend   /   Esc to go back","空格确认下潜   /   Esc 返回撤离选项"),UI_INK_DIM,-1);
         return;
     }

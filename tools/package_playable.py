@@ -318,11 +318,11 @@ def main():
     if not binary.is_file() or not profile_file.is_file():
         raise SystemExit('先运行 build_validate.py --build-only，生成当前运行程序。')
     profile = json.loads(profile_file.read_text(encoding='utf-8'))
-    isolated_rce = '-DCANITY_LOCAL_259_RCE=1' in profile.get('configuration',{}).get('flags',[])
-    if isolated_rce:
+    isolated_259 = '-DCANITY_LOCAL_259_RC1=1' in profile.get('configuration',{}).get('flags',[])
+    if isolated_259:
         if args.local_renewal or args.single_exe:
-            parser.error('RCE uses its own isolated profile and the four standard launch methods.')
-        profile_name = 'CANITY-259-RCE-Local'
+            parser.error('RC1 uses its own isolated profile and the four standard launch methods.')
+        profile_name = 'CANITY-259-RC1-Local'
     if not args.single_exe and not args.local_renewal:
         for name in ('纯CPU启动.cmd', 'GPU Combine 启动.cmd'):
             helper = ROOT/'tools/launch-depth'/name
@@ -348,7 +348,7 @@ def main():
         raise SystemExit('Third-local-candidate profile mismatch: match --local-horror3 in build and package.')
     if has_horror2_default != args.local_horror2:
         raise SystemExit('Second-local-candidate profile mismatch: match --local-horror2 in build and package.')
-    if has_local_default != (args.local_renewal or isolated_rce):
+    if has_local_default != (args.local_renewal or isolated_259):
         raise SystemExit('Candidate/retail profile mismatch: use the same --local-renewal flag to build and package.')
     if profile.get('configuration', {}).get('includes') != include_digest(ROOT):
         raise SystemExit('头文件已改变，请先重新编译再打包。')
@@ -446,7 +446,7 @@ def main():
                         '自动回归与专项结果不等于真人完整通关。详见随包本地说明。\n')
     if args.local_horror2 or args.local_horror3 or args.local_horror4:
         instructions = instructions.replace('CANITY-253-Renewal-Local',profile_name)
-    if isolated_rce:
+    if isolated_259:
         instructions = (f'CANITY {version} 本地候选版\n'
                         '完整解压，保留 music 文件夹。直接启动或通过 BAT、CPU、GPU 三个入口均使用同一候选档。\n'
                         f'默认位置为 %LOCALAPPDATA%\\{profile_name}，显式 CANITY_DATA_DIR 优先。\n'
@@ -458,7 +458,7 @@ def main():
                 'source_git_commit':args.source_commit, 'source_git_verified':commit_verified,
                 'source_git_verification_scope':'packaged_and_validation_inputs' if commit_verified else None,
                 'save_version':save_version,
-                'local_profile':profile_name if args.local_renewal or isolated_rce else None,
+                'local_profile':profile_name if args.local_renewal or isolated_259 else None,
                 'game_version':version, 'handoff':args.notes.name,
                 'map_size':[36,36], 'container_slots':12, 'sprite_capacity':64,
                 # Preserve the byte-exact historical receipt; the additional

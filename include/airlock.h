@@ -1,5 +1,6 @@
 #ifndef CANITY_AIRLOCK_H
 #define CANITY_AIRLOCK_H
+#include <stddef.h>
 enum { AIR_OUT, AIR_ENTRY, AIR_SEAL, AIR_PRESSURE, AIR_READY, AIR_DRAFT, AIR_OPEN, AIR_LEAVE };
 typedef struct {
     int enabled,phase,level,span;
@@ -22,7 +23,20 @@ float AirPortalSide(AirDoor d,float x,float y);
 float AirPortalDepth(AirDoor d,float x,float y);
 #define AIR_THREAT_SLOTS 5
 typedef struct {int entered; float x,y,hit;} AirFollower;
-typedef struct {int floor,seed; AirFollower actors[AIR_THREAT_SLOTS];} AirFollowWire;
+/* Preserve the complete 2.5.8 schema-1 prefix. */
+typedef struct {
+    int floor,seed;
+    AirFollower actors[AIR_THREAT_SLOTS];
+    float stun[AIR_THREAT_SLOTS],speed[AIR_THREAT_SLOTS];
+} AirFollowWire;
+#define AIR_WIRE_V1_BYTES offsetof(AirFollowWire,stun)
+int AirCombatActive(void);
+int AirFollowerStunned(int i);
+int AirWrenchContact(float reach,float arc,float push,float stun);
+int AirCanInteract(void);
+float AirExitOpening(void);
+float CounterSlotX(int row);
+int CounterSlotAt(float x);
 void AirTickAdmitted(float dt);
 int AirFollowerAt(int i,float *x,float *y);
 int AirFollowSave(AirFollowWire *out);

@@ -34,10 +34,21 @@ int CounterItem(int i){
     int k=shopOffer[i];
     return k>=TOOL_SHOP_FIRST?7+k-TOOL_SHOP_FIRST:k>=0 && k<9?ids[k]:-1;
 }
+/* Facing south, screen-right points towards decreasing cabin X. The shop
+   remains in offer order. Only the physical placement projects that order. */
+float CounterSlotX(int row){
+    return row==4?1.57f:row==5?5.43f:4.625f-.75f*row;
+}
+int CounterSlotAt(float x){
+    if(!isfinite(x) || x<1.2f || x>5.8f)return -1;
+    if(x<2)return 4;
+    if(x>=5)return 5;
+    for(int i=0;i<4;i++)if(x>=CounterSlotX(i)-.375f)return i;
+    return -1;
+}
 static int target(void){
     if(dirY<.28f || air.y<1.85f)return -1;
-    float x=air.x+(3.64f-air.y)*dirX/dirY;
-    return x<1.2f || x>5.8f?-1:x<2?4:x>=5?5:(int)((x-2)/.75f);
+    return CounterSlotAt(air.x+(3.66f-air.y)*dirX/dirY);
 }
 static void notify(const char *s){note=s;receipt=1.45f;}
 static int quote(float *gain){
@@ -113,16 +124,16 @@ void CounterText(int row,char *line,int size){
 }
 int CounterLabel(char *line,int size){
     if(CounterRow()<0)return 0;
-    int key=g_bindings[ACT_INTERACT];if(key<32 || key>126)key='*';
+    const char *key=VkName(g_bindings[ACT_INTERACT]);
     if(receipt>0)snprintf(line,size,"%s",note);
     else if(focus==5){
         int n=sealAmount();
-        if(n>1)snprintf(line,size,Tr("[%c] Hold %d%%   Seal %dG   Fee %dG   Net %dG","[%c] 长按 %d%%   存入 %dG   手续费 %dG   到账 %dG"),key,(int)(confirmTime*100/1.15f),n,fee(n),n-fee(n));
+        if(n>1)snprintf(line,size,Tr("[%s] Hold %d%%   Seal %dG   Fee %dG   Net %dG","[%s] 长按 %d%%   存入 %dG   手续费 %dG   到账 %dG"),key,(int)(confirmTime*100/1.15f),n,fee(n),n-fee(n));
         else snprintf(line,size,"%s",airServices&AIR_BANKED?Tr("Deposit complete","已存入"):Tr("Deposit unavailable","无法存入"));
     }else if(focus==4){
         float gain=0;int cost=quote(&gain);
-        if(cost)snprintf(line,size,Tr("<  >   [%c] Charge +%.0f%%   %dG","<  >   [%c] 充电 +%.0f%%   %dG"),key,gain*100/BatteryMax(),cost);
+        if(cost)snprintf(line,size,Tr("<  >   [%s] Charge +%.0f%%   %dG","<  >   [%s] 充电 +%.0f%%   %dG"),key,gain*100/BatteryMax(),cost);
         else snprintf(line,size,"%s",airServices&AIR_CHARGED?Tr("Charger used","已充电"):Tr("Battery full","电量已满"));
-    }else snprintf(line,size,"[%c]  %s   %dG",key,ShopProductName(focus),ShopPriceAt(focus));
+    }else snprintf(line,size,"[%s]  %s   %dG",key,ShopProductName(focus),ShopPriceAt(focus));
     return 1;
 }

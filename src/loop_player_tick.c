@@ -177,30 +177,33 @@ static void TickSecondWind(float dt, int recovered) {
     /* This benefit waives drain, not the exhaustion lock. */
 }
 
-static PlayerFrameInput MovementIntent(float dt,int acceptInput) {
+static PlayerFrameInput MovementIntent(float dt,int acceptInput,int cabin) {
 
     int wantSprint = acceptInput && ActionIsDown(ACT_SPRINT) && !DailyForbidSprint();
     int inF = acceptInput ? ActionIsDown(ACT_MOVE_FWD) - ActionIsDown(ACT_MOVE_BACK) : 0;
     int inS = acceptInput ? ActionIsDown(ACT_MOVE_RIGHT) - ActionIsDown(ACT_MOVE_LEFT) : 0;
-    /* ==================================================================
-     * 2026-11-06（用户要求）：**被爆脸怪抓住后 10 秒动不了**
-     * 在读完输入之后直接清零，比在每个调用点加判断安全 ——
-     * 后面还有冲刺/贴墙滑动等多条路径，漏一处就能溜。
-     * ================================================================ */
-    {
+    /* Sector holds and control traps have no coordinates in the cabin. */
+    if(!cabin){
+        /* ==================================================================
+         * 2026-11-06（用户要求）：**被爆脸怪抓住后 10 秒动不了**
+         * 在读完输入之后直接清零，比在每个调用点加判断安全 ——
+         * 后面还有冲刺/贴墙滑动等多条路径，漏一处就能溜。
+         * ================================================================ */
+        {
 
-        /* 2026-11-06 审计补：**任何控制生效时都不能动**。
-           原来只判 jumperControlT（抱脸虫的 10 秒），
-           于是蛛网虽然"抓住了玩家"，却完全不限制移动 —— 效果等于没有。 */
-            /* 审计·中 6：崩塌黑屏期间也不能走。
-           原来 CollapseTick 的"吞输入"放在移动**之后**，
-           0.8 秒淡出里玩家照样能挪两步，重掷后还得靠 CollapseUnstickPlayer
-           去补救"被埋进新地形"。 */
-        if (jumperControlT > 0.0f || ControlActive() || CollapseBusy()) { inF = 0; inS = 0; }
-    }
-    /* v3.0：藏在柜子里不能动（但可以转头偷看） */
-    if (hiddenIn>=0 || holdingNow || lockActive || (cranking && SkillCrankWalkPenalty()<=0)) {
-        inF=0;inS=0;
+            /* 2026-11-06 审计补：**任何控制生效时都不能动**。
+               原来只判 jumperControlT（抱脸虫的 10 秒），
+               于是蛛网虽然"抓住了玩家"，却完全不限制移动 —— 效果等于没有。 */
+                /* 审计·中 6：崩塌黑屏期间也不能走。
+               原来 CollapseTick 的"吞输入"放在移动**之后**，
+               0.8 秒淡出里玩家照样能挪两步，重掷后还得靠 CollapseUnstickPlayer
+               去补救"被埋进新地形"。 */
+            if (jumperControlT > 0.0f || ControlActive() || CollapseBusy()) { inF = 0; inS = 0; }
+        }
+        /* v3.0：藏在柜子里不能动（但可以转头偷看） */
+        if (hiddenIn>=0 || holdingNow || lockActive || (cranking && SkillCrankWalkPenalty()<=0)) {
+            inF=0;inS=0;
+        }
     }
     int moving=(inF!=0 || inS!=0);
     const int wasExhausted=sprintExhausted;
@@ -233,27 +236,27 @@ static PlayerFrameInput MovementIntent(float dt,int acceptInput) {
     return input;
 }
 
-PlayerFrameInput PlayerPrepareMovement(float dt){return MovementIntent(dt,1);}
-PlayerFrameInput PlayerModalIdle(float dt){return MovementIntent(dt,0);}
+PlayerFrameInput PlayerCabinMovement(float dt){return MovementIntent(dt,1,1);}
+PlayerFrameInput PlayerPrepareMovement(float dt){return MovementIntent(dt,1,0);}
+PlayerFrameInput PlayerModalIdle(float dt){return MovementIntent(dt,0,0);}
 
-void PlayerApplyMovement(float dt, const PlayerFrameInput* input) {
-    int inF = input->forward, inS = input->strafe;
+float PlayerMoveDistance(float dt,int cabin) {
     /* 移速：基础值 + 永久升级 - 状态效果的减速（最多 -45%） */
     float slowMul = 1.0f - FxStrength(FX_SLOW) * 0.45f;
     float darkAdd = flashlightOn ? 0.0f : RunDarkSpeedAdd();
     /* CRANK WALK：有这个技能时摇电也允许移动，只是移速打折 */
     float crankPenalty = SkillCrankWalkPenalty();
     if(SkillOwned(SK_APPRENTICE))crankPenalty*=0.5f;
-    float crankMul = cranking ? (1.0f - crankPenalty) : 1.0f;
-    if (cranking) sprinting = 0;            /* 边摇边冲刺太离谱 */
+    float crankMul = !cabin && cranking ? (1.0f - crankPenalty) : 1.0f;
+    if (!cabin && cranking) sprinting = 0;            /* 边摇边冲刺太离谱 */
     /* v3.3：**玩家自己也会被胶水粘住** —— 这是胶水的代价，
        扔之前要看清自己站哪，否则等于把自己钉住。 */
     /* v3.3：玩家侧也加体积半径，踩到边就减速（否则「有时候不生效」）。
        减速量 -45% → -20%，只做轻微提醒，不至于逃跑时被自己钉住。 */
     float glueSelf = 1.0f;
-    if (CanityRules256Active()) {
+    if (!cabin && CanityRules256Active()) {
         glueSelf = Tact256GlueSpeedMulFor(-1, posX, posY); /* 8.1: player self-slow 15% */
-    } else {
+    } else if(!cabin) {
         const float gr = GLUE_RADIUS + GLUE_BODY_PAD;
         for (int gi = 0; gi < MAX_GLUE; gi++) {
             if (!glues[gi].active) continue;
@@ -273,7 +276,7 @@ void PlayerApplyMovement(float dt, const PlayerFrameInput* input) {
      *
      * 接在这里：它只乘玩家的移动速度，不影响冲刺倍率本身。
      * ================================================================ */
-    float sp = EvolutionWebSlow(posX,posY) * MOVE_SPEED * (1.0f + SkillSpeedAdd() + darkAdd) * slowMul * RelicSpeedMul() * glueSelf * dt * BenchMoveMul()
+    float sp = (cabin?1.f:EvolutionWebSlow(posX,posY)) * MOVE_SPEED * (1.0f + SkillSpeedAdd() + darkAdd) * slowMul * RelicSpeedMul() * glueSelf * dt * BenchMoveMul()
              * RunSpeedMul()
              * (sprinting ? SPRINT_MULT : 1.0f) * crankMul * (hatchSpeedT > 0.0f ? 1.25f : 1.0f);
 
@@ -296,6 +299,12 @@ void PlayerApplyMovement(float dt, const PlayerFrameInput* input) {
     }
     if (sprinting && sp < 2.25f*dt) sp=2.25f*dt;
     if (sprinting) sp += fminf(sp*ProtocolSprintBonus(),ProtocolSprintCap()*dt);
+    return sp;
+}
+
+void PlayerApplyMovement(float dt, const PlayerFrameInput* input) {
+    int inF=input->forward,inS=input->strafe;
+    float sp=PlayerMoveDistance(dt,0);
     float perpX = -dirY, perpY = dirX;      /* 单位侧向，与 FOV 无关 */
     float dx = 0.0f, dy = 0.0f;
     /* v3.0：**锁盘打开时角色不能移动** ——

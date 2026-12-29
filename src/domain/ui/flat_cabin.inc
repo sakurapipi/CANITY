@@ -19,16 +19,30 @@ static void DrawFlatCabin(void){
     for(int k=0;k<6;k++){
         int i=k==0?4:k==5?5:k-1;
         const char *name=i==4?Tr("POWER","充电"):i==5?Tr("BANK","银行"):i==0?"I":i==1?"II":i==2?"III":"IV";
-        int x=ox+(i==4?unit:i==5?5*unit:2*unit+i*3*unit/4),w=i>=4?unit:3*unit/4;
+        int w=i>=4?unit:3*unit/4;
+        int x=ox+(i==4?unit:i==5?5*unit:(int)((CounterSlotX(i)-.375f)*unit));
         BlendRectWin(x+2,oy+4*unit,x+w-2,oy+5*unit-2,CounterRow()==i?0x866039:0x182224,1);
         FieldFittedLabel(x,oy+4*unit,w,unit,name,0xffcf7e,1);
     }
-    FieldFittedLabel(ox,oy+2*unit,unit,unit,"W",0xf6a75e,1);
-    FieldFittedLabel(ox+6*unit,oy+2*unit,unit,unit,"E",0x66dfbc,1);
-    int gap=(int)(unit*AirEntryOpening()*.5f);
-    int door=ox+unit,mid=oy+unit*5/2;
-    BlendRectWin(door-3,mid-unit/2,door+4,mid+unit/2,0xe6ac5b,1);
-    if(gap)BlendRectWin(door-3,mid-gap,door+4,mid+gap,0x1d292b,1);
+    int mid=oy+unit*5/2;
+    for(int side=0;side<2;side++){
+        int door=ox+(side?6:1)*unit;
+        int gap=(int)(unit*(side?AirExitOpening():AirEntryOpening())*.5f);
+        int col=side?0x66dfbc:0xf6a75e;
+        FieldFittedLabel(ox+(side?6:0)*unit,oy+unit,unit,unit,
+                         side?Tr("E OUT","东 出口"):Tr("W IN","西 入口"),col,1);
+        BlendRectWin(door-3,mid-unit/2,door+4,mid+unit/2,col,1);
+        if(gap)BlendRectWin(door-3,mid-gap,door+4,mid+gap,0x1d292b,1);
+    }
+    FieldFittedLabel(ox+3*unit,oy-unit/2,unit,unit/2,Tr("N","北"),0xb7d4c9,1);
+    int lx=ox+(int)(1.30f*unit),ly=oy+(int)(3.54f*unit),radius=unit/13+2;
+    unsigned lamp=air.phase==AIR_ENTRY?0xff693f:air.phase==AIR_SEAL?0xffb457:0x68ffd5;
+    if(air.phase==AIR_ENTRY && AirCanInteract())radius+=3;
+    for(int dy=-radius;dy<=radius;dy++){
+        int span=(int)sqrtf((float)(radius*radius-dy*dy));
+        BlendRectWin(lx-span,ly+dy,lx+span+1,ly+dy+1,lamp,1);
+    }
+    FieldFittedLabel(ox,oy+3*unit,unit,unit,Tr("LEVER","拉杆"),lamp,1);
     int x=ox+(int)(air.x*unit),y=oy+(int)(air.y*unit);
     for(int i=0;i<unit;i+=3){
         int a=x+(int)(dirX*i),b=y+(int)(dirY*i);
@@ -38,7 +52,7 @@ static void DrawFlatCabin(void){
         float fx,fy;if(AirFollowerAt(i,&fx,&fy)){
             int x=ox+(int)(fx*unit),y=oy+(int)(fy*unit);
             int r=unit/11+2;
-            BlendRectWin(x-r,y-r,x+r+1,y+r+1,0xdc6248,1);
+            BlendRectWin(x-r,y-r,x+r+1,y+r+1,AirFollowerStunned(i)?0x8acde5:0xdc6248,1);
         }
     }
     BlendRectWin(x-5,y-5,x+6,y+6,0xffeed5,1);

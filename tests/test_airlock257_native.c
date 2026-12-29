@@ -67,7 +67,12 @@ static void services(void){
     int stock[4],chosen=-1;
     for(int i=0;i<4;i++){stock[i]=shopOffer[i];if(ShopCanBuyProduct(i))chosen=i;}
     CHECK(chosen>=0);
-    pose(2.375f+.75f*chosen,2.8f,0,1);
+    for(int row=0;row<4;row++){
+        float displayX=4.625f-.75f*row;
+        pose(displayX,2.8f,0,1);
+        CHECK(CounterSlotX(row)==displayX && CounterRow()==row);
+    }
+    pose(CounterSlotX(chosen),2.8f,0,1);
     before=WalletRun();int price=ShopPriceAt(chosen);tick(1,1);
     CHECK(WalletRun()==before-price && ShopCooldownOf(chosen)>0);
     pose(5.45f,2.8f,0,1);
@@ -171,8 +176,21 @@ static void wallAndPursuit(void){
     m=&monHunters[1];m->active=1;m->stun=0;m->x=exitX;m->y=exitY;
     tick(0,93);CHECK(air.phase==AIR_READY && !AirFollowerAt(1,NULL,NULL));
     CHECK(AirFollowerAt(0,&fx,&fy));
-    hp=sanity;tick(0,125);CHECK(sanity<hp);
+    CHECK(AirFollowerStunned(0));
+    hp=sanity;tick(0,50);CHECK(sanity==hp);
+    AirFollowWire saved;
+    CHECK(AirFollowSave(&saved) && saved.stun[0]>0 && saved.stun[0]<2);
     resume();CHECK(air.phase==AIR_READY && AirFollowerAt(0,NULL,NULL));
+    AirFollowWire loaded;
+    CHECK(AirFollowSave(&loaded) && fabsf(loaded.stun[0]-saved.stun[0])<.001f);
+    tick(0,90);CHECK(!AirFollowerStunned(0));
+    tick(0,130);CHECK(sanity<hp);
+    pose(5.1f,2.5f,1,0);tick(1,1);
+    CHECK(AirDraft() && !AirFollowerAt(0,NULL,NULL));
+    saved.floor=currentLevel;saved.seed=roomSeedUsed;
+    AirFollowLoad(&saved);
+    CHECK(!AirFollowerAt(0,NULL,NULL) && !AirFollowSave(&loaded));
+    hp=sanity;tick(0,170);CHECK(sanity==hp);
 }
 
 

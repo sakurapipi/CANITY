@@ -187,6 +187,7 @@ int  Sys256EndlessPickBoon(int stage, int choiceIndex);
 int  Sys256EndlessBoonRank(SysEndlessBoon b);
 int  Sys256EndlessBoonMaxRank(SysEndlessBoon b);
 const char *Sys256EndlessBoonName(SysEndlessBoon b);
+void Sys256EndlessBoonDesc(SysEndlessBoon b,char *out,int cap);
 
 /* ---- 11.3 Classic 8-floor elevator transition & remembered setup ---- */
 void Sys256ClassicRememberSetup(int role, int difficultyVal, int riskPlan);

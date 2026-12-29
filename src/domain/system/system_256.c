@@ -386,6 +386,36 @@ const char *Sys256EndlessBoonName(SysEndlessBoon b) {
     return Tr(en[b], zh[b]);
 }
 
+void Sys256EndlessBoonDesc(SysEndlessBoon b,char *out,int cap){
+    if(!out || cap<=0)return;
+    out[0]=0;
+    if((unsigned)b>=END_BOON_COUNT)return;
+    int r=Sys256EndlessBoonRank(b);
+    int next=r<Sys256EndlessBoonMaxRank(b)?r+1:r;
+    const char *text=NULL;
+    int unit=0;
+    switch(b){
+    case END_BOON_EMERG_POWER:unit=20;text=Tr("Battery capacity","电量上限");break;
+    case END_BOON_CALM_WILL:unit=10;text=Tr("Max sanity","理智上限");break;
+    case END_BOON_MECH_WRIST:unit=-15;text=Tr("Wrench charge time","扳手蓄力时间");break;
+    case END_BOON_LIGHT_PACK:unit=1;text=Tr("Standard item capacity","普通道具容量");break;
+    case END_BOON_DARK_ADAPT:unit=10;text=Tr("Ambient light","环境亮度");break;
+    case END_BOON_SILENT_STEP:unit=-15;text=Tr("Walking noise","步行噪声");break;
+    case END_BOON_FAST_REPAIR:unit=15;text=Tr("Hold interaction speed","长按交互速度");break;
+    case END_BOON_DEEP_SEARCH:unit=12;text=Tr("Search: chance of +12 battery","搜索普通容器时额外获得 12 电量的概率");break;
+    case END_BOON_EMERG_BREATH:
+        text=Tr("Once per sector: +8 sanity when above 0 and below 20","每区一次，理智大于 0 且低于 20 时恢复 8 点");break;
+    case END_BOON_MECH_INSTINCT:unit=15;text=Tr("Wrist needle response","腕表指针响应速度");break;
+    case END_BOON_TACT_SALVAGE:
+        text=Tr("First bottle or glue pot thrown each sector costs no stock","每区首次成功投出玻璃瓶或胶水罐时免消耗，二者共用一次");break;
+    case END_BOON_DESP_COUNTER:unit=15;text=Tr("Wrench knockback below 30 sanity","理智低于 30 时的扳手击退");break;
+    default:return;
+    }
+    if(!unit){snprintf(out,cap,"%s",text);return;}
+    const char *suffix=b==END_BOON_EMERG_POWER || b==END_BOON_CALM_WILL || b==END_BOON_LIGHT_PACK?"":"%";
+    snprintf(out,cap,"%s  %+d%s > %+d%s",text,r*unit,suffix,next*unit,suffix);
+}
+
 /* ================================================================== */
 /* 11.3 Classic 8-floor elevator transition & remembered setup        */
 /* ================================================================== */

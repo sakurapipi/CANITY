@@ -5,7 +5,7 @@ static void chamber3(void){
     const unsigned steel=0x555e5c,edge=0x282e30,brass=0xa7753f;
     const unsigned signal=air.phase>=AIR_READY?0x54e9b4:0xfa6e29;
     const float west=AirEntryOpening();
-    const float east=air.phase==AIR_LEAVE?1:air.phase==AIR_OPEN?fminf(1,air.time/.9f):0;
+    const float east=AirExitOpening();
 #define AC(X,Y,Z) v3(ox+(X),oy+(Y),(Z))
 #define PL(X,Y,Z,W,D,H,C) slab3(AC(X,Y,Z),W,D,H,C,VOL_SOLID)
 #define LT(X,Y,Z,W,D,H,C) slab3(AC(X,Y,Z),W,D,H,C,VOL_LAMP)
@@ -92,7 +92,7 @@ static void chamber3(void){
     PL(3.5f,3.76f,.425f,3,.48f,.035f,steel);
     float reach=0,slide=0;
     for(int i=0;i<4;i++){
-        float x=2.375f+i*.75f,d=CounterDrawer(i),y=3.66f-d*.13f;
+        float x=CounterSlotX(i),d=CounterDrawer(i),y=3.66f-d*.13f;
         if(d>reach){reach=d;slide=(x-3.5f)*.26f*d;}
         PL(x,y,.446f,.62f,.32f,.04f,brass);
         PL(x,y,.47f,.59f,.29f,.02f,edge);
@@ -129,7 +129,7 @@ static void chamber3(void){
     bar3(AC(3.5f,3.75f,z-.059f),AC(3.5f,3.656f,z-.059f),.062f,.052f,steel,VOL_SOLID,10);
     for(int k=0;k<4;k++)PL(3.5f,3.653f,z-.087f+k*.018f,.066f,.01f,.008f,edge);
     for(int k=0;k<2;k++){
-        float x=k?5.43f:1.57f;
+        float x=CounterSlotX(4+k);
         PL(x,3.83f,.6f,.69f,.32f,1.12f,edge);
         PL(x,3.66f,.665f,.56f,.04f,.74f,steel);
         LT(x,3.621f,.948f,.39f,.04f,.026f,CounterRow()==4+k?0xffea96:(airServices&(1u<<k))?0x663122:signal);
@@ -148,7 +148,7 @@ static void chamber3(void){
     for(int i=0;i<AIR_THREAT_SLOTS;i++){
         float x,y;
         if(AirFollowerAt(i,&x,&y))actor3(i<3?i:3,-1,ox+x,oy+y,
-            atan2f(air.y-y,air.x-x),clock3*2,1,i<3?.94f:1.035f,0);
+            atan2f(air.y-y,air.x-x),clock3*2,AirFollowerStunned(i)?0:1,i<3?.94f:1.035f,AirFollowerStunned(i));
     }
 #undef PL
 #undef LT

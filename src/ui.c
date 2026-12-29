@@ -10,6 +10,7 @@
  * 公共绘制原语与帧合成；技能树、通知、HUD、页面分别由 domain/ui 拥有。
  */
 #include "common.h"
+#include "airlock.h"
 #include "help_book.h"
 #include "tactical_tools.h"
 #include "monster_rules.h"
@@ -1105,7 +1106,7 @@ void DrawCrosshair(void) {
     int cx = renderW / 2, cy = renderH / 2;
     int gap = 3 + (int)(mouseCharge * 7.0f);
     int len = 4;
-    unsigned int col = 0x00D8E8F0u;
+    unsigned int col = air.phase && AirCanInteract()?0x0068FFD5u:0x00D8E8F0u;
     for (int i = 0; i < len; i++) {
         int yy1 = cy - gap - i, yy2 = cy + gap + i;
         int xx1 = cx - gap - i, xx2 = cx + gap + i;

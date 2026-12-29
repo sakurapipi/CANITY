@@ -9,6 +9,7 @@ extern float wrenchHitFlashT, wrenchSwingFxT;
 void WrenchStartSwing(float charge);
 void WrenchSwingStartForTest(float charge);
 void WrenchTick(float dt);
+void WrenchFenceSpace(void);
 void WrenchKnockUpdate(float dt);
 void WrenchConsumeCancelPress(void);
 

@@ -47,10 +47,11 @@ static int BlobStatus(const void* bytes, size_t length) {
 
 int SaveChunkSchemaSupported(unsigned short id, unsigned short schema) {
     switch (id) {
+    case SC_STATION_FOLLOWERS: return schema==1 || schema==2;
     case SC_SETTINGS: case SC_LOBBY: case SC_RUN: case SC_WORLD: case SC_LEGACY29:
     case SC_EVOLUTION_V1: case SC_TACTICAL_ITEMS_V1: case SC_DAILY_CLEAR:
     case SC_PROTOCOL_CHECKPOINT: case SC_INVENTORY_ORDER: case SC_EVENT_V1: case SC_FLOOR_RULES:
-    case SC_STATION_FOLLOWERS: case SC_RUN_PROGRESS: case SC_BOUNTY_RECOVERY: case SC_ENVIRONMENT_256: case SC_DOSSIER_256:
+    case SC_RUN_PROGRESS: case SC_BOUNTY_RECOVERY: case SC_ENVIRONMENT_256: case SC_DOSSIER_256:
         return schema == 1;
     default: return 1; /* Unknown IDs remain opaque and byte-preserved. */
     }
@@ -96,7 +97,7 @@ int SaveValidateStatus(const void* bytes, size_t length) {
                 return SAVE_ERR_EVENT;
         }
         if (desc.id==SC_DOSSIER_256 && !DossierWireValid(body,desc.size)) return 0;
-        if (desc.id==SC_STATION_FOLLOWERS && desc.size!=sizeof(AirFollowWire))return 0;
+        if (desc.id==SC_STATION_FOLLOWERS && desc.size!=(desc.schema==1?AIR_WIRE_V1_BYTES:sizeof(AirFollowWire)))return 0;
         if (desc.id==SC_BOUNTY_RECOVERY && desc.size!=SAVE_BOUNTY_RECOVERY_BYTES) return 0;
         used += desc.size;
         if (desc.id == SC_LEGACY29) {

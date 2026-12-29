@@ -8,6 +8,7 @@
 #include "tutorial.h"
 #include "lockbox.h"
 #include "wrench.h"
+#include "airlock.h"
 #include "config_256.h"
 #include "predatory_256.h"
 #include "tactical_256.h"
@@ -94,6 +95,7 @@ static int WrenchActorPos(int evoId, float *x, float *y) {
 /* 13.3 Perfect Counter candidate selection:
  * Earliest imminent impact -> closest facing alignment -> shortest distance -> lowest stable evoId. */
 static int WrenchPickPerfectTarget(void) {
+    if(air.phase)return -1; /* Sector telegraphs belong to the far side of the hatch. */
     WrenchActionSpec spec;
     Tact256WrenchSpec(WRENCH_ACT_PERFECT, RunUpgWrenchLevel(), &spec);
     float maxWin = Tact256PerfectCounterWindow(difficulty);
@@ -282,6 +284,23 @@ static void WrenchApplyHit256(void) {
 /* ---- 真正结算击退（在命中帧调用一次）---- */
 static unsigned int wrenchHitMask=0;
 static void WrenchApplyHit(float power) {
+    if(air.phase){
+        if(wrenchSwingHit)return;
+        wrenchSwingHit=1;
+        if(!AirCombatActive())return;
+        WrenchActionSpec spec;
+        Tact256WrenchSpec(wrenchSwingKind,RunUpgWrenchLevel(),&spec);
+        float push=spec.knockback*wrenchSwingScale;
+        if(sanity<30)push*=Sys256BoonScale(END_BOON_DESP_COUNTER,.15f);
+        float stun=wrenchSwingKind==WRENCH_ACT_HEAVY?2.5f:spec.stun;
+        int hits=AirWrenchContact(spec.range,spec.halfArcCos,push,stun*wrenchSwingScale);
+        if(hits){
+            knockCountRun+=hits;wrenchHitFlashT=.22f;
+            if(SkillOwned(SK_COUNTER_REPOSITION))retaliateT=fmaxf(retaliateT,1);
+            PlaySfx(SFX_METAL_SCRAPE,.64f);AddShake(.16f,.12f);
+        }
+        return;
+    }
     if (CanityRules256Active()) {
         if (wrenchSwingHit) return;
         wrenchSwingHit = 1;
@@ -355,6 +374,7 @@ static void WrenchApplyHit(float power) {
 
 /* ---- 开始一次挥击（只扣资源，不判定）---- */
 void WrenchStartSwing(float charge) {
+    if(air.phase && !AirCombatActive())return;
     { 
       if (DailyForbidWrench()) {
           pickupMsg = g_lang == LANG_ZH ? "今天不能用扳手" : "TODAY: NO WRENCH";
@@ -368,7 +388,7 @@ void WrenchStartSwing(float charge) {
         return;
     }
 
-    if (CanityRules256Active()) {
+    if (air.phase || CanityRules256Active()) {
         int lv = RunUpgWrenchLevel();
         WrenchActionSpec spec;
         wrenchPerfectTarget = WrenchPickPerfectTarget();
@@ -419,7 +439,7 @@ void WrenchStartSwing(float charge) {
 void WrenchSwingStartForTest(float charge) {
     if (charge < 0.0f) charge = 0.0f;
     if (charge > 1.0f) charge = 1.0f;
-    if (CanityRules256Active()) {
+    if (air.phase || CanityRules256Active()) {
         int lv = RunUpgWrenchLevel();
         WrenchActionSpec spec;
         wrenchPerfectTarget = WrenchPickPerfectTarget();
@@ -472,10 +492,18 @@ void WrenchConsumeCancelPress(void) {
     wrenchCharge=0;
 }
 
+void WrenchFenceSpace(void){
+    /* Preserve paid cooldown, never transfer an unfinished impact. */
+    WrenchConsumeCancelPress();
+    wrenchSwingT=wrenchHitFlashT=wrenchSwingFxT=0;
+    wrenchSwingHit=1;wrenchPerfectTarget=-1;
+    wrenchInit=0;
+}
+
 void WrenchKnockUpdate(float dt) {
     int down = ActionIsDown(ACT_CANCEL_CHARGE);
 
-    if (lockActive || isCharging || Tact256EnvActive()) {
+    if (!air.phase && (lockActive || isCharging || Tact256EnvActive())) {
         WrenchConsumeCancelPress();
         wrenchPrev=down;
         wrenchInit=1;

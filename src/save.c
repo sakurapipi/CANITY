@@ -1069,14 +1069,17 @@ static int CaptureStationFollowers(void) {
     unsigned char *bytes=malloc(sizeof wire);if(!bytes)return 0;
     memcpy(bytes,&wire,sizeof wire);
     if(i==s_carry.count)s_carry.count++;else free(s_carry.chunks[i].data);
-    s_carry.chunks[i]=(SaveCarryChunk){SC_STATION_FOLLOWERS,1,sizeof wire,bytes};
+    s_carry.chunks[i]=(SaveCarryChunk){SC_STATION_FOLLOWERS,2,sizeof wire,bytes};
     return 1;
 }
 static void RestoreStationFollowers(void){
     for(int i=0;i<s_carry.count;i++){
         const SaveCarryChunk *c=&s_carry.chunks[i];
-        if(c->id==SC_STATION_FOLLOWERS && c->schema==1 && c->size==sizeof(AirFollowWire)){
-            AirFollowWire wire;memcpy(&wire,c->data,sizeof wire);AirFollowLoad(&wire);return;
+        if(c->id==SC_STATION_FOLLOWERS && ((c->schema==1 && c->size==AIR_WIRE_V1_BYTES) ||
+                                           (c->schema==2 && c->size==sizeof(AirFollowWire)))){
+            AirFollowWire wire={0};
+            memcpy(&wire,c->data,c->size);
+            AirFollowLoad(&wire);return;
         }
     }
 }

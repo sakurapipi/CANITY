@@ -1229,11 +1229,33 @@ void DrawHUD(void) {
         char line[256],detail[256];
         UiWalletAt(winW-UIS(16),UIS(12),HudScale(),WalletRun(),0);
         int h=UIS(32),w=winW/4,x=winW-w-UIS(14),y=winH/3;
+        if(h>winH/24)h=winH/24;
+        if(AirCombatActive()){
+            int count=0,stunned=0;
+            for(int i=0;i<AIR_THREAT_SLOTS;i++){
+                count+=AirFollowerAt(i,NULL,NULL);
+                stunned+=AirFollowerStunned(i);
+            }
+            if(count){
+                unsigned tint=stunned==count?0x8acde5:0xff9771;
+                snprintf(line,sizeof line,Tr("Pursuers %d  /  Stunned %d  /  Sanity %.0f","追兵 %d  /  硬直 %d  /  理智 %.0f"),count,stunned,sanity);
+                FieldFittedLabel(UIS(12),0,winW/2,h,line,tint,0);
+                int left=UIS(12),width=winW/4;
+                DrawFloatMeter(left,h,width,h/6,stamina/StaminaMax(),stamina<25?UI_WARN:UI_FIELD_ACCENT);
+                const char *key=VkName(g_bindings[ACT_CANCEL_CHARGE]);
+                if(DailyForbidWrench())snprintf(line,sizeof line,"%s",Tr("Wrench disabled today","今日禁用扳手"));
+                else if(wrenchHitFlashT>0)snprintf(line,sizeof line,"%s",Tr("Repelled","击退成功"));
+                else if(wrenchCd>0)snprintf(line,sizeof line,Tr("Wrench  %.1fs","扳手  %.1f秒"),wrenchCd);
+                else if(wrenchCharge>0)snprintf(line,sizeof line,Tr("[%s] Charge  %.0f%%","[%s] 蓄力  %.0f%%"),key,100*wrenchCharge);
+                else snprintf(line,sizeof line,Tr("[%s] Tap to push / Hold for stun","[%s] 轻击推开 / 蓄力重击"),key);
+                FieldFittedLabel(left,h+h/5,width,h,line,0xffdfad,0);
+            }
+        }
         if(air.phase>=AIR_READY && dirX>.62f && CounterRow()<0){
             AirForecast(line,sizeof line);
             if(air.phase>=AIR_DRAFT && levelMod>=0 && levelMod<MOD_COUNT)
                 snprintf(line+strlen(line),sizeof line-strlen(line),"   /   %s",modNames[levelMod]);
-            FieldFittedLabel(0,2*h,winW,h,line,0x87d8c3,1);
+            FieldFittedLabel(0,2*h+h/4,winW,h,line,0x87d8c3,1);
         }
         if(CounterRow()==4){
             snprintf(line,sizeof line,Tr("Battery %.0f / %d   LEFT / RIGHT   20%%   50%%   FULL","电量 %.0f / %d   左右选择   20%%   50%%   充满"),battery,BatteryMax());
@@ -1253,12 +1275,12 @@ void DrawHUD(void) {
         if(AirOption(AirTarget(),line,sizeof line,detail,sizeof detail)){
             FieldFittedLabel(0,winH-4*h,winW,h,line,0xffdfad,1);
             FieldFittedLabel(0,winH-3*h,winW,h,detail,0xc7e0d6,1);
-            snprintf(line,sizeof line,"[%c]",g_bindings[ACT_INTERACT]>=32 && g_bindings[ACT_INTERACT]<127?g_bindings[ACT_INTERACT]:'*');
+            snprintf(line,sizeof line,"[%s]",VkName(g_bindings[ACT_INTERACT]));
         }else AirLabel(line,sizeof line);
         FieldFittedLabel(0,winH-2*h,winW,h,line,0xffdfad,1);
         if(air.phase==AIR_SEAL || air.phase==AIR_PRESSURE){
             snprintf(line,sizeof line,"P   %03d %%",(int)(100*AirPressure()));
-            HudCenter(winW/2,winH-UIS(58),line,0x7fddcf);
+            FieldFittedLabel(0,winH-3*h,winW,h,line,0x7fddcf,1);
         }
         return;
     }

@@ -18,6 +18,8 @@ void PlayerResetSprintGrace(void);
 void PlayerSpendStamina(float amount);
 int PlayerSprintExhausted(void);
 void PlayerRestoreSprintExhaustion(int locked);
+PlayerFrameInput PlayerCabinMovement(float dt);
+float PlayerMoveDistance(float dt,int cabin);
 PlayerFrameInput PlayerPrepareMovement(float dt);
 PlayerFrameInput PlayerModalIdle(float dt);
 void PlayerApplyMovement(float dt, const PlayerFrameInput* input);
