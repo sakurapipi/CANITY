@@ -1,4 +1,5 @@
 #include "hints.h"
+#include "calibration.h"
 #include "loop_private.h"
 #include "training_drills_256.h"
 #include "system_256.h"
@@ -661,4 +662,178 @@ void UiDrawThreatNotice(void) {
             UiDrawLiteralAtScale(x+padX,y+padY+i*(glyphH+gap),lines.lines[i],UI_WARN,scale);
         return;
     }
+}
+
+/* Occlusion is applied over the scene, never over a shop or pause page.
+   Keep the aperture visible during calibration, with only one set of hints. */
+static void DrawCoverStatus(int oy1){
+    char sSan[48], sBat[48], sSta[48];
+    char l1[48], l2[32], l3[32];
+    unsigned int c1, cSan, cBat, cSta;
+
+    /* ---- 三条关键状态 ---- */
+    {
+        int sp = (int)(sanity*100.f/fmaxf(1.f,SanityMax())+.5f);
+        if (sp < 0) sp = 0;
+        if (sp > 100) sp = 100;
+        sprintf(sSan, Tr("SANITY  %d%%", "理智  %d%%"), sp);
+        cSan = (sp <= 25) ? 0x00FF5050u
+             : (sp <= 50) ? 0x00FFA040u : 0x00E0E0E0u;
+    }
+    {
+        float bmax = (float)BatteryMax();
+        int bp = (bmax > 0.5f) ? (int)(battery / bmax * 100.0f + 0.5f) : 0;
+        if (bp < 0) bp = 0;
+        if (bp > 100) bp = 100;
+        /* v3.3：**充电时给一行明确提示** ——
+           藏身回电是新机制，光看数字缓慢上涨不够明确，
+           直接在电量后面缀上实时速率。 */
+        {
+
+            float rr = HIDE_BATTERY_REGEN * (flashlightOn ? 0.5f : 1.0f);
+            if (bp >= 100)
+                sprintf(sBat, Tr("BATTERY  100%%  FULL",
+                                 "电量  100%%  满"), 0);
+            else
+                sprintf(sBat, Tr("BATTERY  %d%%  +%.0f/s",
+                                 "电量  %d%%  +%.0f/秒"), bp, rr);
+        }
+        cBat = (bp <= 15) ? 0x00FF5050u
+             : (bp <= 35) ? 0x00FFA040u : 0x00E8D060u;
+    }
+    {
+        float smax = StaminaMax();
+        int tp = (smax > 0.5f) ? (int)(stamina / smax * 100.0f + 0.5f) : 0;
+        if (tp < 0) tp = 0;
+        if (tp > 100) tp = 100;
+        sprintf(sSta, Tr("RUN  %d%%", "体力  %d%%"), tp);
+        cSta = (tp <= 20) ? 0x00FF5050u : 0x0060E080u;
+    }
+
+    /* ---- 操作（一段话横排，省高度）---- */
+    if (calibCooldown > 0.0f) {
+        sprintf(l1, Tr("SPACE %ds", "空格 %d秒"),
+                (int)(calibCooldown + 0.5f));
+        c1 = 0x00808080u;
+    } else {
+        sprintf(l1, "%s", Tr("SPACE GAME", "空格 小游戏"));
+        c1 = 0x0060FF90u;
+    }
+    sprintf(l2, "%s", Tr("T SHOP", "T 商店"));
+    snprintf(l3,sizeof l3,Tr("%s OUT","%s 出去"),VkName(g_bindings[ACT_INTERACT]));
+
+    int lh = TextHeightWin();
+    int gap = UIS(3);
+    int padX = UIS(12), padY = UIS(8);
+
+    /* 宽度 = 状态列 与 操作行 里更宽的那个 */
+    int bw = TextWidthWin(sSan);
+    if (TextWidthWin(sBat) > bw) bw = TextWidthWin(sBat);
+    if (TextWidthWin(sSta) > bw) bw = TextWidthWin(sSta);
+    {
+        int aw = TextWidthWin(l1) + UIS(12)
+               + TextWidthWin(l2) + UIS(12)
+               + TextWidthWin(l3);
+        if (aw > bw) bw = aw;
+    }
+    bw += padX * 2;
+    int bh = lh * 4 + gap * 3 + padY * 2;
+
+    /* 位置：观察缝下沿之下；真放不下就贴底 */
+    int bx = UIS(20);
+    int by = oy1 + UIS(8);
+    if (by + bh > winH - UIS(10)) by = winH - bh - UIS(10);
+    if (by < UIS(8)) by = UIS(8);
+
+    BlendRectWin(bx - UIS(2), by - UIS(2),
+                 bx + bw + UIS(2), by + bh + UIS(2),
+                 0x00000000u, 0.80f);
+    BlendRectWin(bx, by, bx + bw, by + bh, 0x0014181Cu, 0.97f);
+    FrameRectWin(bx, by, bx + bw, by + bh, 0x00706858u, 0.90f, 1);
+
+    int ty2 = by + padY;
+    DrawTextWin(bx + padX, ty2, sSan, cSan);
+    DrawTextWin(bx + padX, ty2 + lh + gap, sBat, cBat);
+    DrawTextWin(bx + padX, ty2 + (lh + gap) * 2, sSta, cSta);
+
+    {
+        int ty3 = ty2 + (lh + gap) * 3;
+        int x3 = bx + padX;
+        DrawTextWin(x3, ty3, l1, c1);
+        x3 += TextWidthWin(l1) + UIS(12);
+        DrawTextWin(x3, ty3, l2, 0x00D8C880u);
+        x3 += TextWidthWin(l2) + UIS(12);
+        DrawTextWin(x3, ty3, l3, 0x0090A0A8u);
+    }
+}
+
+void UiDrawCover(void){
+    if(hiddenIn<0 || currentState!=STATE_PLAYING)return;
+    /* Match the cutout to the enclosure. Only the rim moves, never the camera. */
+    int ow=winW*18/100,oh=winH*38/100;
+    unsigned rim=0x506058;
+    int arch=-1;
+    float closure=1.f;
+    if(CanityRules256Active() && hiddenIn<hideSpotCount){
+        int tx=(int)hideSpots[hiddenIn].x,ty=(int)hideSpots[hiddenIn].y;
+        int mat=themeId;
+        if((unsigned)tx<MAP_WIDTH && (unsigned)ty<MAP_HEIGHT){
+            const CellMeta *cell=&cellMeta[ty][tx];
+            if((cell->roomId || (cell->flags&CELLFLAG_ROOMWALL)) && cell->themeId<THEME_COUNT)
+                mat=cell->themeId;
+        }
+        arch=Env256HideArchetypeFor(mat,hiddenIn);
+        static const unsigned rims[]={0x927257,0x657069,0x887754,0x83a39d,0x819589,0x746b61,0x986b45,0x713c39};
+        static const int widths[]={21,16,27,24,49,18,17,23};
+        static const int heights[]={32,43,24,29,15,39,36,30};
+        rim=rims[arch];ow=winW*widths[arch]/100;oh=winH*heights[arch]/100;
+        float u=Env256HideAnimProgress();
+        closure=u*u*(3-2*u);
+        ow+=(int)((winW-ow)*.42f*(1-closure));
+        oh+=(int)((winH-oh)*.32f*(1-closure));
+    }
+    if(ow<90)ow=90;
+    if(oh<60)oh=60;
+    int ox0 = (winW - ow) / 2;
+    int oy0 = (winH - oh) / 2;
+    int ox1 = ox0 + ow;
+    int oy1 = oy0 + oh;
+
+    BlendRectWin(0, 0, ox0, winH, 0x00000000u, 0.94f);
+    BlendRectWin(ox1, 0, winW, winH, 0x00000000u, 0.94f);
+    BlendRectWin(ox0, 0, ox1, oy0, 0x00000000u, 0.94f);
+    BlendRectWin(ox0, oy1, ox1, winH, 0x00000000u, 0.94f);
+
+    /* 铁皮桶口：内圈阴影 + 外圈金属边 */
+    FrameRectWin(ox0 - UIS(4), oy0 - UIS(4), ox1 + UIS(4), oy1 + UIS(4),
+                 0x00182018u, 0.95f, UIS(5));
+    FrameRectWin(ox0, oy0, ox1, oy1, rim, 0.9f, UIS(2));
+    if(arch>=0){
+        int lip=UIS(3)+(int)(UIS(5)*closure);
+        for(int j=0;j<2;j++){
+            int edge=j?ox1-lip:ox0;
+            BlendRectWin(edge,oy0,edge+lip,oy1,rim,.42f);
+            for(int i=1;i<5;i++){
+                int yy=oy0+i*oh/5;
+                BlendRectWin(edge,yy,edge+lip,yy+UIS(3),0x100f0e,.77f);
+            }
+        }
+        if(arch==HIDE_ARCH_POWER_BAY || arch==HIDE_ARCH_STORAGE_LOCKER){
+            for(int j=1;j<=2;j++){
+                int yy=oy0+j*oh/3;
+                BlendRectWin(ox0,yy,ox1,yy+UIS(3),0x101615,.85f);
+                BlendRectWin(ox0,yy,ox1,yy+1,rim,.72f);
+            }
+        }else if(arch==HIDE_ARCH_FLESH_CAVITY){
+            for(int j=0;j<18;j++){
+                int left=ox0+ow*j/18,right=ox0+ow*(j+1)/18;
+                int depth=UIS(5)+oh*((j*7)%11)/100;
+                BlendRectWin(left,oy0,right,oy0+depth,0x481f24,.76f);
+                BlendRectWin(left,oy1-depth/2,right,oy1,0x36191c,.8f);
+            }
+        }
+    }
+    BlendRectWin(ox0, oy0, ox1, oy0 + UIS(8), 0x00000000u, 0.55f);
+    BlendRectWin(ox0, oy1 - UIS(10), ox1, oy1, 0x00000000u, 0.45f);
+    if(!calibActive)DrawCoverStatus(oy1);
 }

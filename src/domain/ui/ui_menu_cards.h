@@ -8,4 +8,5 @@ unsigned UiMenuTone(unsigned a,unsigned b,int strength);
 void UiDrawFacilityCard(RECT card,SysMenuAmbientBeat beat,float strength);
 void UiDrawCampaignCard(RECT card);
 void UiDrawStoryCard(RECT card,MainMenuAction action);
+void DrawSafehousePage(void);
 #endif

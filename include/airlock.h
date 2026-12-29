@@ -1,6 +1,6 @@
 #ifndef CANITY_AIRLOCK_H
 #define CANITY_AIRLOCK_H
-#include <stddef.h>
+#include "common.h"
 enum { AIR_OUT, AIR_ENTRY, AIR_SEAL, AIR_PRESSURE, AIR_READY, AIR_DRAFT, AIR_OPEN, AIR_LEAVE };
 typedef struct {
     int enabled,phase,level,span;

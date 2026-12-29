@@ -57,8 +57,7 @@ static void reset(int withLocal) {
 }
 void SaveDiag(const char* fmt, ...) { (void)fmt; }
 const char* SavePathForSlot(int i,int slot,char* out,size_t cap) {
-    if(slot){out[0]=0;return out;}
-    if(!i)snprintf(out,cap,"canity0.sav");else snprintf(out,cap,"fallback%d/canity0.sav",i);
+    if(!i)snprintf(out,cap,"canity%d.sav",slot);else snprintf(out,cap,"fallback%d/canity%d.sav",i,slot);
     return out;
 }
 int PlatPathExists(const char* path) { return find(path)!=NULL; }
@@ -81,6 +80,11 @@ int PlatWriteFileExclusive(const char* path,const void* bytes,int len) {
     snapshotAttempts++;
     if(partialRestore && !strcmp(path,"canity0.sav")) { put(path,bytes,len/2); return 5; }
     if(failAll || (failSnapshot && strstr(path,"pre-cloud")))return 5;
+    put(path,bytes,len);return 0;
+}
+int PlatPublishNewFile(const char* path,const void* bytes,int len) {
+    if(find(path))return 80;
+    if(failAll)return 5;
     put(path,bytes,len);return 0;
 }
 int PlatDeletePath(const char* path) {
@@ -268,6 +272,37 @@ static void test_same_session_upload_checks_remote_again(void) {
     cloudLen=envelope(cloud,80,33,5000); /* Another device diverged. */
     SaveBackendUpload("canity0.sav");assert(uploads==1 && SaveBackendCloudBlocked(0));
 }
+static int offers;
+static int acceptLegacy(const LegacyLaunchSlot* slot) {
+    ++offers;assert(slot->from==0 && slot->hasRun && slot->level==7);
+    assert(slot->to==1 && !slot->backup);
+    return 1;
+}
+static void test_legacy_launcher(void) {
+    const char *src="mock\\CANITY-2.53-Local\\canity0.sav";
+#ifdef _WIN32
+    _putenv("LOCALAPPDATA=mock");_putenv("CANITY_DATA_DIR=isolated");
+    _putenv("CANITY_DATA_DIR_AUTO=1");
+#else
+    setenv("LOCALAPPDATA","mock",1);setenv("CANITY_DATA_DIR","isolated",1);
+    setenv("CANITY_DATA_DIR_AUTO","1",1);
+#endif
+    reset(1);offers=0;
+    put(src,cloud,cloudLen);
+    assert(SaveBackendRecover253(0,acceptLegacy)==LEGACY_IMPORT_SAVED);
+    assert(offers==1 && !memcmp(find("canity0.sav")->data,local,localLen));
+    File* imported=find("canity1.sav");
+    assert(imported && imported->len==cloudLen && !memcmp(imported->data,cloud,cloudLen));
+    assert(!memcmp(find(src)->data,cloud,cloudLen));
+    assert(SaveBackendRecover253(1,acceptLegacy)==LEGACY_IMPORT_SKIPPED && offers==1);
+    reset(1);put(src,cloud,cloudLen);put("canity1.sav.bak",local,localLen);
+    put("canity2.sav.tmp",local,localLen);
+    assert(SaveBackendRecover253(0,acceptLegacy)==LEGACY_IMPORT_FULL && offers==1);
+    assert(!find("canity1.sav") && !find("canity2.sav"));
+    reset(1);put(src,"bad",3);
+    assert(SaveBackendRecover253(1,acceptLegacy)==LEGACY_IMPORT_UNREADABLE && offers==1);
+    puts("Legacy launcher: imported intact, protected occupied slots, duplicate and corrupt inputs");
+}
 int main(void) {
     test_larger_valid_cloud_uses_real_capacity();test_restore_failure_and_fallback();
     test_backup_failure_does_not_activate_fallback();test_persistent_conflict_blocks_normal_upload();
@@ -278,5 +313,6 @@ int main(void) {
     test_conflicting_restore_keeps_journal();test_partial_restore_is_not_success_on_retry();
     test_marker_failure_still_attempts_snapshot();test_all_writes_fail_then_restart_requires_choice();
     test_same_session_upload_checks_remote_again();
+    test_legacy_launcher();
     puts("2.4.6 cloud and deletion scenarios passed");return 0;
 }

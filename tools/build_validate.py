@@ -9,6 +9,7 @@
 本地以前把这个路径写死在源码里 —— 那样脚本没法入库，CI 也跑不了。
 """
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 import argparse
 import os
 import shutil
@@ -39,7 +40,7 @@ parser.add_argument('--local-256-rc1', action='store_true', help='CANITY 2.56 RC
 parser.add_argument('--local-256-rc2', action='store_true', help='CANITY 2.56 RC2 isolated local candidate.')
 parser.add_argument('--local-256-rc3', action='store_true', help='CANITY 2.56 RC3 isolated local candidate.')
 parser.add_argument('--local-256-rc4', action='store_true', help='CANITY 2.56 RC4 isolated local candidate.')
-parser.add_argument('--local-259-rc5', action='store_true', help='2.5.9 RC5, isolated local profile for all four Windows entry points.')
+parser.add_argument('--local-259-beta', action='store_true', help='2.5.9 Beta, isolated local profile for all four Windows entry points.')
 parser.add_argument('--local-258-rc3', action='store_true', help='2.5.8 eight sectors, isolated profile.')
 parser.add_argument('--local-258-rc2', action='store_true', help='2.5.8 atrium, isolated profile.')
 parser.add_argument('--local-258-rc1', action='store_true', help='2.5.8 closed stairs, isolated profile.')
@@ -48,8 +49,8 @@ parser.add_argument('--local-257-rc2', action='store_true', help='Local 2.57 RC2
 parser.add_argument('--local-257-rc1', action='store_true', help='Local 2.57 RC1 with isolated profile.')
 parser.add_argument('--local-256-rc5', action='store_true', help='CANITY 2.56 RC5 isolated local candidate.')
 args = parser.parse_args()
-if args.local_259_rc5 and any(val for key,val in vars(args).items()
-                              if key.startswith('local_') and key!='local_259_rc5'):
+if args.local_259_beta and any(val for key,val in vars(args).items()
+                              if key.startswith('local_') and key!='local_259_beta'):
     parser.error('Select a single local profile.')
 if sum((args.local_horror2,args.local_horror3,args.local_horror4)) > 1:
     parser.error('Select exactly one local Horror candidate.')
@@ -109,8 +110,8 @@ if args.local_256_rc5:
 sources = game_sources(root)
 profile_path = cache / 'compile-profile.json'
 previous = read_profile(profile_path)
-if args.local_259_rc5:
-    compile_flags.extend(['-DCANITY_LOCAL_RENEWAL=1','-DCANITY_LOCAL_259_RC5=1'])
+if args.local_259_beta:
+    compile_flags.extend(['-DCANITY_LOCAL_RENEWAL=1','-DCANITY_LOCAL_259_BETA=1'])
 elif args.local_258_rc3:
     compile_flags.extend(['-DCANITY_LOCAL_RENEWAL=1','-DCANITY_LOCAL_258_RC3=1'])
 elif args.local_258_rc2:
@@ -133,26 +134,31 @@ if not isinstance(previous_sources, dict):
 
 
 results=[]
-def run(cmd,env=None,label=None,timeout=300,cwd=None,evidence_type=None,arm_receipt=None,required_output=()):
-    command=[str(x) for x in cmd];label=label or ' '.join(command[:2])
-    start=time.monotonic();log=cache/('validation-%03d.log'%len(results))
+def execute(cmd,env=None,timeout=300,cwd=None):
+    start=time.monotonic()
     try:
-        proc=subprocess.run(command,env=env,cwd=cwd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=timeout)
-        output=proc.stdout;code=proc.returncode
-        if arm_receipt and code==0 and not has_arm_receipt(arm_receipt,output):
-            output+=f'\nMissing final native assertion receipt for {arm_receipt}.\n'.encode('ascii')
-            code=1
-        if code==0:
-            missing=[line for line in required_output if line not in output]
-            if missing:
-                output+=b'\nMissing runtime output: '+b'; '.join(missing)+b'\n'
-                code=1
+        proc=subprocess.run([str(x) for x in cmd],env=env,cwd=cwd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=timeout)
+        output,code=proc.stdout,proc.returncode
     except subprocess.TimeoutExpired as exc:
         output=(exc.stdout or b'')+b'\nTIMEOUT\n';code=124
     except OSError as exc:
         output=str(exc).encode('utf-8');code=127
+    return output,code,round(time.monotonic()-start,3)
+
+def run(cmd,env=None,label=None,timeout=300,cwd=None,evidence_type=None,arm_receipt=None,required_output=(),completed=None):
+    command=[str(x) for x in cmd];label=label or ' '.join(command[:2])
+    log=cache/('validation-%03d.log'%len(results))
+    output,code,elapsed=completed if completed is not None else execute(command,env,timeout,cwd)
+    if arm_receipt and code==0 and not has_arm_receipt(arm_receipt,output):
+        output+=f'\nMissing final native assertion receipt for {arm_receipt}.\n'.encode('ascii')
+        code=1
+    if code==0:
+        missing=[line for line in required_output if line not in output]
+        if missing:
+            output+=b'\nMissing runtime output: '+b'; '.join(missing)+b'\n'
+            code=1
     log.write_bytes(output)
-    results.append(dict(stage=label,returncode=code,seconds=round(time.monotonic()-start,3),log=log.relative_to(root).as_posix(),log_sha256=file_digest(log)))
+    results.append(dict(stage=label,returncode=code,seconds=elapsed,log=log.relative_to(root).as_posix(),log_sha256=file_digest(log)))
     if evidence_type:results[-1]["evidence_type"]=evidence_type
     if output:print(output.decode('utf-8',errors='replace'),end='',flush=True)
     if code:print('FAILED: %s (%d); continuing independent stages'%(label,code),flush=True)
@@ -180,21 +186,29 @@ if not res_o.exists() or previous.get('resources') != resources:
 else:
     resources_ok=True
 
-# ---- 逐个编译（增量）----
+# ---- 增量编译 ----
 objects = []
 objects_ok=True
 compiled_sources = {} if rebuild_all else dict(previous_sources)
-for src in sources:
-    obj = cache / (str(src.relative_to(root)).replace('\\', '_').replace('/', '_') + '.o')
-    source_key = src.relative_to(root).as_posix()
-    if (not obj.exists() or rebuild_all
-            or previous_sources.get(source_key) != source_hashes[source_key]):
-        if not run([GCC, '-c', src, *compile_flags, '-o', obj],label='compile '+source_key):
-            objects_ok=False
-            continue
-    compiled_sources[source_key] = source_hashes[source_key]
-    write_profile(profile_path, dict(configuration=configuration, sources=compiled_sources, resources=resources))
-    objects.append(obj)
+# Compile independent objects concurrently on request. The main thread alone
+# records receipts, updates the cache and preserves the original link order.
+jobs=max(1,min(int(os.environ.get('CANITY_BUILD_JOBS','1')),os.cpu_count() or 1,8))
+with ThreadPoolExecutor(max_workers=jobs) as pool:
+    pending=[]
+    for src in sources:
+        source_key=src.relative_to(root).as_posix()
+        obj=cache/(source_key.replace('/','_')+'.o')
+        cmd=[GCC,'-c',src,*compile_flags,'-o',obj]
+        rebuild=not obj.exists() or rebuild_all or previous_sources.get(source_key)!=source_hashes[source_key]
+        pending.append((source_key,obj,cmd,pool.submit(execute,cmd) if rebuild else None))
+    for source_key,obj,cmd,task in pending:
+        if task is not None:
+            if not run(cmd,label='compile '+source_key,completed=task.result()):
+                objects_ok=False
+                continue
+            compiled_sources[source_key]=source_hashes[source_key]
+            write_profile(profile_path,dict(configuration=configuration,sources=compiled_sources,resources=resources))
+        objects.append(obj)
 
 libs = ['-lgdi32', '-luser32', '-lwinmm']
 game_ok=objects_ok and resources_ok and run([GCC,*objects,res_o,*libs,'-mwindows','-o',root/'canity_verify.exe'],label='link game')

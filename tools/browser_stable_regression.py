@@ -83,7 +83,9 @@ def main():
             ctx,page=fresh(mobile=True);start(page,tree=True);page.wait_for_function('Module._CanityProbeState()===5');page.wait_for_timeout(300)
             check('skill controls clear the description and fit each label',page.evaluate("""() => {
                 const nav=document.getElementById('menuNav'), bounds=nav.getBoundingClientRect();
-                return bounds.width>0 && bounds.bottom<innerHeight*.66 && bounds.right<innerWidth &&
+                const canvas=document.getElementById('canvas').getBoundingClientRect();
+                return bounds.width>0 && bounds.top>=canvas.bottom-1 && bounds.bottom<=innerHeight &&
+                    bounds.left>=0 && bounds.right<=innerWidth &&
                     Array.from(nav.children).every(b=>b.scrollWidth<=b.clientWidth);
             }"""))
             zoom=state(page,3);page.locator('[data-tree-zoom="1"]').tap();page.wait_for_timeout(150);check('mobile plus zooms meta tree',state(page,3)>zoom)

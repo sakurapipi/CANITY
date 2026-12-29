@@ -9,7 +9,6 @@
 #include "wall_combine.h"
 #include "volume.h"
 #include "landmarks_259.h"
-#include <stdlib.h>
 #include "ui_theme.h"
 #include "lang.h"
 

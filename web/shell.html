@@ -153,11 +153,6 @@
   #movezone, #look { z-index: 0; }
   body.touchmenu #touch,body.calibrating #touch{display:none}
   body.trainingTouch #btns2{top:auto;bottom:calc(8px + env(safe-area-inset-bottom));left:8px;right:auto}
-  /* Reserve the lower third for the native skill description and price. */
-  body.touchControls.touchmenu.treeTouch #menuNav {
-    left:calc(10px + env(safe-area-inset-left,0px));top:max(12vh,calc(38px + env(safe-area-inset-top,0px)));
-    bottom:auto;transform:none;display:grid;grid-template-columns:repeat(3, minmax(44px,auto));gap:4px;
-  }
   body.treeTouch #menuNav button,body.treeTouch #treeZoom button {
     white-space:nowrap;padding:0 7px;font-size:14px;background:#171527f2;
     color:#e6e0f5;border:1px solid #817299;border-radius:2px;
@@ -234,6 +229,12 @@ body.touchControls.touchmenu:not(.packOpen){--below:52px}
 body.touchControls.touchmenu.helpSearch,body.touchControls.touchmenu.achievements{--below:97px}
 body.touchControls.touchmenu.treeTouch #menuNav {
   display:flex;left:50%;transform:translateX(-50%);top:auto;bottom:calc(var(--bottom-edge) + 5px);
+}
+body.touchControls.touchmenu.treeTouch #menuNav button {
+  min-width:44px;min-height:44px;
+}
+@media(max-width:340px){
+  body.touchControls.touchmenu.treeTouch #menuNav button{padding:0 3px}
 }
 body.touchControls.treeTouch #treeZoom {
   top:calc(var(--top-edge) + 2px);right:calc(var(--right-edge) + 5px);gap:3px;
@@ -854,7 +855,11 @@ body.touchControls #achCategories,body.touchControls #touchSearch {bottom:calc(v
       toggle.setAttribute('aria-expanded',String(open));
       document.body.style.setProperty('--saves',(open?drawer.offsetHeight:0)+'px');
     }
-    toggle.addEventListener('click',function(){drawer.classList.toggle('saveopen');fitDrawer();});
+    toggle.addEventListener('click',function(){
+      var opened=drawer.classList.toggle('saveopen');
+      fitDrawer();
+      if(!opened)document.getElementById('canvas').focus();
+    });
     if(window.ResizeObserver)new ResizeObserver(fitDrawer).observe(drawer);
     new MutationObserver(fitDrawer).observe(drawer,{attributes:true,attributeFilter:['class']});
     window.addEventListener('resize',fitDrawer);

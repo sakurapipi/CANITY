@@ -75,6 +75,8 @@ def main():
                 page = context.new_page()
                 page.goto(base+"focus-host")
                 frame = ready(page)
+                frame.locator("#saveToggle").click()
+                frame.locator("#saveSlotChoice").wait_for(state="visible")
                 frame.locator("#saveSlotChoice").focus()
                 before = snapshot(frame)
                 press(page, "ArrowDown")

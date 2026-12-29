@@ -1,8 +1,7 @@
 /* A wall mark is a memory aid, never a waypoint. No inventory, objective
    coordinates, path to a fuse, or simulation random stream enters the score. */
 #include "landmarks_259.h"
-#include <stdlib.h>
-#include <string.h>
+#include "common.h"
 #include "airlock.h"
 #include "render.h"
 #include "state.h"

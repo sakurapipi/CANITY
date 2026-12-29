@@ -19,8 +19,12 @@ def fresh(browser, origin, touch=False,width=960,height=540,locale="en-US"):
 
 def desktop_save_controls(browser, origin, baseline):
     ctx,p=fresh(browser,origin)
-    p.locator("#entry").wait_for(state="visible")
-    p.mouse.click(234,269)
+    if not baseline:
+        p.locator("#saveToggle").click()
+        p.locator("#entry").wait_for(state="visible")
+        p.locator("#saveToggle").click()
+        p.locator("#entry").wait_for(state="hidden")
+    press(p,"4")
     wait(p,"Module._CanityProbeState()===1 && (Module._CanityUiFlags()&1)")
     wait(p,"!document.body.classList.contains('saveMenu')")
     if baseline:
@@ -32,6 +36,7 @@ def desktop_save_controls(browser, origin, baseline):
         p.locator("#entry").wait_for(state="hidden")
         p.locator("#saveToggle").wait_for(state="hidden")
         press(p,"Escape")
+        p.locator("#saveToggle").click()
         p.locator("#entry").wait_for(state="visible")
         assert p.evaluate("Module._CanityProbeState()===2")
     print("W23", "reproduced trapped focus in active run" if baseline else "active run clean, Esc pauses and restores save tools")
@@ -60,12 +65,12 @@ def visible_tree(browser, origin, baseline):
     if not baseline:
         assert p.evaluate("document.body.classList.contains('touchControls')")
         after=p.locator("#menuNav")
-        assert after.evaluate("e=>getComputedStyle(e).display")== "grid"
         bounds=after.bounding_box()
-        # Three 44px minimum columns; localized labels must fit the left rail.
-        assert 0<=bounds["x"]<=12 and 140<=bounds["width"] and bounds["x"]+bounds["width"]<=p.viewport_size["width"]*.18,bounds
-        assert after.evaluate("e=>[...e.children].every(b=>b.getBoundingClientRect().width>=44)")
-    print("W46", "desktop overlay reproduced" if baseline else "desktop overlay absent, touch stays in left-side grid")
+        canvas=p.locator("#canvas").bounding_box()
+        assert bounds["y"]>=canvas["y"]+canvas["height"]-1,(bounds,canvas)
+        assert bounds["x"]>=0 and bounds["x"]+bounds["width"]<=1040 and bounds["y"]+bounds["height"]<=640,bounds
+        assert after.evaluate("e=>[...e.children].every(b=>b.getBoundingClientRect().width>=44 && b.scrollWidth<=b.clientWidth)")
+    print("W46", "desktop overlay reproduced" if baseline else "desktop overlay absent, touch rail below canvas")
     ctx.close()
 
 def language(browser, origin, baseline):
@@ -75,6 +80,7 @@ def language(browser, origin, baseline):
     wait(p,"document.documentElement.lang==='en'")
     press(p,"Escape")
     press(p,"Escape")
+    if not baseline:p.locator("#saveToggle").click()
     p.locator("#entry").wait_for(state="visible")
     slot=p.locator("#saveSlotChoice")
     assert p.locator("#savExport").text_content()=="Export save"

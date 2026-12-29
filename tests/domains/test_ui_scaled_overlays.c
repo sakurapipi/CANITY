@@ -196,8 +196,13 @@ void TestUiScaledOverlays(void) {
         memcpy(actual,pixels,bytes);
         CHECK(painted_floating_label(actual,"RUN",UI_FIELD_DIM,renderH*2/3),
               "in-game RUN text remains visible at the bottom in low quality");
-        CHECK(painted_text(actual,"HIDE TO USE",0,0x00505050u,renderH*3/4),
+        CHECK(painted_text(actual,"HIDE TO USE",0,0x00c7d5dfu,renderH*3/4),
               "bottom calibration status displays all required glyphs");
+        playerInSafe=1;memset(pixels,0,bytes);UiLayoutBegin();DrawHUD();
+        memcpy(actual,pixels,bytes);
+        CHECK(painted_text(actual,"HIDE TO USE",0,0x00c7d5dfu,renderH*3/4),
+              "safe radius without cover never advertises CALIB READY");
+        playerInSafe=0;
         g_lang=LANG_ZH;memset(pixels,0,bytes);UiLayoutBegin();DrawHUD();
         memcpy(actual,pixels,bytes);
         CHECK(painted_floating_label(actual,"\u51b2\u523a",UI_FIELD_DIM,renderH*2/3),

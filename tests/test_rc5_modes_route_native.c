@@ -1,4 +1,5 @@
 #include "airlock.h"
+#include "vertical258.h"
 #include "present_api.h"
 #include "campaign_ops.h"
 #include "training_drills_256.h"
@@ -178,6 +179,10 @@ static void drills(void){
    case 5:live=WardenActive() && evolution.actors[EVO_WARDEN].phase==1;break;
    case 6:live=mimicCount==1 && mimics[0].state==MIM_DISGUISED && containers[mimics[0].containerIdx].mimicHost;break;
    case 7:live=Hunter0()->active && lightBeasts[0].active;break;
+   case TRAIN_DRILL_SEAL:live=air.enabled && air.phase==AIR_ENTRY && Hunter0()->active && AirCanInteract();break;
+   case TRAIN_DRILL_ATRIUM:live=!air.phase && VerticalActive() && VerticalUpper((int)posX,(int)posY) &&
+       Hunter0()->active && !VerticalUpper((int)Hunter0()->x,(int)Hunter0()->y);break;
+   case TRAIN_DRILL_SOUND_FIELD:live=!air.phase && !VerticalActive() && Hunter0()->active && bottles>0 && throwSelected==1;break;
   }
   RC5_CHECK(live,"real actor, web, cache, or cover trace exists in selected drill");
   int before=protocolRun.role;press(VK_F10);

@@ -314,7 +314,7 @@ void PlayerApplyMovement(float dt, const PlayerFrameInput* input) {
     if (lockActive) {
         dx = 0.0f; dy = 0.0f; sprinting = 0;
     }
-    if (!lockActive && !holdingNow && (!cranking || crankPenalty > 0.0f)) {          /* 翻找/摇电时不接受移动输入 */
+    if (!lockActive && !holdingNow && (!cranking || SkillCrankWalkPenalty() > 0.0f)) {          /* 翻找/摇电时不接受移动输入 */
         if (inF > 0) { dx += dirX * sp;  dy += dirY * sp; }
         if (inF < 0) { dx -= dirX * sp;  dy -= dirY * sp; }
         if (inS > 0) { dx += perpX * sp; dy += perpY * sp; }

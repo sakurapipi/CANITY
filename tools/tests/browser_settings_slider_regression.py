@@ -21,7 +21,7 @@ def knob(page):
             if r>=210 and g>=210 and b>=235 and 0<r-g<=12 and 10<=b-r<=24:
                 xys.append((x,y))
     assert len(xys)>60, f"No rendered slider knob: {len(xys)} candidate pixels."
-    return round(median(x for x,_ in xys)),round(median(y for _,y in xys))
+    return round(median(x for x,_ in xys)),round(page.locator("#canvas").bounding_box()["y"]+median(y for _,y in xys))
 
 def settings(page):
     for k in ('7','ArrowUp','ArrowUp','Enter','ArrowDown','ArrowDown','Enter'):
@@ -29,7 +29,8 @@ def settings(page):
     wait(page,"Module._CanityProbeState()===3")
 
 def open_slider(page):
-    page.mouse.click(W//2,round(H*.4875))
+    box=page.locator("#canvas").bounding_box()
+    page.mouse.click(box["x"]+box["width"]/2,box["y"]+box["height"]*.5)
     page.wait_for_timeout(210)
     return knob(page)
 

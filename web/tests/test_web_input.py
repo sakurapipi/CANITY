@@ -66,6 +66,9 @@ def keyboard_html_focus(ctx, page):
         press(page, "Tab")
         after = page.evaluate("({tag:document.activeElement.tagName,id:document.activeElement.id})")
         visited.append(after["id"] or after["tag"])
+        if after["id"]=="saveToggle":
+            press(page,"Space")
+            page.locator("#entry").wait_for(state="visible")
         if after["id"]=="fullscreenBtn":
             press(page,"Space")
             opened=page.evaluate("!!document.fullscreenElement")
@@ -143,6 +146,7 @@ def side_specific_modifiers(ctx, page):
 
 
 def empty_export_visible(ctx, page):
+    page.locator("#saveToggle").click()
     page.locator("#savExport").click()
     observation = page.evaluate("""() => {
         const boot=document.getElementById('boot'), el=document.getElementById('status');
@@ -245,10 +249,12 @@ def practice_function_keys(ctx, page):
     pause = probe(page, 10)
     press(page, "F7")
     assert blocked and probe(page, 9)==(tier+1)%4 and pause==1 and probe(page, 10)==0
-    for d in range(1,8):
+    for d in range(1,11):
         press(page, "F9")
         assert probe(page,7)==d
-    return {"pass": True, "drills": 8, "role_switch": True, "browser_default_prevented": blocked}
+    press(page, "F9")
+    assert probe(page,7)==0
+    return {"pass": True, "drills": 11, "role_switch": True, "browser_default_prevented": blocked}
 
 
 CASES=(practice_function_keys, keyboard_html_focus,horizontal_wheel_zoom,side_specific_modifiers,

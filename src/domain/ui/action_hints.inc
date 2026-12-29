@@ -259,18 +259,10 @@ static void DrawHudCalibrationHints(const HudBarLayout* layout) {
                     (int)(calibCooldown + 0.5f));
             cdc = 0x00909090u;
         } else {
-            /* v3.3 **只有真的能用时才写 READY** ——
-               试玩实测：「HUD 底部常驻 CALIB READY，我按空格两次什么都没发生。
-               这行字在提示一个当前不存在的操作。」
-               校准只在安全屋或藏身点里能开（见 game.c 的 inSafe || hiddenIn >= 0）。 */
-
-            if (playerInSafe || hiddenIn >= 0) {
-                snprintf(cd,sizeof(cd),"%s",Tr("CALIB READY", "校准就绪"));
-                cdc = 0x0060FF90u;
-            } else {
-                snprintf(cd,sizeof(cd),"%s",Tr("CALIB - HIDE TO USE", "校准 - 需躲进藏身点"));
-                cdc = 0x00c7d5dfu;
-            }
+            /* CalibHandleInput accepts Space only inside cover. A safe-zone
+               radius alone does not grant calibration. */
+            snprintf(cd,sizeof(cd),"%s",Tr("CALIB - HIDE TO USE", "校准 - 需躲进藏身点"));
+            cdc = 0x00c7d5dfu;
         }
         HudText(labelX, y2 + rowGap - UIS(6), cd, cdc);
         /* ===== v3.3：两个操作提示并到这一行右侧 =====

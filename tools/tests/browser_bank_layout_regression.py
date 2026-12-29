@@ -42,9 +42,12 @@ def main():
         press(p,"6")
         wait(p,"Module._CanityProbeState()===12")
         image=capture(p)
-        assert image.size==(960,540),image.size
-        carry=band_rows(image,196,312,{INK,GOLD})
-        contract=band_rows(image,290,311,{TITLE})
+        box=p.locator("#canvas").bounding_box()
+        assert image.width==960 and 450<=image.height<=540,image.size
+        scale=image.height/540
+        top,bottom=round(290*scale),round(311*scale)
+        carry=band_rows(image,round(196*scale),bottom,{INK,GOLD})
+        contract=band_rows(image,top,bottom,{TITLE})
         assert len(carry)>=14 and len(contract)>=5,(carry,contract)
         overlap=carry[-1]>=contract[0]
         assert overlap==args.baseline,(carry[-1],contract[0])
@@ -56,12 +59,12 @@ def main():
         def send(kind,x=None,y=None):
             pts=[] if x is None else [{"x":x,"y":y,"id":1}]
             cdp.send("Input.dispatchTouchEvent",{"type":kind,"touchPoints":pts})
-        before=image.crop((20,290,530,312)).tobytes()
-        send("touchStart",240,319)
+        before=image.crop((20,top,530,bottom)).tobytes()
+        send("touchStart",240,box["y"]+319*scale)
         p.wait_for_timeout(150)
-        send("touchMove",503,319)
+        send("touchMove",503,box["y"]+319*scale)
         p.wait_for_timeout(200)
-        while_held=capture(p).crop((20,290,530,312)).tobytes()
+        while_held=capture(p).crop((20,top,530,bottom)).tobytes()
         send("touchEnd")
         assert while_held!=before, "Contract label failed to update during a held touch drag"
         print("W31: actual held touch drag changes the displayed contract.")
