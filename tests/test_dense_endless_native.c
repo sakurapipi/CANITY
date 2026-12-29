@@ -97,6 +97,10 @@ static int floor_start(int d,unsigned run,unsigned map,int marker){
     if(!isEndlessRun||currentState!=STATE_PLAYING||g_c256.mapGenVersion!=CANITY_MAPGEN_256_DENSE)return 0;
     Config256ResetRun(run,1);g_c256.mapGenVersion=marker;Sys256ResetRun(run);
     currentLevel=d;difficulty=DIFF_NORMAL;g_forceMod=-2;EventResetRun();
+    /* Forced maps bypass RollLevelMod. StartGame may already have applied
+       an unrelated first-floor anomaly, including a 1.20x gold bonus.
+       Start both sides from neutral multipliers before generating the floor. */
+    modBatteryMul=modShardMul=modNoiseMul=1.f;
     RunRngSeed(run);srand(map);rng_set_version(2);rng_world_seed(map);GenerateLevel();
     return currentState==STATE_PLAYING&&g_c256.mapGenVersion==marker;
 }
