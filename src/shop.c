@@ -1,4 +1,8 @@
+#include "loop_api.h"
 #include "daily_candidate.h"
+#include "map_rooms.h"
+#include "plat.h"
+#include "airlock.h"
 #include "tactical_tools.h"
 #include "common.h"
 #include "tutorial.h"
@@ -9,6 +13,7 @@
 #include "ui.h"
 #include "wallet.h"
 #include "shop.h"
+#include "station7.h"
 #include "protocol.h"
 #include "loop_api.h"
 #include "loop_private.h"
@@ -67,7 +72,7 @@ int shopPrice[SHOP_OFFERS] = {0};
    现在行号只是位置，真正的物品在 shopOffer[row] 里。 */
 static const int kItemPrice[SHOP_ITEM_KINDS] = {
     35,    /* 0 SLING   投石 */
-    50,    /* 1 FLARE   光球 */
+    50,    /* 1 FLARE   荧光棒 */
     70,    /* 2 SMOKE   烟雾 */
     80,    /* 3 GLUE    胶水 */
     95,    /* 4 ECHO    回声 */
@@ -140,6 +145,22 @@ int attachOwned[ATTACH_COUNT];
 /* v2.1：改成按层记，反复开关面板不能刷新次数 */
 static int shopRollLevel = -1;
 static int safeHealLevel = -1;
+int ShopStationActive(void){return AirP6External() && air.phase==AIR_READY;}
+int ShopStationDetail(void){return ShopStationActive() && currentState==STATE_SAFEHOUSE && shopPage==SHP_SHOP;}
+static struct {int row,kind,cost,floor;double until;} order7={.row=-1};
+void ShopStationCancel(void){order7.row=-1;}
+int ShopStationPending(int row){
+    return (unsigned)row<SHOP_OFFERS && order7.row==row && order7.floor==currentLevel &&
+        order7.kind==shopOffer[row] && order7.cost==ShopPriceAt(row) && PlatNow()<order7.until;
+}
+int ShopStockCount(int row){
+    if((unsigned)row>=SHOP_OFFERS)return 0;
+    int k=shopOffer[row];
+    if(k<0)return 0;
+    if(k==6 || k==7)return (int)(k==6?battery:sanity);
+    if(k>=TOOL_SHOP_FIRST)return InventoryCount(k-TOOL_SHOP_FIRST+TOOL_FIRST_ITEM);
+    return InventoryCount(k==8?6:k==0?1:k==1?0:k);
+}
 
 void ShopCaptureStock(ShopStockSnapshot *stock) {
     stock->floor=shopRollLevel;
@@ -150,6 +171,7 @@ void ShopCaptureStock(ShopStockSnapshot *stock) {
 }
 
 void ShopRestoreStock(const ShopStockSnapshot *stock,int floor) {
+    ShopStationCancel();
     shopRollLevel=-1;
     memset(shopCooldown,0,sizeof shopCooldown);
     if(stock->floor!=floor || floor<1)return;
@@ -160,13 +182,13 @@ void ShopRestoreStock(const ShopStockSnapshot *stock,int floor) {
     shopRollLevel=floor;
     shopDiscountRow=stock->discountRow>=0 && stock->discountRow<SHOP_OFFERS?
                     stock->discountRow:-1;
-    shopDiscountPct=stock->discount==.25f || stock->discount==.40f?stock->discount:0;
+    shopDiscountPct=stock->discount==.10f || stock->discount==.25f || stock->discount==.40f?stock->discount:0;
     for(int row=0;row<SHOP_OFFERS;row++){
         int kind=shopOffer[row]=stock->offers[row];
         const ToolDef *tool=ToolDefinition(kind-TOOL_SHOP_FIRST);
         shopPrice[row]=tool?tool->price:kItemPrice[kind];
         if(isfinite(stock->cooldown[row]))
-            shopCooldown[row]=fmaxf(0,fminf(stock->cooldown[row],kRowCd[row]));
+            shopCooldown[row]=fmaxf(0,fminf(stock->cooldown[row],kRowCd[SHOP_OFFERS-1]));
     }
 }
 
@@ -188,7 +210,12 @@ int AttachPrice(int id) {
 
 /* 商店报价：3 个不重复的配件 */
 #include "airlock.h"
-int ShopCanOpen(void) {return hiddenIn>=0 || air.phase==AIR_READY;}
+#include "vertical258.h"
+int ShopUsesCover(void) {
+    if(trainingMode && !AirP6External())return 1;
+    return !AirP6External() && VerticalCapture(runInProgress,posX,posY).generation<4;
+}
+int ShopCanOpen(void) {return hiddenIn>=0 || air.phase==AIR_READY || AirCounterAccess();}
 
 static int ShopItemFits(int kind);
 
@@ -303,8 +330,75 @@ static void StockRoll256(int level){
     }
 }
 
+/* Use public eligibility only. No future map roll and no reads of hidden
+ * enemies. Fresh station orders never sell a second medical service. */
+static unsigned stockDraw7(unsigned *state){
+    *state=*state*1664525u+1013904223u;
+    return *state>>8;
+}
+static int receipt7(const char *message,int ok);
+#include "domain/rooms/station_economy_p7.inc"
+#include "domain/rooms/station_workshop_p7.inc"
+static int rollingHold7=-1;
+static void StationStock7(int level){
+    /* A failed save can retry the same roll without consuming floor loot
+       randomness. The existing refresh flag is the only reroll token. */
+    unsigned rng=(unsigned)roomSeedUsed ^ (unsigned)level*2246822519u ^
+        (shopRefreshUsed?0x5a2bb76du:0xab6a5f11u);
+    int previous[SHOP_OFFERS];
+    memcpy(previous,shopOffer,sizeof previous);
+    static const int rescue[]={0,1,2,3,5};
+    static const int control[]={5,2,3,1};
+    int intel=StationIntel7(level+1);
+    int saved=rollingHold7,oldDiscount=shopDiscountRow;
+    float previousRate=shopDiscountPct;
+    shopDiscountRow=3;shopDiscountPct=.10f;
+    if(saved>=0 && saved==oldDiscount){
+        shopDiscountRow=oldDiscount;shopDiscountPct=previousRate;
+    }else if(saved==3){shopDiscountRow=-1;shopDiscountPct=0;}
+    for(int row=0;row<SHOP_OFFERS;row++){
+        if(row==saved){shopOffer[row]=previous[row];continue;}
+        int choices[SHOP_ITEM_KINDS+TOOL_COUNT],n=0,best=-1;
+        /* The beacon stays a weighted rare roll. It is never forced by
+           an empty pack and its percentage price is never discounted. */
+        int rare=row==3 && level>=3 && stockDraw7(&rng)%10==0;
+        for(int j=0;j<SHOP_ITEM_KINDS+TOOL_COUNT;j++){
+            int k=j<SHOP_ITEM_KINDS?j:TOOL_SHOP_FIRST+j-SHOP_ITEM_KINDS;
+            int tool=k-TOOL_SHOP_FIRST;
+            if((saved>=0 && previous[saved]==k) || k==6 || k==7 || (k==8&&!rare) || StockCategory(k,level)<0 ||
+               StockAlreadyOffered(k,row))continue;
+            int escape=0,counter=0;
+            for(unsigned m=0;m<sizeof rescue/sizeof *rescue;m++)escape|=k==rescue[m];
+            for(unsigned m=0;m<sizeof control/sizeof *control;m++)counter|=k==control[m];
+            shopOffer[row]=k;
+            int fits=ShopItemFits(k),price=ShopPriceAt(row);
+            int score=fits?100:0;
+            if(row==0){
+                if(fits && WalletCanPayRun(price))score+=200;
+                score+=escape?40:0;
+                if(price<=60)score+=12;
+            }else if(row==1){
+                if(intel==P7_RAIL && (tool==TOOL_ACOUSTIC || k==5))score+=65;
+                else if(intel==P7_GRID && (k==0 || tool==TOOL_PRISM))score+=56;
+                else if(intel==P7_VERTICAL && (k==4 || tool==TOOL_TRACE))score+=56;
+                else if(tool>=0 && StockCounterEligible(tool,level+1))score+=46;
+                else if(counter)score+=32;
+            }else if(row==2){
+                if(k==4 || tool>=0)score+=40;
+                if(!ShopStockCount(row))score+=16;
+            }else if(k==8)score+=55;
+            else if(tool>=0)score+=10;
+            if(shopRefreshUsed && k==previous[row])score-=18;
+            if(score>best){n=0;best=score;}
+            if(score==best)choices[n++]=k;
+        }
+        shopOffer[row]=n?choices[stockDraw7(&rng)%(unsigned)n]:-1;
+    }
+    if(shopDiscountRow==3 && shopOffer[3]==8){shopDiscountRow=-1;shopDiscountPct=0;}
+}
 void ShopOpen(int level) {
     if(!ShopCanOpen())return;
+    if(AirP6External() && air.phase)stationFloor7();
     pickupMsg=NULL;pickupMsgTimer=0;
     shopOverlayOpen=0;
     /* ================================================================
@@ -339,13 +433,14 @@ void ShopOpen(int level) {
        面板开着时游戏逻辑整段暂停（理智不流失、怪不动），
        于是"反复进出商店"等于免费无限重掷，直到刷出想要的配件。
        现在同一层只掷一次。 */
+    ShopStationCancel();
     if (level == shopRollLevel) {
         shopRow = 0;
         return;
     }
     shopRollLevel = level;
     if(shopRefreshFloor!=level) { shopRefreshFloor=level;shopRefreshUsed=0; }
-    rollDiscount();   /* v6：本层随机一格打折 */
+    if(!AirP6External() || !air.phase || !CanityRules256Active())rollDiscount();
     (void)level;
     shopPage = SHP_SHOP;
     shopRow = 0;
@@ -355,7 +450,8 @@ void ShopOpen(int level) {
        而购买逻辑用的是行号 —— 两套 id 完全不相干，
        等于抽了半天没用上，每层卖的永远是同样 8 样。 */
     if(CanityRules256Active()){
-        StockRoll256(level);
+        if(AirP6External() && air.phase)StationStock7(level);
+        else StockRoll256(level);
         for(int k=0;k<SHOP_COOLDOWN_ROWS;k++)shopCooldown[k]=0;
         for(int k=0;k<SHOP_OFFERS;k++){
             int kind=shopOffer[k];const ToolDef *t=ToolDefinition(kind-TOOL_SHOP_FIRST);
@@ -386,13 +482,13 @@ void ShopOpen(int level) {
     }
 }
 
-int ShopPageCount(void) { return SAFEHOUSE_PAGES; }
+int ShopPageCount(void) { return ShopStationActive()?0:SAFEHOUSE_PAGES; }
 
 const char* ShopPageTitle(void) {
     switch (shopPage) {
 
     case SHP_REST:  return Tr("SAFE HOUSE  -  REST",  "安全屋  -  休息");
-    case SHP_TREE:  return Tr("WORKBENCH TREE", "改造树");
+    case SHP_TREE:  return Tr("FIELD UPGRADES", "局内改造树");
     case SHP_UPGRADE: return Tr("GOLD UPGRADE", "金币强化");   /* v3.3：原来写死英文且叫 CRYSTAL（核心是另一种货币） */
     default:        return Tr("SAFE HOUSE  -  SHOP",  "安全屋  -  商店");
 }
@@ -432,6 +528,8 @@ static int ShopSpend(int cost) {
 }
 
 int ShopRowCount(void) {
+    if(StationWorkshop7())return StationRows7();
+    if(ShopStationActive() && shopPage==SHP_SHOP)return SHOP_OFFERS;
     if (shopPage == SHP_TREE) return 0;   /* v2.7：树自己画，不用列表行 */
     switch (shopPage) {
 
@@ -506,23 +604,18 @@ const char* ShopRowText(int row) {
         if(row>=0 && row<SHOP_OFFERS && ToolDefinition(shopOffer[row]-TOOL_SHOP_FIRST)){
             snprintf(sbuf,sizeof(sbuf),"%s  %d",ShopProductName(row),ShopPriceAt(row));return sbuf;
         }
-        static const char* en[8] = {
-            "SLING x1", "FLARE x1", "SMOKE x1", "GLUE x1",
-            "ECHO x1",  "DECOY x1", "BATTERY +35", "MEDKIT +25"
-        };
-        static const char* zh[8] = {
-            "投石 x1", "光球 x1", "烟雾 x1", "胶水 x1",
-            "回声 x1", "诱饵 x1", "电池 +35", "药包 +25"
-        };
         /* v6 第 ㊹ 轮：**名字按物品 id 取，不是按行号**
            原来 idx = row，所以第 0 行永远是 SLING。
            现在 shopOffer[row] 才是这一格真正在卖的东西。 */
         int idx = (row >= 0 && row < SHOP_OFFERS) ? shopOffer[row] : 0;
         if (idx < 0 || idx >= SHOP_ITEM_KINDS) idx = 0;
 
-        static char rb[96];
+        static char rb[160];
         int price = ShopPriceAt(row);
-        const char* nm = (g_lang == LANG_ZH) ? zh[idx] : en[idx];
+        char title[88];const char *nm=ShopProductName(row);
+        if(idx<6){snprintf(title,sizeof title,"%s x1",nm);nm=title;}
+        else if(idx==6)nm=Tr("BATTERY +35","电池 +35");
+        else if(idx==7)nm=Tr("MEDKIT +25","药包 +25");
 
         /* 冷却中 */
         {
@@ -570,6 +663,9 @@ const char* ShopRowText(int row) {
 }
 
 void ShopMoveSel(int delta) {
+    StationFocus7(0);
+    if(ShopStationPending(shopRow) || StationWorkshop7())pickupMsgTimer=0;
+    ShopStationCancel();
     int n = ShopRowCount();
     shopRow = n > 0 ? ((shopRow + delta + n) % n) : 0;
     uiDirty = 1;
@@ -583,6 +679,7 @@ void ShopMoveSel(int delta) {
 
 
 void ShopPrevPage(void) {
+    if(ShopStationActive())return;
     LoopClearPurchaseConfirmations();
     shopPage=ShopPageAtTab((ShopTabOfPage(shopPage)+SAFEHOUSE_PAGES-1)%SAFEHOUSE_PAGES);
     shopRow=0; uiDirty=1;
@@ -598,6 +695,7 @@ void ShopTreeMove(int dx, int dy) {
 
 
 void ShopNextPage(void) {
+    if(ShopStationActive())return;
     LoopClearPurchaseConfirmations();
     shopPage=ShopPageAtTab((ShopTabOfPage(shopPage)+1)%SAFEHOUSE_PAGES);
     shopRow=0; uiDirty=1;
@@ -633,7 +731,65 @@ static int ShopLeaveRow(int row) {
     }
 }
 
+/* Station stock can be purchased from the aimed tray or its detail
+ * card. Bind confirmation to the actual quote and roll back every write
+ * before reporting a failed save to either front end. */
+static int receipt7(const char *message,int ok){
+    pickupMsg=message;pickupMsgTimer=1.8f;uiDirty=1;return ok;
+}
+int ShopStationBuy(int row){
+    if(!AirP6External() || !PlatFocused() || BankSettlementStaging() || (unsigned)row>=SHOP_OFFERS ||
+       !(ShopStationDetail() || (currentState==STATE_PLAYING &&
+         (air.phase==AIR_READY || AirOpenMarket()) && CounterRow()==row))){
+        ShopStationCancel();return receipt7(Tr("Counter closed","柜台未开放"),0);
+    }
+    int k=shopOffer[row],price=ShopPriceAt(row);
+    if(price<=0 || !ShopCanBuyProduct(row)){
+        ShopStationCancel();return receipt7(ShopP6Availability(row),0);
+    }
+    /* A price change during confirmation always requires a fresh quote,
+       even if the new charge drops below the large-purchase threshold. */
+    if((order7.row==row || k==8 || price>=100 || 2LL*price>=WalletRun()) && !ShopStationPending(row)){
+        order7.row=row;order7.cost=price;order7.kind=k;order7.floor=currentLevel;order7.until=PlatNow()+5.;
+        return receipt7(Tr("Confirm purchase","再次操作确认购买"),0);
+    }
+    ShopStationCancel();
+    WalletRunSnapshot money=WalletCaptureRun();
+    float cd=shopCooldown[row],power=battery,mind=sanity;
+    int *stocks[]={&bottles,&flares,&smokeBombs,&gluePots,&echoBolts,&decoys};
+    int *slot=(unsigned)k<6?stocks[k]:k==8?&phaseBeacons:NULL;
+    int tool=k-TOOL_SHOP_FIRST;
+    if(!WalletSpendRun(price))return receipt7(Tr("Need more gold","余额不足"),0);
+    if(slot)(*slot)++;
+    else if(k==6)battery=fminf(BatteryMax(),power+35);
+    else if(k==7)sanity=fminf(SanityMax(),mind+25);
+    else if(!ToolReceive(tool)){
+        WalletRestoreRun(money);return receipt7(Tr("Bag full","背包已满"),0);
+    }
+    StationWire7 oldJournal=station7;
+    if(k!=6 && k!=7 && k!=8)recordItem7(CounterItem(row),price);
+    shopCooldown[row]=kRowCd[row];
+    SaveGame();
+    if(!trainingMode && g_saveState!=1){
+        if(slot)(*slot)--;
+        else if((unsigned)tool<TOOL_COUNT)tactical.inventory[tool]--;
+        station7=oldJournal;battery=power;sanity=mind;shopCooldown[row]=cd;
+        WalletRestoreRun(money);
+        return receipt7(Tr("Save failed / purchase cancelled","保存失败，已撤销购买"),0);
+    }
+    TutorialRecordAction(TUTOR_SUPPLY);PlaySfx(SFX_POWER,.78f);
+    return receipt7(Tr("Purchased","购买成功"),1);
+}
 void ShopActivate(void) {
+    if(AirP6External() && air.phase){
+        if(StationWorkshop7()){StationWorkshopBuy7(shopRow);return;}
+        if(shopPage==SHP_SHOP){
+            if(focus7)StationService7(focus7);
+            else ShopStationBuy(shopRow);
+            return;
+        }
+        if(!ShopStationActive() || shopPage==SHP_REST)return;
+    }
     if(!ShopCanOpen()){ShopLeave();return;}
     /* 鼠标点 LEAVE / 回车敲 LEAVE 都从这里走，和 ESC 同一条路径 */
     if (ShopLeaveRow(shopRow)) { ShopLeave(); return; }
@@ -641,7 +797,7 @@ void ShopActivate(void) {
     /* v3.0：金币强化 */
     if (shopPage == SHP_UPGRADE) {
         if(shopRow>=RUN_UPG_COUNT) {
-            pickupMsg=Tr("SET THE NEXT CONTRACT IN EXPEDITION CONTROL","下一局契约请在行动风险中枢设置");
+            pickupMsg=Tr("SET THE NEXT CONTRACT IN THREAT BANK","下一局契约请在威胁银行设置");
             pickupMsgTimer=1.6f;uiDirty=1;return;
         }
     if (shopRow > RUN_UPG_COUNT) return;      /* 理论到不了：LEAVE 已在上面的 ShopLeaveRow 拦掉 */
@@ -705,6 +861,7 @@ void ShopActivate(void) {
         int idx = shopRow;
         if (idx < 0) idx = 0;
         if (idx >= SHOP_OFFERS) return;
+        if(AirP6External()&&air.phase&&!ShopCanBuyProduct(idx)){pickupMsg=ShopP6Availability(idx);pickupMsgTimer=1.2f;uiDirty=1;return;}
 
         /* ==================================================================
          * 2026-11-06（v2.4.1 第 2 轮）：**先判容量，再扣钱**
@@ -747,17 +904,17 @@ void ShopActivate(void) {
         if(kind>=TOOL_SHOP_FIRST){ToolReceive(kind-TOOL_SHOP_FIRST);pickupMsg=InventoryName(kind-TOOL_SHOP_FIRST+TOOL_FIRST_ITEM);}
         else switch (kind) {
         case 0: if (bottles < RunItemCap(1)) bottles++;
-                pickupMsg = Tr("+1 SLING", "+1 投石"); break;
+                pickupMsg = InventoryGainName(1); break;
         case 1: if (flares < RunItemCap(0)) flares++;
-                pickupMsg = Tr("+1 FLARE", "+1 光球"); break;
+                pickupMsg = InventoryGainName(0); break;
         case 2: if (smokeBombs < RunItemCap(2)) smokeBombs++;
-                pickupMsg = Tr("+1 SMOKE", "+1 烟雾"); break;
+                pickupMsg = InventoryGainName(2); break;
         case 3: if (gluePots < RunItemCap(3)) gluePots++;
-                pickupMsg = Tr("+1 GLUE", "+1 胶水"); break;
+                pickupMsg = InventoryGainName(3); break;
         case 4: if (echoBolts < RunItemCap(4)) echoBolts++;
-                pickupMsg = Tr("+1 ECHO", "+1 回声"); break;
+                pickupMsg = InventoryGainName(4); break;
         case 5: if (decoys < RunItemCap(5)) decoys++;
-                pickupMsg = Tr("+1 DECOY", "+1 诱饵"); break;
+                pickupMsg = InventoryGainName(5); break;
         case 6: case 7: {
                     float *value=kind==6?&battery:&sanity;
                     float before=*value, limit=kind==6?(float)BatteryMax():SanityMax();
@@ -809,6 +966,7 @@ void ShopActivate(void) {
 /* v2.2：开局/换局清一次。原来这两个 static 永不重置，
    上一局在某层休息过，之后任何一局走到同一层都是「已休息」。 */
 void SafeLevelReset(void) {
+    ShopStationCancel();
     shopRollLevel=-1; shopRefreshFloor=-1; shopRefreshUsed=0;
     shopPage=SHP_SHOP; shopRow=0;
     safeHealLevel = -1;
@@ -830,6 +988,7 @@ void ShopSetSafeLv(int heal, int charge, int stamina) {
 /* v6 **离开安全屋** —— 原来 LEAVE 行画着 "LEAVE (ESC)" 但回车直接 return，
    玩家选中它按回车毫无反馈。这里和 ESC 走同一条路径。 */
 void ShopLeave(void) {
+    StationClear7();partView7=-1;
     LoopClearPurchaseConfirmations();
 
               /* 2026-11-05：**必须一起置位** */
@@ -855,7 +1014,43 @@ void ShopLeave(void) {
 }
 
 
+int ShopRefreshAvailable(void){
+    if(AirP6External() && air.phase)
+        return PlatFocused() && !BankSettlementStaging() && ShopStationActive() && !calibActive && refreshCooldown<=0 &&
+            !(shopRefreshFloor==currentLevel && shopRefreshUsed) &&
+            (ShopStationDetail() || (currentState==STATE_PLAYING && CounterMenu()));
+    return currentState==STATE_SAFEHOUSE && shopPage==SHP_SHOP && ShopCanOpen() && refreshCooldown<=0 &&
+        (!air.enabled || (air.phase==AIR_READY && !(shopRefreshFloor==currentLevel && shopRefreshUsed)));
+}
 void ShopRefresh(void) {
+    if(AirP6External() && air.phase){
+        ShopStationCancel();
+        if(!ShopRefreshAvailable()){
+            receipt7(shopRefreshUsed?Tr("Refresh already used","本次刷新已使用"):Tr("Refresh unavailable","暂不可刷新"),0);
+            return;
+        }
+        StationClear7();
+        ShopStockSnapshot before;
+        ShopCaptureStock(&before);
+        int keep=StationKeep7();
+        rollingHold7=keep;station7.hold=-1;
+        int oldFloor=shopRefreshFloor,used=shopRefreshUsed,selection=shopRow;
+        float timer=refreshCooldown;
+        shopRefreshUsed=1;shopRefreshFloor=currentLevel;shopRollLevel=-1;refreshCooldown=0;
+        ShopOpen(currentLevel);
+        rollingHold7=-1;
+        /* A repeat offer cannot turn a spent cooldown into free stock. */
+        for(int i=0;i<SHOP_OFFERS;i++)for(int j=0;j<SHOP_OFFERS;j++)
+            if(shopOffer[i]==before.offers[j])shopCooldown[i]=before.cooldown[j];
+        shopRow=selection;
+        SaveGame();
+        if(!trainingMode && g_saveState!=1){
+            station7.hold=keep;ShopRestoreStock(&before,currentLevel);
+            shopRefreshUsed=used;shopRefreshFloor=oldFloor;refreshCooldown=timer;
+            receipt7(Tr("Save failed / stock restored","存档失败，货物已还原"),0);
+        }else receipt7(Tr("Stock refreshed","补给已刷新"),1);
+        return;
+    }
     if(air.enabled && (air.phase!=AIR_READY || (shopRefreshFloor==currentLevel && shopRefreshUsed))){
         pickupMsg=Tr("One refresh per airlock","每次气闸只可刷新一次");pickupMsgTimer=1.3f;return;
     }
@@ -907,12 +1102,14 @@ int ShopBasePriceAt(int row) {
     return price>=INT_MAX?INT_MAX:price<1?1:(int)price;
 }
 const char* ShopProductName(int row) {
-    static const char* en[SHOP_ITEM_KINDS]={"SLING STONE","LIGHT ORB","SMOKE BOMB","ADHESIVE","ECHO FORK","DECOY","BATTERY CELL","MEDICAL KIT","PHASE BEACON"};
-    static const char* zh[SHOP_ITEM_KINDS]={"投石","光球","烟雾弹","黏胶罐","回声叉","诱饵玩偶","电池","医疗包","相位信标"};
+    static const int items[SHOP_ITEM_KINDS]={1,0,2,3,4,5,-1,-1,6};
     int kind=row>=0 && row<SHOP_OFFERS?shopOffer[row]:-1;
     const ToolDef* t=ToolDefinition(kind-TOOL_SHOP_FIRST);
-    if(t)return Tr(t->en,t->zh);
-    return kind>=0 && kind<SHOP_ITEM_KINDS?Tr(en[kind],zh[kind]):"";
+    if(t)return InventoryName(kind-TOOL_SHOP_FIRST+TOOL_FIRST_ITEM);
+    if(kind<0 || kind>=SHOP_ITEM_KINDS)return "";
+    if(items[kind]>=0)return InventoryName(items[kind]);
+    return kind==6?Tr("BATTERY CELL","电池"):Tr("MEDICAL KIT","医疗包");
+
 }
 const char* ShopProductDescription(int row) {
     static const char* en[SHOP_ITEM_KINDS]={"One stone for a distant distraction.","One throwable light source.","Break sight with a smoke cloud.","Slow pursuing creatures.","Reveal nearby routes and hidden threats.","Divert a hunter from your route.","Restore up to 35 battery charge.","Restore up to 25 sanity.","Rare: costs 5% of your current carried gold; place a return anchor."};
@@ -935,9 +1132,20 @@ int ShopProductSprite(int row) {
     if(t)return SPR_TOOL_BASE+kind-TOOL_SHOP_FIRST;
     return kind>=0 && kind<SHOP_ITEM_KINDS?sprites[kind]:-1;
 }
+const char *ShopP6Availability(int row){
+    if(row<0||row>=SHOP_OFFERS||shopOffer[row]<0)return Tr("Sold out","售罄");
+    int kind=shopOffer[row];
+    if(kind>=TOOL_SHOP_FIRST && !SaveEvolutionCanPersist())return Tr("Unavailable in this mode","当前模式禁售");
+    if(StockCategory(kind,currentLevel)<0)return Tr("Not unlocked","未解锁");
+    if(!ShopItemFits(kind))return Tr("At capacity","容量已满");
+    if(ShopCooldownOf(row)>0.f)return Tr("Restocking","补货中");
+    if(!WalletCanPayRun(ShopPriceAt(row)))return Tr("Need more gold","余额不足");
+    return Tr("In stock","有货");
+}
 int ShopCanBuyProduct(int row) {
     if(row<0 || row>=SHOP_OFFERS)return 0;
     int kind=shopOffer[row];
+    if(AirP6External()&&air.phase&&(StockCategory(kind,currentLevel)<0 || ShopCooldownOf(row)>0.f))return 0;
     return ((kind>=0 && kind<SHOP_ITEM_KINDS) || ToolDefinition(kind-TOOL_SHOP_FIRST)!=NULL) && ShopItemFits(kind) && ShopCooldownOf(row)<=.05f && WalletCanPayRun(ShopPriceAt(row));
 }
 const char* ShopServiceName(int row) {
@@ -962,8 +1170,7 @@ float ShopServiceGain(int row) {
 int ShopServiceCanUse(int row) {
     if(row>=0 && row<3)return ShopServiceGain(row)>.01f && WalletCanPayRun(ShopServicePrice(row));
     if(row==4)return calibCooldown<=0 && MusicCanCalibrate();
-    if(row==3)return SkillShortcutAvailable() && !shortcutUsed && !bossLevel &&
-        !dailyMode && !campaignMode && (isEndlessRun || currentLevel<WIN_LEVEL);
+    if(row==3)return !(AirP6External()&&air.phase==AIR_READY)&&GrowthCanSkipFloor(currentLevel);
     return 0;
 }
 
@@ -985,10 +1192,11 @@ const char* ShopServiceStatus(int row) {
     }
     if(row<3 && ShopServiceGain(row)<=.01f)return Tr("RESOURCE FULL / NO RECOVERY NEEDED","资源已满 / 暂不需要恢复");
     if(row==3) {
+        if(AirP6External()&&air.phase==AIR_READY)return Tr("USE EAST LEVER FOR SHORTCUT","前往东门拉杆使用捷径");
         if(dailyMode || campaignMode)return Tr("UNAVAILABLE IN THIS MODE","当前模式不可使用");
         if(!SkillShortcutAvailable())return Tr("UNLOCK SHORTCUT IN META TREE","需在局外解锁捷径技能");
         if(shortcutUsed)return Tr("USED / RESETS NEXT RUN","本局已用 / 下局重置");
-        if(bossLevel || (!isEndlessRun && currentLevel>=WIN_LEVEL))
+        if(!GrowthCanSkipFloor(currentLevel))
             return Tr("UNAVAILABLE ON THE FINAL FLOOR","终层不可使用");
     }
     if(!WalletCanPayRun(ShopServicePrice(row)))return Tr("INSUFFICIENT RUN GOLD","局内金币不足");

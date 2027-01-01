@@ -7,6 +7,8 @@ int   GoldTier(void);
 extern int bankRiskPlan;
 int BankCarryAmount(void);
 int BankPreviewTier(void);
+int BankPreviewTierForGold(int gold);
+float BankPreviewHearingForBand(int t);
 float BankPreviewHearing(void);
 float BankRiskExitMul(int plan);
 const char* BankRiskName(int plan);

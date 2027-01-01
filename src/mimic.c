@@ -1,3 +1,5 @@
+#include "bench.h"
+#include "relics.h"
 #include "vertical258.h"
 #include "system_256.h"
 #include "plan20_prototypes.h"
@@ -172,6 +174,8 @@ static void MimicReveal(Mimic* m, int bitten) {
     if (bitten) {
         MimicRecordCaught(m);
         float scareLoss = CanityRules256Active() ? 22.0f : MIM_SCARE_SANITY;
+        if(CanityRules256Active())
+            scareLoss=Plan20PawnInterruptHit(RelicContactLoss(ProtocolContactLoss(scareLoss*BenchFearDamageMul(),scareLoss),currentLevel));
         ApplyMimicSanityLoss(scareLoss);
         if (CanityRules256Active()) Pred256SetAction(EVO_MIMIC + idx, PRED_ACT_ATTACK, 0.5f);
         (void)0; /* Enemy encounter narration removed. */
@@ -395,8 +399,8 @@ void MimicTick(float dt) {
             float dx = posX - m->x, dy = posY - m->y;
             float d2 = dx * dx + dy * dy;
             if (d2 < MIM_CATCH_R * MIM_CATCH_R && hiddenIn < 0 && !PlayerInsidePoweredExitSafety() &&
-                HasLOS(m->x, m->y, posX, posY)) {
-                float catchDmg = ProtocolContactLoss(MIM_CATCH_SANITY, MIM_CATCH_SANITY) *
+                VerticalContact(m->x,m->y,posX,posY) && HasLOS(m->x, m->y, posX, posY)) {
+                float catchDmg = Plan20PawnInterruptHit(RelicContactLoss(ProtocolContactLoss(MIM_CATCH_SANITY*BenchFearDamageMul(), MIM_CATCH_SANITY),currentLevel)) *
                                  Pred256TierDamageMul(CurrentRunThreatTier());
                 ApplyMimicSanityLoss(catchDmg);
                 if (CanityRules256Active()) {

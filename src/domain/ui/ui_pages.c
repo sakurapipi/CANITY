@@ -77,7 +77,7 @@ void AchCompute(AchGeo* A) {
     A->firstY = A->titleY + titleH + gapRows;
     A->stripRuleY = A->firstY + visible * rowH + gapStrip;
     A->stripY1 = A->stripRuleY + (TH * 3) / 10;
-    A->stripY2 = A->panel.bottom-TH;
+    A->stripY2 = A->panel.bottom-TH-gapBot;
 }
 
 int WrapText(const char* text, int availPx, char lines[][96], int maxLines) {
@@ -183,7 +183,7 @@ void UiDrawAchievementsPage(MenuGeo g) {
             : Tr(def->descEn, def->descZh);
     }
     UiDossierText(detail,left,a.stripY1,inner,a.stripY2,UI_INK);
-    UiFitSettingLine((RECT){left,a.stripY2,right,a.panel.bottom},Tr("TAB / Q / E: CATEGORY","TAB / Q / E：切换分类"),UI_INK_DIM,-1);
+    UiFitSettingLine((RECT){left,a.stripY2,right,a.panel.bottom-TextHeightWin()/4},Tr("TAB / Q / E: CATEGORY","TAB / Q / E：切换分类"),UI_INK_DIM,-1);
 }
 
 /* ------------------------------------------------------------------
@@ -270,6 +270,7 @@ void UiDrawExitChoice(void) {
 }
 
 void DrawPageTabs(void) {
+    if(ShopStationActive())return;
     static const char* names[SAFEHOUSE_PAGES] = { "SUPPLIES", "RUN TREE", "RECOVERY", "UPGRADES" };
     static const char* namesZh[SAFEHOUSE_PAGES] = { "补给商店", "局内技能", "休整服务", "属性强化" };
 
@@ -327,6 +328,10 @@ void PageTabRect(int idx, int* x0, int* y0, int* x1, int* y1) {
 
 void BankBackRect(RECT* rect) { *rect=(RECT){UIS(24),UIS(20),UIS(130),UIS(58)};
      }
+void BankReuseRect(RECT* rect){
+    RECT back;BankBackRect(&back);
+    *rect=(RECT){winW/2-UIS(85),back.top,winW/2+UIS(85),back.bottom};
+}
 void BankSaveRect(RECT* rect) {
     RECT back;BankBackRect(&back);
     *rect=(RECT){winW-UIS(202),back.top,winW-back.left,back.bottom};
@@ -334,6 +339,20 @@ void BankSaveRect(RECT* rect) {
 void BankSliderRect(int slider,RECT* rect) {
     int top=winH*34/100+slider*(winH*24/100);
     *rect=(RECT){UIS(35),top,winW*55/100,top+UIS(18)};
+}
+void BankLaunchChoiceRect(int control,RECT* rect) {
+    RECT risk;BankSliderRect(1,&risk);
+    int mid=(risk.left+risk.right)/2, gap=UIS(5);
+    int bottom=risk.top-UIS(35),top=bottom-UIS(32);
+    *rect=(RECT){control==2?risk.left:mid+gap,top,
+                 control==2?mid-gap:risk.right,bottom};
+}
+int BankLaunchChoiceAt(int x,int y) {
+    if(!BankLaunchChoices())return -1;
+    for(int i=2;i<=3;i++){RECT r;BankLaunchChoiceRect(i,&r);
+        if(x>=r.left&&x<r.right&&y>=r.top&&y<r.bottom)return i;
+    }
+    return -1;
 }
 /* The four colored plans are controls. The painter and both input backends
  * must agree about their logical bounds, including the gaps between cards. */

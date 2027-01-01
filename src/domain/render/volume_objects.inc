@@ -1,3 +1,5 @@
+#include "env_shelf260.h"
+#include "environment_effects_p1.h"
 /* The exact same fixture descriptions are rasterized by the native shared
    volume scene and the classic Web depth path. */
 static void EmitVolumeFixture(void *ctx,float x,float y,float z,float w,float d,float h,unsigned color,int lit){
@@ -10,7 +12,9 @@ static void container3_visual(const Container *c,int idx,unsigned tint){
     int theme=SceneMaterialAt((int)c->x,(int)c->y);
     float range=levelEvent==EV_FOG?1.9f:levelEvent==EV_BLACKOUT?1.7f:3.6f;
     int lit=!c->searched&&Dist2(posX,posY,c->x,c->y)<range*range&&HasLOS(posX,posY,c->x,c->y);
-    FixtureContainerGeometry(EmitVolumeFixture,NULL,c,a,Env256ContainerArchetypeFor(theme,c->content,idx),
+    const EnvWorldObject *cart=Fixture260CartForSlot(idx);
+    if(cart){Fixture260FreightBox(EmitVolumeFixture,NULL,cart,c->searched,Dist2(posX,posY,c->x,c->y)<30.25f);return;}
+    FixtureContainerGeometry(EmitVolumeFixture,NULL,c,a,trainingMode?(EnvContainerArchetype)(idx%CONT_ARCH_COUNT):Env256ContainerArchetypeFor(theme,c->content,idx),
         g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE?theme:-1,
         Dist2(posX,posY,c->x,c->y)<30.25f,lit,tint);
 }
@@ -141,6 +145,12 @@ static void wallPortal3(AirDoor d,int open,int arrival){
                 WP(j*r,.029f,(ceil+floor)*.5f,.013f,.008f,ceil-floor,0x54564d,VOL_SOLID);
                 WP(j*(r-.017f),.031f,.63f,.012f,.010f,.065f,0xb7894a,VOL_LAMP);
             }
+        }
+        float lift=CircuitGateLift();
+        for(int i=0;i<7 && lift<1.f;i++){
+            float base=1.23f*lift+.015f+i*.174f;
+            float h=fminf(.166f,1.25f-base);
+            if(h>0)WP(0,.043f,base+h*.5f,.72f,.052f,h,i==3?0x806446:0x424647,VOL_SOLID);
         }
     }else{
         for(int i=0;i<7;i++)WP(0,.037f,.097f+i*.174f,.72f,.052f,.16f,i==3?0x625747:0x424647,VOL_SOLID);
@@ -361,7 +371,7 @@ static void shelter3_visual(float x,float y,int theme,int spotIdx){
 static void envObject3(const EnvWorldObject *o){
     float x=o->x,y=o->y;
     int close=near3(x,y,5.5f);
-    if(g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE&&(FixtureWallDevice(o->kind)||o->kind==ENV_OBJ_MOVABLE_SHELF||o->kind==ENV_OBJ_MINE_CART)){FixtureEnvGeometry(EmitVolumeFixture,NULL,o,close,clock3,SceneMaterialAt((int)x,(int)y));return;}
+    if(o->p1.stableId||o->kind>=ENV_OBJ_LEAK_PIPE||(g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE&&(FixtureWallDevice(o->kind)||o->kind==ENV_OBJ_MOVABLE_SHELF||o->kind==ENV_OBJ_MINE_CART))){FixtureEnvGeometry(EmitVolumeFixture,NULL,o,close,clock3,SceneMaterialAt((int)x,(int)y));return;}
     switch(o->kind){
     case ENV_OBJ_LIGHT_SWITCH:
     case ENV_OBJ_BREAKER_SUB:
@@ -474,8 +484,9 @@ static void envObject3(const EnvWorldObject *o){
     default:break;
     }
 }
-static void spatialGatePad3(float x,float y,int usesLeft,float cooldown){
+static void spatialGatePad3(float x,float y,int usesLeft,float cooldown,int blocked){
     unsigned col=usesLeft<=0?0x4c545a:(cooldown>0.0f?0xc89a52:0x60d8f2);
+    if(blocked)col=sinf(clock3*10.f)>0?0xffc982:0xb85b43;
     for(int s=-1;s<=1;s+=2)block3(x+s*.32f,y,.56f,.07f,.10f,1.12f,0x3c444c);
     block3(x,y,1.12f,.72f,.12f,.09f,0x2c343c);
     slab3(v3(x,y,1.10f),.48f,.05f,.04f,col,VOL_LAMP);
@@ -488,14 +499,16 @@ typedef struct { V3 p,forward,side; } RoleMarker3;
 static V3 rolePoint3(RoleMarker3 t,float s,float f,float z){
     return plus3(t.p,plus3(times3(t.side,s),plus3(times3(t.forward,f),v3(0,0,z))));
 }
-static RoleMarker3 roleMarker3(float x,float y){
-    float dx,dy;ProtocolAbilityFacing(&dx,&dy);
+static RoleMarker3 roleMarkerFacing3(float x,float y,float dx,float dy){
     V3 f=unit3(v3(dx,dy,0));
     if(dot3(f,f)<.5f)f=v3(1,0,0);
     return (RoleMarker3){v3(x,y,0),f,v3(-f.y,f.x,0)};
 }
-static void abilityField3(float x,float y){
-    RoleMarker3 t=roleMarker3(x,y);
+static RoleMarker3 roleMarker3(float x,float y){
+    float dx,dy;ProtocolAbilityFacing(&dx,&dy);
+    return roleMarkerFacing3(x,y,dx,dy);
+}
+static void abilityFieldPose3(RoleMarker3 t){
     /* Twin steel posts and an open luminous grille, matching the old baked
        barrier: the ring remains a floor cue rather than the entire model. */
     for(int s=-1;s<=1;s+=2){
@@ -517,34 +530,21 @@ static void abilityField3(float x,float y){
              i==0?0x81d3e5:0x407891,VOL_LAMP,4);
     }
 }
-static void abilityDouble3(float x,float y){
-    RoleMarker3 t=roleMarker3(x,y);
-    /* Volumetric copy of the blue-violet human-shaped memory imprint:
-       recognisable head/shoulders/torso/hands/legs from every approach.
-       Use modest self-lit colors and scan bands, not a second real lamp. */
-    unsigned torso=0x617e96,legs=0x424e79,edges=0x7fa1bb;
+static void abilityField3(float x,float y){abilityFieldPose3(roleMarker3(x,y));}
+#include "field_operator7.h"
+typedef struct {RoleMarker3 marker;int echo;} OpWorld7;
+static void worldFace7(void *ctx,OpPoint7 p,OpPoint7 q,OpPoint7 r,unsigned color){
+    OpWorld7 *w=ctx;RoleMarker3 m=w->marker;
+    if(w->echo)color=mixPaint3(color,0x6689b2,56);
+    cap3(rolePoint3(m,p.y,p.x,p.z),rolePoint3(m,q.y,q.x,q.z),rolePoint3(m,r.y,r.x,r.z),
+         color,w->echo?VOL_LAMP:VOL_SOLID);
+}
+static void abilityDoublePose3(RoleMarker3 t){
+    OpWorld7 echo={t,1};
+    operatorMesh7((OpMesh7){worldFace7,&echo},2,clock3*2.2f,0);
     float scan=.09f*sinf(clock3*4.f);
     float pulse=.5f+.5f*sinf(clock3*4.f);
     unsigned band=mixPaint3(0x718aa9,0xa2b9db,(int)(28.f*pulse));
-    V3 hip=rolePoint3(t,0,0,.43f),chest=rolePoint3(t,0,0,.68f);
-    bar3(hip,chest,.098f,.13f,torso,VOL_LAMP,8);
-    bar3(rolePoint3(t,-.137f,0,.66f),rolePoint3(t,.137f,0,.66f),.058f,.058f,edges,VOL_LAMP,8);
-    bar3(chest,rolePoint3(t,0,0,.73f),.051f,.049f,torso,VOL_LAMP,6);
-    bulb3(rolePoint3(t,0,0,.82f),.076f,.075f,.105f,0x819eb1,VOL_LAMP);
-    bar3(rolePoint3(t,-.054f,.055f,.842f),rolePoint3(t,.054f,.055f,.842f),.008f,.008f,0xb1c5ce,VOL_LAMP,5);
-    for(int s=-1;s<=1;s+=2){
-        V3 shoulder=rolePoint3(t,s*.13f,0,.64f);
-        V3 elbow=rolePoint3(t,s*.18f,.012f,.49f),wrist=rolePoint3(t,s*.208f,.035f,.34f);
-        bar3(shoulder,elbow,.043f,.035f,torso,VOL_LAMP,7);
-        bar3(elbow,wrist,.035f,.022f,0x556a8b,VOL_LAMP,7);
-        bulb3(wrist,.025f,.025f,.037f,edges,VOL_LAMP);
-        V3 thigh=rolePoint3(t,s*.057f,0,.455f);
-        V3 knee=rolePoint3(t,s*.075f,.007f,.238f),ankle=rolePoint3(t,s*.093f,0,.057f);
-        bar3(thigh,knee,.059f,.047f,legs,VOL_LAMP,8);
-        bar3(knee,ankle,.042f,.031f,legs,VOL_LAMP,7);
-        bar3(rolePoint3(t,s*.093f,-.025f,.047f),rolePoint3(t,s*.093f,.076f,.047f),
-             .035f,.031f,0x637493,VOL_LAMP,7);
-    }
     /* Horizontal scan bands around the body echo the baked sprite's
        interference marks. They remain attached to the model as it moves. */
     for(int i=0;i<5;i++){
@@ -553,7 +553,18 @@ static void abilityDouble3(float x,float y){
         bar3(rolePoint3(t,0,0,z),rolePoint3(t,0,0,z+.005f),radius,radius,band,VOL_LAMP,8);
     }
 }
+static void abilityDouble3(float x,float y){abilityDoublePose3(roleMarker3(x,y));}
+#include "tutorial.h"
 static void scenery3(void){
+    if(trainingMode && guideMode){
+        float x=posX,y=posY;
+        TutorialTarget(&x,&y);
+        if(x>0 && y>0 && (x-posX)*(x-posX)+(y-posY)*(y-posY)>.36f){
+            VolumeGround(x,y,.42f,0x80e4c6,1);VolumeBeacon(x,y);
+        }
+        for(int x=4;x<32;x+=2)if(!worldMap[18][x])
+            VolumeGround(x+.5f,18.5f,.12f,0x538e88,0);
+    }
     SpriteDrawEntry list[MAX_SPRITES];
     StoryDecoration story[STORY_DRAW_COUNT];
     int n=CollectStoryVisuals(list,0,story);
@@ -570,7 +581,7 @@ static void scenery3(void){
             else case3(c->x,c->y,0,c->searched,c->locked&&!c->searched,tint);
             break;}
         case 12:{
-            if(hiddenIn==k)break;
+            if(hiddenIn==k || AirBooth(k))break;
             float x=hideSpots[k].x,y=hideSpots[k].y;
             shelter3_visual(x,y,SceneMaterialAt((int)x,(int)y),k);
             break;}
@@ -592,6 +603,9 @@ static void scenery3(void){
         }
     }
     for(int i=0;i<grid257.count;i++){
+        int start=CircuitPost(i);
+        if(start>=0 && near3(start%MAP_WIDTH+.5f,start/MAP_WIDTH+.5f,10))
+            feedPost(EmitVolumeFixture,NULL,i);
         Relay257 r=grid257.panel[i];
         if(!near3(r.x,r.y,13))continue;
         SpatialAnchor mount={.x=r.x,.y=r.y,.recess=r.recess,.yawDeg=90.f*r.face,
@@ -601,8 +615,9 @@ static void scenery3(void){
         float fx=cosf(r.face*1.5707963f),fy=sinf(r.face*1.5707963f);
         float x=r.x+fx*(r.recess?.03f:.18f),y=r.y+fy*(r.recess?.03f:.18f);
         unsigned lamp=CircuitPanelDone(i)?0x62e5c0:CircuitPanelReady(i)?CircuitWireColor(CircuitIndependent()?i:0):0x5b5044;
+        if(CircuitIsolated())lamp=relayBeacon(i);
         if(CircuitIndependent()){
-            float lane=(i-1)*.065f;
+            float lane=CircuitIsolated()?0.f:(i-1)*.065f;
             V3 inlet=v3((int)r.x+.5f+(r.recess?fx:0)+lane,(int)r.y+.5f+(r.recess?fy:0)+lane,.021f);
             V3 shoe=v3(x+fx*.08f,y+fy*.08f,.035f);
             unsigned wire=CircuitPanelDone(i)?0x549b82:CircuitWireColor(i);
@@ -613,24 +628,29 @@ static void scenery3(void){
             float off=(j-i*.5f)*.083f;
             slab3(v3(x+fy*off,y-fx*off,1.06f),.046f,.046f,.083f,lamp,(!CircuitPanelReady(i)&&!CircuitPanelDone(i))?VOL_SOLID:VOL_LAMP);
         }
-        if(CircuitPanelReady(i)){
-            float z=.41f+.25f*(hoverKind==2 && hoverIndex==i?fminf(1,holdTimer/CircuitHold()):0);
+        if(CircuitPanelReady(i) || CircuitIsolated()){
+            float travel=CircuitIsolated()?(CircuitPanelDone(i)?1:CircuitPressure(i)):
+                (hoverKind==2 && hoverIndex==i?fminf(1,holdTimer/CircuitHold()):0);
+            float z=.41f+.25f*travel;
             bar3(v3(x,y,.51f),v3(x+fx*.095f,y+fy*.095f,z),.021f,.021f,0x958463,VOL_SOLID,7);
             bar3(v3(x+fx*.095f+fy*.10f,y+fy*.095f-fx*.10f,z),v3(x+fx*.095f-fy*.10f,y+fy*.095f+fx*.10f,z),.025f,.025f,lamp,VOL_LAMP,8);
         }
     }
     if(breaker.active&&near3(breaker.x,breaker.y,16)){
         const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_BREAKER,0);
-        if(a&&a->recess)FixtureBreakerGeometry(EmitVolumeFixture,NULL,breaker.x,breaker.y,a,breakerOpen,SceneMaterialAt((int)breaker.x,(int)breaker.y));
+        if(CircuitIsolated())mainPanel(EmitVolumeFixture,NULL,a);
+        else if(a&&a->recess)FixtureBreakerGeometry(EmitVolumeFixture,NULL,breaker.x,breaker.y,a,breakerOpen,SceneMaterialAt((int)breaker.x,(int)breaker.y));
         else switchboard3(breaker.x,breaker.y,breakerOpen);
     }
     AirDoor door;
-    if(AirGetDoor(1,&door) && near3(door.x,door.y,16) && air.phase<AIR_OPEN)wallPortal3(door,0,1);
-    if(AirGetDoor(0,&door)){
-        if(AirEntryOpening()<=0 && near3(door.x,door.y,16))wallPortal3(door,breakerOpen && ProtocolExitReady(),0);
+    if(!AirNative() && AirGetDoor(1,&door) && near3(door.x,door.y,16) && air.phase<AIR_OPEN)wallPortal3(door,0,1);
+    if(AirHasAnnex() || (AirNative() && AirArriving())){
+        /* The world mesh already owns both sides of the door. */
+    }else if(AirGetDoor(0,&door)){
+        if(!(AirP6External()&&(isEndlessRun || currentLevel<Sys256RunLastFloor())) && AirEntryOpening()<=0 && near3(door.x,door.y,16))wallPortal3(door,breakerOpen && ProtocolExitReady(),0);
     }else if(near3(exitX,exitY,16)&&Dist2(posX,posY,exitX,exitY)>.20f){
         int open=breakerOpen&&ProtocolExitReady();
-        gate3(exitX,exitY,open,1,open?0x65ffac:0xdf5040);
+        gate3(exitX,exitY,open?CircuitGateLift():0.f,1,open?0x65ffac:0xdf5040);
     }
     if(safeRoom.active){
         VolumeGround(safeRoom.x,safeRoom.y,.77f,0x72dbc4,1);
@@ -658,8 +678,8 @@ static void scenery3(void){
     if(CanityRules256Active()){
         const EnvSpatialGate *sg=Env256SpatialGateState();
         if(sg&&sg->active){
-            if(near3(sg->ax,sg->ay,15))spatialGatePad3(sg->ax,sg->ay,sg->usesLeft,sg->cooldown);
-            if(near3(sg->bx,sg->by,15))spatialGatePad3(sg->bx,sg->by,sg->usesLeft,sg->cooldown);
+            if(near3(sg->ax,sg->ay,15))spatialGatePad3(sg->ax,sg->ay,sg->usesLeft,sg->cooldown,EnvP5BlockedGateEnd()==1);
+            if(near3(sg->bx,sg->by,15))spatialGatePad3(sg->bx,sg->by,sg->usesLeft,sg->cooldown,EnvP5BlockedGateEnd()==2);
         }
         float sealX,sealY;
         if(Env256SealPosition(&sealX,&sealY)&&near3(sealX,sealY,14)){
@@ -673,10 +693,25 @@ static void scenery3(void){
                 }
             }
         }
+        if(EnvP1FloorActive())for(int k=0;k<24;k++){
+            float x,y,a;if(EnvP1WetPrint(k,&x,&y,&a)&&near3(x,y,6))
+                Fixture260Print(EmitVolumeFixture,NULL,k,x,y,a);
+        }
         int envN=Env256WorldObjectCount();
         for(int i=0;i<envN;i++){
             const EnvWorldObject *eo=Env256WorldObjectAt(i);
-            if(eo&&eo->active&&near3(eo->x,eo->y,14))envObject3(eo);
+            if(!eo||!eo->active)continue;
+            if(eo->kind==ENV_OBJ_BROADCAST&&eo->p1.pairX>0&&near3(eo->p1.pairX,eo->p1.pairY,14))
+                Fixture260Speaker(EmitVolumeFixture,NULL,(FixtureBasis){eo->p1.pairX,eo->p1.pairY,0,1},eo->state==2);
+            if(near3(eo->x,eo->y,14)){
+                envObject3(eo);
+                if(eo->kind==ENV_OBJ_MOVABLE_SHELF&&eo->p1.stableId){
+                    float x,y;
+                    if(Dist2(posX,posY,eo->x,eo->y)<3.24f&&EnvP1ShelfPreview(i,posX,posY,&x,&y,NULL))
+                        Fixture260ShelfArrow(EmitVolumeFixture,NULL,eo,x,y);
+                    if(eo->state)Fixture260Scuff(EmitVolumeFixture,NULL,eo);
+                }
+            }
         }
     }
     EvolutionDrawWorld();TacticalDrawWorld();

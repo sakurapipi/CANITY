@@ -1,4 +1,5 @@
 #include "airlock.h"
+#include "env_shelf260.h"
 /* Target selection only; input edges are consumed by the caller. */
 #include "campaign_ops.h"
 #include "campaign.h"
@@ -23,6 +24,7 @@
 
 float HeldInteractionSeconds(int kind) {
     if(kind==2 && grid257.count)return CircuitHold();
+    if(kind==2 && SkillOwned(SK_FUSE_LESS) && !(GrowthFuseBenefits()&1))return SEARCH_TIME*.85f;
     if(kind==3 && campaignMode){float op=CampaignOpSeconds(hoverIndex);if(op>0)return op;}
     if(kind==4 && hoverIndex==0 && CanityRules256Active() && roomTheme.active &&
        roomTheme.theme==HATCH_POWER && !Env256IsFinalContainmentFloor(currentLevel) &&
@@ -128,6 +130,9 @@ void InteractionRefreshTargets(void) {
     if (hoverKind==0 && !breakerOpen && breaker.active && (!guideMode || tutorialStep>=TUT_BREAKER)) {
         if(grid257.count){
             float best=INTERACT_RANGE*INTERACT_RANGE;
+            if(CircuitIsolated() && InteractionCanFocus(ANCHOR_BREAKER,0,breaker.x,breaker.y,INTERACT_RANGE,.35f)){
+                hoverKind=2;hoverIndex=CIRCUIT_MASTER;
+            }
             for(int n=0;n<grid257.count;n++)if(CircuitPanelReady(n)){
                 Relay257 r=grid257.panel[n];float d=Dist2(posX,posY,r.x,r.y);
                 if(d<best && InteractionCanFocus(CircuitPanelIsBreaker(n)?ANCHOR_BREAKER:0,0,r.x,r.y,INTERACT_RANGE,.45f)){
@@ -145,7 +150,7 @@ void InteractionRefreshTargets(void) {
         int bestLocked = -1;      /* 锁箱候选，先记下来垫底 */
         float bestLockedD = 0.0f;
         for (int i = 0; i < containerCount; i++) {
-            if (!containers[i].active || containers[i].searched) continue;
+            if (!containers[i].active || containers[i].searched || EnvP1ShelfHandlePreferred(i,posX,posY,dirX,dirY)) continue;
             float d = Dist2(posX, posY, containers[i].x, containers[i].y);
             if (!InteractionCanFocus(ANCHOR_CONTAINER,i,containers[i].x,containers[i].y,INTERACT_RANGE,-1.f)) continue;
             if (containers[i].locked) {

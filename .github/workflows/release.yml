@@ -26,9 +26,10 @@ on:
     tags:
       - 'v*'
       - '!v*-*'  # Never publish alpha, beta or RC tags.
-      # These two releases use manually verified artifacts.
+      # These releases use manually verified artifacts.
       - '!v2.5.2'
       - '!v2.5.2-ultimate'
+      - '!v2.6.0'  # Verified public Connection artifacts are published separately.
   workflow_dispatch:
 
 permissions:

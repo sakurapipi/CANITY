@@ -239,7 +239,7 @@ if os.name=='nt' and sys.getwindowsversion().build>=18362 and game_ok:
 
 wrist=cache/'test_wrist.exe'
 if run([GCC,'tests/test_wrist.c',*compile_flags,'-o',wrist],label='compile wrist targeting'):
-    run([wrist],label='9x9 wrist targeting and unlock transitions')
+    run([wrist],label='11x11 wrist targeting and unlock transitions')
 
 smoke=cache/'test_canity.exe'
 if run([GCC,*test_canity_sources(root),'-Iinclude','-std=c99','-Wall','-Wextra','-o',smoke,'-lm'],label='compile offline contracts'):
@@ -270,7 +270,7 @@ if run([GCC,*carry_sources,*compile_flags,'-Wl,--wrap=malloc,--wrap=free','-o',c
 # Real save-backend behavior with in-memory filesystem/Steam doubles. The
 # production backend handles the capacity, conflict and restore branches.
 cloud=cache/'test_save_cloud_backend.exe'
-cloud_sources=['tests/test_save_cloud_backend.c','src/save/save_backend.c','src/save/save_container.c','src/save/save_validate.c','src/save/save_snapshot.c','src/save/save_transaction.c','src/save/evolution_wire.c','src/save/event_wire.c']
+cloud_sources=['tests/test_save_cloud_backend.c','src/save/save_backend.c','src/save/save_container.c','src/save/save_validate.c','src/save/p6_validate.c','src/save/save_snapshot.c','src/save/save_transaction.c','src/save/evolution_wire.c','src/save/event_wire.c']
 if run([GCC,*cloud_sources,'-DSAVE_BACKEND_TEST','-Iinclude','-std=c99','-Wall','-Wextra','-o',cloud],label='compile cloud backend contracts'):
     run([cloud],label='cloud backend contracts')
 
@@ -446,7 +446,7 @@ hotfix_specs=(
      'Win32 fieldbook pointer and discovery:', 'hidden real HWND client and screen coordinates, Bilingual Guide and Codex gate'),
     ('fieldbook', ('UiDrawLiteralAtScale','UiDossierPortrait'), 'Survival fieldbook:',
      'native bilingual fieldbook layout, sprites, remapped input, pointer navigation and scroll reachability'),
-    ('tree_visual', ('PlatAcquireTarget','PlatShowCursor','PlatFocused','UiFitSettingLine'),
+    ('tree_visual', ('PlatAcquireTarget','PlatShowCursor','PlatFocused','UiFitSettingLine','UiRoleText'),
      'Native skill paths/rank ink:', 'native graph pixels, localized path endpoints, purchase hits and save reloads'),
     ('language_preference', ('__imp_GetUserDefaultUILanguage',), 'System language preference:',
      'cold process, production settings and serialization, injected Win32 display language'),
@@ -586,7 +586,7 @@ if objects_ok and run([GCC,'tests/test_rc5_receipts_native.c',*objects,*flags,*l
 
 rc5_preview=cache/'test_rc5_preview_native.exe'
 preview_wrappers=['-Wl,--wrap='+name for name in (
-    'UiFitSettingLine','PlatAcquireTarget','PlatShowCursor','PlatFocused','MakeFootstepNoise')]
+    'UiFitSettingLine','UiRoleText','PlatAcquireTarget','PlatShowCursor','PlatFocused','MakeFootstepNoise')]
 if objects_ok and run([GCC,'tests/test_rc5_preview_native.c',*objects,*flags,*preview_wrappers,*libs,'-o',rc5_preview],
                       label='compile native skill synthesis production comparison'):
     with tempfile.TemporaryDirectory(prefix='native-rc5-preview-',dir=cache) as parent:
@@ -611,6 +611,7 @@ if objects_ok and run([GCC,'tests/test_rhythm_startup_native.c',*objects,*flags,
 # preserve each native test's independent isolated profile and actual inputs.
 cover_wrappers=['PlatShowCursor','PlatSetCapture','PlatSetCursorPos','PlatFocused']
 completion_specs=[
+    ('preview260_integration',cover_wrappers,240,b'failures=0','48 maps, relays, annex booth, seal, disk resume and one-time field order settlement'),
     ('alcove_interaction',cover_wrappers,90,b'0 failed','actual E interaction and markers 0/256/257/258/259'),
     ('dense_layout',cover_wrappers+['SpatialLayoutApplyEndlessAnomalies'],300,b'failures=0','72 actual paired generated floors, physical walking and old/new save/continue'),
     ('dense_endless',cover_wrappers+['SpatialLayoutApplyEndlessAnomalies'],300,b'48 probes, 0 failures','48 anomaly/boon cases; actual MUTE stems additionally covered by completion menu/MUTE'),

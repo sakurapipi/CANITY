@@ -270,3 +270,13 @@ int Config256StagedPreview(int level, int noDamage, int noSpotted, int noLight) 
     }
     return total;
 }
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_config_256(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(s_ruleVersion); FIELD(s_seedOverrideOn); FIELD(s_seedOverrideVal); FIELD(g_c256);
+#undef FIELD
+}
+#endif

@@ -43,7 +43,7 @@ static int readPad(XGSTATE *state){
 #include "controller258.inc"
 void GamepadInit(void){
     gpConnected=prevBtn=wasAvailable=wristButton=0;
-    motion=0;
+    memset(motion,0,sizeof motion);
     previousPoll=PlatNow();
 }
 int GamepadWristDown(void){return PadPolicyWristDown();}

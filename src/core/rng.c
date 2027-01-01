@@ -62,3 +62,13 @@ void rng_world_seed(unsigned int seed) {
 int rng_legacy_next(void) {
     return rand();
 }
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_rng(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(s_state); FIELD(s_version);
+#undef FIELD
+}
+#endif

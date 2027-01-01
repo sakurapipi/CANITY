@@ -1,4 +1,5 @@
 #include "event_runtime.h"
+#include "env_shelf260.h"
 /* Paid vault chest pool: no ordinary crate rolls, bonuses or re-roll on load.
  * Ledger uses the current landmark's existing saved integer fields only. */
 #include "common.h"
@@ -41,7 +42,7 @@ int RoomThemeVaultChest(int index) {
     if(!c->active || c->mimicHost || c->mimicShell || c->content==1 || EventCacheOwns(c))return 0;
     if(c->content==VAULT_CHEST_CONTENT)return 1;
     /* Previously spent rooms from older saves keep their original loot rules. */
-    if(roomTheme.spent || c->searched)return 0;
+    if(roomTheme.spent || c->searched || EnvP1CargoSlot(index))return 0;
     int x=(int)c->x,y=(int)c->y;
     return x>=0 && y>=0 && x<MAP_WIDTH && y<MAP_HEIGHT && cellMeta[y][x].roomId!=0;
 }

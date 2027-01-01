@@ -90,7 +90,7 @@ int main(void){
     Entry(START_GUIDE,0);
     CHECK(trainingMode&&!CanityMapGenUsesAlcoves(g_c256.mapGenVersion),"guided training layout policy remains unchanged");
     Entry(START_STORY,1);
-    CHECK(protocolRun.story&&!CanityMapGenUsesAlcoves(g_c256.mapGenVersion),"story layout policy remains unchanged");
+    CHECK(!protocolRun.story && currentState==STATE_MAIN_MENU && !ProtocolCinematicActive(),"retired story cannot launch");
     printf("Layout entry native: %d checks, %d failed\n",checks,fails);
     return fails?1:0;
 }

@@ -1,3 +1,9 @@
+#include "bench.h"
+#include "combat_p6_wire.h"
+#include "map_rooms.h"
+#include "airlock.h"
+#include "station_combat_p6.h"
+#include "throwing_runtime.h"
 #include "training_drills_256.h"
 #include "vertical258.h"
 #include "render.h"
@@ -27,7 +33,66 @@
 #include "mimic.h"
 #include "warden.h"
 static ToolZone jammerEffect;
-void TacticalResetJammer(void) { jammerEffect.ttl=0; }
+void TacticalResetJammer(void) { jammerEffect.ttl=0;CombatDustReset(); }
+static CombatDustWire combatDust[COMBAT_DUST_LIMIT];
+typedef char DustMatchesContainerCapacity[(COMBAT_DUST_LIMIT>=MAX_CONTAINERS)?1:-1];
+static uint32_t FloatBits(float value){uint32_t bits;memcpy(&bits,&value,sizeof bits);return bits;}
+static float BitsFloat(uint32_t bits){float value;memcpy(&value,&bits,sizeof bits);return value;}
+static int DustPointValid(float x,float y){return isfinite(x)&&isfinite(y)&&x>=0&&x<MAP_WIDTH&&y>=0&&y<MAP_HEIGHT;}
+void CombatDustReset(void){memset(combatDust,0,sizeof combatDust);}
+void CombatDustTick(float dt){
+    for(int i=0;i<COMBAT_DUST_LIMIT;i++)if(combatDust[i].ttl){
+        float t=BitsFloat(combatDust[i].ttl)-dt;
+        if(t<=.0001f)combatDust[i]=(CombatDustWire){0};
+        else combatDust[i].ttl=FloatBits(t);
+    }
+}
+/* Crates are keyed by floor-local birth coordinates, updated only when
+   the owning movement transaction relocates them; array reorder is irrelevant. */
+float CombatDustRemaining(float x,float y){
+    const uint32_t a=FloatBits(x),b=FloatBits(y);
+    for(int i=0;i<COMBAT_DUST_LIMIT;i++)if(combatDust[i].ttl && combatDust[i].x==a && combatDust[i].y==b)return BitsFloat(combatDust[i].ttl);
+    return 0;
+}
+void CombatDustMark(float x,float y,float seconds){
+    if(!DustPointValid(x,y)||!isfinite(seconds)||seconds<=0)return;
+    const uint32_t a=FloatBits(x),b=FloatBits(y);
+    int vacant=-1;
+    for(int i=0;i<COMBAT_DUST_LIMIT;i++){
+        if(!combatDust[i].ttl){if(vacant<0)vacant=i;}
+        else if(combatDust[i].x==a && combatDust[i].y==b){combatDust[i].ttl=FloatBits(fmaxf(seconds,BitsFloat(combatDust[i].ttl)));return;}
+    }
+    if(vacant>=0)combatDust[vacant]=(CombatDustWire){a,b,FloatBits(seconds)};
+}
+void CombatDustRelocate(float ox,float oy,float x,float y){
+    if((ox==x&&oy==y)||!DustPointValid(x,y))return;
+    const uint32_t a=FloatBits(ox),b=FloatBits(oy);
+    for(int i=0;i<COMBAT_DUST_LIMIT;i++)if(combatDust[i].ttl&&combatDust[i].x==a&&combatDust[i].y==b){
+        float t=BitsFloat(combatDust[i].ttl);combatDust[i]=(CombatDustWire){0};
+        CombatDustMark(x,y,t);return;
+    }
+}
+void CombatP6Capture(CombatP6Wire *w){
+    memset(w,0,sizeof *w);w->version=1;w->floor=currentLevel;w->seed=(uint32_t)roomSeedUsed;
+    w->scavSeconds=FloatBits(ScavengerSlowRemaining());
+    memcpy(w->dust,combatDust,sizeof combatDust);
+}
+
+void CombatP6Restore(const CombatP6Wire *w){
+    CombatDustReset();ScavengerSlowClear();
+    if(CombatP6Validate(w) && w->floor==currentLevel && w->seed==(uint32_t)roomSeedUsed){
+        memcpy(combatDust,w->dust,sizeof combatDust);
+        ScavengerSlowApply(BitsFloat(w->scavSeconds));
+        memset(tactical.dust,0,sizeof tactical.dust);
+    }else if(!w && CanityRules256Active()){
+        for(int i=0;i<containerCount&&i<12;i++)
+            if(containers[i].active&&!containers[i].searched)CombatDustMark(containers[i].x,containers[i].y,tactical.dust[i]);
+        memset(tactical.dust,0,sizeof tactical.dust);
+        ScavengerSlowMigrate();
+    }
+    if(air.phase==AIR_READY)ScavengerSlowClear();
+}
+
 float TacticalJammerEffect(float *x,float *y) {
     *x=jammerEffect.x;*y=jammerEffect.y;
     return jammerEffect.ttl/.72f;
@@ -37,6 +102,10 @@ static void Failed(const char *en, const char *zh) {
     pickupMsgTimer = 1.5f;
     uiDirty = 1;
 }
+#include "vertical258.h"
+#include "environment_256.h"
+#include "environment_facility_p1.h"
+int EnvP5MagneticTrigger(int index,int commit);
 float TacticalFootstepMul(float x, float y, float hush) {
     float footMul = CanityRules256Active() ? 0.10f : 0.20f; /* 8.2: -90% footsteps */
     float best = ProgressionInAcousticLink(x, y) ? fminf(hush, footMul) : hush;
@@ -44,7 +113,7 @@ float TacticalFootstepMul(float x, float y, float hush) {
         if (tactical.acoustic[i].ttl > 0 &&
             Dist2(x, y, tactical.acoustic[i].x, tactical.acoustic[i].y) <=
                 ProgressionToolValue(PG_DAMP_RADIUS) * ProgressionToolValue(PG_DAMP_RADIUS) &&
-            HasLOS(x, y, tactical.acoustic[i].x, tactical.acoustic[i].y))
+            (!EnvP1FloorActive() || VerticalContact(x,y,tactical.acoustic[i].x,tactical.acoustic[i].y)) && HasLOS(x, y, tactical.acoustic[i].x, tactical.acoustic[i].y))
             best = fminf(best, footMul);
     return best / fmaxf(.01f, hush);
 }
@@ -59,7 +128,7 @@ float TacticalNoiseMul(float x, float y) {
         if (z->ttl > 0 &&
             Dist2(x, y, z->x, z->y) <=
                 ProgressionToolValue(PG_DAMP_RADIUS) * ProgressionToolValue(PG_DAMP_RADIUS) &&
-            HasLOS(x, y, z->x, z->y))
+            (!EnvP1FloorActive() || VerticalContact(x,y,z->x,z->y)) && HasLOS(x, y, z->x, z->y))
             return noiseMul;
     }
     return 1;
@@ -72,7 +141,7 @@ int TacticalEmergencySolvent(void) {
         bound |= tactical.quick[i] == TOOL_FIRST_ITEM + TOOL_SOLVENT;
     if (!bound || !ControlUseSolvent(ProgressionToolValue(PG_SOLVENT_TIME)))
         return 0;
-    tactical.inventory[TOOL_SOLVENT]--;
+    InventoryConsume(TOOL_FIRST_ITEM+TOOL_SOLVENT);
     Sys256DossierCounterType(BST_ID_SPIDER,BST_COUNTER_SOLVENT);
     return 1;
 }
@@ -86,29 +155,48 @@ void TacticalTick(float dt) {
     }
     for (int i = 0; i < 2; i++)
         tactical.acoustic[i].ttl = fmaxf(0, tactical.acoustic[i].ttl - dt);
+    CombatDustTick(dt);
     for (int i = 0; i < 12; i++)
         tactical.dust[i] = fmaxf(0, tactical.dust[i] - dt);
     tactical.prismFlicker = fmaxf(0, tactical.prismFlicker - dt);
 }
+int TacticalTetherTarget(void){
+    if(CollectorMagneticPull(0))return -3;
+    if(!CanityRules256Active())return -1;
+    if(Tact256TetherDetectFakeCoins(posX,posY,ProgressionToolValue(PG_TETHER_RANGE)))return -2;
+    int best=-1;float score=1e9f;
+    float reach=ProgressionToolValue(PG_TETHER_RANGE);
+    if(!EnvP1FloorActive())return -1;
+    for(int i=0;i<Env256WorldObjectCount();i++){
+        const EnvWorldObject *o=Env256WorldObjectAt(i);
+        if(!o || !o->active || (o->kind!=ENV_OBJ_IRON_CHAIN && o->kind!=ENV_OBJ_MECH_CLOCK))continue;
+        float x=o->x-posX,y=o->y-posY,d2=x*x+y*y,t=x*dirX+y*dirY;
+        if(d2>reach*reach || t<=0 || fabsf(x*dirY-y*dirX)>.28f ||
+           VHDeck((int)posX,(int)posY)!=VHDeck((int)o->x,(int)o->y)||
+           !VerticalContact(posX,posY,o->x,o->y)||!HasLOS(posX,posY,o->x,o->y)||
+           !EnvP5MagneticTrigger(i,0))continue;
+        if(d2<score){best=i;score=d2;}
+    }
+    return best;
+}
 int TacticalTryUse(int item, float charge) {
+    if(AirP6External()&&air.phase)return 0; /* station input owns local effects */
     int tool = item - TOOL_FIRST_ITEM;
     if (tool < 0 || tool >= TOOL_COUNT || tactical.inventory[tool] <= 0)
         return 0;
     if (tool == TOOL_TETHER) {
-        if (!CollectorMagneticPull(0) || !CollectorMagneticPull(1)) {
-            if (CanityRules256Active() &&
-                Tact256TetherDisruptFakeCoins(posX, posY, ProgressionToolValue(PG_TETHER_RANGE)) > 0) {
-                Sys256DossierCounterType(BST_ID_COLLECTOR,BST_COUNTER_MAGNET);
-                tactical.inventory[tool]--;
-                PlaySfx(SFX_GLASS, 0.5f);
-                return 1;
-            }
-            Failed("NO STOLEN LOOT IN REACH", "范围内没有可追回赃款");
-            return 0;
+        int target=TacticalTetherTarget();
+        if(target==-3 && CollectorMagneticPull(1))
+            Sys256DossierCounterActor(EVO_COLLECTOR,BST_COUNTER_MAGNET);
+        else if(target==-2 && Tact256TetherDisruptFakeCoins(posX,posY,ProgressionToolValue(PG_TETHER_RANGE))){
+            Sys256DossierCounterType(BST_ID_COLLECTOR,BST_COUNTER_MAGNET);PlaySfx(SFX_GLASS,.5f);
+        }else if(target>=0 && EnvP5MagneticTrigger(target,1)){
+            const EnvWorldObject *o=Env256WorldObjectAt(target);
+            pickupMsg=o&&o->kind==ENV_OBJ_MECH_CLOCK?((o->p1.flags&P5_EPOCH)?Tr("CLOCK RANG","钟已敲响"):Tr("CLOCK WOUND","钟已上弦")):Tr("CHAIN ARMED","铁链已启动");pickupMsgTimer=1.2f;
+        }else{
+            Failed("NO VALID MAGNETIC TARGET","没有可牵引的目标");return 0;
         }
-        Sys256DossierCounterActor(EVO_COLLECTOR,BST_COUNTER_MAGNET);
-        tactical.inventory[tool]--;
-        return 1;
+        InventoryConsume(TOOL_FIRST_ITEM+tool);return 1;
     }
     if (tool == TOOL_TRACE) {
         if (!MonsterTierAtLeast(1) && !CanityRules256Active()) {
@@ -139,7 +227,7 @@ int TacticalTryUse(int item, float charge) {
                 Pred256ScavSetAlertForTest(Pred256ScavAlert() - 25.0f);
             Tact256TriggerTraceSuppress(8.0f);
         }
-        tactical.inventory[tool]--;
+        InventoryConsume(TOOL_FIRST_ITEM+tool);
         return 1;
     }
     if (tool == TOOL_SOLVENT) {
@@ -174,7 +262,7 @@ int TacticalTryUse(int item, float charge) {
         }
         if(nearest<=6.25f){
             TacticalImpact(TOOL_SHOT_FIRST+tool,tx,ty);
-            tactical.inventory[tool]--;
+            InventoryConsume(TOOL_FIRST_ITEM+tool);
             totalThrown++;
             PlaySfx(SFX_THROW,.4f);
             return 1;
@@ -201,25 +289,10 @@ int TacticalTryUse(int item, float charge) {
         Failed("NO ROOM", "没有安全投掷空间");
         return 0;
     }
-    Shot *s = &shot[freeSlot];
-    memset(s, 0, sizeof(*s));
-    s->x = x;
-    s->y = y;
-    s->z = SHOT_HEIGHT;
-    s->kind = TOOL_SHOT_FIRST + tool;
-    s->charge = fmaxf(.1f, fminf(1, charge));
-    float speed = tool == TOOL_PRISM ? 9 + 5 * s->charge : 5 + 4 * s->charge;
-    s->vx = dirX * speed;
-    s->vy = dirY * speed;
-    s->vz = tool == TOOL_PRISM ? .15f : 2.0f;
-    if(VHVolume() && pitchLookEnabled){
-        float t=fmaxf(0,(fabsf(pitchRatio)*50.f-6.f)/44.f);
-        s->vz+=speed*tanf(t*(pitchRatio>0?.61086524f:-.6981317f))/.44f;
-    }
-    s->life = 2;
-    s->ignoreTarget = -1;
-    s->active = 1;
-    tactical.inventory[tool]--;
+    Shot q;
+    if(!ThrowBuildFlight(item,charge,x,y,dirX,dirY,&q))return 0;
+    shot[freeSlot]=q;
+    InventoryConsume(TOOL_FIRST_ITEM+tool);
     totalThrown++;
     PlaySfx(SFX_THROW, .4f);
     return 1;
@@ -241,10 +314,12 @@ static int ResolveToolLanding(float *x,float *y) {
 }
 
 int TacticalInterruptWarden(float x,float y,float radius) {
-    if (!WardenActive() || Dist2(x,y,WardenX(),WardenY())>radius*radius ||
-        !HasLOS(x,y,WardenX(),WardenY())) return 0;
+    if (!WardenActive() || AirP6LocalActor(5,NULL,NULL) || Dist2(x,y,WardenX(),WardenY())>radius*radius ||
+        !VerticalContact(x,y,WardenX(),WardenY()) || !HasLOS(x,y,WardenX(),WardenY())) return 0;
     EvoActor *actor=&evolution.actors[EVO_WARDEN];
     if (actor->resist>0) return -1;
+    float scale = CanityRules256Active() ? Pred256ControlScale(EVO_WARDEN, PRED_CC_JAM) : 1.0f;
+    if (scale <= 0.0f) return -1;
     actor->resist = CanityRules256Active() ? 18.0f : (float)JAMMER_RESIST_SECONDS;
     actor->signal=ProgressionToolValue(PG_JAM_TIME);
     actor->flags|=8;
@@ -254,14 +329,8 @@ int TacticalInterruptWarden(float x,float y,float radius) {
         EvolutionRelease(EVO_WARDEN);
     }
     if (CanityRules256Active()) {
-        float jamDur = ProgressionToolValue(PG_JAM_TIME);
-        float scale = Pred256ControlScale(EVO_WARDEN, PRED_CC_JAM);
-        if (scale > 0.0f) {
-            actor->signal = jamDur * scale;
-            Pred256ControlRecord(EVO_WARDEN, PRED_CC_JAM, actor->signal);
-        } else {
-            return -1;
-        }
+        actor->signal *= scale;
+        Pred256ControlRecord(EVO_WARDEN, PRED_CC_JAM, actor->signal);
         Pred256SetWardenScanning(0);
         Pred256ReleaseSpecial(EVO_WARDEN);
         Pred256SetAction(EVO_WARDEN, PRED_ACT_STAGGER, actor->signal);
@@ -302,14 +371,13 @@ void TacticalImpact(int kind, float x, float y) {
                 Sys256DossierCounterType(BST_ID_LIGHT,BST_COUNTER_PRISM);
         }
         for (int i = 0; i < LIGHTBEAST_MAX; i++)
-            if (lightBeasts[i].active && Dist2(x, y, lightBeasts[i].x, lightBeasts[i].y) <= prismR2 &&
-                HasLOS(x, y, lightBeasts[i].x, lightBeasts[i].y)) {
+            if (lightBeasts[i].active && !AirP6LocalActor(EVO_LIGHT+i,NULL,NULL) && Dist2(x, y, lightBeasts[i].x, lightBeasts[i].y) <= prismR2 &&
+                VerticalContact(x,y,lightBeasts[i].x,lightBeasts[i].y) && HasLOS(x, y, lightBeasts[i].x, lightBeasts[i].y)) {
                 EvoActor *a = &evolution.actors[EVO_LIGHT + i];
                 if (a->resist > 0)
                     continue;
-                a->resist = 10;
                 float blindDur = CanityRules256Active()
-                    ? Tact256PrismBlindSeconds(CurrentRunThreatTier())
+                    ? Tact256PrismBlindSeconds(CurrentRunThreatTier()) + BenchTacticalBonus(BENCH_BLIND_TIME)
                     : ProgressionToolValue(PG_BLIND_TIME);
                 if (CanityRules256Active()) {
                     float scale = Pred256ControlScale(EVO_LIGHT + i, PRED_CC_BLIND);
@@ -319,6 +387,7 @@ void TacticalImpact(int kind, float x, float y) {
                     Pred256ReleaseSpecial(EVO_LIGHT + i);
                     Pred256SetAction(EVO_LIGHT + i, PRED_ACT_STAGGER, blindDur);
                 }
+                a->resist=10;
                 Sys256DossierCounterActor(EVO_LIGHT+i,BST_COUNTER_PRISM);
                 a->signal = blindDur;
                 if (SkillOwned(SK_BREAKER)) {
@@ -347,11 +416,11 @@ void TacticalImpact(int kind, float x, float y) {
                 Dist2(x,y,mimics[m].x,mimics[m].y)<=1.8f*1.8f &&
                 HasLOS(x,y,mimics[m].x,mimics[m].y))
                     Sys256DossierCounterActor(EVO_MIMIC+m,BST_COUNTER_DUST);
-            for (int i = 0; i < containerCount && i < 12; i++)
+            for (int i = 0; i < containerCount && i < MAX_CONTAINERS; i++)
                 if (containers[i].active && !containers[i].searched &&
                     Dist2(x, y, containers[i].x, containers[i].y) <= 1.8f * 1.8f &&
-                    HasLOS(x, y, containers[i].x, containers[i].y))
-                    tactical.dust[i] = dur;
+                    VerticalContact(x,y,containers[i].x,containers[i].y) && HasLOS(x, y, containers[i].x, containers[i].y))
+                    CombatDustMark(containers[i].x,containers[i].y,dur);
         } else {
             int best = -1;
             float dist = 6.25f;
@@ -364,7 +433,7 @@ void TacticalImpact(int kind, float x, float y) {
                         dist = d;
                     }
                 }
-            if (best >= 0)
+            if (best >= 0 && best<12)
                 tactical.dust[best] = ProgressionToolValue(PG_DUST_TIME);
         }
     } else if (tool==TOOL_JAMMER) {

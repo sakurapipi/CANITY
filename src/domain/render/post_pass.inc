@@ -6,7 +6,11 @@ static unsigned int* horrorSource=NULL;
 static size_t horrorCapacity=0;
 static int horrorReady=0,horrorW=0,horrorH=0;
 #include "render_sanity_fold.inc"
+static float sanityBlurWeight=.68f;
 static void PrepareHorrorSource(void){
+    /* Dial back double vision only while reading a secured cabin. Keep
+       the sanity vignette, tints, damage cues and gameplay state intact. */
+    sanityBlurWeight=(air.phase==AIR_READY && AirP6External() && !AirThreatCount())?.18f:.68f;
     horrorReady=0;if(perception.stress<.02f)return;
     horrorW=(renderW+1)/2;horrorH=(renderH+1)/2;
     int radius=1+(int)(perception.stress*3);
@@ -55,7 +59,7 @@ static void RenderPostBand(int y0,int y1) {
         const unsigned *mid=horrorReady?horrorSource+(size_t)sy*horrorW:NULL;
         const unsigned *up=mid?mid-(size_t)radius*horrorW:NULL;
         const unsigned *down=mid?mid+(size_t)radius*horrorW:NULL;
-        const float blur=stress*.68f;
+        const float blur=stress*sanityBlurWeight;
         /* Adjacent screen pixels usually share one half-resolution sample.
            Reuse its four-neighbour sum, not the pixel's own colour. */
         int prev=-1;

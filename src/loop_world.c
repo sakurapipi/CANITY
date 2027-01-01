@@ -136,6 +136,7 @@ void UnstickPlayer(void) {
 }
 
 int Blocked(float x, float y) {
+    if(AirAnnexBlocked(x,y))return 1;
     int x0 = (int)floorf(x - PLAYER_RADIUS), x1 = (int)floorf(x + PLAYER_RADIUS);
     int y0 = (int)floorf(y - PLAYER_RADIUS), y1 = (int)floorf(y + PLAYER_RADIUS);
     if (x0 < 0 || y0 < 0 || x1 >= MAP_WIDTH || y1 >= MAP_HEIGHT) return 1;
@@ -150,6 +151,7 @@ int Blocked(float x, float y) {
 }
 
 int SpotClear(float x, float y, float minD, int selfKind, int selfIdx) {
+    if(AirP6SpawnReserved(x,y))return 0;
     float m2 = minD * minD;
     for (int i = 0; i < containerCount; i++) {
         if (selfKind == 1 && i == selfIdx) continue;
@@ -173,3 +175,20 @@ int SpotClear(float x, float y, float minD, int selfKind, int selfIdx) {
     }
     return 1;
 }
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_loop_world(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(worldMap); FIELD(explored); FIELD(breaker); FIELD(breakerOpen);
+    FIELD(containerCount); FIELD(containers); FIELD(currentLevel); FIELD(exitX);
+    FIELD(exitY); FIELD(fusesHeld); FIELD(fusesNeeded); FIELD(hiddenIn);
+    FIELD(hideSpotCount); FIELD(hideSpots); FIELD(hideSpotNear); FIELD(hideRepairCount);
+    FIELD(levelMod); FIELD(lockedThisFloor); FIELD(modBatteryMul); FIELD(modNoiseMul);
+    FIELD(modSanityMul); FIELD(modShardMul); FIELD(modSpeedMul); FIELD(safeRoom);
+    FIELD(levelBanner); FIELD(safeZoneMsg); FIELD(upgBattery); FIELD(upgEco);
+    FIELD(upgQuiet); FIELD(upgRest); FIELD(upgSanity); FIELD(upgSpeed);
+#undef FIELD
+}
+#endif

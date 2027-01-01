@@ -83,13 +83,22 @@ static int nextCell(float goalX,float goalY){
         for(int k=0;k<4;k++){
             int a=x+dx[k],b=y+dy[k],j=b*MAP_WIDTH+a;
             if((unsigned)a>=MAP_WIDTH || (unsigned)b>=MAP_HEIGHT || prev[j]!=-1 || worldMap[b][a] || (j!=end && Blocked(a+.5f,b+.5f)))continue;
-            if(VHOpen() && Env256MovementSegmentBlocked(x+.5f,y+.5f,a+.5f,b+.5f))continue;
+            if((VHOpen() || CircuitIsolated()) && Env256MovementSegmentBlocked(x+.5f,y+.5f,a+.5f,b+.5f))continue;
             prev[j]=i;q[tail++]=j;
         }
     }
     return -1;
 }
+void WristSelectMaster(void){
+    manual=-1;line=route=goalDeck=fieldOrigin=-1;refresh=0;
+    wasDown=0;held=tap=0;
+}
 static int switchKnown(void){
+    if(CircuitIsolated()){
+        if(breakerOpen || CircuitMasterReady())return !breakerOpen;
+        for(int i=0;i<3;i++)if(CircuitPanelReady(i) && CircuitDiscovered(i))return 1;
+        return 0;
+    }
     if(grid257.count)return !breakerOpen;
     int x=(int)breaker.x,y=(int)breaker.y;
     return breaker.active && !breakerOpen && (unsigned)x<MAP_WIDTH && (unsigned)y<MAP_HEIGHT &&
@@ -101,10 +110,12 @@ static int modeNow(void){
     if(hiddenIn>=0)return NOISE;
     if(manual>=0)return manual;
     if(breakerOpen)return ESCAPE;
+    if(CircuitIsolated() && !breakerOpen)return SWITCH;
     if((grid257.count || fusesHeld>=fusesNeeded) && switchKnown())return SWITCH;
     return CHEST;
 }
-/* Project only for the 9x9 acquisition window. Route finding always uses
+int WristTracingCircuit(void){return CircuitIsolated() && !breakerOpen && modeNow()==SWITCH;}
+/* Project only for the 11x11 acquisition window. Route finding always uses
    original atlas positions. A remote deck must have been explored first. */
 static int detectedChest(void){
     int here=(int)floorf(VerticalHeight(posX,posY)/STORY_H+.5f),ox,oy,best=-1;
@@ -124,7 +135,7 @@ static int detectedChest(void){
         VHOffset(deck,&a,&b);
         c->x+=ox-a;c->y+=oy-b;
         /* Keep distant locks in the selector's history when leaving the window. */
-        if(abs((int)floorf(c->x)-(int)posX)>4 || abs((int)floorf(c->y)-(int)posY)>4)continue;
+        if(abs((int)floorf(c->x)-(int)posX)>5 || abs((int)floorf(c->y)-(int)posY)>5)continue;
         if(live && roomTheme.active && RoomThemeVaultChest(i))vault|=1u<<i;
         if(c->content==1 && fusesHeld<fusesNeeded){
             float d=Dist2(posX,posY,c->x,c->y);
@@ -187,15 +198,16 @@ void WristTick257(float dt){
             fieldOrigin=-1;
             float x=exitX,y=exitY;
             goalDeck=-1;
-            if(m==SWITCH && grid257.count && VHTriple()){
-                if(!CircuitPanelReady(line) || VHWalkDistance(grid257.panel[line].x,grid257.panel[line].y)<0)
+            if(m==SWITCH && grid257.count && (VHTriple() || CircuitIsolated())){
+                if(!VHTriple() || !CircuitPanelReady(line) || !CircuitDiscovered(line) || VHWalkDistance(grid257.panel[line].x,grid257.panel[line].y)<0)
                     line=CircuitNextPanel();
                 if(line>=0){x=grid257.panel[line].x;y=grid257.panel[line].y;}
             }else{
                 line=-1;
                 if(m==SWITCH && !CircuitGuide(&x,&y)){x=breaker.x;y=breaker.y;}
             }
-            route=m==SWITCH && grid257.count && VHTriple() && line<0?-1:nextCell(x,y);
+            route=m==SWITCH && ((grid257.count && (VHTriple() || CircuitIsolated()) && line<0) ||
+                  (CircuitIsolated() && !switchKnown()))?-1:nextCell(x,y);
             refresh=.18f;
             lastStep=grid257.done;lastMode=m;origin=here;
         }
@@ -204,7 +216,11 @@ void WristTick257(float dt){
 float WristLift257(void){return lift*lift*(3-2*lift);}
 const char *WristMode257(void){
     switch(modeNow()){
-    case SWITCH:if(grid257.count)return Tr("GRID","回路");return Tr("BREAKER","电闸");
+    case SWITCH:
+        if(CircuitMasterReady())return Tr("MAIN","总闸");
+        if(CircuitIsolated() && !switchKnown())return Tr("TRACE CABLE","寻找电缆");
+        if(grid257.count)return Tr("GRID","回路");
+        return Tr("BREAKER","电闸");
     case ESCAPE:return Tr("EXIT","出口");
     case NOISE:return Tr("SOUND","声音");
     case PRESSURE:return Tr("PRESSURE","气压");
@@ -230,7 +246,7 @@ int WristRead257(float *angle,unsigned *pilot,int *number){
     float value=0;
     *pilot=0x61ece1;
     if(m==SWITCH || m==ESCAPE){
-        if((VHOpen() && route<0) || (m==SWITCH && !switchKnown()) || (m==ESCAPE && route<0)){
+        if(((VHOpen() || CircuitIsolated()) && route<0) || (m==SWITCH && !switchKnown()) || (m==ESCAPE && route<0)){
             *pilot=0x634c37;*number=-1;return m;
         }
         float tx=m==SWITCH?breaker.x:exitX,ty=m==SWITCH?breaker.y:exitY;
@@ -242,7 +258,7 @@ int WristRead257(float *angle,unsigned *pilot,int *number){
         float front=dx*dirX+dy*dirY;
         *angle=.66f*fmaxf(-1,fminf(1,atan2f(dy*dirX-dx*dirY,front)/1.5707963f));
         *pilot=front<0?0xee7646:m==SWITCH?0xffcd4b:0x5eeeb5;
-        *number=VHOpen()?walkSteps:(int)ceilf(hypotf(tx-posX,ty-posY));
+        *number=(VHOpen() || CircuitIsolated())?walkSteps:(int)ceilf(hypotf(tx-posX,ty-posY));
         return m;
     }
     if(m==NOISE){value=noise;if(value>.56f)*pilot=0xfd7e42;}

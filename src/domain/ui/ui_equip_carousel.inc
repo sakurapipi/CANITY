@@ -1,9 +1,16 @@
 #include "ui_item_stamp.inc"
+#include "station7.h"
 static void DrawHudInventory(void) {
     static int previous=-1,direction=0;
     static double started=-1,last=-1;
     if(currentState!=STATE_PLAYING || hudDetail<1 || lockActive || calibActive ||
        exitChoiceOpen || TacticalPanelOpen() || (isMapOpen && mapFullScreen)) {previous=-1;return;}
+    int returned7=0,item7=StationPouchHint7(&returned7);
+    if(item7){
+        char note7[128];
+        snprintf(note7,sizeof note7,"%s  /  %s",InventoryName(item7),returned7?Tr("Recovered","已回收"):Tr("Spent","已消耗"));
+        UiFitSettingLine((RECT){winW*2/3,winH-UIS(248),winW-UIS(16),winH-UIS(222)},note7,returned7?UI_FIELD_ACCENT:UI_FIELD_INK,1);
+    }
     int ids[ITEM_SLOT_COUNT],n=0,at=-1;
     for(int pos=0;pos<ITEM_SLOT_COUNT;pos++){
         int id=InventoryAt(pos);
@@ -27,7 +34,7 @@ static void DrawHudInventory(void) {
     const int row=UIS(44),big=UIS(39),small=UIS(25),pad=UIS(7),hair=1+big/36;
     const int anchor=winH-UIS(150),right=winW-UIS(17),cx=right-big/2;
     const int half=big/2+pad/2,rail=cx+half;
-    const double switchDur = CanityRules256Active() ? 0.12 : 0.16; /* 8.5: 0.12s transition */
+    const double switchDur = StationSwitch7(CanityRules256Active() ? .12f : .16f); /* 8.5: 0.12s transition */
     const double u=(now-started)/switchDur;
     const float tail=(u>=0 && u<1)?(float)((1-u)*(1-u)*(1+2*u)):0;
     /* 8.5: gently fade after 2.5s idle without hiding live selection. */

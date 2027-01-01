@@ -43,8 +43,24 @@ static inline int RoomCurtainCutsSight(const EnvBarrierGeometry *g,float x,float
     float u=(sx+(ex-sx)*t)*g->axisX+(sy+(ey-sy)*t)*g->axisY;
     return fabsf(u)<=g->halfWidth;
 }
+static inline int RoomP1Panel(const EnvWorldObject *o,EnvBarrierGeometry *g){
+    if(!o||!o->active||!EnvP1FloorActive())return 0;
+    int cargo=o->kind==ENV_OBJ_HANGING_CARGO&&o->state==2;
+    if(!cargo&&!(o->kind==ENV_OBJ_DECAYED_PLANK&&!o->state)&&!(o->kind==ENV_OBJ_ACCESS_DOOR&&o->p1.variant==0&&!o->state))return 0;
+    int ax=fabsf(o->dirX)>=fabsf(o->dirY);
+    *g=(EnvBarrierGeometry){o->x,o->y,ax?1.f:0.f,ax?0.f:1.f,.49f,cargo?.29f:.06f,cargo?.8f:.96f};return 1;
+}
 static inline int RoomBarrierFromObject(const EnvWorldObject *o,RoomBarrierShape *b){
     if(!o||!o->active)return 0;
+    if(o->kind==ENV_OBJ_MINE_CART && o->cart.mode && EnvP1FloorActive()){
+        *b=(RoomBarrierShape){.x=o->x,.y=o->y,.rectangular=1,.g={o->x,o->y,o->dirX,o->dirY,CART260_HALF_LENGTH,CART260_HALF_WIDTH,.65f}};return 1;
+    }
+    if(o->kind==ENV_OBJ_EMERG_GEN && EnvP1FloorActive() &&
+       (fabsf(o->x-floorf(o->x)-.5f)>.36f || fabsf(o->y-floorf(o->y)-.5f)>.36f)){
+        *b=(RoomBarrierShape){.x=o->x,.y=o->y,.rectangular=1,
+            .g={o->x,o->y,-o->dirY,o->dirX,.242f,.14f,.60f}};return 1;
+    }
+    if(RoomP1Panel(o,&b->g)){b->rectangular=1;b->x=o->x;b->y=o->y;return 1;}
     if(o->kind==ENV_OBJ_MOVABLE_SHELF){*b=(RoomBarrierShape){.x=o->x,.y=o->y,.r2=.36f};return 1;}
     if(o->kind!=ENV_OBJ_ROLL_SHUTTER||!o->state||o->timer<=0)return 0;
     *b=(RoomBarrierShape){.x=o->x,.y=o->y,.r2=.49f};

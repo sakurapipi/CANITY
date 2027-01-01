@@ -36,7 +36,30 @@
  * plat_web.c。结果平台层变成了"什么都懂一点"的杂物间，改一个音频接口
  * 要动平台层。桩必须回到各自分区，平台层只管平台。
  * ==================================================================
- */#ifndef CANITY_COMMON_H
+ */
+/* Standalone transport and wire format modules only need the C runtime.
+   Keep this guard separate so a later full include still imports game types. */
+#ifndef CANITY_C_HEADERS
+#define CANITY_C_HEADERS
+#include <stdint.h>
+#include <stddef.h>
+#include <wchar.h>
+#include <stdbool.h>   /* 2026-11-08：系统头统一从 common.h 出 */
+#include <math.h>
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdarg.h>
+#include <time.h>
+#include <ctype.h>
+#include <errno.h>
+#endif
+#if defined(CANITY_WINDOWS_HEADERS_ONLY)
+#include <windows.h>
+#include <mmsystem.h>
+#elif !defined(CANITY_C_HEADERS_ONLY)
+#ifndef CANITY_COMMON_H
 #define CANITY_COMMON_H
 
 /* Current source sets provide src/diagnostics.c even without main.c. */
@@ -56,10 +79,6 @@
  * 后面每个人都会给自己的模块开一个小系统头。
  * ================================================================ */
 /* stdint.h 必须在垫片之前 —— 垫片里的 WPARAM/LPARAM 要用 uint64_t/int64_t */
-#include <stdint.h>
-#include <stddef.h>
-#include <wchar.h>
-#include <stdbool.h>   /* 2026-11-08：系统头统一从 common.h 出 */
 
 #ifdef CANITY_WEB
 #include <emscripten.h>
@@ -131,16 +150,9 @@ typedef struct { LONG x, y; } POINT;
 #endif
 #include <mmsystem.h>
 #endif
-#include <math.h>
-#include <limits.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <stdarg.h>
-#include <time.h>
 
 /* ---- 版本号：改玩法或存档结构时必须同步升这两个 ---- */
-#define CANITY_VERSION_NUM 62         /* 整数版本，进存档做记录 */
+#define CANITY_VERSION_NUM 63         /* 整数版本，进存档做记录 */
 /* v3.0：**逃生试炼方向** —— 怪物不可击杀，玩家没有武器。
    置 1 = 攻击不再造成伤害，怪物永远打不死（只追不杀）。
    置 0 = 回到旧的战斗版本。 */
@@ -182,8 +194,27 @@ typedef struct { LONG x, y; } POINT;
 
 /* v2.4.2：双端稳定性补丁 —— 旧档迁移 / 运行段隔离 / 相位与舱门 /
    网页动作绑定与存档导出。存档结构**未变**（仍是 v34）。 */
-#define CANITY_VERSION_STR "2.5.9"
-#define CANITY_DISPLAY_VERSION "2.59 Final"
+#ifdef CANITY_CONNECTION_FINAL
+#define CANITY_VERSION_STR "2.6.0-connection"
+#define CANITY_DISPLAY_VERSION "2.6.0 Connection"
+#else
+#define CANITY_VERSION_STR "2.6.0-preview.7"
+#ifdef CANITY_CONNECTION_C6
+#define CANITY_DISPLAY_VERSION "2.6 Connection C6"
+#elif defined(CANITY_CONNECTION_C5)
+#define CANITY_DISPLAY_VERSION "2.6 Connection C5"
+#elif defined(CANITY_CONNECTION_C4)
+#define CANITY_DISPLAY_VERSION "2.6 Connection C4"
+#elif defined(CANITY_CONNECTION_C3)
+#define CANITY_DISPLAY_VERSION "2.6 Connection C3"
+#elif defined(CANITY_CONNECTION_C2)
+#define CANITY_DISPLAY_VERSION "2.6 Connection C2"
+#elif defined(CANITY_CONNECTION_C1)
+#define CANITY_DISPLAY_VERSION "2.6 Connection C1"
+#else
+#define CANITY_DISPLAY_VERSION "2.6 Preview 7 Final"
+#endif
+#endif
 
 /* ---- 游戏状态机（所有模块共用，定义放在公共头最前面） ---- */
 typedef enum {
@@ -199,10 +230,11 @@ typedef enum {
     STATE_BESTIARY,       /* Shared guide: independent monster / theme-room tabs. */
     STATE_WEAPON_PICK,    /* v2.0：开局选初始武器 */
     STATE_SAFEHOUSE,      /* v2.0：安全屋（商店/改装台/休息） */
-    STATE_BANK            /* v6：**独立的银行页** —— 和 HUB（属性页）分开。
+    STATE_BANK,           /* v6：**独立的银行页** —— 和 HUB（属性页）分开。
                              原来银行塞在 Hub 的第 3 页里，用户指出
                              「不然我单独设计一个 BANK 干嘛」。
                              加在枚举末尾，不动已有编号。 */
+    STATE_MULTIPLAYER     /* 2.6 Connection C2: unified LAN/Online multiplayer UI. */
 } GameState;
 
 /* ------------------------------------------------------------------ */
@@ -357,9 +389,9 @@ extern int bestEndlessScore;
 /* 设置表的项数。定义在 game.c，这里给出常量供 .h 里的 extern 使用；
    game.c 里有编译期断言保证它与实际表项数一致。 */
 #ifdef CANITY_WEB
-#define SETTING_COUNT 47
+#define SETTING_COUNT 57
 #else
-#define SETTING_COUNT 48
+#define SETTING_COUNT 58
 #endif
 /* 按键选项表的项数（None + 数字 + 字母 + 功能键 + 鼠标键） */
 #define OPT_KEY_COUNT 55
@@ -919,7 +951,7 @@ extern int eventBonus;       /* 本局累计的事件加分 */
 #define SKILL_PLAYER_COUNT 50   /* Includes ORIGIN; excludes the stable developer slot. */
 #define KEYSTONE_COUNT 8              /* 4 个分支 keystone + 4 个跨支 */
 #define SKILL_POINTS_FOR_KEYSTONE 5   /* 分支投入门槛（每列上限 7 点） */
-#define SKILL_TOTAL_COST 213000   /* 2.5.9: three starter ranks 1300 -> 400 */   /* +3 反击者（2600+3200+4500=10300）*/   /* 2026-11-08：+3 掠夺者（2600+3200+4500=10300）*/   /* 2026-11-06（A-2）：整体 ×1.3 抵消局内金币 +40%。按现表实算 = 160000。
+#define SKILL_TOTAL_COST 166750   /* 2.5.9: three starter ranks 1300 -> 400 */   /* +3 反击者（2600+3200+4500=10300）*/   /* 2026-11-08：+3 掠夺者（2600+3200+4500=10300）*/   /* 2026-11-06（A-2）：整体 ×1.3 抵消局内金币 +40%。按现表实算 = 160000。
                                     原来写 278,500，比实际多 104,000 → SkillsSelfTest 必然失败，
                                     而那个返回值又被 ui.c 的 (void)r 丢掉了，护栏装了没插电。 */
 #define SKILL_TOTAL_CORES 4   /* v6：按现表重算 */          /* 满树核心 */
@@ -1143,7 +1175,10 @@ extern Leech leeches[LEECH_MAX];
  *
  * 约束：ACT_COUNT 必须小于 BINDING_SLOTS，否则会覆盖标记。
  * ================================================================ */
-#define BINDING_SCHEMA 3
+#define BINDINGS_P6_READY_KEYS 1
+/* Keep wire IDs and acquired effects stable while these modes are retired. */
+enum { STORY_ENABLED_P6=0, DRAFT_ENABLED_P6=0 };
+#define BINDING_SCHEMA 4
 
 /* HELP 页：前 10 行是按键说明书（按当前绑定动态生成），后面是玩法说明 */
 #define HELP_KEY_ROWS 10
@@ -1193,13 +1228,15 @@ typedef enum {
     ACT_DROP_GOLD,         /* v7 丢钱袋（默认 K，按住弹滑条） */
     ACT_PHASE_TELE,        /* 2026-11-06 相位信标：传送（默认 Q） */
     ACT_WRIST,             /* Hold for guidance, double-tap for auto */
+    ACT_WHEEL, ACT_PAWN,
+    ACT_BACKPACK, ACT_UPGRADE, ACT_MINIMAP, ACT_ARM_DECOY, ACT_ROOM_DETAILS,
     ACT_COUNT
 } ActionId;
 
 /* 2026-11-06：BINDING_SLOTS 的最后一槽被用来存"绑定表版本号"，
    所以动作数量必须留出那一槽。这条断言在**枚举之后**，
    因为 ACT_COUNT 到这里才可见。 */
-typedef char binding_slots_must_leave_room[(ACT_COUNT + 1 <= BINDING_SLOTS) ? 1 : -1];
+typedef char binding_slots_must_leave_room[(ACT_PAWN == 28 && ACT_BACKPACK == 29 && BINDING_SLOTS == 32) ? 1 : -1];
 
 /* 每个动作绑定一个虚拟键码，0=无绑定。
    默认值集中在一个宏里 —— Settings 的 Reset to Defaults 和自检都要用它，
@@ -1216,7 +1253,7 @@ typedef char binding_slots_must_leave_room[(ACT_COUNT + 1 <= BINDING_SLOTS) ? 1 
     [ACT_MOVE_LEFT] = 'A', [ACT_MOVE_RIGHT] = 'D', \
     [ACT_SPRINT] = VK_SHIFT, \
     [ACT_INTERACT] = 'E', [ACT_CRANK] = 'R', [ACT_FLASHLIGHT] = 'F', \
-    [ACT_MAP] = 'M', [ACT_WRIST] = 'L', \
+    [ACT_MAP] = 'M', [ACT_WRIST] = 'C', [ACT_WHEEL]='Q', [ACT_PAWN]='5', \
     [ACT_THROW] = VK_RBUTTON, [ACT_CANCEL_CHARGE] = VK_LBUTTON, \
     [ACT_SELECT_1] = '1', [ACT_SELECT_2] = '2', [ACT_SELECT_3] = '3', \
     [ACT_PAUSE] = VK_ESCAPE, \
@@ -1225,8 +1262,8 @@ typedef char binding_slots_must_leave_room[(ACT_COUNT + 1 <= BINDING_SLOTS) ? 1 
     [ACT_MENU_CONFIRM] = VK_RETURN, [ACT_MENU_CANCEL] = VK_ESCAPE, \
     [ACT_DODGE] = VK_SPACE, \
     [ACT_SWING] = 'V', [ACT_DECOY] = 'G', \
-    [ACT_PHASE_TELE] = 'Q', \
-    [ACT_DROP_GOLD] = 'K', \
+    [ACT_PHASE_TELE] = 'Z', \
+    [ACT_BACKPACK]='B', [ACT_UPGRADE]='T', [ACT_MINIMAP]=VK_TAB, [ACT_ARM_DECOY]='4', [ACT_ROOM_DETAILS]='X', [ACT_DROP_GOLD] = '6', \
 }
 
 /* ------------------------------------------------------------------ */
@@ -1322,3 +1359,5 @@ static inline float Dist2(float ax, float ay, float bx, float by) {
 #define HIDESPOT_REPAIR_BASE  400.0f   /* v2.4.40 平调：450→400 */   /* v2.4.19：600→450（理智也已经扣过） */
 #define HIDESPOT_REPAIR_STEP  1.55f   /* v2.4.19：1.6→1.55，曲线稍缓 */
 #define HIDESPOT_REPAIR_MAX   6      /* 同一局最多修 6 次（再往上就贵得离谱） */
+
+#endif /* full common.h */

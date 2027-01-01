@@ -2,6 +2,9 @@
 #include "vertical258.h"
 #include "system_256.h"
 #include "throwing_runtime.h"
+#include "render.h"
+#include "airlock.h"
+#include "station_combat_p6.h"
 #include "echo_marks.h"
 #include "phase.h"
 #include "player_api.h"
@@ -10,6 +13,7 @@
 #include "present_api.h"
 #include "item_effects.h"
 #include "throwing.h"
+#include "environment_effects_p1.h"
 #include "audio.h"
 #include "entity.h"
 #include "state.h"
@@ -149,7 +153,8 @@ static void ShotImpact(int i, float x, float y) {
     }
     if (sp->effect == FX_PHASE) {
 
-        PhaseOnThrowLanded(kind, x, y);
+        if(kind==12 && CanityRules256Active())PhaseFlightLand(i,kind);
+        else PhaseOnThrowLanded(kind,x,y);
         return;
     }
 
@@ -164,7 +169,7 @@ void StoneHitTargets(Shot *stone, float radius, int landed) {
     for (int slot=0;slot<MON_HUNTER_MAX+LIGHTBEAST_MAX;slot++) {
         Monster *actor=StoneTarget(slot);
         unsigned bit=1u<<slot;
-        if (!actor->active || (stone->hitMask & bit) ||
+        if (!actor->active || (AirP6External()&&AirFollowerAt(slot,NULL,NULL)) || (stone->hitMask & bit) ||
             Dist2(stone->x, stone->y, actor->x, actor->y) >= radius*radius ||
             !VerticalContact(stone->x,stone->y,actor->x,actor->y) || !HasLOS(stone->x, stone->y, actor->x, actor->y)) continue;
         stone->hitMask |= bit;
@@ -181,7 +186,7 @@ void StoneHitTargets(Shot *stone, float radius, int landed) {
 static void EndStoneFlight(int index) {
     Shot *stone = &shot[index];
     float x = stone->x, y = stone->y;
-    if (!StoneBreakLockAt(x, y)) {
+    if (!StoneBreakLockAt(x, y) && !EnvP1HitFixture(EnvP1StoneContact(x,y,stone->z),x,y)) {
         float noiseR = CanityRules256Active()
             ? Tact256StoneNoiseRadius(Tact256SurfaceAt(x, y))
             : (8.0f + 12.0f * stone->charge);
@@ -196,9 +201,9 @@ static void EndStoneFlight(int index) {
     SpawnShards(x, y, stone->vx * .25f, stone->vy * .25f, stone->charge);
     if (CanityRules256Active()) {
         Pred256NotifyWebVibration(x, y);
-        (void)Env256StoneHitObject(x, y);
+        if(!EnvP1FloorActive())(void)Env256StoneHitObject(x, y);
     }
-    if (CollectorActive() && Dist2(x,y,CollectorX(),CollectorY())<1.44f &&
+    if (CollectorActive() && !AirP6LocalActor(8,NULL,NULL) && Dist2(x,y,CollectorX(),CollectorY())<1.44f &&
         VerticalContact(x,y,CollectorX(),CollectorY()) && HasLOS(x,y,CollectorX(),CollectorY())) CollectorBurstBounty();
     if (!trainingMode) StoneHitTargets(stone,1.5f,1);
     stone->active = 0;
@@ -209,10 +214,10 @@ static int NearActor(float x, float y, float ax, float ay, float radius) {
 }
 
 static int OtherActorNear(float x, float y, float radius) {
-    if (SpiderActive() && NearActor(x,y,SpiderX(),SpiderY(),radius)) return 1;
-    if (CollectorActive() && NearActor(x,y,CollectorX(),CollectorY(),radius)) return 1;
-    if (ScavengerActive() && NearActor(x,y,ScavengerX(),ScavengerY(),radius)) return 1;
-    if (WardenActive() && NearActor(x,y,WardenX(),WardenY(),radius)) return 1;
+    if (SpiderActive() && !AirP6LocalActor(6,NULL,NULL) && NearActor(x,y,SpiderX(),SpiderY(),radius)) return 1;
+    if (CollectorActive() && !AirP6LocalActor(8,NULL,NULL) && NearActor(x,y,CollectorX(),CollectorY(),radius)) return 1;
+    if (ScavengerActive() && !AirP6LocalActor(7,NULL,NULL) && NearActor(x,y,ScavengerX(),ScavengerY(),radius)) return 1;
+    if (WardenActive() && !AirP6LocalActor(5,NULL,NULL) && NearActor(x,y,WardenX(),WardenY(),radius)) return 1;
     for (int i=0;i<LEECH_MAX;i++)
         if (leeches[i].active && NearActor(x,y,leeches[i].x,leeches[i].y,radius)) return 1;
     for (int i=0;i<MIM_MAX;i++)
@@ -223,7 +228,7 @@ static int OtherActorNear(float x, float y, float radius) {
 int ThrowableActorNear(float x, float y, float radius) {
     for (int i=0;i<MON_HUNTER_MAX+LIGHTBEAST_MAX;i++) {
         Monster *actor=StoneTarget(i);
-        if (actor->active && NearActor(x,y,actor->x,actor->y,radius)) return 1;
+        if (actor->active && !AirP6LocalActor(i,NULL,NULL) && NearActor(x,y,actor->x,actor->y,radius)) return 1;
     }
     return OtherActorNear(x,y,radius);
 }
@@ -233,7 +238,7 @@ int ShotHitsActor(Shot *projectile, const ShotSpec *spec) {
     if (projectile->z >= (projectile->kind==TOOL_SHOT_FIRST+TOOL_PRISM?2.6f:1.9f)) return 0;
     for (int slot=0;slot<MON_HUNTER_MAX+LIGHTBEAST_MAX;slot++) {
         Monster *actor=StoneTarget(slot);
-        if (!actor->active || (projectile->ignoreTargetTime>0 && projectile->ignoreTarget==slot) ||
+        if (!actor->active || AirP6LocalActor(slot,NULL,NULL) || (projectile->ignoreTargetTime>0 && projectile->ignoreTarget==slot) ||
             !NearActor(projectile->x,projectile->y,actor->x,actor->y,radius)) continue;
         if(!trainingMode && spec->effect==FX_TACTICAL)++throwHitCountRun;
         if (spec->effect==FX_GLUE) {
@@ -275,6 +280,7 @@ int ShotHitsActor(Shot *projectile, const ShotSpec *spec) {
 }
 
 void FinishShot(int index) {
+    if ((unsigned)index>=MAX_SHOTS || !shot[index].active)return;
     Shot *projectile=&shot[index];
     if (projectile->kind==1) { EndStoneFlight(index);return; }
     ShotImpact(index,projectile->x,projectile->y);
@@ -282,3 +288,46 @@ void FinishShot(int index) {
         AudioPlayWorld(SFX_GLASS,projectile->x,projectile->y,.7f,16,2);
     projectile->active=0;
 }
+
+static float aimSlope258(void){
+    if(!VHVolume() || !pitchLookEnabled)return 0;
+    float degrees=pitchRatio*50.f;
+    float mix=fmaxf(0,(fabsf(degrees)-6.f)/44.f);
+    return tanf(mix*(degrees>0?.61086524f:-.6981317f));
+}
+static void aimThrow258(Shot *s){
+    if(!VHVolume())return;
+    float speed=hypotf(s->vx,s->vy),scale=s->kind==1?1:2;
+    s->vz+=speed*aimSlope258()/(.44f*scale);
+}
+
+/* Canonical parameters shared by atlas and local station flight. No allocation, cost or world lookup. */
+int ThrowBuildFlight(int item,float charge,float x,float y,float dx,float dy,Shot *out){
+    if(!out||item<0||item>=ITEM_SLOT_COUNT||!isfinite(x)||!isfinite(y)||!isfinite(dx)||!isfinite(dy)||!isfinite(charge))return 0;
+    charge=fminf(1.f,fmaxf(.1f,charge));
+    float speed=SHOT_SPEED+(SHOT_MAX_SPEED-SHOT_SPEED)*charge,angle=.35f*charge;
+    Shot q={.active=1,.x=x,.y=y,.z=SHOT_HEIGHT,.life=2,.charge=charge,.ignoreTarget=-1};
+    if(item==0){speed=6.5f+charge*3.f;angle=.12f+charge*.10f;q.z=SHOT_HEIGHT*.45f;q.kind=0;}
+    else if(item==1){float power=(charge-.1f)/.9f;q.kind=1;q.vx=dx*(6.75f+8.45f*power);q.vy=dy*(6.75f+8.45f*power);q.vz=2.15f-.8f*power;aimThrow258(&q);*out=q;return 1;}
+    else if(item==2){q.kind=4;speed*=1.05f;angle=angle*1.25f+.06f;}
+    else if(item==3){q.kind=8;speed*=.88f;angle*=.75f;q.z*=.94f;}
+    else if(item==4){q.kind=10;speed*=1.10f;angle*=.80f;q.z*=.9f;q.life=1.6f;}
+    else if(item==5)q.kind=SHOT_KIND_DECOY;
+    else if(item==6)q.kind=12;
+    else{
+        int tool=item-TOOL_FIRST_ITEM;if(tool==TOOL_TETHER||tool==TOOL_TRACE)return 0;
+        q.kind=TOOL_SHOT_FIRST+tool;speed=tool==TOOL_PRISM?9.f+5.f*charge:5.f+4.f*charge;
+        q.vx=dx*speed;q.vy=dy*speed;q.vz=tool==TOOL_PRISM?.15f:2.f;
+        if(VHVolume())q.vz+=speed*aimSlope258()/.44f;
+        *out=q;return 1;
+    }
+    q.vx=dx*speed*cosf(angle);q.vy=dy*speed*cosf(angle);q.vz=speed*sinf(angle);
+    if(item==0){if(VHVolume())q.vz+=speed*aimSlope258();}else aimThrow258(&q);
+    *out=q;return 1;
+}
+int ThrowFlightItem(int kind){
+    switch(kind){case 0:return 0;case 1:return 1;case 4:return 2;case 8:return 3;case 10:return 4;case SHOT_KIND_DECOY:return 5;case 12:return 6;default:break;}
+    return kind>=TOOL_SHOT_FIRST&&kind<TOOL_SHOT_FIRST+TOOL_COUNT?TOOL_FIRST_ITEM+kind-TOOL_SHOT_FIRST:-1;
+}
+float ThrowFlightVerticalScale(int kind){return kind==0?1.f:kind==1||ShotSpecFor(kind)->effect==FX_TACTICAL?.44f:.88f;}
+float ThrowFlightGravity(int kind){return kind==0?GRAVITY:kind==1?14.2f:ShotSpecFor(kind)->effect==FX_TACTICAL?(kind==TOOL_SHOT_FIRST+TOOL_PRISM?GRAVITY*.08f:GRAVITY):16.f+GRAVITY;}

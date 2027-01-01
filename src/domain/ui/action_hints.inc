@@ -55,6 +55,16 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
         }
     }
 
+    if(CircuitSurge()>0){
+        /* Local arc only, no full-screen strobe. */
+        int x=winW/2,y=winH/2;
+        for(int k=0;k<7;k++){
+            float a=k*.8976f+.4f;
+            int r=UIS(18)+(int)(UIS(34)*(1-CircuitSurge()));
+            int u=x+(int)(cosf(a)*r),v=y+(int)(sinf(a)*r);
+            BlendRectWin(u,v,u+UIS(3),v+UIS(4),0xffdb86,CircuitSurge());
+        }
+    }
     /* 交互提示 + 长按进度 */
     int roomDevice=(hoverKind==4 && RoomThemeIsCurrent(hoverIndex)) ||
         (hoverKind==3 && hoverIndex>=0 && hoverIndex<roomPropCount && RoomPropIsControl(roomProps[hoverIndex].kind));
@@ -67,7 +77,7 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
             if(CanityRules256Active()&&hoverIndex>=0&&hoverIndex<containerCount){
                 int locked=containers[hoverIndex].locked;
                 if(SpatialCabinetTiers(&containers[hoverIndex]))
-                    snprintf(pbuf,sizeof pbuf,containers[hoverIndex].lockCode==CABINET_TOP_UNSEARCHED?
+                    snprintf(pbuf,sizeof pbuf,containers[hoverIndex].lockCode!=CABINET_TOP_SEARCHED?
                         Tr("HOLD %s  SEARCH UPPER DRAWER","按住 %s 搜索上层"):
                         Tr("HOLD %s  SEARCH LOWER DRAWER","按住 %s 搜索下层"),VkName(g_bindings[ACT_INTERACT]));
                 else snprintf(pbuf,sizeof pbuf,locked?Tr("PRESS %s  UNLOCK %s","按 %s 开锁：%s"):Tr("HOLD %s  SEARCH %s","长按 %s 搜索：%s"),
@@ -98,6 +108,37 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
                 snprintf(pbuf,sizeof pbuf,Tr("HOLD %s  %s %s (%d LEFT)","长按 %s %s：%s（剩%d次）"),
                          VkName(g_bindings[ACT_INTERACT]),action,Hud256FurnitureName(roomProps[hoverIndex].kind),left);
             else snprintf(pbuf,sizeof(pbuf),Tr("HOLD %s  %s  (%d LEFT)","按住%s  %s（剩%d次）"),VkName(g_bindings[ACT_INTERACT]),action,left);
+        }
+        else if(hoverKind==2 && CircuitIsolated()){
+            int mainSwitch=hoverIndex==CIRCUIT_MASTER;
+            const char *key=VkName(g_bindings[ACT_INTERACT]);
+            int lo=(int)(CircuitLow(hoverIndex)*100+.5f),hi=(int)(CircuitHigh(hoverIndex)*100+.5f);
+            if(mainSwitch && !CircuitMasterReady()){
+                snprintf(pbuf,sizeof pbuf,Tr("MAIN LOCKED  /  RELAYS %d/3","总闸锁定 / 分闸预压 %d/3"),grid257.done);
+            }else if(CircuitCool7(hoverIndex)>0.f){
+                snprintf(pbuf,sizeof pbuf,Tr("50%% / OVERLOAD  %.1fs","50%% / 保险过载  %.1f秒"),CircuitCool7(hoverIndex));
+            }else if(CircuitNeedsRelease()){
+                snprintf(pbuf,sizeof pbuf,Tr("RELEASE %s TO RESET","松开 %s 后重试"),key);
+            }else if(CircuitStep7(hoverIndex)>=0){
+                int stage=CircuitStep7(hoverIndex);
+                if(mainSwitch && holdingNow && CircuitWarmup()<1)
+                    snprintf(pbuf,sizeof pbuf,Tr("%d/4  /  WARMING  %d%%","%d/4  /  总闸预热 %d%%"),stage+1,(int)(100*CircuitWarmup()));
+                else if(holdingNow && CircuitPressure(hoverIndex)>=CircuitLow(hoverIndex))
+                    snprintf(pbuf,sizeof pbuf,Tr("%d%%  /  RELEASE %s NOW","%d%%  /  立即松开 %s"),25*(stage+1),key);
+                else snprintf(pbuf,sizeof pbuf,Tr("%d%% > %d%%  /  HOLD %s  /  RELEASE %d-%d%%","%d%% > %d%%  /  按住 %s  /  %d-%d%% 松开"),stage*25,25*(stage+1),key,lo,hi);
+            }else if(mainSwitch && !holdingNow && !CircuitBuffered() && fusesHeld>0){
+                char use[32];snprintf(use,sizeof use,"%s",key);
+                snprintf(pbuf,sizeof pbuf,Tr("MAIN  %s HOLD  /  %s + %s  FUSE -1","总闸 长按 %s / %s + %s 装入保险丝 -1"),
+                         use,VkName(g_bindings[ACT_SPRINT]),use);
+            }else if(mainSwitch && holdingNow && CircuitWarmup()<1){
+                snprintf(pbuf,sizeof pbuf,Tr("WARMING  %d%%  /  KEEP HOLDING","总闸预热 %d%% / 继续按住"),(int)(100*CircuitWarmup()));
+            }else{
+                float value=CircuitPressure(hoverIndex);
+                const char *label=mainSwitch?(CircuitBuffered()?Tr("DAMPED","降噪"):Tr("MAIN","总闸")):Tr("RELAY","分闸");
+                if(holdingNow && value>=CircuitLow(hoverIndex))
+                    snprintf(pbuf,sizeof pbuf,Tr("%s  /  RELEASE %s NOW","%s / 立即松开 %s"),label,key);
+                else snprintf(pbuf,sizeof pbuf,Tr("%s  /  HOLD %s  /  RELEASE %d-%d%%","%s / 按住 %s / %d-%d%% 松开"),label,key,lo,hi);
+            }
         }
         else if(grid257.count)
             snprintf(pbuf,sizeof pbuf,Tr("HOLD %s  GRID %d/%d  %s","按住 %s  回路 %d/%d  %s"),
@@ -130,13 +171,34 @@ static void DrawHudInteractionHints(const HudBarLayout* layout) {
         /* 2026-11-05：原来和「拾取 / 藏身」提示同在 winH-150，会叠字。
            往上挪一行，进度条跟着走。 */
         int py = winH - UIS(hoverKind == 4 ? 214 : 182);
+        if(hoverKind==2 && CircuitIsolated())
+            BlendRectWin(px-UIS(6),py-UIS(4),px+tw+UIS(6),py+UIS(26),0x081113,.86f);
         HudText(px, py, pbuf, (hoverKind == 2 && !grid257.count && fusesHeld < fusesNeeded) ? 0x00C05050u : 0x00E8E8E8u);
 
         int barW = UIS(240), barH = UIS(8);
         int bx = (winW - barW) / 2;
         int by = py + UIS(30);
         BlendRectWin(bx, by, bx + barW, by + barH, 0x00202020, 0.8f);
-        if (holdingNow) {
+        if(hoverKind==2 && CircuitIsolated() && hoverIndex==CIRCUIT_MASTER && !CircuitMasterReady()){
+            for(int k=0;k<3;k++){
+                int x=bx+k*barW/3;
+                BlendRectWin(x+1,by,x+barW/3-1,by+barH,CircuitPanelDone(k)?CircuitWireColor(k):0x563d33,1);
+            }
+        }else if(hoverKind==2 && CircuitIsolated()){
+            float value=CircuitPressure(hoverIndex);
+            int cursor=bx+(int)(barW*value);
+            int left=bx+(int)(barW*CircuitLow(hoverIndex)),right=bx+(int)(barW*CircuitHigh(hoverIndex));
+            BlendRectWin(bx,by,cursor,by+barH,0xb58b56,.90f);
+            BlendRectWin(left,by,right,by+barH,0x36ba83,.98f);
+            BlendRectWin(right,by,bx+barW,by+barH,0xbf4437,.95f);
+            for(int k=0;k<2;k++){
+                int edge=k?right:left;
+                BlendRectWin(edge-1,by-UIS(2),edge+1,by+barH+UIS(2),0xe6d7ac,.9f);
+            }
+            BlendRectWin(cursor-UIS(2),by-UIS(4),cursor+UIS(2),by+barH+UIS(4),0xffffff,1);
+            if(holdingNow && hoverIndex==CIRCUIT_MASTER && CircuitWarmup()<1)
+                BlendRectWin(bx,by+barH+UIS(6),bx+(int)(barW*CircuitWarmup()),by+barH+UIS(9),0xe9b870,1);
+        }else if (holdingNow) {
             float f=holdTimer/HeldInteractionSeconds(hoverKind);
             if (f > 1.0f) f = 1.0f;
             BlendRectWin(bx, by, bx + (int)(barW * f), by + barH, 0x00C8E8C8, 0.95f);
@@ -249,22 +311,22 @@ static void DrawHudCalibrationHints(const HudBarLayout* layout) {
        藏身期间真正要用的提示改画在"缝隙"里（见 RenderFrameCalibration）。 */
     if (currentState == STATE_PLAYING && hiddenIn < 0) {
 
-        char cd[48];
-        unsigned int cdc;
+        char cd[48]={0};
+        unsigned int cdc=UI_INK;
         if (calibActive) {
             snprintf(cd,sizeof(cd),"%s",Tr("CALIBRATING", "校准中"));
             cdc = UI_ACCENT;
-        } else if (calibCooldown > 0.0f) {
+        } else if (calibCooldown > 0.0f && (sanity<SanityMax()*.8f || hideSpotNear>=0)) {
             sprintf(cd, Tr("CALIB %ds", "校准冷却 %d 秒"),
                     (int)(calibCooldown + 0.5f));
             cdc = 0x00909090u;
-        } else {
+        } else if(sanity<SanityMax()*.8f || hideSpotNear>=0) {
             /* CalibHandleInput accepts Space only inside cover. A safe-zone
                radius alone does not grant calibration. */
             snprintf(cd,sizeof(cd),"%s",Tr("CALIB - HIDE TO USE", "校准 - 需躲进藏身点"));
             cdc = 0x00c7d5dfu;
         }
-        HudText(labelX, y2 + rowGap - UIS(6), cd, cdc);
+        if(cd[0])HudText(labelX, y2 + rowGap - UIS(6), cd, cdc);
         /* ===== v3.3：两个操作提示并到这一行右侧 =====
            用户反馈「这两个都在屏幕中间太遮挡了」。
            现在跟在 CALIB 后面，同一条基线、**无边框、暗色小字**，
@@ -272,7 +334,7 @@ static void DrawHudCalibrationHints(const HudBarLayout* layout) {
              [B] 引导    训练营里引导没展开时才有
              [C] 激活诱饵  场上有未激活的玩偶时才有 */
         {
-            int px2 = labelX + HudWidth(cd) + UIS(20);
+            int px2 = labelX + (cd[0]?HudWidth(cd)+UIS(20):0);
             int py2 = y2 + rowGap - UIS(6);
 
 
@@ -282,8 +344,10 @@ static void DrawHudCalibrationHints(const HudBarLayout* layout) {
                 int unarmed = 0;
                 for (int di = 0; di < MAX_DECOY; di++)
                     if (decoysArr[di].active && !decoysArr[di].armed) { unarmed = 1; break; }
-                if (unarmed)
-                    HudText(px2, py2, Tr("[C] ARM DECOY", "[C] 激活诱饵"), 0x00A8842Cu);
+                if (unarmed && g_bindings[ACT_ARM_DECOY]){
+                    char hint[64];snprintf(hint,sizeof hint,Tr("[%s] ARM DECOY","[%s] 激活诱饵"),VkName(g_bindings[ACT_ARM_DECOY]));
+                    HudText(px2,py2,hint,0x00A8842Cu);
+                }
             }
         }
 

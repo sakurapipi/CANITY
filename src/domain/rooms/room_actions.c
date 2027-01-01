@@ -21,6 +21,7 @@
 #include "lang.h"
 #include "config_256.h"
 #include "environment_256.h"
+#include "environment_facility_p1.h"
 int RoomThemeIsCurrent(int idx) {
     if(idx<0 || idx>=hatchCount)return 0;
     for(int i=0;i<roomPropCount;i++)if(roomProps[i].active &&
@@ -42,6 +43,27 @@ int RoomThemeGoldCost(int kind,int gold) {
     return cost<minimum?minimum:cost;
 }
 static int openingTarget[MAX_HATCHES];
+/* Display, focus, and activation share the exact three world-space controls. */
+int EnvP5F8ControlPoint(int mode,float *x,float *y){
+    if(!EnvP5Generation()||!hatchCount||!Env256IsFinalContainmentFloor(currentLevel)||
+       mode<F8_CTRL_POWER||mode>F8_CTRL_LOCKDOWN)return 0;
+    float ax=1,ay=0;int left=-1,right=-1;
+    for(int i=0;i<roomPropCount;i++)if(roomProps[i].active){
+        if(roomProps[i].kind==ROOMPROP_CONTROL_FIRST+roomTheme.theme*2)left=i;
+        if(roomProps[i].kind==ROOMPROP_CONTROL_FIRST+roomTheme.theme*2+1)right=i;
+    }
+    if(left>=0&&right>=0){float dx=roomProps[right].x-roomProps[left].x,dy=roomProps[right].y-roomProps[left].y;
+        float l=hypotf(dx,dy);if(l>.01f){ax=dx/l;ay=dy/l;}}
+    *x=hatches[0].x+.47f*(mode-2)*ax;*y=hatches[0].y+.47f*(mode-2)*ay;return 1;
+}
+int EnvP5F8Focused(void){
+    int choice=0;float best=.28f;
+    for(int k=F8_CTRL_POWER;k<=F8_CTRL_LOCKDOWN;k++){float x,y;if(!EnvP5F8ControlPoint(k,&x,&y))continue;
+        float dx=x-posX,dy=y-posY,along=dx*dirX+dy*dirY,err=fabsf(dx*dirY-dy*dirX);
+        if(along<.01f||along>2.6f||err>best||!HasLOS(posX,posY,x,y))continue;
+        best=err;choice=k;
+    }return choice;
+}
 
 static int FleshOffering(int item) {
     if (CanityRules256Active() && item == 6) return 0; /* 9.8: Phase Beacon forbidden */
@@ -73,6 +95,9 @@ int RoomThemeSwapTarget(void) {
 void RoomThemeLatchTarget(int idx) {
     if(idx<0 || idx>=hatchCount)return;
     openingTarget[idx]=-1;
+    if(EnvP5Generation()&&idx==0&&Env256IsFinalContainmentFloor(currentLevel)){
+        openingTarget[idx]=EnvP5F8Focused();return;
+    }
     if(hatches[idx].kind==HATCH_BRICK)openingTarget[idx]=RoomThemeSwapTarget();
     if(hatches[idx].kind==HATCH_FLESH && FleshOffering(throwSelected))openingTarget[idx]=throwSelected;
 }
@@ -88,6 +113,9 @@ int RoomThemeInteractFixture(int index) {
     int theme=(control->kind-ROOMPROP_CONTROL_FIRST)/2;
     int side=(control->kind-ROOMPROP_CONTROL_FIRST)%2;
     if(!roomTheme.active || theme!=roomTheme.theme || !RoomThemeIsCurrent(0))return 1;
+    if(EnvP5Generation()&&Env256IsFinalContainmentFloor(currentLevel)){
+        RoomThemeNotify(Tr("USE THE THREE CONTROLS ON THE CENTRAL DESK","请使用中央台上的三个控制件"));return 1;
+    }
     if((roomTheme.spent || hatches[0].state!=HATCH_SEALED)) {
         RoomThemeNotify(Tr("CIRCUIT ALREADY COMMITTED", "回路已启动，不能再修改"));return 1;
     }
@@ -121,8 +149,12 @@ int RoomThemeCanActivate(int idx,char* reason,int cap) {
     if(current) {
         RoomThemeRebuildControls();
         if(CanityRules256Active() && idx==0){
-            if(Env256IsFinalContainmentFloor(currentLevel))
-                return Env256F8UsedController()==F8_CTRL_NONE;
+            if(Env256IsFinalContainmentFloor(currentLevel)){
+                if(Env256F8UsedController()!=F8_CTRL_NONE)return Missing(reason,cap,Tr("CONTROLLER ALREADY USED","此台已使用"));
+                if(EnvP5Generation() && !(hatch->state==HATCH_OPENING?openingTarget[idx]:EnvP5F8Focused()))
+                    return Missing(reason,cap,Tr("AIM AT A CONTROL","请对准一处控制件"));
+                return 1;
+            }
             if(kind==HATCH_POWER && roomTheme.prepared!=3)
                 return battery<BatteryMax()-.5f || Missing(reason,cap,Tr("BATTERY FULL / CHARGE BOTH TOWERS FOR MAP","已满电，可启动双塔揭示地图"));
             if(kind==HATCH_WARD && !roomTheme.choice)
@@ -139,7 +171,7 @@ int RoomThemeCanActivate(int idx,char* reason,int cap) {
         if(!def)return 0;
         if(!(kind==HATCH_STORAGE && RoomLayoutVersion(roomSeedUsed)==ROOM_LAYOUT_LEGACY) && (roomTheme.prepared&def->preparationMask)!=def->preparationMask) {
             if(CanityRules256Active()&&kind==HATCH_BRICK&&Env256SpatialGateState()->active)
-                return Missing(reason,cap,Tr("CALIBRATE BOTH SPATIAL RELAYS FIRST","请先校准双侧空间门继电器"));
+                return Missing(reason,cap,EnvP5Generation()?EnvP5GateStatus():Tr("CALIBRATE BOTH SPATIAL RELAYS FIRST","请先校准双侧空间门继电器"));
             static const char* en[7]={"TUNE BOTH SOUND PIPES FIRST","AUTHORIZE THE PERCENTAGE INVESTMENT FIRST","CHARGE BOTH TOWERS FIRST","SELECT AN EXCHANGE","CALIBRATE BOTH SWAP RELAYS FIRST","CONFIRM THE IRREVERSIBLE COVENANT FIRST","WIND THE HEART AND PREPARE AN OFFERING FIRST"};
             static const char* zh[7]={"先校准两根声管","先在柜台确认比例风险投资","先给左右两座电塔充电","先选择转换方向","先校准左右两台换位装置","先确认本局不可撤销的契约","先为心脏上弦并准备投掷物"};
             return Missing(reason,cap,g_lang==LANG_ZH?zh[kind]:en[kind]);
@@ -174,6 +206,7 @@ int RoomThemeCanActivate(int idx,char* reason,int cap) {
         return Missing(reason,cap,Tr("SELECTED EXCHANGE NEEDS RESOURCES AND RECOVERY SPACE", "所选转换需要足够资源和恢复空间"));
     case HATCH_BRICK:
         if (CanityRules256Active() && Env256SpatialGateState()->active) {
+            if(EnvP5Generation())return EnvP5GateReady(posX,posY,reason,cap);
             if (Env256SpatialGateState()->usesLeft > 0 && (Env256SpatialGateState()->unlocked || stamina >= 25.0f))
                 return 1;
             return Missing(reason, cap, Tr("NEED 25 STAMINA FOR TWO-WAY SPATIAL GATE", "双向空间门需要25体力激活"));
@@ -203,6 +236,7 @@ int RoomThemeActivate(int idx) {
         if(Env256IsFinalContainmentFloor(currentLevel)){
             char why[160];
             EnvF8ControlKind mode=mask==1?F8_CTRL_LURE:mask==2?F8_CTRL_LOCKDOWN:F8_CTRL_POWER;
+            if(EnvP5Generation())mode=(EnvF8ControlKind)openingTarget[idx];
             if(!Env256F8TriggerController(mode,why,sizeof why)){
                 RoomThemeNotify(why);return 0;
             }
@@ -259,6 +293,7 @@ int RoomThemeActivate(int idx) {
     case HATCH_BRICK: {
         if (CanityRules256Active() && Env256SpatialGateState()->active) {
             if (!Env256SpatialGateTrigger(posX, posY, NULL, 0)) return 0;
+            if(EnvP5Generation()){HatchSetState(idx,HATCH_SEALED);return 1;}
             RoomThemeStartEvent(4, 12);
             break;
         }
@@ -286,8 +321,8 @@ int RoomThemeActivate(int idx) {
     AudioPlayWorld(hatch->kind==HATCH_HELL?SFX_IMPACT:SFX_POWER,hatch->x,hatch->y,.55f,18,3);
     RoomThemeNotify(hatch->kind==HATCH_POWER?
         (CanityRules256Active()
-            ? Tr("FLOOR REVEALED FOR 40s / MINIMAP FREE FOR 15s","全层已揭示40秒，小地图免耗电15秒")
-            : Tr("FLOOR REVEALED FOR 35s / MINIMAP FREE FOR 15s","全层已揭示35秒，小地图免耗电15秒")):
+            ? Tr("FLOOR REVEALED FOR 40s / BEACON ROUTE FOR 15s","全层已揭示40秒，路线引导15秒")
+            : Tr("FLOOR REVEALED FOR 35s / BEACON ROUTE","全层已揭示35秒，路线引导")):
         Tr("ACTIVATED / ONCE PER FLOOR","装置已生效，本层不可重复使用"));
     uiDirty=1;
     return 1;

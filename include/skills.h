@@ -67,6 +67,14 @@ int SkillResetAll(void);
 
 /* 查询 */
 int SkillCanEquipInProfile(int id);
+int SkillRankPercent(int id,int rank);
+int SkillRankPrice(int id,int zeroBasedRank);
+void SkillRestoreLegacyCredit(int encoded);
+int SkillCaptureLegacyCredit(void);
+int SkillMetabolismEnabled(void);
+int SkillMetabolismToggle(void);
+void SkillRestoreMetabolism(int enabled);
+float SkillMetabolismLoss(float loss);
 int SkillCost(int id);                       /* 下一级花费，-1 = 已满 */
 int SkillArchetype(int id); /* 0 ghost, 1 raider, 2 counter, -1 shared */
 const char* SkillArchetypeName(int branch, int chinese);
@@ -95,7 +103,6 @@ float SkillSearchNoiseMul(void);  /* 翻箱噪声倍率 */
 /* v2.8：原本 Hub 的 6 项基础升级折进技能树节点，每级给属性 */
 int   SkillBatteryAdd(void);    /* SIPHON      +25 电量上限/级 */
 float SkillSpeedAdd(void);      /* LIGHT STEP  +3%  移速/级 */
-float SkillEcoMul(void);        /* GHOST STEP  -12% 手电耗电/级 */
 float SkillCalmMul(void);       /* REST        -10% 理智流失/级 */
 int   SkillsAllMaxed(void);     /* 所有普通节点满级（成就用） */         /* 安全屋回智加成 */
 
@@ -105,7 +112,6 @@ int   SkillPwrSiphonActive(void);
 float SkillPwrSiphonSanityMul(void);  /* 低电期间理智流失倍率 */
 float SkillCrankWalkPenalty(void);    /* 边摇边走时的移速惩罚，0 = 不能边摇边走 */
 float SkillGhostStepNoiseMul(void);   /* 关灯时脚步噪声倍率（0 = 完全无声） */
-float SkillGhostStepDrainMul(void);   /* 该技能带来的额外耗电倍率 */
 int   SkillScavenger(void);           /* 翻箱额外掉投掷物 */
 float SkillScavengerShardMul(void);   /* 金币收入倍率 */
 
@@ -161,6 +167,14 @@ float RunDamageTakenMul(void);
 float RunSanityGainMul(void);
 float RunDarkSpeedAdd(void);
 int   RunFuseLess(void);
+int GrowthFuseRequirement(int base,int smithMayReduce);
+int GrowthFuseBenefits(void);
+void GrowthRestoreFuseBenefits(int flags);
+float GrowthFuseCrateScale(void);
+void GrowthClaimLightFuse(void);
+const char *GrowthCardDescription(int id);
+int GrowthCanSkipFloor(int floor);
+int GrowthGeneratedLanding(void);
 
 /* 自检：返回 0 = 通过 */
 int SkillsSelfTest(void);

@@ -1,3 +1,5 @@
+#include "vertical258.h"
+#include "field_p4.h"
 #include "hints.h"
 #include "calibration.h"
 #include "loop_private.h"
@@ -109,6 +111,111 @@ static int DrawLessonMarker(float wx, float wy,int panelLeft,int panelBottom) {
     return captionBottom>panelBottom?captionBottom:panelBottom;
 }
 
+/* An existing gameplay Tab hold is the minimap: do not steal it. F4 is
+   offered only when unbound. Touch/pointer users can use the same header. */
+static int trainOpen,trainRow,trainList7,trainPick7;
+static RECT drillHit7[TRAIN_DRILL_COUNT+2];
+static RECT trainHeader,trainHit[6];
+static int trainEligible(void){
+    return currentState==STATE_PLAYING && trainingMode && !guideMode &&
+        !lockActive && !calibActive && !exitChoiceOpen && !isMapOpen &&
+        !TacticalPanelOpen() && !Tact256WheelOpen() && !ProtocolCinematicActive();
+}
+int UiTrainingControlsActive(void){
+    if(!trainEligible())trainOpen=0;
+    return trainOpen;
+}
+static void trainToggle(void){
+    trainOpen=!trainOpen;trainRow=0;trainList7=0;ForceCursor(trainOpen);firstMouseMove=1;uiDirty=1;
+}
+static void chooseDrill7(int i){
+    if(i==TRAIN_DRILL_COUNT+1){trainList7=0;uiDirty=1;return;}
+    trainToggle();PracticeDrillStart256(i==TRAIN_DRILL_COUNT?-1:i);
+}
+static void trainChoose(int row){
+    SysTrainingConfig *cfg=Sys256TrainingCfg();
+    if(row==0)cfg->tierOverride=(cfg->tierOverride+1)%4;
+    if(row==1)cfg->aiPaused=!cfg->aiPaused;
+    if(row==2){trainList7=1;trainPick7=cfg->activeDrill<0?0:cfg->activeDrill;}
+    if(row==3){int d=cfg->activeDrill;trainToggle();PracticeDrillStart256(d);}
+    if(row==4){protocolRun.role=(protocolRun.role+1)%4;cfg->roleId=protocolRun.role;ProtocolFloorReset();protocolRun.cooldown=0;}
+    if(row==5)trainToggle();
+    uiDirty=1;
+}
+int UiTrainingControlsKey(int vk,int repeat){
+    if(!trainEligible())return 0;
+    if(vk==0x73 && !LoopGameplayKeyBound(vk)){if(!repeat)trainToggle();return 1;}
+    if(!UiTrainingControlsActive())return 0;
+    if(trainList7){
+        int n=TRAIN_DRILL_COUNT+2;
+        if(!repeat){
+            if(vk==VK_ESCAPE)trainList7=0;
+            else if(vk==VK_RETURN || vk==VK_SPACE)chooseDrill7(trainPick7);
+            else trainPick7=(trainPick7+n+(vk==VK_DOWN?2:vk==VK_UP?-2:vk==VK_LEFT?-1:vk==VK_RIGHT?1:0))%n;
+            uiDirty=1;
+        }
+        return 1;
+    }
+    if(vk==VK_ESCAPE){if(!repeat)trainToggle();return 1;}
+    if(vk==VK_UP || vk==VK_DOWN){if(!repeat)trainRow=(trainRow+(vk==VK_DOWN?1:5))%6;return 1;}
+    if(vk==VK_RETURN || vk==VK_SPACE){if(!repeat)trainChoose(trainRow);return 1;}
+    return 0;
+}
+int UiTrainingControlsClick(int x,int y){
+    if(!trainEligible())return 0;
+    if(x>=trainHeader.left && x<trainHeader.right && y>=trainHeader.top && y<trainHeader.bottom){trainToggle();return 1;}
+    if(!trainOpen)return 0;
+    if(trainList7){
+        for(int i=0;i<TRAIN_DRILL_COUNT+2;i++){
+            RECT b=drillHit7[i];
+            if(x>=b.left && x<b.right && y>=b.top && y<b.bottom){chooseDrill7(i);break;}
+        }
+        return 1;
+    }
+    for(int i=0;i<6;i++)if(x>=trainHit[i].left && x<trainHit[i].right &&
+        y>=trainHit[i].top && y<trainHit[i].bottom){trainRow=i;trainChoose(i);break;}
+    return 1;
+}
+static void DrawTrainingControls(int x,int y,int right){
+    const int h=UiReadHeight()+UIS(10),pad=UIS(5);
+    trainHeader=(RECT){x,y,right,y+h};
+    const char *title=LoopGameplayKeyBound(0x73)?Tr("Training Controls","训练控制"):
+        Tr("F4 / Training Controls","F4 / 训练控制");
+    BlendRectWin(x,y,right,y+h,UI_BG_PANEL,.95f);UiFitSettingLine(trainHeader,title,UI_ACCENT,0);
+    if(!UiTrainingControlsActive())return;
+    if(trainList7){
+        int n=TRAIN_DRILL_COUNT+2,cols=2,w=(right-x)/cols;
+        int dy=(winH-y-h-pad)/((n+1)/2);if(dy>h+2)dy=h+2;
+        for(int i=0;i<n;i++){
+            int l=x+(i%cols)*w,t=y+h+1+dy*(i/cols);
+            RECT box={l,t,l+w-2,t+dy-2};drillHit7[i]=box;
+            const char *label=i==TRAIN_DRILL_COUNT?Tr("Free range / reset","重置自由训练场"):
+                i>TRAIN_DRILL_COUNT?Tr("Back","返回"):Sys256TrainingDrillName(i);
+            BlendRectWin(l,t,box.right,box.bottom,i==trainPick7?0x37434a:UI_BG_PANEL,.98f);
+            box.left+=pad;box.right-=pad;
+            UiFitSettingLine(box,label,i==trainPick7?UI_ACCENT:UI_INK,0);
+        }
+        return;
+    }
+    static const char*const labels[6][2]={{"Equipment: threat tier","设备：模拟威胁"},{"Freeze / resume AI","暂停或恢复行动"},
+        {"Choose drill / free range","选择专项 / 自由训练场"},{"Reset this exercise","重置当前练习"},{"Change role","更换角色"},{"Return to practice","返回训练"}};
+    for(int i=0;i<6;i++){
+        y+=h+1;trainHit[i]=(RECT){x,y,right,y+h};
+        BlendRectWin(x,y,right,y+h,i==trainRow?0x37434a:UI_BG_PANEL,.97f);
+        UiFitSettingLine((RECT){x+pad,y,right-pad,y+h},Tr(labels[i][0],labels[i][1]),i==trainRow?UI_ACCENT:UI_INK,-1);
+    }
+    const char *goal=PracticeDrillActive256()?PracticeDrillPrompt256():NULL;
+    if(!goal || !*goal){int station=TrainingStationAt(posX,posY);
+        goal=station>=0?TrainingStationText(station):Tr("Select a drill or visit a practice station.","选择一个演示，或前往练习设备。");}
+    int width=right-x-2*pad,sc=UiReadScale(),lineH=UiReadingHeight(goal,width,sc);
+    y+=h+pad;
+    while(sc>1 && y+lineH+2*pad>winH-UIS(14))lineH=UiReadingHeight(goal,width,--sc);
+    if(y+lineH+2*pad<=winH-UIS(14)){
+        BlendRectWin(x,y,right,y+lineH+2*pad,UI_BG_PANEL,.96f);
+        UiReadingAt((RECT){x+pad,y+pad,right-pad,y+pad+lineH},goal,UI_INK,sc);
+    }
+
+}
 void DrawTutorialPanel(void) {
     guidedLessonBottom=0;
     if (!trainingMode && currentState==STATE_PLAYING && !calibActive && !lockActive &&
@@ -158,7 +265,16 @@ void DrawTutorialPanel(void) {
         if(isMapOpen || TacticalPanelOpen() || Tact256WheelOpen() || exitChoiceOpen)return;
         int station=(air.phase || PracticeAtrium259())?-1:TrainingStationAt(posX,posY),drill=PracticeDrillActive256();
         int x=winW/2,top=UiWalletBottom()+4,right=winW-UIS(12),pad=6;
-        if(air.phase && top<winH/6)top=winH/6;
+        int compact=winH<=720&&(air.phase||PracticeAtrium259());
+        if(compact){
+            /* Keep the map's north row clear, including the camera-free flat cabin. */
+            int unit=winH/8;if(unit>winW/12)unit=winW/12;
+            x=winW/2+unit*5/2;
+            top=UiWalletBottom()+4;
+        }else if(air.phase && top<winH/6)top=winH/6;
+        DrawTrainingControls(x,top,right);
+        if(UiTrainingControlsActive())return;
+        top=trainHeader.bottom+2;
         int width=right-x-2*pad;
         const char *rows[4];int n=0;
         char tier[96],tools[128];
@@ -176,6 +292,12 @@ void DrawTutorialPanel(void) {
             if(drill)rows[n++]=PracticeDrillPrompt256();
         }
         if(station>=0)rows[n++]=TrainingStationText(station);
+        if(compact&&n>=2&&!PlatKeyDown(VK_SHIFT)){
+            n=0;
+            if(drill)rows[n++]=PracticeDrillPrompt256();
+            else if(station>=0)rows[n++]=TrainingStationText(station);
+            rows[n++]=Tr("Hold Shift: controls","按住 Shift：查看操作");
+        }
         if(!n)return;
         int scale=UiReadScale(),height;
         for(;;){
@@ -343,10 +465,19 @@ static void DrawRescueGlyphs(int x,int y,const char *text,unsigned color,int sma
 }
 
 static int DrawRescueCard(void){
-    Plan20RescueCard card;
-    if(!Plan20GetRescueCard(PlatTicksMs(),&card) || settingsPopupOpen || winW<=0 || winH<=0)return 0;
+    Plan20RescueCard card={0}; int live=0,cost=0,gain=0; float progress=0.f;
+    if(settingsPopupOpen || winW<=0 || winH<=0)return 0;
     RescueCardLine lines[4]={0};
-    int count=RescueCardLines(&card,lines),pad=UIS(10),gap=UIS(4),wordGap=UIS(8);
+    int count=0,pad=UIS(10),gap=UIS(4),wordGap=UIS(8);
+    if(Plan20GetRescueCard(PlatTicksMs(),&card))count=RescueCardLines(&card,lines);
+    else if(Plan20PawnHint(&cost,&gain,&progress)){
+        live=1;
+        snprintf(lines[0].text,72,Tr("HOLD %s: PAWN / 0.6s","按住 %s 典当 / 0.6秒"),VkName(g_bindings[ACT_PAWN]));
+        snprintf(lines[1].text,72,Tr("%d GOLD / +%d SANITY","%d金币 / +%d理智"),cost,gain);
+        if(!WalletCanPayRun(cost)){
+            snprintf(lines[2].text,72,"%s",Tr("NOT ENOUGH CARRIED GOLD","携带金币不足"));count=3;
+        }else count=2;
+    }else return 0;
     int width=RescueLinesWidth(lines,count,0,wordGap);
     int h=TextMediumLiteralHeight(),small=0;
     if(width+3*pad>winW || 3*pad+count*h+(count-1)*gap>winH){
@@ -364,11 +495,12 @@ static int DrawRescueCard(void){
     int placed;
     if(UiFindFreeBand(x,y,width,height,winH-pad,&placed))y=placed;
     if(y+height>winH-pad)y=winH-pad-height;
-    unsigned accent=card.kind==P20_RESCUE_CONFIRM?UI_GOLD:
+    unsigned accent=live||card.kind==P20_RESCUE_CONFIRM?UI_GOLD:
                     /* A kind of transaction. Do not turn a success blood-red at tier IV. */
                     card.kind==P20_RESCUE_USED?0x0092dcb3u:UI_INK;
     BlendRectWin(x,y,x+width,y+height,UI_FIELD_BG,1.0f);
     FrameRectWin(x,y,x+width,y+height,accent,.95f,2);
+    if(live && progress>0.f)BlendRectWin(x+2,y+height-UIS(4),x+2+(int)((width-4)*progress),y+height-1,accent,1.f);
     for(int i=0;i<count;++i){
         int rowY=y+pad+i*(h+gap);
         unsigned color=(i==0 || (i==3 && card.kind==P20_RESCUE_CONFIRM))?accent:UI_INK_TITLE;
@@ -380,7 +512,8 @@ static int DrawRescueCard(void){
         if(lines[i].tail)DrawRescueGlyphs(x+pad+RescueGlyphWidth(lines[i].text,small)+wordGap,
                                        rowY,lines[i].tail,color,small,h);
     }
-    return 1;
+    if(live)UiTrack(x,y,width,height,"pawn opportunity");
+    return !live;
 }
 
 void DrawPickupToast(void) {
@@ -466,26 +599,7 @@ void DrawPickupToast(void) {
     int tx = (winW - tw) / 2;
     int ty;
 
-    if (hiddenIn >= 0) {
-        /* v2.4.26：**躲藏时用小号字，贴在最左下角** ——
-           用户两次反馈：先压到方框下沿，字号又太大。
-           现在：scale=1 的小字 + 左对齐 x=20 + y 贴状态面板上方，
-           画的宽度按小号字重新算，绝不会伸到中间的方框里。 */
-        int sw2 = DrawTextSmallWidth(pickupMsg);
-        int shH = FONT_H + 2;
-        tx = UIS(16);
-        /* v2.4.27：**再往上挪 70** ——
-           原来 y = winH-150 正好压在左下状态面板的上边框上
-           （用户截图：黄框和 SANITY 面板贴在一起）。
-           面板顶大约在 winH-160，留出 30 的空隙。 */
-        ty = winH - UIS(220);
-        if (ty < UIS(120)) ty = UIS(120);
-        BlendRectWin(tx - UIS(4), ty - UIS(3), tx + sw2 + UIS(4), ty + shH + UIS(3),
-                     0x00101010u, 0.80f);
-        FrameRectWin(tx - UIS(4), ty - UIS(3), tx + sw2 + UIS(4), ty + shH + UIS(3),
-                     0x00E8E060u, 0.55f, 1);
-        DrawTextSmallWin(tx, ty, pickupMsg, 0x00F0E870u);
-        return;
+    if (hiddenIn >= 0) { return; /* Rendered once, above status, after the slit mask. */
     } else {
         /* ================================================================
          * 2026-11-08（实机反馈）：**播报行压住 BOOST**
@@ -521,9 +635,69 @@ void DrawPickupToast(void) {
     }
 }
 
+/* Fit by measuring the same glyph renderer used to paint. Only the
+   explanatory rows may fold when the HUD has already claimed the space. */
+static int FacilityTextScale(void){
+    /* Allow larger type on the measured panels, even with a 720p framebuffer. */
+    int scale=UiReadScale(), preferred=(renderH+240)/480;
+    if(preferred>4)preferred=4;
+    return scale>preferred?scale:preferred;
+}
+static void RoomGuideKey(char *dst,size_t size,int expanded){
+    int vk=g_bindings[ACT_ROOM_DETAILS];
+    if(!vk)snprintf(dst,size,"%s",Tr("Bind Room Details","请绑定房间详情按键"));
+    else snprintf(dst,size,expanded?Tr("%s: collapse","%s 收起"):Tr("%s: details","%s 详情"),VkName(vk));
+}
+static void RoomP5Hint(void){
+    int left=UIS(14),pad=UIS(8),w=winW*42/100,scale=FacilityTextScale(),y=0;
+    if(w>UIS(500))w=UIS(500);
+    char rows[5][264]={{0}};int n=0;unsigned mask=roomTheme.prepared;
+    const int f8=Env256IsFinalContainmentFloor(currentLevel);
+    const char *name=f8?Tr("Final containment","最终收容区"):RoomThemeName(roomTheme.theme,g_lang==LANG_ZH);
+    char details[80];RoomGuideKey(details,sizeof details,roomTheme.guideExpanded);
+    snprintf(rows[n++],sizeof rows[0],"%s  /  %s",name,details);
+    char reason[210]="";int ok=RoomThemeCanActivate(0,reason,sizeof reason);
+    if(hoverKind==4 && hoverIndex==0 && hatches[0].state==HATCH_OPENING)
+        snprintf(rows[n++],sizeof rows[0],"%s",Tr("Operating: hold interact","正在操作：按住交互"));
+    else if(roomTheme.spent && !f8)snprintf(rows[n++],sizeof rows[0],"%s",Tr("Used this floor","本层已使用"));
+    else snprintf(rows[n++],sizeof rows[0],"%s",!ok&&*reason?reason:RoomThemeEffectLine(0));
+    if(!ok && !roomTheme.spent && !f8){
+        /* Point only to a real outstanding prerequisite; alternate routes are
+           not forced through side stations. Read position from generated props. */
+        int side=-1;
+        for(int q=0;q<2;q++){
+            const char* label;float done;int optional;RoomThemeGuideStep(q,&label,&done,&optional);
+            if(!optional && done<.999f && !(mask&(1u<<q))){side=q;break;}
+        }
+        if(side>=0)for(int i=0;i<roomPropCount;i++)if(roomProps[i].active &&
+           roomProps[i].kind==ROOMPROP_CONTROL_FIRST+roomTheme.theme*2+side){
+            float dx=roomProps[i].x-posX,dy=roomProps[i].y-posY;
+            const char *direction=fabsf(dx)>fabsf(dy)?(dx>0?Tr("East","东"):Tr("West","西")):(dy>0?Tr("South","南"):Tr("North","北"));
+            int deck=1+VHDeck((int)roomProps[i].x,(int)roomProps[i].y);
+            snprintf(rows[n++],sizeof rows[0],Tr("%s  /  %dF%s  /  %d of 2 ready","%s / %d楼%s / 已准备%d项，共2项"),direction,deck,deck!=1+VHDeck((int)posX,(int)posY)?Tr(" via stairs","，走楼梯"):"",!!(mask&1)+!!(mask&2));break;
+        }
+    }
+    if(roomTheme.guideExpanded){
+        const char *extra=RoomThemeNotification();if(!extra || !*extra)extra=RoomThemeInstruction();
+        if(extra && *extra && strcmp(rows[1],extra))snprintf(rows[n++],sizeof rows[0],"%s",extra);
+    }
+    int hh[5],height=0,found=0,top=UiWalletBottom()+UIS(10),bottom=winH-UIS(62);
+    for(;;){
+        height=pad;
+        for(int i=0;i<n;i++){hh[i]=UiReadingHeight(rows[i],w-2*pad,scale);height+=hh[i]+pad;}
+        if(UiFindFreeBand(left,top,w,height,bottom,&y)){found=1;break;}
+        if(scale>1){--scale;continue;}if(n>2){--n;continue;}break;
+    }
+    if(!found){left=winW-w-UIS(12);
+        if(!UiFindFreeBand(left,top,w,height,bottom,&y))return;}
+    BlendRectWin(left,y,left+w,y+height,UI_BG_PANEL,.94f);
+    UiTrack(left,y,w,height,"room controls");int yp=y+pad;
+    for(int i=0;i<n;i++){UiReadingAt((RECT){left+pad,yp,left+w-pad,yp+hh[i]},rows[i],i==0?UI_ACCENT:i==1&&!ok?UI_GOLD:UI_INK,scale);yp+=hh[i]+pad;}
+}
 void UiDrawRoomHint(void) {
     if (currentState!=STATE_PLAYING || !RoomThemeGuideVisible() || Tact256WheelOpen() || calibActive ||
         lockActive || exitChoiceOpen || (isMapOpen && mapFullScreen) || TacticalPanelOpen()) return;
+    if(EnvP5Generation()){RoomP5Hint();return;}
     int pad=UIS(8),x=UIS(20),y=0;
     int width=winW*48/100;
     if (width>UIS(420)) width=UIS(420);
@@ -544,9 +718,9 @@ void UiDrawRoomHint(void) {
     const char *name=Env256IsFinalContainmentFloor(currentLevel)?Tr("FINAL CONTAINMENT","最终收容区"):RoomThemeName(roomTheme.theme,g_lang==LANG_ZH);
     const char *key=VkName(g_bindings[ACT_INTERACT]);
     const char *notice=RoomThemeNotification();
+    char details[80];RoomGuideKey(details,sizeof details,roomTheme.guideExpanded);
     if (compact) {
-        const char *hint=atCenter?RoomThemeNextStep():roomTheme.guideExpanded?Tr("X  COLLAPSE GUIDE","按 X 收起引导"):
-            Tr("X  EXPAND GUIDE","按 X 展开引导");
+        const char *hint=atCenter?RoomThemeNextStep():details;
         UiDossierText(hint,x+pad,y+pad,width-2*pad,y+height,UI_ACCENT);
         snprintf(line,sizeof line,"%s / %s",name,atCenter?RoomThemeInstruction():notice[0]?notice:RoomThemeNextStep());
         UiTrimSmallText(line,width-2*pad);
@@ -554,7 +728,7 @@ void UiDrawRoomHint(void) {
         return;
     }
     int yy=y+pad;
-    snprintf(line,sizeof line,"%s   [%s]",name,Tr("X: COLLAPSE","按 X 收起"));
+    snprintf(line,sizeof line,"%s   [%s]",name,details);
     UiTrimSmallText(line,width-2*pad);
     DrawTextSmallLiteralWin(x+pad,yy,line,UI_ACCENT);
     yy+=FONT_H+pad;
@@ -718,59 +892,66 @@ static void DrawCoverStatus(int oy1){
                 (int)(calibCooldown + 0.5f));
         c1 = 0x00808080u;
     } else {
-        sprintf(l1, "%s", Tr("SPACE GAME", "空格 小游戏"));
+        sprintf(l1, "%s", Tr("SPACE RHYTHM", "空格 节律校准"));
         c1 = 0x0060FF90u;
     }
-    sprintf(l2, "%s", Tr("T SHOP", "T 商店"));
+    if(ShopUsesCover() && g_bindings[ACT_UPGRADE])
+        snprintf(l2,sizeof l2,Tr("%s SHOP","%s 商店"),VkName(g_bindings[ACT_UPGRADE]));
+    else if(ShopUsesCover())snprintf(l2,sizeof l2,"%s",Tr("SHOP UNBOUND","商店未绑定"));
+    else if(AirP6External() && !AirP6HasOutgoing())l2[0]=0;
+    else snprintf(l2,sizeof l2,"%s",Tr("SHOP AT STATION","中转站补给"));
     snprintf(l3,sizeof l3,Tr("%s OUT","%s 出去"),VkName(g_bindings[ACT_INTERACT]));
 
-    int lh = TextHeightWin();
-    int gap = UIS(3);
-    int padX = UIS(12), padY = UIS(8);
-
-    /* 宽度 = 状态列 与 操作行 里更宽的那个 */
-    int bw = TextWidthWin(sSan);
-    if (TextWidthWin(sBat) > bw) bw = TextWidthWin(sBat);
-    if (TextWidthWin(sSta) > bw) bw = TextWidthWin(sSta);
-    {
-        int aw = TextWidthWin(l1) + UIS(12)
-               + TextWidthWin(l2) + UIS(12)
-               + TextWidthWin(l3);
-        if (aw > bw) bw = aw;
+    const int pad=UIS(8),sp=UIS(12),w=winW/2-pad*3;
+    int scale=FacilityTextScale();
+    char objective[230],inv[120],stats[180],keysLine[130];
+    FloorObjective obj=CircuitObjective();
+    if(!FieldP4Caption(objective,sizeof objective,0)){
+        if(obj.kind==FLOOR_OBJ_EXIT)snprintf(objective,sizeof objective,"%s",Tr("Reach exit","前往出口"));
+        else snprintf(objective,sizeof objective,"%s  %d/%d",obj.kind==FLOOR_OBJ_CIRCUIT?Tr("Circuit","分闸"):Tr("Fuses","保险丝"),obj.done,obj.total);
     }
-    bw += padX * 2;
-    int bh = lh * 4 + gap * 3 + padY * 2;
-
-    /* 位置：观察缝下沿之下；真放不下就贴底 */
-    int bx = UIS(20);
-    int by = oy1 + UIS(8);
-    if (by + bh > winH - UIS(10)) by = winH - bh - UIS(10);
-    if (by < UIS(8)) by = UIS(8);
-
-    BlendRectWin(bx - UIS(2), by - UIS(2),
-                 bx + bw + UIS(2), by + bh + UIS(2),
-                 0x00000000u, 0.80f);
-    BlendRectWin(bx, by, bx + bw, by + bh, 0x0014181Cu, 0.97f);
-    FrameRectWin(bx, by, bx + bw, by + bh, 0x00706858u, 0.90f, 1);
-
-    int ty2 = by + padY;
-    DrawTextWin(bx + padX, ty2, sSan, cSan);
-    DrawTextWin(bx + padX, ty2 + lh + gap, sBat, cBat);
-    DrawTextWin(bx + padX, ty2 + (lh + gap) * 2, sSta, cSta);
-
-    {
-        int ty3 = ty2 + (lh + gap) * 3;
-        int x3 = bx + padX;
-        DrawTextWin(x3, ty3, l1, c1);
-        x3 += TextWidthWin(l1) + UIS(12);
-        DrawTextWin(x3, ty3, l2, 0x00D8C880u);
-        x3 += TextWidthWin(l2) + UIS(12);
-        DrawTextWin(x3, ty3, l3, 0x0090A0A8u);
+    snprintf(inv,sizeof inv,"%s  x%d",InventoryName(throwSelected),InventoryCount(throwSelected));
+    snprintf(stats,sizeof stats,"%s  /  %s  /  %s",sSan,sBat,sSta);
+    snprintf(keysLine,sizeof keysLine,"%s   %s   %s",l1,l2,l3);
+    const char *rows[]={objective,stats,inv,keysLine}; const unsigned colors[]={UI_GOLD,cSan==0x00FF5050u?cSan:UI_INK,cBat,c1};
+    (void)cSta;
+    int hh[4],height;
+    for(;;){
+        height=2*pad;
+        for(int i=0;i<4;i++){hh[i]=UiReadingHeight(rows[i],w,scale);height+=hh[i]+2;}
+        if(scale<=1 || height<=winH/3)break;
+        --scale;
+    }
+    int top=winH-height-pad,left=pad;
+    (void)oy1;
+    BlendRectWin(left,top,left+w+2*pad,winH-pad,0x10151a,.96f);
+    UiTrack(left,top,w+2*pad,height,"hide status");
+    int y=top+pad;for(int i=0;i<4;i++){
+        UiReadingAt((RECT){left+pad,y,left+w+pad,y+hh[i]},rows[i],colors[i],scale);y+=hh[i]+2;
+    }
+    if(pickupMsg && pickupMsgTimer>0){
+        int mh=UiReadingHeight(pickupMsg,w,scale)+2*pad,mt=top-sp-mh;
+        if(mt>=pad){
+            BlendRectWin(left,mt,left+w+2*pad,mt+mh,0x141a1e,.94f);
+            UiReadingAt((RECT){left+pad,mt+pad,left+w+pad,mt+mh-pad},pickupMsg,UI_GOLD,scale);
+            UiTrack(left,mt,w+2*pad,mh,"hide receipt");
+        }
     }
 }
 
 void UiDrawCover(void){
     if(hiddenIn<0 || currentState!=STATE_PLAYING)return;
+    if(AirBooth(hiddenIn)){
+        /* The physical slats are in front of the camera. Mask only the
+           sides so the player still sees actors moving between the bars. */
+        int inset=winW/15,lip=winH/11;
+        BlendRectWin(0,0,winW,lip,0x090f10,.95f);
+        BlendRectWin(0,winH-lip,winW,winH,0x090f10,.95f);
+        BlendRectWin(0,lip,inset,winH-lip,0x13191a,.90f);
+        BlendRectWin(winW-inset,lip,winW,winH-lip,0x13191a,.90f);
+        if(!calibActive)DrawCoverStatus(winH-lip);
+        return;
+    }
     /* Match the cutout to the enclosure. Only the rim moves, never the camera. */
     int ow=winW*18/100,oh=winH*38/100;
     unsigned rim=0x506058;

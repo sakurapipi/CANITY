@@ -63,6 +63,7 @@ int BenchRefundRun(void);
 int BenchHas(int id);
 int BenchPrereqOk(int id);
 int BenchCanBuy(int id);
+int BenchConflictingOwned(int id);
 /* 1 success; 2 owned; 3 invalid/missing prerequisite; 4 funds; 5 other capstone. */
 int BenchTryBuy(int id);
 float BenchThreatCostOf(int id);

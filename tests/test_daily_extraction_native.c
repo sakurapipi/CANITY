@@ -170,26 +170,27 @@ static void check_training_recovery(void){
 }
 static void check_bank_consent_and_bar_gain(void){
     ResetRunModeFlags();
-    currentState=STATE_MAIN_MENU;bankGold=5700;bankCarryPct=10;bankRiskPlan=0;
+    currentState=STATE_MAIN_MENU;bankGold=5700;LoopBankRestoreReference(10,0);
     SaveGame();CHECK(g_saveState==1);
-    LoopBeginBankEdit();currentState=STATE_BANK;
-    CanityKeyDown(VK_RIGHT,0);int draft=bankCarryPct;
+    LoopBeginBankEdit();CHECK(bankCarryPct==0 && bankRiskPlan==0);
+    CanityKeyDown('R',0);CanityKeyUp('R');CHECK(bankCarryPct==10 && bankRiskPlan==0);
+    CanityKeyDown(VK_RIGHT,0);CanityKeyUp(VK_RIGHT);int draft=bankCarryPct;
     CHECK(draft>10 && currentState==STATE_BANK);
-    CanityKeyDown(VK_ESCAPE,0);
-    CHECK(currentState==STATE_MAIN_MENU && bankCarryPct==10 && bankRiskPlan==0);
-    LoadSettings();CHECK(bankCarryPct==10 && bankRiskPlan==0);
-    LoopBeginBankEdit();currentState=STATE_BANK;
-    CanityKeyDown(VK_RIGHT,0);CanityKeyDown(VK_RETURN,0);
-    CHECK(currentState==STATE_BANK && bankCarryPct==draft && g_saveState==1);
-    CanityKeyDown(VK_RIGHT,0);CanityKeyDown(VK_ESCAPE,0);
-    LoadSettings();
-    CHECK(currentState==STATE_MAIN_MENU && bankCarryPct==draft && WalletBank()==5700);
+    CanityKeyDown(VK_ESCAPE,0);CanityKeyUp(VK_ESCAPE);
+    CHECK(currentState==STATE_MAIN_MENU && !bankCarryPct && bankRiskPlan==0);
+    LoadSettings();CHECK(!bankCarryPct && bankRiskPlan==0);
+    LoopBeginBankEdit();CanityKeyDown('R',0);CanityKeyUp('R');
+    CanityKeyDown(VK_RIGHT,0);CanityKeyUp(VK_RIGHT);LoopConfirmBankEdit();
+    CHECK(LoopBankWarn() && currentState==STATE_BANK && bankCarryPct==draft && WalletBank()==5700);
+    for(int i=0;i<2;i++){CanityKeyDown(VK_ESCAPE,0);CanityKeyUp(VK_ESCAPE);}
+    LoadSettings();int saved,policy;LoopBankSavedPreferences(&saved,&policy);
+    CHECK(currentState==STATE_MAIN_MENU && !bankCarryPct && saved==10 && policy==0 && WalletBank()==5700);
 
-    CHECK(strstr(RunUpgDesc(RUN_UPG_MINIMAP),"battery units/sec"));
+    CHECK(strstr(RunUpgDesc(RUN_UPG_MINIMAP),"6 different walked cells"));
     RunUpgSetLevel(RUN_UPG_MINIMAP,0);
-    CHECK(RunUpgMapDrainPct()==10);
+    CHECK(RunUpgMapDrainPct()==0);
     RunUpgSetLevel(RUN_UPG_MINIMAP,1);
-    CHECK(RunUpgMapDrainPct()==8);
+    CHECK(RunUpgMapDrainPct()==0);
     RunUpgSetLevel(RUN_UPG_MINIMAP,0);
 }
 static void check_beacon_shop_discount(void){
@@ -279,10 +280,10 @@ int main(void){
     check_classic_result_click();
     g_lang=LANG_EN;
     CHECK(strstr(SkillDisplayDescription(SK_DECOY),"Not available in Daily or B-17."));
-    CHECK(strstr(SkillDisplayDescription(SK_METAB),"passive loss is 2.5x."));
+    CHECK(strstr(SkillDisplayDescription(SK_METAB),"stops at 20%."));
     g_lang=LANG_ZH;
     CHECK(strstr(SkillDisplayDescription(SK_DECOY),"每日挑战和 B-17 不可用"));
-    CHECK(strstr(SkillDisplayDescription(SK_METAB),"理智损失变为2.5倍"));
+    CHECK(strstr(SkillDisplayDescription(SK_METAB),"电量到20%时自动关闭"));
     printf("Daily extraction regression: %d/%d passed\n",checks-failures,checks);
     return failures?1:0;
 }

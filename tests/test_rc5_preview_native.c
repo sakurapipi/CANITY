@@ -3,6 +3,7 @@
 #include "config_256.h"
 #include "system_256.h"
 #include "ui.h"
+#include "ui_text.h"
 #include "ui_menu.h"
 #include "skills.h"
 #include "player_api.h"
@@ -33,24 +34,41 @@ void __wrap_MakeFootstepNoise(float x,float y,float r){stepRadius=r;__real_MakeF
 unsigned* __wrap_PlatAcquireTarget(int w,int h){static unsigned fb[1920*1080];return w*h<=1920*1080?fb:NULL;}
 void __wrap_PlatShowCursor(int enabled){(void)enabled;}
 int __wrap_PlatFocused(void){return 1;}
-void __real_UiFitSettingLine(RECT,const char*,unsigned,int);
-void __wrap_UiFitSettingLine(RECT r,const char *s,unsigned col,int align){
- int kind=0;
- if(!strncmp(s,"F1 LIT / ",9)||!strncmp(s,"一层明区 / ",strlen("一层明区 / ")))kind=1;
- if(!strncmp(s,"MOVE ",5)||!strncmp(s,"移动 ",strlen("移动 ")))kind=2;
+static int previewKind(const char *s){
+ if(!strncmp(s,"F1 LIT / ",9)||!strncmp(s,"一层明区 / ",strlen("一层明区 / ")) ||
+    !strncmp(s,"F1 / SAN",8)||!strncmp(s,"一层 理",strlen("一层 理")))return 1;
+ if(!strncmp(s,"MOVE ",5)||!strncmp(s,"移动 ",strlen("移动 ")) ||
+    (s[0]=='M'&&s[1]>='0'&&s[1]<='9')||!strncmp(s,"速",strlen("速")))return 2;
+ return 0;
+}
+static unsigned previewInk(RECT r){
  unsigned sum=0;int x0=r.left*renderW/winW,x1=r.right*renderW/winW;
  int y0=r.top*renderH/winH,y1=r.bottom*renderH/winH;
- if(kind&&x0>=0&&y0>=0&&x1<=renderW&&y1<=renderH){
-   for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++)sum+=pixels[y*renderW+x]&0xffffffu;
+ if(x0<0||y0<0||x1>renderW||y1>renderH||x1<=x0||y1<=y0)return 0;
+ for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++)sum+=pixels[y*renderW+x]&0xffffffu;
+ return sum;
+}
+static void previewDrawn(int kind,const char *s,RECT r,unsigned before){
+ if(!kind)return;
+ CK(r.left>=0&&r.top>=0&&r.right<=winW&&r.bottom<=winH,"preview semantic text bounds inside actual window");
+ unsigned after=previewInk(r);
+ if(kind==1){seenCap++;capsInk=after!=before;}
+ else{
+   seenRates++;ratesInk=after!=before;
+   char v[24];snprintf(v,sizeof v,"%.2f/s",(double)expectedBat);CK(strstr(s,v)!=NULL,"UI rate uses verified battery rate");
+   snprintf(v,sizeof v,"%.3f/s",(double)expectedSan);CK(strstr(s,v)!=NULL,"UI rate uses verified sanity loss");
  }
- __real_UiFitSettingLine(r,s,col,align);
- if(kind&&x0>=0&&y0>=0&&x1<=renderW&&y1<=renderH){
-   unsigned after=0;for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++)after+=pixels[y*renderW+x]&0xffffffu;
-   if(kind==1){seenCap++;capsInk=after!=sum;}
-   else {seenRates++;ratesInk=after!=sum;
-         char v[24];snprintf(v,sizeof v,"%.2f/s",(double)expectedBat);CK(strstr(s,v)!=NULL,"UI rate uses verified battery rate");
-         snprintf(v,sizeof v,"%.3f/s",(double)expectedSan);CK(strstr(s,v)!=NULL,"UI rate uses verified sanity loss");}
- }
+}
+void __real_UiFitSettingLine(RECT,const char*,unsigned,int);
+void __wrap_UiFitSettingLine(RECT r,const char *s,unsigned col,int a){
+ int k=previewKind(s);unsigned before=k?previewInk(r):0;
+ __real_UiFitSettingLine(r,s,col,a);previewDrawn(k,s,r,before);
+}
+void __real_UiRoleText(int,int,const char*,unsigned,UiFontRole);
+void __wrap_UiRoleText(int x,int y,const char *s,unsigned col,UiFontRole role){
+ int k=previewKind(s);RECT r={x,y,x+UiRoleWidth(s,role),y+UiRoleHeight(role)};
+ unsigned before=k?previewInk(r):0;
+ __real_UiRoleText(x,y,s,col,role);previewDrawn(k,s,r,before);
 }
 static void fresh(void){
  currentState=STATE_MAIN_MENU;runInProgress=0;

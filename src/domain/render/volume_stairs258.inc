@@ -180,7 +180,7 @@ static void sectorMark3(void){
     if(!gallery3 || !VHSeries() || air.phase)return;
     float x,y;
     VHCenter(VHDeck((int)posX,(int)posY),&x,&y);
-    float edge=VHTriple()?2.5f:2.f;
+    float edge=VHCompactLayout()?(VHTriple()?1.5f:1.f):(VHTriple()?2.5f:2.f);
     float top=VHDeckCount()*STORY_H-.24f;
     int slot=VHSlot(currentLevel);
     /* No bright decoy silhouettes. Depth is resolved by the ordinary solid mesh. */

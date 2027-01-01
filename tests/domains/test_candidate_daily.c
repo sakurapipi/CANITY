@@ -186,7 +186,11 @@ void TestCandidateDaily(void) {
     SaveGame();CHECK(g_saveState==1,"native F6 pending saved to isolated profile");
     currentState=STATE_MAIN_MENU;runInProgress=0;DailyCandidateBegin(20261204u);RewardResetPending();
     CHECK(LoadSettings(),"v47 pending-reward file accepted");ContinueRun();DailyCandidateCapture(&b);
-    CHECK(!memcmp(&want,&b,sizeof b) && currentState==STATE_SKILL_PICK,"disk resume preserves actual modal and RNG without redraw");
+    CHECK(!b.open && b.draft==want.draft && b.sim==want.sim && b.run==want.run && b.loot==want.loot &&
+          currentState==STATE_PLAYING,"retired disk draft resumes without a modal or reroll");
+    /* Exercise the legacy decoder independently of the retired play route. */
+    DailyCandidateRestore(&want);DailyCandidateCapture(&b);
+    CHECK(!memcmp(&want,&b,sizeof b) && currentState==STATE_SKILL_PICK,"legacy wire preserves original selection");
     b=a; b.options[1]=b.options[0];CHECK(!DailyCandidateValidate(&b),"duplicate pending ID rejected");
     b=a;b.round=2;CHECK(!DailyCandidateValidate(&b),"impossible chained state rejected");
     b=a;b.selection=4;CHECK(!DailyCandidateValidate(&b),"invalid selected slot rejected");
@@ -195,7 +199,8 @@ void TestCandidateDaily(void) {
     CHECK(relicTotal==t+1 && b.open && !b.kind && b.round==2 && b.total==2 && !b.chained,"restored first choice grants once and opens second");
     currentState=STATE_MAIN_MENU;runInProgress=0;RewardResetPending();
     CHECK(LoadSettings(),"first choice saved together with second pending offer");ContinueRun();
-    DailyCandidateCapture(&a); CHECK(!memcmp(&a,&b,sizeof a) && relicTotal==t+1,"reload after relic does not repay or reroll");
+    DailyCandidateCapture(&a); CHECK(!a.open && a.draft==b.draft && relicTotal==t+1,"reload retires second offer but keeps relic");
+    DailyCandidateRestore(&b);
     CloseSkillPick();int count=runSkillCount;
     currentState=STATE_MAIN_MENU;runInProgress=0;CHECK(LoadSettings(),"completed draft persisted");ContinueRun();
     CloseSkillPick();runInProgress=0;

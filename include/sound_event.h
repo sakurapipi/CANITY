@@ -51,6 +51,7 @@ typedef struct {
     float decay;               /* <=0 表示用类别默认值 */
     float ttl;                 /* <=0 表示用类别默认值 */
     int   sourceEntityId;      /* -1 = 环境/玩家；用于排障与未来 AI 记忆 */
+    int boundedFixture; /* P1 acoustic path cap and self-exclusion. Legacy events unchanged. */
 } SoundEvent;
 /* Source remains the physical device even after the operator walks away. */
 void SoundFixturePulse(SoundKind kind, float x, float y);

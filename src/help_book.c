@@ -38,30 +38,31 @@ static const HelpLesson controls[] = {
      "需要不被发现时把手电关掉。手摇可恢复电量，但会发出声音。",
      "Crank outside a hiding spot. While hidden, use rhythm calibration instead.", "在藏身点外手摇充电；藏好后可用节律校准。"},
     {"Interact", "交互与搜查", "Hold interact at a crate to search it. Locked crates open a puzzle. Use the same action at the powered breaker controls.",
-     "靠近箱子后按住交互键搜查。锁箱会打开解谜面板。带保险丝到配电箱前，用同一个键通电。",
-     "Face the crate on the floor plan. A stone can break the lock, but enemies hear it.", "面向箱子所在方向。投石可砸开锁，响声会引来怪物。"},
+     "靠近补给箱后按住交互键搜查。锁箱会打开解谜面板。带保险丝到配电箱前，用同一个键通电。",
+     "Face the crate on the floor plan. A stone can break the lock, but enemies hear it.", "面向补给箱所在方向。投石可砸开锁，响声会引来怪物。"},
     {"Throw and hide", "投掷与藏身", "Select a tool, hold throw and release. Charging the stone makes it fly faster and flatter. On desktop atriums, aim up to throw through the opening. Tap interact to enter or leave cover.",
      "选中道具，按住投掷再松开。蓄力投石飞得更快、更平。桌面多层区可抬头穿过开口向楼上投掷。轻按交互进入或离开藏身点。",
-     "Place a decoy, then press C to arm it. Smoke blocks the flashlight beam in its cloud.", "放下傀儡后按 C 激活。进入烟团会失去手电照明。"},
-    {"Map and shop", "地图与商店", "Open the map to check explored routes. While hidden, T opens supplies and Space opens rhythm calibration.",
-     "打开地图查看已探索路线。藏好后按 T 打开补给，空格打开节律校准。",
+     "Arm a decoy after placing it. Smoke blocks the flashlight beam in its cloud.", "诱饵玩偶放下后还需激活。进入烟团会失去手电照明。"},
+    {"Map and shop", "地图与商店", "Open the map to check explored routes. Seal the station to use the workbench. Press Space in cover for rhythm calibration.",
+     "打开地图查看已探索路线。在中转站封舱后使用改造台。藏身时按空格打开节律校准。",
      "Calibration: Q W E R. A single click previews a run skill; double-click buys it.", "校准使用 Q W E R。局内技能单击查看，双击购买。"},
 };
 static const HelpLesson fieldGuide[] = {
     {"First route", "开局路线", "Find cover and locate a return path before searching the floor. Keep one safe option between loot stops.",
      "先找到藏身点并记住退路，再依次搜查。搜下一处之前，确认身后还有安全路线。",
-     "New Player Tutorial opens a guided course. B opens the practice arena.", "新手教程提供交互课程。按 B 可进入自由训练场。"},
+     "New Player Tutorial opens a guided course. Choose Free Practice for the arena.", "新手教程提供交互课程。选择自由训练可进入训练场。"},
     {"Read the threat", "识别威胁", "Watch the current threat color. Bank withdrawal and carried gold pressure can raise the next floor's tier.",
      "留意当前威胁颜色。银行取款和携带金币会影响下层威胁档位。",
      "Blue, violet, amber, blood red. Read discovered entries separately in the Codex.", "冷蓝、蓝紫、琥珀黄、血红。已发现的条目在图鉴单独查阅。"},
     {"Break pursuit", "甩掉追击", "Break line of sight at a corner before hiding. Keep shots and throws away from your escape route.",
      "绕过墙角断开视线后再藏身。不要把道具投到自己的退路上。",
-     "Switch tools in the backpack. A thrown decoy must be armed before it calls.", "在背包切换工具。放下傀儡后还要激活，它才会发声。"},
+     "Switch tools in the backpack. A thrown decoy must be armed before it calls.", "在背包切换工具。放下诱饵玩偶后还要激活，它才会发声。"},
     {"Power the exit", "接通出口", "Search for the required fuses. Power the breaker, then reach the lit exit.",
      "搜齐所需保险丝，再接通配电箱，最后走到点亮的出口。",
-     "1 or Space continues. 2 opens extraction confirmation.", "按 1 或空格继续，按 2 进入撤离确认。"},
-    {"Bank and modes", "结算与模式", "Extract to bank your gains, or stay for a deeper floor. Higher tiers return less gold on defeat.",
-     "撤离会把收益存入银行，也可继续深入。威胁档越高，失败返还越少。",
+     "West open: shop, retreat or hide in the northeast booth. Lose pursuers before entering cover. Pull the west lever to seal.",
+     "西门开放时可补给或折返，摆脱近身追兵后可躲进东北检修柜。拉下西门旁的压杆封舱。"},
+    {"Bank and modes", "结算与模式", "After equalization, use the south counter. Hold interact at the west door to extract when available. Use the east lever to descend.",
+     "均压清场后可在南侧充电或存金。允许撤离时面向西门长按交互，继续深入则拉东门压杆。",
      "Today's challenge only advances on today's Daily Run map.", "今日挑战只在当天的每日挑战地图推进。"},
     {"Stairs and sound","楼梯与声音",
      "Look up through an opening to throw a stone. Solid floors muffle running. The metal stairs are louder than the dark stairs.",
@@ -69,15 +70,25 @@ static const HelpLesson fieldGuide[] = {
      "Flat view uses marked stair doors. Both routes take time. Enemies keep moving while you climb.",
      "平面视角从标记的楼梯门通过。上下楼需要时间，怪物仍会行动。"},
     {"Wrist and map","腕表与地图",
-     "Hold the wrist key (default L) for the target floor and distance. Tap twice for auto. Left and right on the full map show explored floors.",
-     "长按抬腕键（默认 L）查看目标楼层和距离，双击回到自动。打开大地图后按左右查看已探索楼层。",
+     "Hold the wrist key for the target floor and distance. Tap twice for auto. Left and right on the full map show explored floors.",
+     "长按抬腕键查看目标楼层和距离，双击回到自动。打开大地图后按左右查看已探索楼层。",
      "Gamepad: press left stick for the map, D-pad left/right to browse. Hold right stick for the wrist.",
      "手柄按下左摇杆打开地图，方向键左右换层。按住右摇杆查看腕表。"},
     {"Last ascent","最后上楼",
-     "06 has one line on each floor. Return to 1F. In 08 collect fuses below, power the breaker on 2F and leave on 3F.",
-     "06 区每层接通一路后回到 1F。08 区先找保险丝，在 2F 复电，从 3F 离开。",
-     "Endless repeats the eight sectors. At every fifth exit you can bank your gains.",
-     "无尽模式每八关重复一次布局，每五关可以撤离结算。"},
+     "02/06: trace each cable. Release at 72-92%. Early pressure fades. Overload draws pursuit. After three latches, follow your wrist to the main.",
+     "02、06 区沿三色电缆找分闸，06 每层一路。按住交互，在 72-92% 松开。过早会回落，过载会引怪。三路锁定后抬腕找总闸。",
+     "Hold through warmup, release at 76-90%. Sprint + interact fits one fuse for less noise and 73-93%. In 08 power 2F, exit 3F. Bank every fifth endless exit.",
+     "暖机后在 76-90% 松开。冲刺键加交互可装保险丝减噪，范围放宽至 73-93%。08 区二楼通电、三楼撤离。无尽模式每五关可结算。"},
+    {"Optional service","可选巡检",
+     "Read the map header. Amber corners mark the explored target. Use the named fixture and latch the listed relay in either order. You can always skip this job.",
+     "打开地图查看巡检单，探索后用琥珀色角标标出目标。操作指定设施，如有分闸要求，两项可按任意顺序完成。跳过不影响撤离。",
+     "Equalize for up to 10 battery and 5 base sanity once. On the last floor you get them immediately. Service eases surges, flood noise and whispers.",
+     "封舱均压后补给一次，最多补电 10、基础理智 5，末层即时发放。完成后可减轻增压噪声、涉水冲刺声或低语影响。"},
+    {"Remote service","远程巡检",
+     "A stone can hit a chain, pipe or idle clock. A decoy can trigger a remote broadcast. Wait for the speaker to sound.",
+     "石头可以敲响铁链、金属管或启动空闲的机械钟。诱饵能触发紧急广播，远端喇叭响起才算完成。",
+     "A cabinet needs real work. A stone only makes noise. Push the cart yourself and finish the shelf shift before leaving.",
+     "投石击中电柜只会制造噪声，需要亲手检修。矿车要亲手推到移动，撬动货架时要等它移开。"},
 };
 
 /* Survival techniques are equipment- and route-focused; the Codex
@@ -91,8 +102,8 @@ static const HelpLesson safety[]={
     {"Use a decoy","使用诱饵",
      "Throw a decoy away from your route. After it lands, arm it before you leave.",
      "把诱饵投向远离退路的位置，等落地后激活，再沿退路离开。",
-     "Press C to arm it. If you move on before it lands, it does not trigger on its own.",
-     "按 C 激活；落地后的诱饵不会自行启动。"},
+     "Use the Arm Placed Decoy binding to activate it. If you move on before it lands, it does not trigger on its own.",
+     "使用激活诱饵绑定键；落地后不会自行启动。"},
     {"Reset in cover","藏身后整备",
      "Use cover to pause and plan your next move, not as a substitute for a clear escape route.",
      "藏好后先确定下一步，不能只靠藏身点。",
@@ -105,7 +116,7 @@ static const char *tabZh[]={"基础操作","探索手册","局外技能","求生
 
 static int Count(void) {
     if (category==1) return (int)(sizeof fieldGuide/sizeof fieldGuide[0]);
-    if (category==2) return SKILL_PLAYER_COUNT;
+    if (category==2) return SKILL_PLAYER_COUNT-!SkillIsPlayerFacing(SK_GHOST_FORM);
     if (category==3) return (int)(sizeof safety/sizeof safety[0]);
     if (category==4) return TOOL_COUNT+BENCH_COUNT+INRUN_COUNT;
     return (int)(sizeof controls/sizeof controls[0]);
@@ -237,7 +248,7 @@ static const Plate lessons[2][sizeof fieldGuide/sizeof fieldGuide[0]][3]={
   {{SPR_PROP_TRASH,"Find cover","找藏身点"},{SPR_PROP_CRATE,"Loot stop","补给点"},{-1,0,0}},
   {{SPR_ITEM_FLARE,"Light source","光源"},{SPR_PROP_CONSOLE_PANEL,"Calibration","节律校准"},{-1,0,0}},
   {{SPR_PROP_CRATE,"Crate","箱子"},{SPR_PROP_CRATE_LOCKED,"Locked","锁箱"},{SPR_PROP_BREAKER,"Breaker","配电箱"}},
-  {{SPR_ITEM_SLING,"Stone","投石"},{SPR_ITEM_DECOY,"Decoy","傀儡"},{SPR_PROP_TRASH,"Cover","藏身点"}},
+  {{SPR_ITEM_SLING,"Stone","投石"},{SPR_ITEM_DECOY,"Decoy","诱饵玩偶"},{SPR_PROP_TRASH,"Cover","藏身点"}},
   {{SPR_PROP_TRASH,"Hide","藏身"},{SPR_PROP_CONSOLE_PANEL,"Calibrate","校准"},{-1,0,0}}
  },{
   {{SPR_PROP_TRASH,"Cover","藏身点"},{SPR_PROP_CRATE,"Search","搜箱"},{SPR_PROP_BREAKER,"Power","通电"}},
@@ -247,7 +258,9 @@ static const Plate lessons[2][sizeof fieldGuide/sizeof fieldGuide[0]][3]={
   {{SPR_PROP_EXIT_OPEN,"Exit","出口"},{SPR_PROP_SAFE,"Bank","银行"},{-1,0,0}},
   {{SPR_ITEM_SLING,"Throw upward","向上投石"},{SPR_PROP_TRASH,"Break sight","离开视线"},{-1,0,0}},
   {{SPR_PROP_CRATE,"Check distance","确认距离"},{SPR_PROP_EXIT_OPEN,"Check floor","核对楼层"},{-1,0,0}},
-  {{SPR_PROP_CRATE,"Find fuses","寻找保险丝"},{SPR_PROP_BREAKER_ON,"2F Power","二楼复电"},{SPR_PROP_EXIT_OPEN,"3F Exit","三楼撤离"}}
+  {{SPR_PROP_CRATE,"Find fuses","寻找保险丝"},{SPR_PROP_BREAKER_ON,"2F Power","二楼复电"},{SPR_PROP_EXIT_OPEN,"3F Exit","三楼撤离"}},
+  {{SPR_PROP_CONSOLE_PANEL,"Service","巡检"},{SPR_PROP_BREAKER_ON,"Relay","分闸"},{SPR_PROP_SAFE,"Seal","封舱"}},
+  {{SPR_ITEM_SLING,"Stone","投石"},{SPR_ITEM_DECOY,"Decoy","诱饵"},{SPR_PROP_CONSOLE_PANEL,"Speaker","广播"}}
  }};
 static void Label(RECT r,const char *s,int scale,unsigned col,int align){
     const int w=r.right-r.left,h=r.bottom-r.top;
@@ -282,7 +295,7 @@ static int DrawPlates(HelpLayout l,int x,int y,int right,int h){
     }else if(category==3){
         static const Plate action[]={
             {SPR_PROP_TRASH,"Cover","藏身点"},
-            {SPR_DECOY_FOLDED,"Decoy","傀儡"},
+            {SPR_DECOY_FOLDED,"Decoy","诱饵玩偶"},
             {SPR_PROP_TRASH,"Cover","藏身点"}
         };
         p[count++]=action[selection];
@@ -385,6 +398,8 @@ static void Article(Flow *f){
                                     "1. 先找藏身点。轻按 %s 进出。\n2. 在箱子前按住 %s，搜集保险丝。\n3. 带保险丝到配电箱通电，再走到亮起的出口。"),Key(ACT_INTERACT),Key(ACT_INTERACT));
         Section(f,"YOUR FIRST FLOOR","第一层路线",line);
         Section(f,"BEFORE YOU MOVE","行动之前",Tr(a->bodyEn,a->bodyZh));
+        snprintf(line,sizeof line,Tr("Wrist: %s   Backpack: %s","抬腕：%s   背包：%s"),Key(ACT_WRIST),Key(ACT_BACKPACK));
+        Section(f,"YOUR KEYS","当前按键",line);
     }else{
         Section(f,"WHAT TO DO","行动要点",Tr(a->bodyEn,a->bodyZh));
         if(category==0){
@@ -393,8 +408,8 @@ static void Article(Flow *f){
             case 0:a1=ACT_MOVE_FWD;a2=ACT_SPRINT;fmtEn="Move: %s   Sprint: %s";fmtZh="前进：%s   冲刺：%s";break;
             case 1:a1=ACT_FLASHLIGHT;a2=ACT_CRANK;fmtEn="Light: %s   Hold to crank: %s";fmtZh="手电：%s   按住充电：%s";break;
             case 2:a1=a2=ACT_INTERACT;fmtEn="Hold %s to search. Tap %s at cover to hide.";fmtZh="按住 %s 搜查。在藏身点轻按 %s 藏好。";break;
-            case 3:a1=ACT_THROW;a2=ACT_INTERACT;fmtEn="Hold/release: %s   Hide: %s";fmtZh="按住再松开：%s   藏身：%s";break;
-            default:a1=ACT_MAP;a2=ACT_MAP;fmtEn="Open map: %s   Close map: %s";fmtZh="打开地图：%s   关闭地图：%s";break;
+            case 3:a1=ACT_THROW;a2=ACT_ARM_DECOY;fmtEn="Throw: %s   Arm decoy: %s";fmtZh="投掷：%s   激活诱饵：%s";break;
+            default:a1=ACT_MAP;a2=ACT_UPGRADE;fmtEn="Map: %s   Workbench: %s";fmtZh="地图：%s   改造台：%s";break;
             }
             snprintf(line,sizeof line,Tr(fmtEn,fmtZh),Key(a1),Key(a2));
             Section(f,"YOUR KEYS","当前按键",line);

@@ -45,22 +45,15 @@ def main():
     body = re.search(r'const SkillDef skillDefs\[\]\s*=\s*\{(.*?)\n\};', skills, re.S).group(1)
     # 字段顺序：name, desc, branch, maxRank, {c0,c1,c2}, core, prereq, isKeystone
     # 所以"价格数组前面的那个数字"才是 maxRank。
-    pat = re.compile(r'\{\s*"([^"]+)"[^{]*?,\s*(-?\d+)\s*,\s*'
-                     r'\{(-?\d+),(-?\d+),(-?\d+)\}', re.S)
-    total = 0
-    keystones = 0
-    by_branch = {}
-    for m in pat.finditer(body):
-        rank = int(m.group(2))
-        costs = [int(m.group(3)), int(m.group(4)), int(m.group(5))]
-        total += sum(costs[:max(0, min(3, rank))])
-
+    from checks.check_skill_tables import preview_prices
+    rows,total,visible,keystones = preview_prices(body)
+    if rows != count:
+        bad.append('技能价格表不完整')
     print()
-    print(' [技能] %d 个节点，买满总价 %d' % (count, total))
+    print(' [技能] %d 个常规节点，买满总价 %d（另计核心）' % (visible, total))
     print('   声明总价 %d  %s' % (declared, '一致' if total == declared else '不一致 ✗'))
     if total != declared:
         bad.append('技能总价不一致')
-    keystones = len(re.findall(r',\s*1\},', body))
     print('   王冠 %d 个' % keystones)
     if keystones < 1:
         bad.append('没有任何王冠')

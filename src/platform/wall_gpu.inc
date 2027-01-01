@@ -107,7 +107,8 @@ static DWORD WINAPI WallWarmWorker(void *arg) {
     const D3D_FEATURE_LEVEL level=D3D_FEATURE_LEVEL_11_0;
     union { FARPROC raw;PFN_D3D11_CREATE_DEVICE fn; } open;
     HRESULT hr=DXGI_ERROR_UNSUPPORTED;
-    (void)SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL);
+    /* Keep the one-shot D3D setup at normal worker priority. The fallback
+       CPU raster saturates all cores during startup on busy laptops. */
     w->library=LoadLibraryExW(CANITY_GPU_WALL_RUNTIME_DLL,NULL,LOAD_LIBRARY_SEARCH_SYSTEM32);
     if(!w->library)goto done;
     open.raw=GetProcAddress(w->library,"D3D11CreateDevice");

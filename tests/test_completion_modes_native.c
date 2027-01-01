@@ -120,6 +120,15 @@ static int storyChapter(int chapter,int survival,int replay,int resumeFirst){
     return final?gameWon && currentState==STATE_GAMEOVER:currentLevel==chapter+1 && currentState==STATE_PLAYING;
 }
 static void story(void){
+    if(!STORY_ENABLED_P6){
+        menu();
+        RC5_CHECK(MainMenuCount()==8+!!hasSave,"story row removed");
+        for(int i=0;i<9;i++){
+            LoopQueueStart(START_STORY,i);StartGame();
+            RC5_CHECK(currentState==STATE_MAIN_MENU&&!ProtocolCinematicActive()&&!LoopRunReplacementPending(),"retired story and replay refused");
+        }
+        return;
+    }
     int initial=WalletBank();
     for(int survival=0;survival<=1;survival++){
         int before=WalletBank();
@@ -236,7 +245,8 @@ static int holdOp(int prop){
 }
 static void campaignPending(void){
     menu();menuSelection=6+!!hasSave;tap(VK_RETURN);
-    menuSelection=1+!!EndlessUnlocked();tap(VK_RETURN);
+    menuSelection=2;tap(VK_RETURN);
+    RC5_CHECK(currentState==STATE_BANK && bankCarryPct==0,"campaign consent");tap(VK_RETURN);
     if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
     RC5_CHECK(campaignMode && campaignStage==0 && CampaignOpsPresent(),
               "actual campaign menu enters blackbox relay");
@@ -273,7 +283,7 @@ static void campaignPending(void){
 
     /* Isolated third-stage entry fixture: actual special ops constructor with
        real breaker, valves and vent interactions. */
-    menu();StartCampaign(2);if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
+    menu();StartCampaign(2);RC5_CHECK(currentState==STATE_BANK,"stage consent");tap(VK_RETURN);if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
     RC5_CHECK(campaignMode && campaignStage==2 && CampaignOpsPresent(),"cold quarantine operation map generated");
     if(!campaignMode || campaignStage!=2)return;
     RC5_CHECK(power(),"quarantine breaker powered");

@@ -1,3 +1,5 @@
+#include "field_p4.h"
+#include "tactical_tools.h"
 #include "vertical258.h"
 #include "airlock.h"
 #include "decoy_runtime.h"
@@ -493,6 +495,10 @@ static void ApplyCampaignRules(int stage) {
 static void ResetFloorSystems(void) {
     DecoyResetFloor();
     memset(thrown, 0, sizeof thrown);
+    /* Practice and authored floors skip ConfigureFloorResources. All modes
+       must clear old clouds and glue before placing their own fixtures. */
+    memset(smokes,0,sizeof smokes);
+    memset(glues,0,sizeof glues);
     if (!s_collapseGen) FlareHealReset();
 
     /* ==================================================================
@@ -712,6 +718,7 @@ static void GenerateMazeTopology(void) {
 }
 
 static void CollectFloorCandidates(LevelBuildWorkspace* work) {
+    AirCarveApron();
     if(!campaignMode){posX = 1.5f; posY = 1.5f;}
     dirX = 1.0f; dirY = 0.0f;
     pitchRatio=0;horizon=0; /* Same level reference as the freshly reset yaw. */
@@ -728,7 +735,8 @@ static void CollectFloorCandidates(LevelBuildWorkspace* work) {
     /* 出口门：固定在出生点正前方（右侧），锁死等待配电箱通电 */
     /* 生成迷宫时保证出生点右侧有通路 */
     worldMap[1][2] = 0; worldMap[1][3] = 0;  /* 确保右侧有路 */
-    if(!campaignMode && !VerticalActive())FindFarthestCell(&exitX, &exitY);   /* v2.1：离出生点最远的空格 */
+    if(!campaignMode && !VerticalActive())FindFarthestCell(&exitX, &exitY);
+    AirSetObjectives();   /* v2.1：离出生点最远的空格 */
 
     /* ==================================================================
      * 2026-11-06（v2.4-rc）：**容器候选必须从出生点可达**
@@ -770,7 +778,7 @@ static void CollectFloorCandidates(LevelBuildWorkspace* work) {
     work->emptyCount = 0;
     for (int y = 1; y < MAP_HEIGHT - 1; y++) {
         for (int x = 1; x < MAP_WIDTH - 1; x++) {
-            if (worldMap[y][x] == 0 && reach[y][x] && !VerticalReserved(x,y) &&
+            if (worldMap[y][x] == 0 && reach[y][x] && !VerticalReserved(x,y) && !AirReserved(x,y) &&
                 Dist2(x+.5f,y+.5f,posX,posY) > 16.0f) {
                 work->cells[work->emptyCount][0] = x;
                 work->cells[work->emptyCount][1] = y;
@@ -790,6 +798,7 @@ static void CollectFloorCandidates(LevelBuildWorkspace* work) {
     {
         if (!(CampaignExitDistNow() > 1.01f)) {
             if(!campaignMode && !VerticalActive())FindFarthestCell(&exitX, &exitY);
+    AirSetObjectives();
         }
     }
     /* ==================================================================
@@ -854,8 +863,6 @@ static int ConfigureFloorResources(void) {
     for (int i = 0; i < HIDESPOT_MAX; i++) hideSpots[i]=(HideSpot){0};
     floorSpotted=0;
     floorTookDamage=0;
-    memset(smokes,0,sizeof smokes);
-    memset(glues,0,sizeof glues);
 
     if (lockActive) CloseLockOverlay();   /* v3.0：换层时别把锁盘带进新关 */
     /* A new floor owns fresh slots, including mimic hosts and loot shells. */
@@ -925,7 +932,7 @@ static int ConfigureFloorResources(void) {
      * ================================================================ */
     if (IsClassic256Floor()) {
         const FloorQuota256* q = Config256FloorQuota(currentLevel);
-        fusesNeeded = q->fuses - (HasKeystone(SK_FUSE_LESS) ? 1 : 0) - RunFuseLess();
+        fusesNeeded=GrowthFuseRequirement(q->fuses,1);
         if (fusesNeeded < 2) fusesNeeded = 2;
         if (IsStorageVaultFloor256()) {
             int ordTarget = 5;
@@ -946,7 +953,7 @@ static int ConfigureFloorResources(void) {
         int cf = CampaignFusesNow();
         if (cf >= 2 && cf <= MAX_CONTAINERS) {
             fusesNeeded = cf;
-            fusesNeeded -= (HasKeystone(SK_FUSE_LESS) ? 1 : 0) + RunFuseLess();
+            fusesNeeded=GrowthFuseRequirement(fusesNeeded,1);
             if (fusesNeeded < 2) fusesNeeded = 2;
         } else {
             fusesNeeded = 2 + currentLevel / 3;
@@ -959,7 +966,7 @@ static int ConfigureFloorResources(void) {
             fusesNeeded = 2 + currentLevel / 3;   /* 见下方与箱子数联动的夹取 */
             if(fusesNeeded>MAX_CONTAINERS-5)fusesNeeded=MAX_CONTAINERS-5;
         }
-        if(RunFuseLess() && fusesNeeded>2)fusesNeeded--;
+        fusesNeeded=GrowthFuseRequirement(fusesNeeded,0);
     } else {
         /* v3.0 平衡：**不再封顶 4** ——
            原来第 6 层之后恒定 4 根，18 层零变化，玩家感觉不到难度推进。
@@ -967,7 +974,7 @@ static int ConfigureFloorResources(void) {
            给电池/药/投掷物留出货位（原来无尽第 18 层 8 根 = 全箱都是保险丝）。 */
         fusesNeeded = 2 + currentLevel / 3;
         if (fusesNeeded > 6) fusesNeeded = 6;
-        fusesNeeded -= (HasKeystone(SK_FUSE_LESS) ? 1 : 0) + RunFuseLess();
+        fusesNeeded=GrowthFuseRequirement(fusesNeeded,1);
         if (fusesNeeded < 2) fusesNeeded = 2;
     }
 
@@ -1131,6 +1138,10 @@ static void PlaceFloorContainers(LevelBuildWorkspace* work) {
             if (want > HIDESPOT_MAX) want = HIDESPOT_MAX;
         }
 
+        if(AirHasAnnex()){
+            if(want>=HIDESPOT_MAX)want=HIDESPOT_MAX-1;
+            if(minHide256>=HIDESPOT_MAX)minHide256=HIDESPOT_MAX-1;
+        }
         /* ---- 第一轮：严格 ---- */
         for (int tries = 0; tries < 300 && hideSpotCount < want && work->emptyCount > 0; tries++) {
             int idx = rand() % work->emptyCount;
@@ -1563,6 +1574,39 @@ static void PlaceFloorBreaker(const LevelBuildWorkspace* work) {
     }
 }
 
+/* Put the breaker on the edge of a junction. A candidate must be clear of
+   loot, have a solid back and be reachable without a consumable. The tower
+   always ends on the ground floor, forcing the descent after the third deck. */
+static void PlaceMainJunction(void){
+    if(!CircuitPlan(currentLevel) || !breaker.active)return;
+    enum {N=MAP_WIDTH*MAP_HEIGHT};
+    const int delta[4]={1,-1,MAP_WIDTH,-MAP_WIDTH};
+    int dist[N],queue[N],head=0,tail=0,best=-1;
+    memset(dist,-1,sizeof dist);
+    int origin=(int)posY*MAP_WIDTH+(int)posX;
+    queue[tail++]=origin;dist[origin]=0;
+    while(head<tail){
+        int v=queue[head++],x=v%MAP_WIDTH,y=v/MAP_WIDTH,open=0,back=-1;
+        for(int i=0;i<4;i++){
+            int j=v+delta[i],a=j%MAP_WIDTH,b=j/MAP_WIDTH;
+            if(a<1 || b<1 || a>=MAP_WIDTH-1 || b>=MAP_HEIGHT-1)continue;
+            if(worldMap[b][a]){back=i;continue;}
+            if(PropBlocksAt(a,b))continue;
+            ++open;
+            if(dist[j]<0){dist[j]=dist[v]+1;queue[tail++]=j;}
+        }
+        if(AirReserved(x,y) || back<0 || open<3 || dist[v]<14 || VerticalStair(x,y))continue;
+        if(VHTriple() && (VHDeck(x,y)!=0 || y>15))continue;
+        float cx=x+.5f,cy=y+.5f;
+        if(Dist2(cx,cy,exitX,exitY)<25.f || !SpotClear(cx,cy,1.65f,2,-1))continue;
+        int rank=60-abs(dist[v]-(VHTriple()?20:32));
+        if(rank<=best)continue;
+        best=rank;
+        breaker.x=cx+(back==0?.28f:back==1?-.28f:0);
+        breaker.y=cy+(back==2?.28f:back==3?-.28f:0);
+    }
+}
+
 static void RevealCartography(void) {
     if (SkillCartoUnlock()) {
         if (breaker.active && breaker.x>0 && breaker.x<MAP_WIDTH && breaker.y>0 && breaker.y<MAP_HEIGHT)
@@ -1579,6 +1623,16 @@ static void RevealCartography(void) {
 }
 
 static void GenerateLevelOnce(LevelBuildWorkspace* work, int rebuild) {
+    /* Every new proposal starts with no stale dynamic fixtures or selected
+       wall sockets from a rejected attempt or another seeded floor. Legacy
+       layouts retain their exact historical build order. */
+    if(VHCompactLayout()){
+        Env256ResetFloor();AirBeginLayout();
+        /* SpotClear is used while collecting new containers/hide pockets.
+           Do not let the previous floor's breaker or safe room veto cells
+           and thus move otherwise deterministic wall recesses. */
+        breaker.active=0;safeRoom.active=0;exitX=exitY=-1.f;
+    }
     SpatialAnchorReset(); /* no collision masks from the previous map/attempt */
     BalanceGhostReset();
     ResetFloorSystems();
@@ -1637,7 +1691,7 @@ static void GenerateLevelOnce(LevelBuildWorkspace* work, int rebuild) {
             if(Sys256EndlessHasAnomaly(END_ANOM_SPIDER_NEST) && tactical.inventory[TOOL_SOLVENT]==0)
                 tactical.inventory[TOOL_SOLVENT]=1;
             if(Sys256EndlessHasAnomaly(END_ANOM_SILENT_PACT) && tactical.inventory[TOOL_ACOUSTIC]==0){
-                if(!Sys256ExpandedAnomaly(END_ANOM_SILENT_PACT) && bottles>1)bottles--;
+                if(!Sys256ExpandedAnomaly(END_ANOM_SILENT_PACT) && bottles>1)InventoryConsume(1);
                 tactical.inventory[TOOL_ACOUSTIC]=1;
             }
         }
@@ -1652,11 +1706,13 @@ static void GenerateLevelOnce(LevelBuildWorkspace* work, int rebuild) {
     } else if(isEndlessRun && currentLevel>10){float pressure=fminf(.65f,(currentLevel-10)*.025f);modSanityMul*=1+pressure;modBatteryMul*=1+pressure*.6f;modNoiseMul*=1+pressure*.4f;}
     if(VerticalActive()){safeRoom.active=0;VerticalObjectives();}
     else PlaceFloorBreaker(work);
+    PlaceMainJunction();
     if(CampaignExitDistNow()>1.01f && breaker.active)
         FindFarthestFromCell((int)breaker.x,(int)breaker.y,&exitX,&exitY);
+    AirSetObjectives();
     RoomThemePlaceVault(roomContainerLimit);
     EventPlaceFloor();
-    EventActivateFloor();
+    /* A rejected layout must not drain the player battery or play its cue. */
     SpatialLayoutPlaceAlcoves();
     RevealCartography();
     CollectorSpawnIfEligible();
@@ -1666,12 +1722,14 @@ void GenerateLevel(void) {
     VerticalSector(currentLevel,air.enabled && (IsClassic256Floor() ||
         (VHSeries() && isEndlessRun && !dailyMode && !campaignMode && !trainingMode && !protocolRun.story)));
     if(VerticalActive())air.span=36;
+    AirBeginLayout();
     grid257=(Circuit257){0};
     static LevelBuildWorkspace work;
     if (protocolRun.story) currentLevel=protocolRun.story;
     LoopResetHuntAchievements();
     int rebuild=s_collapseGen;
     DailyCandidateSeedFloor(currentLevel,rebuild);
+    GrowthRestoreFuseBenefits(0);
     if (trainingMode) {
         BalanceGhostReset();
         ResetFloorSystems();
@@ -1683,6 +1741,7 @@ void GenerateLevel(void) {
         TrainingBuildArena();
         SpatialAnchorReset();
         Env256ResetFloor();
+        if(!guideMode)AirTrainingDock7();
         return;
     }
     if (protocolRun.story) {
@@ -1724,21 +1783,50 @@ void GenerateLevel(void) {
             srand(trySeed);
             rng_set_version(2);
             rng_world_seed(trySeed);
+            s_collapseGen=rebuild;
             GenerateLevelOnce(&work, rebuild);
             SpatialAnchorRebuildForFloor((int)trySeed, currentLevel);
             MapCheck chk;
             int routeOk = MapValidateRequiredRoute256(&chk) && SpatialAnchorAllRequiredReachable();
             int supplyOk = (currentLevel <= 3) ? (chk.directSupplyCount >= 1)
                                                : (savedStreak == 0 || chk.directSupplyCount >= 1);
-            if (routeOk && supplyOk && chk.exitOpenNeighbors >= 2) break;
+            if (routeOk && supplyOk && chk.exitOpenNeighbors >= 2) {
+                if(CircuitPlan(currentLevel)){
+                    Env256ResetFloor();AirPlanDoors();CircuitBuild();
+                    if(!CircuitIsolated() && attempt+1<attempts){
+                        grid257=(Circuit257){0};
+                        continue;
+                    }
+                }
+                break;
+            }
         }
+        /* Reserve threshold and circuit positions before optional furniture. */
+        if(!CircuitIsolated()){Env256ResetFloor();AirPlanDoors();CircuitBuild();}
+        if(CircuitPlan(currentLevel) && !CircuitIsolated())
+            fprintf(stderr,"P3 floor %d seed %d: keeping fuse objective\n",currentLevel,roomSeedUsed);
+        EventActivateFloor();
         Env256BuildGeneratedFloor(currentLevel, roomTheme.active ? roomTheme.theme : 0);
-        AirPlanDoors(); CircuitBuild();
+        AirInstallAnnex();FieldP4Begin(rebuild);
         return;
     }
-    GenerateLevelOnce(&work, rebuild);
-    SpatialAnchorRebuildForFloor(roomSeedUsed, currentLevel);
+    /* Endless uses its ongoing world stream. Never reseed the expedition
+       or charge a second event for a rejected wiring layout. */
+    int attempts=(isEndlessRun && CircuitPlan(currentLevel))?4:1;
+    int savedStreak=g_c256.noDirectSupplyStreak;
+    for(int attempt=0;attempt<attempts;attempt++){
+        if(attempt==2 && AirSpan()<36)air.span=36;
+        g_c256.noDirectSupplyStreak=savedStreak;
+        s_collapseGen=rebuild;
+        GenerateLevelOnce(&work, rebuild);
+        SpatialAnchorRebuildForFloor(roomSeedUsed, currentLevel);
+        Env256ResetFloor();
+        if(air.enabled){AirPlanDoors();CircuitBuild();}
+        if(CircuitIsolated())break;
+    }
+    if(CircuitPlan(currentLevel) && !CircuitIsolated())
+        fprintf(stderr,"P3 floor %d seed %d: keeping fuse objective\n",currentLevel,roomSeedUsed);
+    EventActivateFloor();
     if (CanityRules256Active()) Env256BuildGeneratedFloor(currentLevel, roomTheme.active ? roomTheme.theme : 0);
-    else Env256ResetFloor();
-    if(air.enabled){AirPlanDoors();CircuitBuild();}
+    AirInstallAnnex();FieldP4Begin(rebuild);
 }

@@ -19,6 +19,7 @@
 #include "room_theme.h"
 #include "mimic.h"
 #include "save.h"
+#include "vertical258.h"
 #include "economy.h"
 #include "threat_tier.h"
 #include "difficulty.h"
@@ -374,8 +375,8 @@ static void TestSurvivalAndEconomyCurves(void) {
     /* F1 staged = (25+3) + (20+2) + (15+2) = 28 + 22 + 17 = 67 */
     RC1_CHECK(Config256FloorStagedBonus(1, 1, 1, 1) == 67, "F1 full staged floor bonus = 67");
     int preview = BankPreviewGain(1);
-    /* Profit 1000 * 1.940625 = 1941 + staged 67 = 2008 */
-    RC1_CHECK(preview == 2008, "BankPreviewGain(1) combines 1.940625x profit + unmultiplied staged bonus");
+    /* Profit 1000 * 1.940625 = 1941 before standard 1.10x contract, 2135 + staged 67 = 2202 */
+    RC1_CHECK(preview == 2202, "BankPreviewGain(1) combines 1.940625x profit + unmultiplied staged bonus");
     int bankBefore = WalletBank();
     BankSettle(1);
     int bankAfter1 = WalletBank();
@@ -410,16 +411,21 @@ static void TestSaveMigrationV48(const char* tempDir) {
     bankGold = 200; bankHistMax = 200; bankCarryPct = 0; bankRiskPlan = 1;
     StartGame();
     if (LoopRunReplacementPending()) LoopResolveRunReplacement(1);
+    /* v47 had neither the P6 external chamber nor its mandatory sidecar. */
+    VerticalRestore((StorySave258){0});GenerateLevel();
+    RC1_CHECK(VerticalCapture(1,posX,posY).generation==0,"establish historical pre-vertical layout for v47");
     carryAtRunStart = 0; carryGold = 1000;
     tookDamage = 0; runSpotted = 0; runLightUse = 0;
     floorTookDamage = 0; floorSpotted = 0; g_c256.floorLightUsed = 0;
     SaveGame();
     SaveBlob blob = *SaveTestBlob();
-    blob.version = 47;
-    unsigned char* raw = NULL;
-    int n = SaveTestSerialize(&blob, &raw);
-    RC1_CHECK(n > 0 && SaveBackendWrite(savePath, raw, (size_t)n) == 0, "write synthetic v47 active save");
-    free(raw);
+    /* Actual published historical body prefix, not a v50 P6 body with a
+     * changed version number and missing new station data. */
+    SaveTestClearReadOnly();
+    blob.version = 47;blob.protocolRunSave.used&=((1u<<10)-1u);
+    unsigned char* raw = NULL;int n=(int)offsetof(SaveBlob,v48);
+    RC1_CHECK(SaveValidateStatus(&blob,(size_t)n)==1 && SaveBackendWrite(savePath,&blob,(size_t)n)==0,
+              "write synthetic v47 active save");
 
     ResetRunModeFlags(); currentState = STATE_MAIN_MENU;
     RC1_CHECK(LoadSettings() && SaveHasPendingRun(), "v47 save migrates cleanly into v48");

@@ -47,7 +47,7 @@ unsigned* __wrap_PlatAcquireTarget(int w,int h){
 void __real_UiDrawFloatingText(int,int,const char*,unsigned,int);
 void __wrap_UiDrawFloatingText(int x,int y,const char *text,unsigned color,int scale){
     if(hudProbe){
-        int i=!strncmp(text,"LEVEL ",6)?0:!strncmp(text,"THREAT ",7)?1:
+        int i=!strncmp(text,"LEVEL ",6)?0:!strncmp(text,"PRESSURE ",9)?1:
               !strncmp(text,"SANITY:",7)?2:-1;
         if(i>=0){
             const int w=((TextSmallLiteralWidth(text)-2)*scale*winW+renderW-1)/renderW;
@@ -59,7 +59,7 @@ void __wrap_UiDrawFloatingText(int x,int y,const char *text,unsigned color,int s
 }
 void __real_DrawTextWin(int x,int y,const char *text,unsigned color);
 void __wrap_DrawTextWin(int x,int y,const char *text,unsigned color){
-    if(!strcmp(text,"COST 400"))++skillPrice;
+    if(!strcmp(text,"COST 250"))++skillPrice;
     __real_DrawTextWin(x,y,text,color);
 }
 void __real_DrawTextSmallLiteralWin(int x,int y,const char *text,unsigned color);
@@ -79,7 +79,7 @@ void __wrap_UiDrawLiteralAtScale(int x,int y,const char *text,unsigned color,int
     if(!strcmp(text,"NO MATCHING SKILL"))++noMatch;
     if(rhythmProbe){
         if(!strcmp(text,Tr("GOOD","良好")))++rhythmJudge;
-        if(strstr(text,"0.8") && strstr(text,"2.2"))++rhythmGain;
+        if(strstr(text,"1.2") && strstr(text,"2.2"))++rhythmGain;
         if(strstr(text,Tr("RECOVERED","已恢复")) || strstr(text,Tr("SAN +","理智+")))++rhythmAggregate;
     }
     __real_UiDrawLiteralAtScale(x,y,text,color,scale);
@@ -199,8 +199,11 @@ static void rebind_contract(void){
     VERIFY(rebindingAct<0 && g_bindings[ACT_MAP]=='U' && tactical.key[0]==0);
     tactical.key[1]='I';
     rebindingAct=ACT_MAP;rebindConflict=-1;
-    CanityKeyDown('P',0);CanityKeyUp('P');
-    VERIFY(rebindingAct<0 && g_bindings[ACT_MAP]=='P' && tactical.key[1]=='I');
+    int pawnKey=g_bindings[ACT_PAWN];VERIFY(pawnKey>0);
+    CanityKeyDown(pawnKey,0);CanityKeyUp(pawnKey);
+    VERIFY(rebindingAct==ACT_MAP && rebindConflict==ACT_PAWN);
+    CanityKeyDown(pawnKey,0);CanityKeyUp(pawnKey);
+    VERIFY(rebindingAct<0 && g_bindings[ACT_MAP]==pawnKey && tactical.key[1]=='I');
 }
 
 static void mouse_rebinding_contract(void){
@@ -211,6 +214,8 @@ static void mouse_rebinding_contract(void){
     CanityKeyDown(VK_TAB,0);
     VERIFY(isMapOpen && !mapFullScreen);
     CanityKeyUp(VK_TAB);
+    VERIFY(!isMapOpen && !mapFullScreen);
+    CanityKeyDown(VK_TAB,0);CanityKeyUp(VK_TAB);
     VERIFY(!isMapOpen && !mapFullScreen);
     CanityKeyDown(VK_ESCAPE,0);
     VERIFY(currentState==STATE_PAUSED);
@@ -283,6 +288,7 @@ static void cancel_throw_edge_contract(void){
     VERIFY(wrenchCharge==0);
     CanityKeyUp('Y');CanityKeyUp('U');Update(dt);
     VERIFY(wrenchSwingT==0 && wrenchCd==0);
+    PlatSleepMs(260);
     CanityKeyDown('Y',0);
     for(int i=0;i<8;i++)Update(dt);
     VERIFY(wrenchCharge>0);
@@ -319,6 +325,7 @@ static void cancel_throw_mouse_contract(void){
     WindowProc(NULL,WM_LBUTTONUP,0,0);WindowProc(NULL,WM_RBUTTONUP,0,0);
     Update(dt);
     VERIFY(wrenchSwingT==0 && wrenchCd==0);
+    PlatSleepMs(260);
     leftMouseHeld=1;WindowProc(NULL,WM_LBUTTONDOWN,0,0);
     for(int i=0;i<8;i++)Update(dt);
     VERIFY(wrenchCharge>0);
@@ -346,7 +353,12 @@ static int cover_status_panel_pixel(void){
     int matches=0;
     for(int y=renderH*58/100;y<renderH*98/100;y++)
         for(int x=5;x<renderW/20;x++)
-            if(pixels[(size_t)y*renderW+x]==0x0013171Bu && ++matches>=64)return 1;
+            {
+                unsigned c=pixels[(size_t)y*renderW+x];
+                int r=(c>>16)&255,g=(c>>8)&255,b=c&255;
+                /* P5 uses 96% #10151a composited over the slit mask. */
+                if(r>=14&&r<=17&&g>=19&&g<=22&&b>=23&&b<=27&&++matches>=64)return 1;
+            }
     return 0;
 }
 
@@ -406,7 +418,7 @@ static void rhythm_cover_status_contract(int language,int compact,const char *ta
         sanity=22;battery=10; /* Isolate per-note gain from passive recovery. */
         CanityKeyDown(key,0);CanityKeyUp(key);
         VERIFY(CalibLaneJudgement(lane)==1 && CalibCombo()==1);
-        VERIFY(fabsf(CalibLastGain(lane,0)-.8f)<.001f && fabsf(sanity-22.8f)<.001f);
+        VERIFY(fabsf(CalibLastGain(lane,0)-1.2f)<.001f && fabsf(sanity-23.2f)<.001f);
         VERIFY(fabsf(CalibLastGain(lane,1)-2.2f)<.001f && fabsf(battery-12.2f)<.001f);
         rhythmJudge=rhythmGain=rhythmAggregate=0; rhythmProbe=1;
         RenderFrame();
@@ -557,36 +569,37 @@ static void settings_ink_contract(void){
     }
     pixelBudget=oldBudget;g_lang=LANG_EN;
 }
-static int sample_eye(double t,int side,unsigned* hash){
+/* P6 replaces the eye cutout with peripheral red/copper breathing.
+   Assert actual painted pixels, intensity/temporal variation, no center
+   obstruction, and mute/map/HUD modal fences rather than accepting absence. */
+static int sample_edge(double t,int *interior,unsigned *hash){
     g_timeSec=t;
     memset(pixels,0,(size_t)renderW*renderH*sizeof(*pixels));UiDreamFrame();
-    int w=UIS(45),h=UIS(19),pad=UIS(9);
-    if(w>winW/10)w=winW/10;
-    if(h>winH/16)h=winH/16;
-    int cx=side?winW-pad-w:pad+w,cy=winH/3+side*winH/5+(int)(sinf((float)t*.34f)*UIS(3));
-    int count=0;*hash=2166136261u;
-    /* Exclude the static edge registration marks from the measurement. */
-    for(int y=cy-h;y<=cy+h;y++)for(int x=cx-w+w/3;x<=cx+w-w/3;x++){
-        unsigned pix=pixels[(size_t)y*renderW+x];*hash=(*hash^pix)*16777619u;count+=pix!=0;
+    const int guard=UIS(8)*renderW/winW+2;
+    int count=0;*hash=2166136261u;*interior=0;
+    for(int y=0;y<renderH;y++)for(int x=0;x<renderW;x++){
+        unsigned pix=pixels[(size_t)y*renderW+x];
+        if(x>=guard && x<renderW-guard){*interior+=pix!=0;continue;}
+        if(pix){*hash=(*hash^pix)*16777619u;count++;}
     }
     return count;
 }
 static void eyes_contract(void){
-    unsigned h0,h1,h2;
+    unsigned h0,h1,h2;int interior;
     resIndex=0;testWidth=800;testHeight=600;InitPixels();SyncWindowSize();
-    currentState=STATE_PLAYING;vignetteOn=1;sanity=.621f*SanityMax();
-    VERIFY(sample_eye(0,0,&h0)==0);
-    sanity=.61f*SanityMax();VERIFY(sample_eye(0,0,&h0)>0);
-    sanity=.2f*SanityMax();int opened=sample_eye(0,0,&h0);
-    int gaze=sample_eye(1.4,0,&h1);
-    VERIFY(opened>0 && gaze==opened && h0!=h1);
-    VERIFY(sample_eye(0,0,&h2)==opened && h0==h2);
-    int blinkL=sample_eye(3.0,0,&h1),other=sample_eye(3.0,1,&h2);
-    int blinkR=sample_eye(2.29,1,&h1);
-    VERIFY(blinkL>0 && blinkL<opened/2 && blinkR>0 && blinkR<opened/2 && other>opened/2);
-    vignetteOn=0;VERIFY(sample_eye(0,1,&h1)==0);
-    currentState=STATE_PAUSED;vignetteOn=1;VERIFY(sample_eye(0,1,&h1)==0);
-    printf("Eye centre pixels: open=%d left blink=%d right blink=%d other eye=%d\n",opened,blinkL,blinkR,other);
+    currentState=STATE_PLAYING;vignetteOn=1;hiddenIn=-1;isMapOpen=mapFullScreen=0;
+    sanity=.621f*SanityMax();
+    VERIFY(sample_edge(0,&interior,&h0)==0 && !interior);
+    sanity=.2f*SanityMax();
+    int open=sample_edge(0,&interior,&h0);
+    VERIFY(open>0 && !interior);
+    VERIFY(sample_edge(1.4,&interior,&h1)>0 && h0!=h1 && !interior);
+    VERIFY(sample_edge(0,&interior,&h2)==open && h0==h2 && !interior);
+    vignetteOn=0;VERIFY(sample_edge(0,&interior,&h1)==0 && !interior);
+    vignetteOn=1;isMapOpen=mapFullScreen=1;VERIFY(sample_edge(1,&interior,&h1)==0 && !interior);
+    isMapOpen=mapFullScreen=0;currentState=STATE_PAUSED;
+    VERIFY(sample_edge(0,&interior,&h1)==0 && !interior);
+    printf("Peripheral stress: %d painted edge pixels, no center obstruction\n",open);
 }
 int main(int argc,char **argv){
     g_lang=LANG_EN;

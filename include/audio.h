@@ -22,6 +22,7 @@ enum { SFX_STEP = 0, SFX_HEART, SFX_PICKUP, SFX_POWER, SFX_GATE, SFX_CRANK,
        SFX_HUNTER_VOICE, SFX_LOW_BATTERY,
        SFX_HUNTER_STEP_2, SFX_HUNTER_STEP_3, SFX_COLLECTOR_STEP,
        SFX_LIGHT_LAUGH,
+       SFX_RELAY_LOW, SFX_RELAY_RISE, SFX_RELAY_LOAD, SFX_RELAY_LIMIT,
        SFX_COUNT };
 /* Both proximity calls share one trim; do not attenuate footsteps or the score. */
 #define NEARBY_LAUGH_GAIN (0.94f * 0.80f)

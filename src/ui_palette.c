@@ -1,3 +1,8 @@
+#include "world_api.h"
+#include "lockbox.h"
+#include "airlock.h"
+#include "tactical_256.h"
+#include "tactical_tools.h"
 #include "threat_tier.h"
 #include "save.h"
 #include "common.h"
@@ -15,8 +20,8 @@ static int IsRunSurface(GameState state) {
            state==STATE_SKILL_PICK || state==STATE_GAMEOVER;
 }
 int UiThemeTier(void) {
-    if(currentState==STATE_MAIN_MENU && SaveHasPendingRun() && MainMenuContinueFocused())
-        return SavePendingThreatTier();
+    /* The menu reflects the selected preference. A pending run advertises
+       its own tier in the Continue caption, never by changing the theme. */
     const int overlay=currentState==STATE_SETTINGS || currentState==STATE_HELP ||
                       currentState==STATE_BESTIARY;
     if(!IsRunSurface(currentState) && !(overlay && IsRunSurface(prevState)))return PreviewThreatTier();
@@ -27,10 +32,10 @@ int UiThemeTier(void) {
 }
 unsigned int UiThemeColor(int role) {
     static const unsigned int colors[4][7] = {
-        {0x79CDF2, 0xF0F5FF, 0x0B111B, 0x172433, 0x294D6C, 0x4C718D, 0x243F56},
-        {0xA99AFF, 0xEEE8FF, 0x10101D, 0x26213D, 0x4F4270, 0x7E6C9D, 0x3C3159},
-        {0xF0C45A, 0xFFF2CF, 0x16140B, 0x302918, 0x665221, 0xA58535, 0x493B1D},
-        {0xF12B1C, 0xF1E5CF, 0x0C0708, 0x210D0E, 0x581718, 0x9A3029, 0x3C1015}};
+        {0x79CDF2,0xF2E8D2,0x0C1214,0x182023,0x29434B,0x567B8A,0x223034},
+        {0xA99AFF,0xF2E8D2,0x0C1214,0x182023,0x39354A,0x8B7CA6,0x272D35},
+        {0xF0C45A,0xF2E8D2,0x0C1214,0x182023,0x493D27,0xA58556,0x332D22},
+        {0xF12B1C,0xF2E8D2,0x0C1214,0x182023,0x462A24,0x9A4D3E,0x382722}};
     int tier = UiThemeTier();
     return colors[tier][role >= 0 && role < 7 ? role : 0];
 }
@@ -38,11 +43,10 @@ unsigned int UiThemeColor(int role) {
 /* Keep body ink brighter than the accent, especially for blood-red contracts.
    Non-colour signatures and explicit semantic warning/reward colours remain. */
 unsigned UiThemeText(int role) {
-    const unsigned hi=UiThemeColor(1),lo=UiThemeColor(5);
-    const int weight=role==1?52:role==2?25:role==3?100:80;
-    unsigned out=0;
-    for(int i=0;i<24;i+=8)out|=((((hi>>i)&255)*weight+((lo>>i)&255)*(100-weight))/100)<<i;
-    return out;
+    /* Neutral high contrast paper ink; the threat hue belongs to marks,
+       not the legibility or chromatic adaptation of body text. */
+    const unsigned ink[4]={0xF2E8D2,0xD5C6AD,0xBAAB94,0xFFF3DE};
+    return ink[role>=0 && role<4?role:0];
 }
 
 /* Blood tier: broken registration rails, dry stains, hanging filaments and
@@ -114,67 +118,27 @@ void UiCorrodeRect(int x0, int y0, int x1, int y1) {
         }
 }
 
-/* Original weirdcore collage: photocopied eye cutouts, misregistered red/cyan
- * ink, torn paper and registration marks. No full-screen strobe or text mask. */
-void UiDreamFrame(void) {
-    if (currentState == STATE_PAUSED ||
-        (currentState == STATE_SETTINGS && prevState == STATE_PAUSED))
-        return;
-    if (winW < 160 || winH < 120)
-        return;
-    int live = currentState == STATE_PLAYING;
-    float ratio = live ? sanity / fmaxf(1.0f, SanityMax()) : .55f;
-    float stress = live ? fmaxf(0, (.62f - ratio) / .62f) : .16f;
-    if (live && (!vignetteOn || stress <= 0))
-        return;
-    int w = UIS(45), h = UIS(19), pad = UIS(9);
-    if (w > winW / 10)
-        w = winW / 10;
-    if (h > winH / 16)
-        h = winH / 16;
-    int drift = (int)(sinf((float)g_timeSec * .34f) * UIS(3));
-    for (int side = 0; side < 2; side++) {
-        int cx = side ? winW - pad - w : pad + w, cy = winH / 3 + side * winH / 5 + drift;
-        float alpha = live ? .12f + stress * .24f : .15f;
-        /* The existing dream collage outside play is intentionally unchanged.
-         * In play only two tiny patches animate; no RNG or mutable clock. */
-        int lid=h,gaze=2,irisRadius=h/2;
-        unsigned paper=0xDAD8CC,ink=0x181A22;
-        if(live) {
-            const double now=g_timeSec;
-            const float inward=side?-1.f:1.f;
-            const float shift=(float)sin(now*.70 + side*.85);
-            gaze=(int)(inward*w*.08f + shift*w*(.09f+.09f*stress));
-            /* One gentle, staggered blink per 5.8s, always leaving a slit.
-             * Rise/fall have zero slope at their ends; no brightness pulse. */
-            const double phase=fmod(now+(side?.71:0),5.8);
-            float shut=1.f-fminf(1.f,(float)fabs(phase-3.0)/.39f);
-            shut=shut*shut*(3.f-2.f*shut);
-            lid=(int)(h*(1.f-.84f*shut)+.5f);
-            if(lid<1)lid=1;
-            irisRadius=(int)(h*(.50f+.13f*stress));
-            int shade=(int)(32.f*stress);
-            paper=(unsigned)((218-shade)<<16|(216-shade)<<8|(204-shade));
-        }
-        for (int y = -lid; y <= lid; y++) {
-            int half = (int)(w * (1.0f - fabsf((float)y) / (float)lid));
-            BlendRectWin(cx - half, cy + y, cx + half + 1, cy + y + 1, paper, alpha);
-            if (abs(y) < (live?(lid+1)/2:h/2)) {
-                int iris = irisRadius - abs(y) / 2;
-                int lo=cx+gaze-iris,hi=cx+gaze+iris;
-                /* Clip the entire iris to the eyelid's painted scanline. */
-                if(lo<cx-half)lo=cx-half;
-                if(hi>cx+half+1)hi=cx+half+1;
-                BlendRectWin(lo, cy + y, hi, cy + y + 1, ink,alpha + .15f);
-                int pupil=live?cx+gaze:cx;
-                BlendRectWin(pupil-1,cy+y,pupil+2,cy+y+1,0x900F1B,alpha);
-            }
-        }
-        for (int i = 0; i < 7; i++) {
-            int x = side ? winW - pad - UIS(2 + i % 3) : pad + UIS(i % 3);
-            int y = winH / 5 + i * winH / 13;
-            BlendRectWin(x, y, x + UIS(2), y + UIS(8 + i % 4), i % 2 ? 0xBC1827 : 0x87BDD0,
-                         .12f + stress * .25f);
-        }
+/* Low sanity: restrained peripheral physiological stress, no eye cutouts,
+   no foreground motion over an instrument, no reticle displacement. */
+void UiDreamFrame(void){
+    if(currentState!=STATE_PLAYING || !vignetteOn || (isMapOpen&&mapFullScreen) ||
+       hiddenIn>=0 || calibActive || lockActive || exitChoiceOpen ||
+       TacticalPanelOpen() || Tact256WheelOpen() || air.phase || winW<160 || winH<120)return;
+    float stress=fmaxf(0.f,(.62f-sanity/fmaxf(1.f,SanityMax()))/.62f);
+    if(stress<=0.f)return;
+    float breath=(float)(.65+.35*sin(g_timeSec*1.1));
+    int span=UIS(8);if(span<2)span=2;
+    unsigned color=UiThemeTier()==3?0xA92C1F:0x713A27;
+    const int top=winH/5,bottom=winH*4/5;
+    for(int i=0;i<span;i++){
+        float a=stress*(1.f-(float)i/span)*(.10f+.16f*breath);
+        BlendRectWin(i,top,i+1,bottom,color,a);
+        BlendRectWin(winW-i-1,top,winW-i,bottom,color,a);
+    }
+    for(int j=0;j<9;j++){
+        unsigned phase=(unsigned)(g_timeSec*5);
+        int y=top+(int)((phase*37u+j*137u)% (unsigned)(bottom-top));
+        float a=stress*.16f;int x=j%2?0:winW-span;
+        BlendRectWin(x,y,x+span/2+1,y+1,color,a);
     }
 }

@@ -1,11 +1,17 @@
-/* Build pressure owns its value, quote and bounded monster modifiers.
- * Purchase weights, HUD ratio, save restoration and runtime reads share this module.
- * Gold affects sensing through economy.c and never multiplies movement speed.
- */
+/* The historical raw ledger is read only for save compatibility.
+   All gameplay reads derive from stake and currently active attributes. */
 #include "common.h"
+#include "world_api.h"
+#include "loop_api.h"
 #include "skills.h"
 #include "threat.h"
 #include "protocol.h"
+#include "economy.h"
+#include "threat_tier.h"
+#include "bench.h"
+#include "upgrade_run.h"
+#include "station7.h"
+#include "system_256.h"
 
 /* ---- 累积 ---- */
 
@@ -15,11 +21,8 @@ void ThreatReset(void) {
     s_threat = 0.0f;
 }
 
-void ThreatAdd(float v) {
-    if (!isfinite(v) || v <= 0.0f) return;
-    s_threat += v;
-    if (s_threat > 1024.0f) s_threat = 1024.0f;
-}
+/* FIXED_RESULT: Legacy ledger is read only. Pressure derives from equipment and stake. */
+void ThreatAdd(float v){(void)v;}
 
 void ThreatSet(float v) {
     if (!isfinite(v) || v < 0.0f) v = 0.0f;
@@ -32,14 +35,42 @@ void ThreatRestoreTotal(float savedTotal) {
     ThreatSet(savedTotal - skill);
 }
 float ThreatRaw(void) { return s_threat; }
-float ThreatValue(void) {
-    float value = s_threat + (float)SkillClampRank(SK_GREEDHAND, skillRank[SK_GREEDHAND]);
-    return value > THREAT_MAX ? THREAT_MAX : value;
+/* Effective equipment, never historical money spent or a threat ledger. */
+static float passive7(void){
+    static const float w[]={.24f,.12f,.32f,.14f,.22f,.14f,.26f,.21f,.19f,.13f,.23f,.21f,.10f,.12f,.23f,.16f};
+    float p=0;
+    for(int i=0;i<16;i++)p+=w[i]*SkillClampRank(i,skillRank[i]);
+    return fminf(2.6f,p);
 }
-
-
-/* 0..1 的比例，UI 画进度用 */
-float ThreatRatio(void) { return ThreatValue() / THREAT_MAX; }
+static float benchWeight(int i){return i>=BENCH_COUNT?.30f:i<20?.32f:.19f;}
+static float equipment7(void){
+    static const float weights[]={.24f,.45f,.40f,.30f,.48f,.15f,.36f};
+    float p=0;
+    for(int i=0;i<RUN_UPG_COUNT;i++){
+        p+=weights[i]*RunUpgLevel(i);
+        if(i<5 && StationPart7(i))p+=.19f;
+    }
+    for(int i=0;i<BENCH_GRAPH_COUNT;i++)if(BenchHas(i))
+        p+=benchWeight(i);
+    return fminf(6.f,p);
+}
+float ThreatBenchDelta(int id){
+    if(trainingMode || (unsigned)id>=BENCH_GRAPH_COUNT || BenchHas(id))return 0;
+    return fmaxf(0,fminf(benchWeight(id),fminf(6.f-equipment7(),THREAT_MAX-ThreatValue())));
+}
+#include "pressure_math.inc"
+float ThreatValue(void){
+    if(trainingMode){
+        static const float score[]={0,4,8,13};
+        int t=CurrentRunThreatTier();return score[(unsigned)t<4?t:0];
+    }
+    int band=GoldTier()+(isEndlessRun?Sys256EndlessGoldTierBonus():0);
+    float base=PressurePreview7(band,0);
+    if(!protocolRun.story&&!dailyMode)base=fmaxf(base,ThreatTierCommittedPlan());
+    if(Sys256DailyActive(DAILY_TPL_EXTREME_ESCAPE))base=fmaxf(8.f,base);
+    return fminf(THREAT_MAX,base+equipment7());
+}
+float ThreatRatio(void) { return ThreatValue()/THREAT_MAX; }
 float ThreatEffective(void) { return ProtocolMonsterThreat(ThreatValue()); }
 
 /* ==================================================================
@@ -79,11 +110,7 @@ float ThreatSpawnAdvance(void) {
 }
 
 /* 听觉半径倍率（+1.5%/点，最多 +27%） */
-float ThreatHearMul(void) {
-    float m = 1.0f + ThreatEffective() * THREAT_HEAR_PER_POINT;
-    if (m > THREAT_HEAR_MAX) m = THREAT_HEAR_MAX;
-    return m;
-}
+float ThreatHearMul(void) {return PressureHearing7(ThreatEffective());}
 
 /* ---- 买节点时按层级加威胁 ---- */
 

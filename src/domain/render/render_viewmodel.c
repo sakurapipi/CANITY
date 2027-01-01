@@ -1,4 +1,8 @@
 #include "tactical_tools.h"
+#ifdef _WIN32
+#include "coop/coop_immersion.h"
+#include "coop/coop_session.h"
+#endif
 #include "protocol.h"
 /* 2026-11-16：从 render.c 拆出的**第一人称手持模型**（域内解耦，行为不变）。 */
 #include "threat_telegraph.h"
@@ -39,6 +43,10 @@ static int DrawAbilityHand(float sway,float lift) {
     int role=protocolRun.role;
     float age=ProtocolAbilityAge(), remaining=ProtocolAbilityRemaining();
     float impact=ProtocolShieldImpact();
+#ifdef _WIN32
+    CoopViewHands view;
+    if(CoopViewHandMotion(&view)){role=view.role;age=view.abilityAge;remaining=view.abilityLeft;impact=0;}
+#endif
     float show=role==3?fmaxf(remaining,impact):fminf(remaining,.85f-age);
     if (show<=0) return 0;
     float raise=fminf(1,age*8.f)*fminf(1,show*8.f);
@@ -81,6 +89,13 @@ void DrawViewModel(void) {
     float kick = weaponAtkCharge * (float)renderH * 0.010f
                + muzzleFlash * (float)renderH * 0.016f;
 
+    float swingTime=wrenchSwingFxT;
+#ifdef _WIN32
+    CoopViewHands view;
+    if(CoopViewHandMotion(&view)){
+        sway=view.side*renderW;lift=view.lift*renderH;kick=view.reach*renderH;swingTime=view.swing;
+    }
+#endif
     int size = (int)((float)renderH * 0.54f);
     if (size < 64) size = 64;
 
@@ -127,9 +142,9 @@ void DrawViewModel(void) {
     */
     float swingProg = -1.0f;
     float swingAngle = 0.0f;
-    if (wrenchSwingFxT > 0.0f) {
+    if (swingTime > 0.0f) {
         const float kWin = WRENCH_SWING_TIME * 1.9f;
-        swingProg = 1.0f - wrenchSwingFxT / kWin;
+        swingProg = 1.0f - swingTime / kWin;
         if (swingProg < 0.0f) swingProg = 0.0f;
         if (swingProg > 1.0f) swingProg = 1.0f;
     }

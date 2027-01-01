@@ -6,6 +6,8 @@
  * 入口：TestSuite_save()
  */
 #include "../test_common.h"
+#include "present_api.h"
+#include "loop_private.h"
 #include "config_256.h"
 #include "plat.h"
 #include "threat_tier.h"
@@ -151,7 +153,7 @@ static void test_menu_save_keeps_run(void) {
     StartFreshTestRun();
 
     /* ① 造一个"正在进行"的局面，并记下特征值 */
-    currentLevel = 5;
+    currentLevel = 5;GenerateLevel(); /* generation identity and station metadata agree with saved floor */
     sanity  = 42.0f;
     battery = 33.0f;
     float expectedX=posX,expectedY=posY;
@@ -383,8 +385,11 @@ static void test_v33_save_is_accepted(void) {
 }
 
 static void test_wallet_save(void) {
-    clear_meta();bankGold=1000;bankHistMax=1000;bankCarryPct=5;
-    StartFreshTestRun();CHECK(bankGold==750 && carryGold==250 && carryAtRunStart==250,"opening withdrawal stays in the player's pocket");
+    clear_meta();bankGold=1000;bankHistMax=1000;LoopBeginBankEdit();bankCarryPct=5;
+    LoopConfirmBankEdit();CHECK(LoopBankWarn() && bankGold==1000,"25 percent needs confirmation");
+    CanityKeyDown(VK_RIGHT,0);CanityKeyUp(VK_RIGHT);LoopConfirmBankEdit();
+    if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
+    CHECK(bankGold==750 && carryGold==250 && carryAtRunStart==250,"opening withdrawal stays in the player's pocket");
     carryGold=350;WalletSettle(1,100);CHECK(bankGold==1125,"settlement returns principal plus multiplied profit once");
     static const int refundsLegacy[]={35,28,21,15};
     static const int refunds256[]={40,32,24,15};
@@ -396,14 +401,15 @@ static void test_wallet_save(void) {
     }
     WalletSettle(0,0);CHECK(bankGold==1140,"highest tier pays the rounded 15 percent refund");
     CHECK(carryGold==0 && carryAtRunStart==0,"settlement cannot be paid a second time");
-    bankGold=6543;bankHistMax=8000;bankCarryPct=3;carryGold=321;carryAtRunStart=200;
+    bankGold=6543;bankHistMax=8000;LoopBankRestoreReference(3,1);carryGold=321;carryAtRunStart=200;
     knockCountRun=7;throwHitCountRun=8;echoCellsTotalRun=99;
     skillRank[29]=2;g_achievements[4].unlocked=1;g_achievements[4].progress=15;
     bestiarySeen=1;BestiaryMarkEscaped(0);BestiaryMarkEscaped(0);BestiaryMarkEscaped(0);
     runInProgress=1;SaveGame();CHECK(g_saveState==1,"save write succeeds");
     bankGold=0;carryGold=0;carryAtRunStart=0;skillRank[29]=0;g_achievements[4].unlocked=0;
     CHECK(LoadSettings(),"unfinished run can be loaded");
-    CHECK(bankGold==6543 && bankCarryPct==3,"bank restores on startup before entering a run");
+    int savedCarry,savedPlan;LoopBankSavedPreferences(&savedCarry,&savedPlan);
+    CHECK(bankGold==6543 && bankCarryPct==0 && savedCarry==3,"restore reference but never withdraw on startup");
     CHECK(g_achievements[4].unlocked && skillRank[29]==2,"persistent achievements and new skills survive restart");
     InitAchievements();CHECK(g_achievements[4].unlocked,"opening achievements preserves unlocks");
     CHECK(BestiaryStage(0)==BST_COUNTER,"bestiary knowledge survives restart");
@@ -1482,7 +1488,8 @@ static void test_selected_profile_survives_plain_close(void){
 #ifndef CANITY_WEB
     char chosen[MAX_PATH],other[MAX_PATH],backup[MAX_PATH+16],choice[MAX_PATH+24];
     static unsigned char before[65536],after[65536];
-    ResetRunModeFlags();currentState=STATE_MAIN_MENU;SaveTestClearReadOnly();g_saveSlot=0;
+    /* Previous case left a valid pending P6 run; preserve its sidecars as a real hub does. */
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;g_saveSlot=0;
     SavePathForSlot(0,0,chosen,sizeof chosen);SavePathForSlot(0,2,other,sizeof other);
     snprintf(backup,sizeof backup,"%s.bak",other);snprintf(choice,sizeof choice,"%s.selected-slot",chosen);
     CHECK(PlatPathExists(other)==0 && PlatDeletePath(backup)>=0,"older profile fixture has a spare isolated slot");
@@ -1524,7 +1531,7 @@ static void test_recovery_error_stays_in_its_slot(void) {
 #ifndef CANITY_WEB
     char active[MAX_PATH],blocked[MAX_PATH],journal[MAX_PATH+32];
     static unsigned char before[65536],after[65536];
-    ResetRunModeFlags();currentState=STATE_MAIN_MENU;SaveTestClearReadOnly();g_saveSlot=0;
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;g_saveSlot=0; /* keep pending run sidecars */
     SavePathForSlot(0,0,active,sizeof active);SavePathForSlot(0,2,blocked,sizeof blocked);
     char prior[MAX_PATH+16];snprintf(prior,sizeof prior,"%s.bak",blocked);
     CHECK(PlatPathExists(blocked)==0 && PlatDeletePath(prior)>=0,"journal isolation fixture clears the prior test shadow");
@@ -1573,7 +1580,7 @@ static void test_hub_purchase_requires_durable_save(void){
 #ifndef CANITY_WEB
     char path[MAX_PATH];
     static unsigned char before[65536],after[65536];
-    ResetRunModeFlags();currentState=STATE_MAIN_MENU;SaveTestClearReadOnly();g_saveSlot=0;
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;g_saveSlot=0; /* keep pending run sidecars */
     clear_meta();StartFreshTestRun();SaveGame();ResetRunModeFlags();currentState=STATE_HUB;
     WalletAddBank(20000);SaveGame();
     CHECK(g_saveState==1 && SaveHasPendingRun(),"prepare affordable native hub profile with a valid pending run");
@@ -1756,18 +1763,18 @@ static void test_bank_intensity_preference_is_independent_of_pending_run(void) {
     CanityKeyDown(VK_DOWN,0);CanityKeyDown(VK_RIGHT,0);CanityKeyDown(VK_RIGHT,0);
     CHECK(bankRiskPlan==3 && PreviewThreatTier()==3,"unconfirmed next-run preview changes to IV");
     CanityKeyDown(VK_ESCAPE,0);
-    CHECK(currentState==STATE_MAIN_MENU && bankRiskPlan==1,"Back discards the unconfirmed bank draft");
+    CHECK(currentState==STATE_MAIN_MENU && bankRiskPlan==3 && !bankCarryPct,"Back keeps risk without spending");
 
     currentState=STATE_BANK;LoopBeginBankEdit();
     CanityKeyDown(VK_DOWN,0);CanityKeyDown(VK_RIGHT,0);CanityKeyDown(VK_RIGHT,0);
     CanityKeyDown(VK_RETURN,0);
-    CHECK(g_saveState==1 && !g_saveError,"confirm durably saves the new IV preference");
+    CHECK(LoopRunReplacementPending() && !g_saveError,"replacement must be confirmed before committing a new risk");
     CanityKeyDown(VK_ESCAPE,0);
-    CHECK(currentState==STATE_MAIN_MENU && bankRiskPlan==3,"Back preserves the confirmed preference");
+    CHECK(currentState==STATE_MAIN_MENU && bankRiskPlan==3 && !bankCarryPct,"Cancel replacement preserves risk IV only");
 
     bankRiskPlan=1;ThreatTierRestore(0,0,0);contractKind=0;
     CHECK(LoadSettings() && bankRiskPlan==3 && PreviewThreatTier()==3,
-          "loading disk restores IV as the next-run preference without deleting the old run");
+          "loading disk restores IV without altering the old run");
     ContinueRun();
     CHECK(CurrentRunThreatTier()==1 && ThreatTierCommittedPlan()==4 && contractKind==1,
           "Continue restores the old standard run, not the bank preview");
@@ -1779,13 +1786,15 @@ static void test_bank_intensity_preference_is_independent_of_pending_run(void) {
     CHECK(currentLevel==2 && CurrentRunThreatTier()==1 && ThreatTierCommittedPlan()==4 && contractKind==1,
           "old standard run remains separate from the new preference on F2");
 
-    ResetRunModeFlags();currentState=STATE_MAIN_MENU;LoopQueueStart(START_NORMAL,0);StartFreshTestRun();
+    ResetRunModeFlags();currentState=STATE_MAIN_MENU;LoopBeginBankEdit();bankRiskPlan=3;
+    LoopConfirmBankEdit();if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
     CHECK(currentLevel==1 && CurrentRunThreatTier()==3 && ThreatTierCommittedPlan()==13 && contractKind==3,
           "new run applies the saved IV selection");
     SaveGame();
     CHECK(g_saveState==1 && SaveHasPendingRun(),"persist the new IV run");
     ResetRunModeFlags();currentState=STATE_MAIN_MENU;bankRiskPlan=1;ThreatTierRestore(0,0,0);contractKind=0;
-    CHECK(LoadSettings() && bankRiskPlan==3 && PreviewThreatTier()==3,"IV preference survives disk reload");
+    CHECK(LoadSettings() && bankRiskPlan==3 && PreviewThreatTier()==3,"IV persists after explicit selection");
+    int carry,risk;LoopBankSavedPreferences(&carry,&risk);CHECK(carry==0 && risk==3,"IV survives while principal defaults to zero");
     ContinueRun();
     CHECK(CurrentRunThreatTier()==3 && ThreatTierCommittedPlan()==13 && contractKind==3,
           "new run resumes with its IV pressure and contract");

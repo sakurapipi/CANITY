@@ -41,7 +41,7 @@ static void RenderFloorBandLegacy246(int y0, int y1) {
 
         /* 亮度：环境光 + 手电的平方衰减 */
         float ambF = 1.0f / (1.0f + rowDistance * (lightOnF ? 0.75f : 0.55f));
-        float reachF = 1.0f - rowDistance / 5.5f;
+        float reachF = 1.0f - rowDistance / (5.5f*BenchLightRangeMul());
         if (reachF < 0.0f) reachF = 0.0f;
         reachF *= reachF;
 

@@ -403,6 +403,10 @@ typedef struct {
     /* v50: 8-byte boundary preserves any trailing v49 struct padding. */
     union { StorySave258 spatial; uint64_t alignment; } v50;
 } SaveBlob;
+/* Preview 6 region/atlas consistency, validated before restore. */
+int P6StationRequired(const SaveBlob *saved);
+int AirP6CompatibleSave(const AirStationWireP6 *in,const SaveBlob *saved);
+int P6StationLocalCompatible(const AirStationWireP6 *in,const SaveBlob *saved, uint32_t floor,uint32_t seed,uint32_t region);
 
 #define CANITY_256_TAIL_MAGIC 0x32353631u
 
@@ -449,6 +453,7 @@ void DeleteSave(void);
 
 int SaveAwardTrainingGraduation(void);
 int SaveUnlockRole(int role);
+int SaveRiskPreference(void);
 int SaveHubSkills(void);
 /* 2026-11-16：存档诊断（只读记录，写入 canity_save.log）。 */
 void SaveDiag(const char* fmt, ...);

@@ -26,12 +26,17 @@
 #include "entity.h"
 #include "world_api.h"
 #include "suspicion.h"
+#include "airlock.h"
 
 SuspicionPoint susp[SUSP_MAX];
 int suspWriteCursor = 0;
+/* Live acoustic modifiers never change frozen SuspicionPoint/save layout. */
+static float capRadius[SUSP_MAX];
+static int emitterId[SUSP_MAX];
 
 void SuspicionReset(void) {
     for (int i = 0; i < SUSP_MAX; i++) {
+        capRadius[i]=0; emitterId[i]=-1;
         susp[i].x = 0.0f;
         susp[i].y = 0.0f;
         susp[i].strength = 0.0f;
@@ -51,11 +56,12 @@ static int ClueOnFloor(float x, float y) {
     return x >= 0.0f && y >= 0.0f && x < MAP_WIDTH && y < MAP_HEIGHT &&
            !worldMap[(int)y][(int)x];
 }
-void SuspicionAdd(float x, float y, float strength, float decay, float ttl, int source) {
+void SuspicionAddBounded(float x, float y, float strength, float decay, float ttl, int source,float radius,int emitter) {
     if (strength <= 0.0f || ttl <= 0.0f) return;
 
     /* ① 先找同源且 2 格内的旧点，合并 */
     for (int i = 0; i < SUSP_MAX; i++) {
+        if (capRadius[i]!=radius || (radius>0 && (emitterId[i]!=emitter || Dist2(x,y,susp[i].x,susp[i].y)>.04f))) continue;
         if (susp[i].source != source || susp[i].strength <= 0.0f) continue;
         float dx = susp[i].x - x, dy = susp[i].y - y;
         if (dx * dx + dy * dy > 4.0f) continue;
@@ -86,6 +92,7 @@ void SuspicionAdd(float x, float y, float strength, float decay, float ttl, int 
         slot = weakest;
     }
 
+    capRadius[slot]=radius; emitterId[slot]=emitter;
     susp[slot].x = x;
     susp[slot].y = y;
     susp[slot].strength = strength;
@@ -93,6 +100,9 @@ void SuspicionAdd(float x, float y, float strength, float decay, float ttl, int 
     susp[slot].ttl = ttl;
     susp[slot].source = source;
     EvolutionSoundIssued(slot);
+}
+void SuspicionAdd(float x,float y,float strength,float decay,float ttl,int source){
+    SuspicionAddBounded(x,y,strength,decay,ttl,source,0,-1);
 }
 
 /*
@@ -142,7 +152,11 @@ static float AcousticScore(int i,float x,float y,float radius,float penalty,floa
     float reach,dist=(float)steps;
     float dx=0,dy=0;
     int path=susp[i].source>=SUSP_PIPE?0:VHAudible(x,y,susp[i].x,susp[i].y,&dx,&dy);
-    if(path==1){
+    if(capRadius[i]>0){
+        dist=fmaxf(dist,sqrtf(Dist2(x,y,susp[i].x,susp[i].y)));
+        if(dist>capRadius[i])return -1;
+        reach=1.f-.30f*dist/capRadius[i];
+    }else if(path==1){
         float dz=VerticalHeight(x,y)-VerticalHeight(susp[i].x,susp[i].y);
         dist=sqrtf(dx*dx+dy*dy+dz*dz);
         float limit=susp[i].source==SUSP_DECOY?DECOY_SHOUT_R:radius;
@@ -193,6 +207,7 @@ int SuspicionFreshAudibleForHunter(int hunterId,float x,float y,float radius,flo
         AcousticScore(incumbent,x,y,radius,.9f,&current,&dummy);
     for(int i=0;i<SUSP_MAX;i++){
         unsigned event=evolution.soundIds[i];
+        if(hunterId>=0 && capRadius[i]>0 && emitterId[i]==hunterId)continue;
         if(!event || (afterEvent && (int32_t)(event-afterEvent)<=0))continue;
         if(susp[i].source==SUSP_SEEN || susp[i].source==SUSP_HIDE)continue;
         float eff=0,reach=0,score=AcousticScore(i,x,y,radius,.9f,&eff,&reach);
@@ -277,3 +292,20 @@ int SuspicionActiveCount(void) {
         if (susp[i].strength > 0.0f) n++;
     return n;
 }
+
+void CollapseSuspicionState(int restore){
+    static SuspicionPoint points[SUSP_MAX];
+    static float radii[SUSP_MAX];
+    static int emitters[SUSP_MAX];
+    if(!restore){memcpy(points,susp,sizeof points);memcpy(radii,capRadius,sizeof radii);memcpy(emitters,emitterId,sizeof emitters);}
+    else {memcpy(susp,points,sizeof points);memcpy(capRadius,radii,sizeof radii);memcpy(emitterId,emitters,sizeof emitters);}
+}
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+void RoomFields_suspicion(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(susp); FIELD(suspWriteCursor); FIELD(capRadius); FIELD(emitterId);
+#undef FIELD
+}
+#endif

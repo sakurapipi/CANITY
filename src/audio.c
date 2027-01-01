@@ -363,9 +363,12 @@ static void AudioStartVoice(const short* data, int len, float vol,
 /* 世界音效：带位置、带距离衰减、带优先级。
    maxDist 之外完全听不见（内部按平方衰减）。 */
 #include "airlock.h"
+#include "sound_propagation.h"
 void AudioPlayWorld(int id, float x, float y, float vol, float maxDist, int priority) {
     float dx,dy,cutoff=0;
-    int path=VHAudible(posX,posY,x,y,&dx,&dy);
+    int portal=AirP6Acoustic(&x,&y,&vol);if(!portal)return;
+    int path=portal<0?VHAudible(posX,posY,x,y,&dx,&dy):0;
+    if(!path&&!air.phase&&!SoundPropRouteWorld(posX,posY,&x,&y,maxDist))return;
     if(path){
         float dz=VerticalHeight(x,y)-VerticalHeight(posX,posY);
         x=posX+dx;y=posY+dy;

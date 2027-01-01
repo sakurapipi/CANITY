@@ -1,3 +1,4 @@
+#include "plat.h"
 #include "common.h"
 #include "plan20_prototypes.h"
 #include "balance_prototype_save.h"
@@ -37,14 +38,15 @@ static int SelectedTrial(void) {
 }
 int Plan20TrialProfile(Plan20Feature feature){return feature>P20_OFF && (int)feature==SelectedTrial();}
 static int activeMode,usedFloor;
-static int quoteFloor;
+static int quoteFloor,holdBlocked;
+static float holdTime;
 /* One transient clock for both the displayed confirmation and the transaction. */
 enum { RESCUE_WINDOW_MS=2000 };
 static unsigned quoteTick,noticeTick;
 static int noticeFloor;
 static Plan20RescueCard notice;
 void Plan20CancelRescueQuote(void){
-    quoteFloor=0;quoteTick=0;
+    quoteFloor=0;quoteTick=0;holdTime=0;
     if(notice.kind==P20_RESCUE_CONFIRM)notice.kind=P20_RESCUE_NONE;
 }
 static void ClearRescueUi(void){ Plan20CancelRescueQuote();notice.kind=P20_RESCUE_NONE; }
@@ -62,7 +64,7 @@ void PrototypeCapture(PrototypeWire *out){
 int PrototypeValidate(const PrototypeWire *in){
     if(!in || in->mode<0 || in->mode>=P20_FEATURE_COUNT || in->rescueUsedFloor<0)return 0;
     if(!isfinite(in->rescueCooldown) || in->rescueCooldown<0 || in->rescueCooldown>30)return 0;
-    if(in->rescueUsedFloor && in->mode!=P20_RESCUE)return 0;
+    if(in->rescueUsedFloor>INT_MAX/200)return 0;
     return in->mode==0 || in->mode==SelectedTrial();
 }
 void PrototypeRestore(const PrototypeWire *in){
@@ -84,6 +86,14 @@ static int RescueInputAvailable(void){
         !lockActive && !calibActive && !exitChoiceOpen && !ProtocolCinematicActive() && !TacticalPanelOpen() &&
         !(isMapOpen && mapFullScreen) && !ControlActive();
 }
+int Plan20PawnHint(int *cost,int *gain,float *progress){
+    if(!RescueInputAvailable() || Plan20PrototypeEnabled(P20_RESCUE) ||
+       !isfinite(sanity) || sanity<=0 || sanity>=30 || usedFloor==currentLevel || pawnCd>0)return 0;
+    if(cost)*cost=75;
+    if(gain)*gain=(int)fminf(20,fmaxf(0,SanityMax()-sanity));
+    if(progress)*progress=fminf(1.f,fmaxf(0.f,holdTime/.6f));
+    return 1;
+}
 static void ShowRescueNotice(Plan20RescueNotice kind,unsigned now,int cost,int gain){
     notice=(Plan20RescueCard){kind,cost,gain,0};noticeFloor=currentLevel;noticeTick=now;uiDirty=1;
 }
@@ -99,11 +109,11 @@ int Plan20RescuePress(unsigned now,int repeated){
     int trial=Plan20PrototypeEnabled(P20_RESCUE), cost, gain;
     if(!RescueInputAvailable()){ClearRescueUi();return 0;}
     if(repeated)return 1;
-    cost=trial?100:200*currentLevel;gain=trial?15:20;
+    cost=trial?100:75;gain=trial?15:20;
     if(!isfinite(sanity) || sanity<=0 || sanity>=30 ||
-       (trial?usedFloor==currentLevel:pawnCd>0) || !WalletCanPayRun(cost)){
+       (usedFloor==currentLevel || pawnCd>0) || !WalletCanPayRun(cost)){
         Plan20CancelRescueQuote();
-        Plan20RescueNotice reason=trial && usedFloor==currentLevel ? P20_RESCUE_FLOOR_USED :
+        Plan20RescueNotice reason=usedFloor==currentLevel ? P20_RESCUE_FLOOR_USED :
             !trial && pawnCd>0 ? P20_RESCUE_COOLDOWN :
             !isfinite(sanity) || sanity<=0 || sanity>=30 ? P20_RESCUE_LOW_SANITY : P20_RESCUE_NEED_GOLD;
         ShowRescueNotice(reason,now,cost,gain);
@@ -115,8 +125,27 @@ int Plan20RescuePress(unsigned now,int repeated){
     }
     Plan20CancelRescueQuote();
     if(!WalletSpendRun(cost))return 1;
-    if(trial)usedFloor=currentLevel;else pawnCd=30;
+    usedFloor=currentLevel;
     sanity=fminf(SanityMax(),sanity+(float)gain);
     ShowRescueNotice(P20_RESCUE_USED,now,cost,gain);
     SaveGame();return 1;
+}
+
+#include "station7.h"
+float Plan20PawnInterruptHit(float loss){
+    loss=StationCatch7(loss);
+    if(loss>0){Plan20CancelRescueQuote();holdBlocked=1;}return loss;
+}
+void Plan20PawnFence(void){holdTime=0;holdBlocked=1;Plan20CancelRescueQuote();}
+void Plan20PawnHold(int down,float dt){
+    if(!down){holdTime=0;holdBlocked=0;return;}
+    if(holdBlocked)return;
+    if(!RescueInputAvailable()||Plan20PrototypeEnabled(P20_RESCUE)||!isfinite(dt)||dt<0){
+        holdTime=0;holdBlocked=1;return;
+    }
+    holdTime+=dt;
+    if(holdTime+.00001f<.6f)return;
+    holdTime=0;holdBlocked=1;
+    unsigned now=PlatTicksMs();quoteFloor=currentLevel;quoteTick=now;
+    Plan20RescuePress(now,0);
 }

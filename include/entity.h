@@ -33,6 +33,9 @@ extern float staminaIdle;
  *   于是原有 132 处引用**一行都不用改**。
  * 第二只通过 lightBeast2 / UpdateLightBeast2 访问。
  * ================================================================ */
+#ifndef CANITY_WEB
+void CoopMonsterFollowCue(Monster *m,float budget,float dt);
+#endif
 #define LIGHTBEAST_MAX 2
 extern Monster lightBeasts[LIGHTBEAST_MAX];
 #define lightBeast  lightBeasts[0]
@@ -60,6 +63,11 @@ int  LeechNearestDist2(void);      /* 最近偷电怪的距离平方，-1 = 没�
 float FxStrength(int kind);
 StatusFx FxSnapshot(int kind,int hunterSource);
 void ApplyHunterSlow(float strength,float duration);
+#define SCAVENGER_SLOW_CLEAR_P6 1
+void ScavengerSlowClear(void);
+void ScavengerSlowApply(float seconds);
+float ScavengerSlowRemaining(void);
+void ScavengerSlowMigrate(void);
 void ApplyFx(int kind, float strength, float duration);
 int UpdateFx(float dt);          /* 返回 1 = 某个效果强度变了，调用方要重算 FOV */
 void ClearFx(void);
@@ -90,7 +98,7 @@ void MonsterSearchAround(Monster* m, float cx, float cy);
 /* ---- 感知 / 受击 ---- */
 int HasLOS(float x0, float y0, float x1, float y1);
 void MakeNoise(float x, float y, float radius);
-typedef enum { NOISE_WORLD, NOISE_WALK, NOISE_SPRINT, NOISE_SEARCH, NOISE_CRANK, NOISE_LURE } NoiseKind;
+typedef enum { NOISE_WORLD, NOISE_WALK, NOISE_SPRINT, NOISE_SEARCH, NOISE_CRANK, NOISE_LURE, NOISE_LOCK } NoiseKind;
 void MakeActionNoise(float x,float y,float radius,NoiseKind kind);
 void MakeFootstepNoise(float x,float y,float radius);
 float HunterHearMulAt(int index);
@@ -120,6 +128,8 @@ void CollectorResetRun(void);
 void CollectorSaveRun(int out[3]);
 void CollectorLoadRun(const int data[3]);
 int CollectorRecoveredEncounter(void);
+/* Remote pose only; never changes authoritative payout, damage, or run encounter state. */
+void CollectorSetRemotePose(int visible, float x, float y);
 void CollectorRestoreRecoveredEncounter(int encounter);
 void CollectorRecordBountyPickup(void);
 void ScavengerWrenchImpact(float fromX, float fromY, float push, float stun, int isPerfect);

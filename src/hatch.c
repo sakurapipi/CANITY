@@ -82,7 +82,9 @@ void HatchTick(float dt) {
             if(!HatchFireEffect(i)) {
                 HatchSetState(i,HATCH_SEALED);h->animT=0;continue;
             }
-            HatchSetState(i, HATCH_FIRED);
+            /* A deferred, interruptible effect may hand ownership of its
+               completion back by returning to SEALED, e.g. spatial transfer. */
+            if(h->state!=HATCH_SEALED)HatchSetState(i, HATCH_FIRED);
         }
     }
 }
@@ -174,3 +176,13 @@ unsigned int HatchLampRGB(int themeId) {
     default: return 0x00C0C0C0u;
     }
 }
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_hatch(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(hatchCount); FIELD(hatches);
+#undef FIELD
+}
+#endif

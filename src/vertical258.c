@@ -1,3 +1,6 @@
+#include "daily.h"
+#include "campaign.h"
+#include "protocol.h"
 #include "common.h"
 #include "entity.h"
 #include "present_api.h"
@@ -8,7 +11,7 @@
 #include "player_api.h"
 #include "loop_api.h"
 
-static int generation,active,volume;
+static int generation,active,volume,restoredFloor=-1;
 static int browse=-1;
 VHMetrics vhMetrics;
 void VHRoute(unsigned nodes){vhMetrics.routes++;vhMetrics.nodes+=nodes;}
@@ -54,6 +57,7 @@ int VHVolume(void){return VHOpen() && volume;}
 int VHTriple(void){return active==3;}
 int VHDeckCount(void){return active?active:1;}
 int VHSeries(void){return generation>=3;}
+int VHCompactLayout(void){return generation>=4&&!trainingMode&&!campaignMode&&!dailyMode&&!protocolRun.story;}
 static int slot(int level){return level>0?1+(level-1)%8:1;}
 int VHSlot(int level){return VHSeries()?slot(level):level;}
 static int planned(int gen,int level){
@@ -81,14 +85,16 @@ int VHDeck(int x,int y){
 int VHCourt(int x,int y,int apron){
     if(!VHOpen())return 0;
     int a,b;VHOffset(VHDeck(x,y),&a,&b);
-    int lo=(VHTriple()?6:10)-apron,hi=(VHTriple()?10:13)+apron;
+    int compact=VHCompactLayout();
+    int lo=(VHTriple()?(compact?7:6):(compact?11:10))-apron,hi=(VHTriple()?(compact?9:10):(compact?12:13))+apron;
     return x-a>=lo && x-a<=hi && y-b>=lo && y-b<=hi;
 }
 int VHAperture(int x,int y){return VHCourt(x,y,0) && VHDeck(x,y)>0;}
-void VerticalNewRun(int normal){generation=normal?3:0;active=0;}
+void VerticalNewRun(int normal){generation=normal?(trainingMode?3:4):0;active=0;restoredFloor=-1;}
 int VHStories(int level){return planned(generation,level);}
 int VerticalPlanned(int level){return planned(generation,level)>1;}
-void VerticalSector(int level,int eligible){browse=-1;vhMetrics=(VHMetrics){0};active=eligible && VerticalPlanned(level)?planned(generation,level):0;}
+void VerticalSector(int level,int eligible){if(restoredFloor>=0 && level!=restoredFloor && eligible && generation==3){generation=4;restoredFloor=-1;}
+    browse=-1;vhMetrics=(VHMetrics){0};active=eligible && VerticalPlanned(level)?planned(generation,level):0;}
 int VerticalActive(void){return active!=0;}
 
 /* East runs south for four cells. West turns south on a level landing.
@@ -203,16 +209,57 @@ static void hall(int ax,int ay,int bx,int by){
 }
 static void atrium(int n){
     int a,b;VHOffset(n,&a,&b);
-    int lo=VHTriple()?6:10,hi=VHTriple()?10:13;
-    hall(a+lo-2,b+lo-2,a+hi+2,b+hi+2);
+    int compact=VHCompactLayout();
+    int lo=VHTriple()?(compact?7:6):(compact?11:10),hi=VHTriple()?(compact?9:10):(compact?12:13);
+    int walk=compact?1:2;
+    hall(a+lo-walk,b+lo-walk,a+hi+walk,b+hi+walk);
     if(n)for(int y=lo;y<=hi;y++)for(int x=lo;x<=hi;x++)
         worldMap[b+y][a+x]=1; /* void: no walker support */
+}
+/* Compact tower: connect odd nodes with one deterministic parent, then
+   exchange a subset of walls for alternate paths. No full x/y bands. */
+static void compactTowerDeck(int a,int b,unsigned seed){
+    for(int y=1;y<=15;y++)for(int x=1;x<=15;x++)
+        if(x==1||x==15||y==1||y==15)worldMap[b+y][a+x]=0;
+    for(int y=3;y<=13;y+=2)for(int x=3;x<=13;x+=2){
+        unsigned r=advance(&seed);worldMap[b+y][a+x]=0;
+        int h=(r&1)!=0;
+        if(h||(r>>1)%100<38u)worldMap[b+y][a+x-1]=0;
+        if(!h||(r>>8)%100<38u)worldMap[b+y-1][a+x]=0;
+    }
+    /* End nodes on the perimeter remain on both stair approaches.
+       Give each deck small alternating service recesses (not empty floors). */
+    for(int y=2;y<=14;y+=2)for(int x=2;x<=14;x+=2){
+        int touches=!worldMap[b+y][a+x-1]+!worldMap[b+y][a+x+1]+
+                    !worldMap[b+y-1][a+x]+!worldMap[b+y+1][a+x];
+        if(touches>=2 && advance(&seed)%100<30u)worldMap[b+y][a+x]=0;
+    }
+}
+static void compactWingHubs(int deck,unsigned seed){
+    /* Widen selected junctions away from both the shaft and flights. Every
+       candidate touches the existing connected walk and remains same-deck. */
+    int used[MAP_HEIGHT][MAP_WIDTH]={{0}},placed=0;
+    int a,b;VHOffset(deck,&a,&b);
+    int samples=VHTriple()?220:120;
+    for(int k=0;k<samples && placed<(VHTriple()?1:2);k++){
+        int x=VHTriple()?a+2+(int)(advance(&seed)%10):3+(int)(advance(&seed)%27);
+        int y=VHTriple()?b+2+(int)(advance(&seed)%10):3+(int)(advance(&seed)%27),ok=1,touches=0;
+        for(int j=y;j<y+4 && ok;j++)for(int i=x;i<x+4;i++){
+            if(VHDeck(i,j)!=deck||VerticalReserved(i,j)||used[j][i]){ok=0;break;}
+            touches+=!worldMap[j][i];
+        }
+        if(!ok||touches<5)continue;
+        for(int j=y-1;j<=y+4;j++)for(int i=x-1;i<=x+4;i++)used[j][i]=1;
+        hall(x,y,x+3,y+3);placed++;
+    }
 }
 static void tower(unsigned seed){
     /* Three decks, each with an outer evacuation ring and a gallery.
        Service rooms extend south of the first deck only. */
     for(int n=0;n<3;n++){
         int a,b;VHOffset(n,&a,&b);
+        if(VHCompactLayout())compactTowerDeck(a,b,seed^((unsigned)n*0x12fc473u));
+        else {
         for(int y=1;y<=15;y++)for(int x=1;x<=15;x++){
             if(x==1||x==15||y==1||y==15||x==4||y==4||x==12||y==12||
                ((x&1)&&(y&1)) || advance(&seed)%100<23)worldMap[b+y][a+x]=0;
@@ -223,7 +270,9 @@ static void tower(unsigned seed){
         /* No isolated random even/even pockets. */
         for(int y=2;y<=14;y+=2)for(int x=2;x<=14;x+=2)
             if(!worldMap[b+y][a+x])worldMap[b+y][a+x-1]=0;
+        }
         atrium(n);
+        if(VHCompactLayout())compactWingHubs(n,seed^((unsigned)n*0xc554b1u+0x1892u));
     }
     for(int y=16;y<=25;y++)for(int x=1;x<=14;x++)
         if(y%2 || x==1 || x==14 || x==7 || advance(&seed)%5==0)worldMap[y][x]=0;
@@ -255,6 +304,7 @@ void VerticalMaze(unsigned seed){
     for(int y=20;y<=22;y++)worldMap[y][15]=1;
     worldMap[22][13]=1;
     if(VHOpen()){atrium(0);atrium(1);}
+    if(VHCompactLayout()){compactWingHubs(0,seed^0x16de1u);compactWingHubs(1,seed^0xb4a7u);}
 }
 void VHExit(void){
     if(VHTriple() && VHSlot(currentLevel)==8){exitX=31.5f;exitY=27.5f;}
@@ -333,13 +383,13 @@ StorySave258 VerticalCapture(int running,float x,float y){
 }
 int VerticalSaveValid(StorySave258 s,int level,float x,float y,const int *map){
     if(!s.generation)return !s.stories && !s.stair && s.height==0;
-    if(level<1 || s.generation>3 || s.stories!=(unsigned)planned(s.generation,level))return 0;
+    if(level<1 || s.generation>4 || s.stories!=(unsigned)planned(s.generation,level))return 0;
     if(s.stories==1)return !s.stair && s.height==0;
     if(!isfinite(x)||!isfinite(y)||x<1||y<1||x>=35||y>=35||
        !isfinite(s.height)||fabsf(s.height-heightFor(s.stories,x,y))>.001f||
        s.stair!=(unsigned)stairFor(s.stories,(int)x,(int)y))return 0;
     if(s.generation>=3){
-        int lo=s.stories==3?6:10,hi=s.stories==3?10:13;
+        int lo=s.stories==3?(s.generation==4?7:6):(s.generation==4?11:10),hi=s.stories==3?(s.generation==4?9:10):(s.generation==4?12:13);
         int ox=s.stories==3?19:12;
         for(int n=1;n<(int)s.stories;n++){
             int oy=s.stories==3?(n==1?0:19):12;
@@ -354,4 +404,17 @@ int VerticalSaveValid(StorySave258 s,int level,float x,float y,const int *map){
         if(stairFor(s.stories,i,j) && map[j*MAP_WIDTH+i])return 0;
     return 1;
 }
-void VerticalRestore(StorySave258 s){browse=-1;vhMetrics=(VHMetrics){0};generation=s.generation;active=s.stories>1?(int)s.stories:0;}
+void VerticalRestoreOnFloor(StorySave258 s,int floor){browse=-1;vhMetrics=(VHMetrics){0};generation=s.generation;restoredFloor=floor;active=s.stories>1?(int)s.stories:0;}
+
+void VerticalRestore(StorySave258 s){VerticalRestoreOnFloor(s,currentLevel);}
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_vertical258(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(active); FIELD(browse); FIELD(generation); FIELD(restoredFloor);
+    FIELD(volume);
+#undef FIELD
+}
+#endif

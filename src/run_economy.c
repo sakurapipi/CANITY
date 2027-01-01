@@ -86,7 +86,7 @@ void RunEconomyFloorGold(void){
     BindFloor();if(paidMask&0x80000000u)return;
     float floorGold=modShardMul/DailyCrateOnlyGoldMul();
     int reward=(int)(GoldExitAt(currentLevel)*BenchExitGoldMul()*RelicShardMul()*floorGold*
-                     RoomThemeLootMul()*SkillGoldMul()*(RunFuseLess()?.9f:1)+.5f);
+                     RoomThemeLootMul()*SkillGoldMul()*GrowthFuseCrateScale()+.5f);
     reward+=containerCount*GOLD_NEWROOM;
     reward+=EventGoldCredit(EVENT_EXIT,reward,0);
     if(reward>0){WalletAddRun(reward);totalGoldEarned+=reward;}

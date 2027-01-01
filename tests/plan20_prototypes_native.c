@@ -372,7 +372,7 @@ static int cases(const char *mode){
         return 0;
     }
     if(off || exp){
-        const int cost=exp?100:400;
+        const int cost=exp?100:75;
         CK(Plan20PrototypeEnabled(P20_RESCUE)==exp);
         CK(Plan20TrialProfile(P20_RESCUE)==exp);
         PlayerTickVitals(.001f,1);CK(bankGold==3000 && carryGold==2000 && sanity<11);
@@ -383,7 +383,7 @@ static int cases(const char *mode){
         CK(Plan20RescuePress(2300,0));CK(carryGold==2000-cost && bankGold==3000);
         CK(fabsf(sanity-(exp?25.f:30.f))<.01f);
         sanity=10;PrototypeCapture(&w);CK(PrototypeValidate(&w));
-        CK(exp?w.rescueUsedFloor==2:w.rescueCooldown==30);
+        CK(w.rescueUsedFloor==2 && w.rescueCooldown==0);
         PrototypeRestore(&w);CK(Plan20RescuePress(2400,0));CK(Plan20RescuePress(2500,0));
         CK(carryGold==2000-cost && bankGold==3000);
         pawnCd=0;currentLevel=3;dailyMode=1;CK(!Plan20RescuePress(2550,0));dailyMode=0;

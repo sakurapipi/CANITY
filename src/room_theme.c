@@ -267,3 +267,22 @@ void RoomThemePlaceVault(int containerLimit){
         return;
     }
 }
+
+void CollapseRoomState(int restore){
+    static int event,madness;
+    static float elapsed,note;
+    static char line[sizeof roomNote];
+    if(!restore){event=eventKind;madness=runMadness;elapsed=eventTime;note=noteTime;memcpy(line,roomNote,sizeof line);}
+    else{eventKind=event;runMadness=madness;eventTime=elapsed;noteTime=note;memcpy(roomNote,line,sizeof line);}
+}
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_room_theme(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(eventKind); FIELD(eventTime); FIELD(noteTime); FIELD(roomNote);
+    FIELD(roomTheme); FIELD(runMadness); FIELD(trail);
+#undef FIELD
+}
+#endif

@@ -505,6 +505,31 @@ static int CarveRoomBordered(const RoomTemplate* t, int fx, int fy, int roomId, 
         if(!CarveDoorTunnel(bx,by,doorRot==0?1:0,doorRot==0?0:1))worldMap[by][bx]=1;
     }
 
+    if(VHCompactLayout()){
+        int candidate[MAP_HEIGHT][MAP_WIDTH];memcpy(candidate,worldMap,sizeof candidate);
+        int sealed=0;
+        const int dx[]={0,1,0,-1},dy[]={-1,0,1,0};
+        for(int k=0;k<4&&!sealed;k++)for(int slide=0;slide<2&&!sealed;slide++){
+            int side=(k+(doorRot&1))&3;
+            const int gx=side==1?fx+fw-1:side==3?fx:fx+midX-slide;
+            const int gy=side==0?fy:side==2?fy+fh-1:fy+midY-slide;
+            int x2=gx+!(side&1),y2=gy+(side&1);
+            int ax=gx+dx[side],ay=gy+dy[side],bx=x2+dx[side],by=y2+dy[side];
+            if(ax<1||ay<1||bx>=AirSpan()-1||by>=AirSpan()-1||AirReserved(ax,ay)||AirReserved(bx,by)||
+               (candidate[gy][gx]&&candidate[y2][x2])||
+               candidate[gy-dy[side]][gx-dx[side]]||candidate[y2-dy[side]][x2-dx[side]])continue;
+            memcpy(worldMap,candidate,sizeof candidate);
+            for(int j=fy;j<fy+fh;j++)for(int i=fx;i<fx+fw;i++)
+                if(i==fx||j==fy||i==fx+fw-1||j==fy+fh-1)worldMap[j][i]=1;
+            worldMap[gy][gx]=worldMap[y2][x2]=0;
+            worldMap[ay][ax]=worldMap[by][bx]=0;
+            if(RoomReachable())sealed=1;
+        }
+        if(!sealed){
+            memcpy(worldMap,savedMap,sizeof savedMap);memcpy(explored,savedExplored,sizeof savedExplored);return 0;
+        }
+    }
+
     /* ---- ④ 登记属性（只登记内圈，外圈是普通墙）---- */
     CellMetaFillRoom(fx + ROOM_BORDER, fy + ROOM_BORDER, t->w, t->h, roomId,
                      t->themeId, ACOUSTIC_DEFAULT, FlagsFor(t->featureId));
@@ -592,13 +617,15 @@ static int ReservationsOk(int fx, int fy, int fw, int fh) {
 
     for (int y = fy; y < fy + fh; y++) {
         for (int x = fx; x < fx + fw; x++) {
-            if(!VerticalRoomCell(x,y))return 0;
+            if(AirReserved(x,y) || !VerticalRoomCell(x,y))return 0;
             /* 出生区 1..3 外扩到 4 */
             if (x < 4 && y < 4) return 0;
             /* 出口 3 格内 */
             float dx = (float)x - exitX;
             float dy = (float)y - exitY;
-            if (dx * dx + dy * dy < 9.0f) return 0;
+            /* P6 chooses wall sockets after the room is generated; the previous
+               floor exit must not affect this seeded candidate. */
+            if (!VHCompactLayout() && dx * dx + dy * dy < 9.0f) return 0;
             /* 别的房间 */
             const CellMeta* m = CellMetaAt(x, y);
             if (m && m->roomId != 0) return 0;
@@ -763,9 +790,11 @@ static int GalleryBay(void){
     RoomThemeBind();
     return 1;
 }
+#include "domain/rooms/gallery_p6.inc"
 static int GenerateCurrentThemeRooms(int wantCount) {
     RoomPropReset();HatchReset();roomCount=0;
     if(wantCount<=0 || collapsedLevel || s_collapseGen){RoomThemeBind();return 0;}
+    if(VHCompactLayout() && VerticalActive())return compactGallery();
     if(VHSeries() && VerticalActive() && GalleryBay())return 1;
     int version=RoomLayoutVersion(roomSeedUsed);
     int theme=version>=ROOM_LAYOUT_CURRENT?RoomThemeForMaterial(RoomThemeMaterialForFloor(currentLevel)):RoomThemeForFloor(currentLevel);
@@ -891,3 +920,13 @@ int RoomReplay(int seed, int wantCount) {
 int RoomCount(void) { return roomCount; }
 
 void RoomSetCount(int count){roomCount=count<0?0:count>255?255:count;}
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_map_rooms(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(legacyDecorCollision); FIELD(roomPropCount); FIELD(roomProps); FIELD(roomSeedUsed);
+#undef FIELD
+}
+#endif

@@ -1,3 +1,7 @@
+#include "airlock.h"
+#include "vertical258.h"
+#include "airlock.h"
+#include "field_p4.h"
 #include "event_runtime.h"
 #include "events.h"
 #include "audio.h"
@@ -13,16 +17,18 @@
 #include "wallet.h"
 #include "world_api.h"
 
-static struct {
+typedef struct {
     int floor, last, gold, signals, cache, cue;
     uint32_t seed, runSeed, flags;
     float time;
     uint64_t paid;
-} runtime;
+} Runtime;
+static Runtime runtime;
 static unsigned char wet[MAP_HEIGHT][MAP_WIDTH];
 static int sites[2], siteCount;
 static float batteryLost;
 static unsigned generationOffset;
+static int whisperCueCycle=-1;
 
 static uint32_t Mix(uint32_t x) {
     x ^= x >> 16; x *= UINT32_C(0x7feb352d);
@@ -36,6 +42,7 @@ void EventResetRun(void) {
     levelEvent=-1;
     eventBonus=0;
     generationOffset=0;
+    whisperCueCycle=-1;
     batteryLost=0;
     siteCount=0;
     memset(wet,0,sizeof wet);
@@ -43,11 +50,14 @@ void EventResetRun(void) {
 
 void EventPlanFloor(int rebuild,int tier,unsigned floorSeed) {
     generationOffset=rebuild?generationOffset+1:0;
+    whisperCueCycle=-1;
     runtime.cache=-1;
     siteCount=0;
     memset(wet,0,sizeof wet);
     if (rebuild && runtime.floor==currentLevel) return;
-    int previous=runtime.floor==currentLevel-1?levelEvent:-1;
+    /* Generation retries must still exclude the preceding floor's event. */
+    int previous=runtime.floor==currentLevel?runtime.last:
+        (runtime.floor==currentLevel-1?levelEvent:-1);
     runtime.last=previous;
     runtime.floor=currentLevel;
     runtime.flags=0;
@@ -97,7 +107,7 @@ static void PopulateSites(int *cacheCell) {
                visited[next] || Blocked(nx+.5f,ny+.5f)) continue;
             visited[next]=1;queue[n++]=next;
         }
-        if (Dist2(cx,cy,posX,posY)<16 || Dist2(cx,cy,exitX,exitY)<4 ||
+        if ((VHCompactLayout()&&(AirReserved(x,y)||VerticalStair(x,y)||VHAperture(x,y))) || Dist2(cx,cy,posX,posY)<16 || Dist2(cx,cy,exitX,exitY)<4 ||
             !SpotClear(cx,cy,1.1f,0,-1)) continue;
         uint32_t rank=Mix(runtime.seed ^ (uint32_t)cell);
         if(rank<best) {best=rank;*cacheCell=cell;}
@@ -106,7 +116,8 @@ static void PopulateSites(int *cacheCell) {
 
 static int WetCellAllowed(int x,int y) {
     return x>=1 && x<MAP_WIDTH-1 && y>=1 && y<MAP_HEIGHT-1 && !worldMap[y][x] &&
-           !(x<5 && y<5) && !(abs(x-3)<=2 && abs(y-18)<=2) &&
+           !AirP6SpawnReserved(x+.5f,y+.5f) && !(x<5 && y<5) && !(abs(x-3)<=2 && abs(y-18)<=2) &&
+           (!VHCompactLayout()||(!AirReserved(x,y)&&!VerticalStair(x,y)&&!VHAperture(x,y))) &&
            Dist2(x+.5f,y+.5f,exitX,exitY)>=4;
 }
 
@@ -178,7 +189,7 @@ void EventPlaceFloor(void) {
     if(levelEvent==EV_WHISPER || levelEvent==EV_MIRROR) {
         uint32_t best[2]={UINT32_MAX,UINT32_MAX};
         for(int y=2;y<MAP_HEIGHT-2;y++) for(int x=2;x<MAP_WIDTH-2;x++) {
-            if(worldMap[y][x] || PropBlocksAt(x,y)) continue;
+            if(worldMap[y][x] || PropBlocksAt(x,y) || (VHCompactLayout() && (AirReserved(x,y)||VerticalStair(x,y)||VHAperture(x,y)))) continue;
             int i=y*MAP_WIDTH+x;
             uint32_t rank=Mix(runtime.seed ^ (uint32_t)i);
             if(rank<best[0]) {
@@ -217,8 +228,8 @@ float EventNoiseScale(NoiseKind kind,float x,float y) {
         if(kind==NOISE_WALK)return .60f;
         if(kind==NOISE_SPRINT || kind==NOISE_SEARCH || kind==NOISE_CRANK)return 1.20f;
     }
-    if(kind==NOISE_CRANK && GridLive())return 1.35f;
-    if(kind==NOISE_SPRINT && levelEvent==EV_FLOOD && EventWetCell((int)x,(int)y))return 1.50f;
+    if(kind==NOISE_CRANK && GridLive())return FieldP4Resolved()?1.15f:1.35f;
+    if(kind==NOISE_SPRINT && levelEvent==EV_FLOOD && EventWetCell((int)x,(int)y))return FieldP4Resolved()?1.25f:1.50f;
     return 1;
 }
 
@@ -230,10 +241,27 @@ int EventResidue(int index,float *x,float *y) {
     return 1;
 }
 
+/* Pick the same visible, audible source for sound, danger and direction.
+   Equal distances retain stable site order. Never sum overlapping fields. */
+static int WhisperSource(float *x,float *y) {
+    float best=169.f;
+    int hit=0;
+    for(int i=0;i<siteCount;i++){
+        float a,b;
+        if(!EventResidue(i,&a,&b)||VHDeck((int)a,(int)b)!=VHDeck((int)posX,(int)posY)||
+           !HasLOS(posX,posY,a,b))continue;
+        float d=Dist2(a,b,posX,posY);
+        if(d<best){best=d;*x=a;*y=b;hit=1;}
+    }
+    return hit;
+}
 float EventSanityScale(void) {
     if(levelEvent!=EV_WHISPER)return 1;
     float x,y;
-    return EventResidue(0,&x,&y) && Dist2(x,y,posX,posY)<36?1.40f:1.25f;
+    if(!WhisperSource(&x,&y))return 1.f;
+    int close=Dist2(x,y,posX,posY)<36;
+    if(FieldP4Resolved())return close?1.25f:1.15f;
+    return close?1.40f:1.25f;
 }
 
 /* In legacy saves both vaults and the supply event use content code 11.
@@ -270,8 +298,13 @@ void EventTick(float dt) {
     if(levelEvent==EV_SUPPLY && (int)(previous/7)!=(int)(runtime.time/7)) {
         float x,y;if(EventCacheAt(&x,&y))AudioPlayWorld(SFX_ECHO,x,y,.24f,9,1);
     }
-    if(levelEvent==EV_WHISPER && fmodf(previous,15)<7) {
-        float x,y;if(EventResidue(0,&x,&y))AudioPlayWorld(SFX_BREATH,x,y,.32f,13,1);
+    if(levelEvent==EV_WHISPER) {
+        const int cycle=(int)(runtime.time/15);
+        float x,y;
+        if(cycle!=whisperCueCycle && WhisperSource(&x,&y)){
+            AudioPlayWorld(SFX_BREATH,x,y,.32f,13,1);
+            whisperCueCycle=cycle;
+        }
     }
     if(levelEvent==EV_FLOOD && (int)(previous*2)!=(int)(runtime.time*2) &&
         sprinting && EventWetCell((int)posX,(int)posY))
@@ -298,8 +331,8 @@ const char *EventPhaseLine(void) {
         return line;
     }
     if(levelEvent==EV_GRID_SURGE && GridLive()) {
-        snprintf(line,sizeof line,Tr("SURGE %ds: CHARGE +25%% / NOISE +35%%","增压剩%d秒：回电 +25%% / 噪声 +35%%"),
-                 (int)ceilf(14-GridPhase()));
+        snprintf(line,sizeof line,Tr("SURGE %ds: CHARGE +25%% / NOISE +%d%%","增压剩%d秒：回电 +25%% / 噪声 +%d%%"),
+                 (int)ceilf(14-GridPhase()),FieldP4Resolved()?15:35);
         return line;
     }
     if(levelEvent==EV_GRID_SURGE && GridPhase()>=6 && GridPhase()<8) {
@@ -312,7 +345,7 @@ const char *EventPhaseLine(void) {
     }
     if(levelEvent==EV_WHISPER) {
         float x,y;
-        if(EventResidue(0,&x,&y) && Dist2(x,y,posX,posY)<169) {
+        if(WhisperSource(&x,&y)) {
             float side=(x-posX)*(-dirY)+(y-posY)*dirX;
             float front=(x-posX)*dirX+(y-posY)*dirY;
             return fabsf(front)>fabsf(side)?(front>0?Tr("WHISPER AHEAD - KEEP AWAY","前方有低语，请远离"):Tr("WHISPER BEHIND - KEEP AWAY","后方有低语，请远离")):
@@ -375,3 +408,31 @@ int EventWireRestore(const void *body,int size,int floor) {
     generationOffset=Get(p,13)>>31;
     return 1;
 }
+
+/* Failed map proposals must not advance the event clock, reroll a source,
+   overwrite the wet map or restart a cue that already played. */
+void EventCollapseJournal(int restore){
+    static Runtime before;
+    static unsigned char beforeWet[MAP_HEIGHT][MAP_WIDTH];
+    static int beforeSites[2],count,kind,bonus,cue;
+    static unsigned offset;
+    static float lost;
+    if(!restore){
+        before=runtime;memcpy(beforeWet,wet,sizeof wet);memcpy(beforeSites,sites,sizeof sites);
+        count=siteCount;kind=levelEvent;bonus=eventBonus;offset=generationOffset;lost=batteryLost;cue=whisperCueCycle;
+    }else{
+        runtime=before;memcpy(wet,beforeWet,sizeof wet);memcpy(sites,beforeSites,sizeof sites);
+        siteCount=count;levelEvent=kind;eventBonus=bonus;generationOffset=offset;batteryLost=lost;whisperCueCycle=cue;
+    }
+}
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_event_runtime(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(batteryLost); FIELD(generationOffset); FIELD(runtime); FIELD(siteCount);
+    FIELD(sites); FIELD(wet); FIELD(whisperCueCycle);
+#undef FIELD
+}
+#endif

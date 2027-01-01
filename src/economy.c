@@ -55,6 +55,12 @@ int CampaignTaskPressureGold(void) {
     return c.active ? 1200+450*c.sealedAssets-(c.counterfeitExposed?300:0) : 0;
 }
 
+static int RawGoldBand(int g){
+    int t=0;
+    for(int i=0;i<16;i++)if(g>=kGoldTiers[i].minGold)t=i;
+    return t;
+}
+
 /* 当前档位 0~15 */
 int GoldTier(void) {
     /* v6：每日任务的 GREED 修正把强度档 +2（钱更值钱，但更危险） */
@@ -63,11 +69,9 @@ int GoldTier(void) {
     double tm = CampaignTierMul();
     if (!isfinite(tm) || tm < 0.0) tm = 1.0;
     /* Sealed mission assets increase detection pressure without ever entering the wallet. */
-    double effective = ((double)(carryGold > 0 ? carryGold : 0)+CampaignTaskPressureGold()) * tm;
+    double effective = ((double)(carryAtRunStart > 0 ? carryAtRunStart : 0)+CampaignTaskPressureGold()) * tm;
     int g = effective >= INT_MAX ? INT_MAX : (int)(effective + 0.5);
-    int t = 0;
-    for (int i = 0; i < 16; i++)
-        if (g >= kGoldTiers[i].minGold) t = i;
+    int t = RawGoldBand(g);
     /* v7 B3：协议在本档位上做 ±2 修正 */
     t += ContractTierBonus();
     /* v6：每日 GREED 修正再 ±2 */
@@ -114,12 +118,12 @@ int ContractTierBonus(void) {
 
 /* 撤离倍数：只乘「撤离时的深度倍数」，死了不给 */
 float ContractExitMul(void) {
-    switch (contractKind) {
-    case 0: return 0.80f;
-    case 2: return 1.20f;
-    case 3: return 1.50f;
-    default: return 1.00f;
+    /* Runs saved before the 2.56 rules must retain their original payout. */
+    if(!CanityRules256Active()){
+        static const float legacy[4]={.8f,1.f,1.2f,1.5f};
+        return (unsigned)contractKind<4?legacy[contractKind]:1.f;
     }
+    return BankRiskExitMul(contractKind)*PressureProfit7(carryAtRunStart);
 }
 
 const char* ContractName(void) {
@@ -146,14 +150,8 @@ int GoldNextThreshold(void) {
     if(required<0)required=0;
     return required >= INT_MAX ? INT_MAX : (int)required;
 }
-float EconomyHearMul(void) {
-    /* Gold and build power are additive pressures, not an unbounded product. */
-    float combined = 1.0f + (GoldHearMul() - 1.0f) + (ThreatHearMul() - 1.0f);
-    return combined > 2.0f ? 2.0f : combined;
-}
-float EconomyPressureRatio(void) {
-    return 0.5f * ((float)GoldTier() / 15.0f + ThreatRatio());
-}
+float EconomyHearMul(void) {return ThreatHearMul();}
+float EconomyPressureRatio(void) {return ThreatRatio();}
 
 int EconomyRewardedProfit(int survived, float* performance) {
     float pm=1.0f;
@@ -183,27 +181,25 @@ int BankCarryAmount(void) {
     int step=bankCarryPct;
     if(step<0)step=0;
     if(step>=BANK_CARRY_STEPS)step=BANK_CARRY_STEPS-1;
-    return (int)((double)WalletBank()*(step*BANK_STEP_PCT)/100.0+.5);
+    return (int)(((long long)WalletBank()*(step*BANK_STEP_PCT)+50)/100);
 }
-int BankPreviewTier(void) {
+int BankPreviewTierForGold(int gold) {
     static const int bonus[4]={-2,0,1,2};
     int plan=bankRiskPlan;
     if(plan<0 || plan>3)plan=1;
-    int gold=BankCarryAmount(),tier=0;
-    for(int i=0;i<16;i++)if(gold>=kGoldTiers[i].minGold)tier=i;
+    int tier=RawGoldBand(gold);
     tier+=bonus[plan]+(HasKeystone(SK_WEATHERMAN)?2:0);
     if(tier<0)tier=0;
     if(tier>15)tier=15;
     return tier;
 }
-float BankPreviewHearing(void) {
-    float skill=(float)SkillClampRank(SK_GREEDHAND,skillRank[SK_GREEDHAND]);
-    int t=BankPreviewTier();
-    float base=CanityRules256Active()?Config256GoldTierMul(t):kGoldTiers[t].mul;
-    return base+skill*THREAT_HEAR_PER_POINT;
+int BankPreviewTier(void){return BankPreviewTierForGold(BankCarryAmount());}
+float BankPreviewHearingForBand(int t) {
+    return PressureHearing7(PressurePreview7(t,bankRiskPlan));
 }
+float BankPreviewHearing(void){return BankPreviewHearingForBand(BankPreviewTier());}
 float BankRiskExitMul(int plan) {
-    static const float value[4]={.8f,1.0f,1.2f,1.5f};
+    static const float value[4]={.9f,1.1f,1.32f,1.65f};
     return plan>=0 && plan<4?value[plan]:1.0f;
 }
 const char* BankRiskName(int plan) {

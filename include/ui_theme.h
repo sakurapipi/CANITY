@@ -30,7 +30,7 @@ unsigned UiThemeText(int role);
 #define UI_GOLD       0x00E5BD66u   /* Currency only; never use to represent the selected theme. */
 #define UI_ACCENT     (UiThemeColor(0))   /* 强调（冰蓝）—— 选中/已购 */
 #define UI_DANGER     0x00E2341Au   /* 危险/不可用 */
-#define UI_OK         0x009DDDAEu   /* 安全/可执行 */
+#define UI_OK         0x0078D6C5u   /* 安全/可执行 */
 #define UI_WARN       0x00E9BC74u   /* 警告/冷却中 */
 #define UI_INFO       0x008DC9EDu   /* 信息/中性蓝 */
 

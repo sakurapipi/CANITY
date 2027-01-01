@@ -1,3 +1,6 @@
+#include "coop/coop_special.h"
+#include "airlock.h"
+#include "cart260.h"
 #include "vertical258.h"
 #include "system_256.h"
 #include "training_drills_256.h"
@@ -490,22 +493,30 @@ int WardenRestore(const WardenSnapshot *saved) {
 }
 
 int WardenWatching(void) {
+#ifndef CANITY_WEB
+    const CoopSpecialActor*a=CoopSpecialView(0);
+    if(a){const CoopWorldState*w=CoopWorld();int pid=w->localView.localPlayerId;
+        if((unsigned)pid>=4)return 0;
+        const CoopPlayerState*p=&w->players[pid];
+        return a->active&&(a->phase==2||a->phase==4)&&p->region==COOP_REGION_MAZE&&p->hiddenIn<0
+               &&HasLOS(a->x,a->y,p->posX,p->posY)&&!SegmentInSmoke(a->x,a->y,p->posX,p->posY);}
+#endif
     return warden.active && (warden.state==WD_CHASE || warden.state==WD_BLOCK) &&
         HasLOS(warden.x,warden.y,posX,posY);
 }
-int   WardenActive(void)  { return warden.active; }
-float WardenX(void)       { return warden.x; }
+int   WardenActive(void)  {const CoopSpecialActor*a=CoopSpecialView(0);if(a)return a->active; return warden.active; }
+float WardenX(void)       {const CoopSpecialActor*a=CoopSpecialView(0);if(a)return a->x; return warden.x; }
 
 float WardenSpeedNow(void)      { return WARDEN_SPEED; }
 float WardenChaseSpeedNow(void) { return WARDEN_CHASE_SPEED; }
 
-float WardenY(void)       { return warden.y; }
+float WardenY(void)       {const CoopSpecialActor*a=CoopSpecialView(0);if(a)return a->y; return warden.y; }
 static int TrialPassage(void){
     if (CanityRules256Active() && MonsterTierAtLeast(2) && warden.state == WD_BLOCK)
         return Pred256WardenInPassWindow(warden.blockT, 12.0f);
     return CurrentRunThreatTier()==2 && Plan20WardenGap(warden.blockT);
 }
-int   WardenBlocking(void){ return warden.state == WD_BLOCK && warden.blockT > 0.0f && !TrialPassage(); }
+int   WardenBlocking(void){const CoopSpecialActor*a=CoopSpecialView(0);if(a)return a->active&&a->phase==4&&a->timer>0; return warden.state == WD_BLOCK && warden.blockT > 0.0f && !TrialPassage(); }
 
 void WardenReset(void) {
     s_wardenLastCue=0;
@@ -599,7 +610,7 @@ void WardenSpawnIfPowered(void) {
             float y = exitY + sinf(a) * rad;
             if (x < 1.2f || y < 1.2f) continue;
             if (x > MAP_WIDTH - 1.2f || y > MAP_HEIGHT - 1.2f) continue;
-            if (Blocked(x, y)) continue;
+            if (Blocked(x, y)||AirP6SpawnReserved(x,y)) continue;
             ox = x; oy = y; found = 1;
         }
     }
@@ -610,12 +621,13 @@ void WardenSpawnIfPowered(void) {
         for (int i = 0; i < 4 && !found; i++) {
             int nx = bx + ddx[i], ny = by + ddy[i];
             if (nx < 1 || ny < 1 || nx >= MAP_WIDTH - 1 || ny >= MAP_HEIGHT - 1) continue;
-            if (worldMap[ny][nx] != 0) continue;
+            if (worldMap[ny][nx] != 0 || AirP6SpawnReserved(nx+.5f,ny+.5f)) continue;
             ox = (float)nx + 0.5f;
             oy = (float)ny + 0.5f;
             found = 1;
         }
     }
+    if (!found && AirP6External())return;
     if (!found) {
         ox = exitX;          /* 最后兜底：直接站在出口格 */
         oy = exitY;
@@ -727,20 +739,23 @@ static void SendPlayerToStart(void) {
 
 /* v2.4.54：调试用的 WardenStateName / WardenBlockT 已删除 */
 /* v2.4.47：渲染层用 —— 追击中变红、失明中变白（没电形态） */
-float WardenRenderHeading(void) { return warden.facing; }
-int WardenChasing(void) { return warden.state == WD_CHASE; }
+float WardenRenderHeading(void) {const CoopSpecialActor*a=CoopSpecialView(0);if(a)return a->heading; return warden.facing; }
+int WardenChasing(void) {const CoopSpecialActor*a=CoopSpecialView(0);if(a)return a->active&&a->phase==2; return warden.state == WD_CHASE; }
 
 /* 2026-11-03：HUD 倒计时用 —— 正在锁定中 / 还剩几秒 */
-int WardenSpotting(void) {
+int WardenSpotting(void) {const CoopSpecialActor*a=CoopSpecialView(0);if(a)return a->active&&a->phase==1;
     if (!warden.active || warden.spotT <= 0.0f) return 0;
     return warden.spotT < wdSpotTimeNow();
 }
-float WardenSpotLeft(void) {
+float WardenSpotLeft(void) {const CoopSpecialActor*a=CoopSpecialView(0);if(a)return a->active&&a->phase==1?a->timer:0;
     if (!warden.active) return 0.0f;
     float left = wdSpotTimeNow() - warden.spotT;
     return left > 0.0f ? left : 0.0f;
 }
 float WardenSpotFrac(void) {
+#ifndef CANITY_WEB
+    const CoopSpecialActor*a=CoopSpecialView(0);if(a)return a->active&&a->phase==1?1-a->timer/CoopWardenWarnWindow():0;
+#endif
     if (!warden.active) return 0.0f;
     float total = wdSpotTimeNow();
     if (total <= 0.0f) return 0.0f;
@@ -1398,6 +1413,7 @@ static int WardenEvolution(float dt) {
 }
 
 void UpdateWarden(float dt) {
+    if(EnvCart260Frozen(8))return;
     footstepTime=fmaxf(0,footstepTime-dt);
     if (!WardenPreflight(dt)) return;
     int heading=warden.headingToExit;
@@ -1414,3 +1430,36 @@ void UpdateWarden(float dt) {
 
 
 /* 训练营用 —— 强制摆到指定位置当标本 */
+
+void WardenCart260(float x,float y,float duration){
+    if(!warden.active)return;
+    warden.x=x;warden.y=y;if(duration>0)Pred256SetAction(EVO_WARDEN,PRED_ACT_STAGGER,duration);
+}
+
+/* A collapsed floor is a proposal until its map and actor anchors pass. */
+void CollapseWardenState(int restore){
+    static struct {Warden warden;float s_patrolStall;float footstepX;float footstepY;float footstepRadius;float footstepTime;int caughtOnFloor;int s_wardenLastCue;} snap;
+    if(!restore){snap.warden=warden;snap.s_patrolStall=s_patrolStall;snap.footstepX=footstepX;snap.footstepY=footstepY;snap.footstepRadius=footstepRadius;snap.footstepTime=footstepTime;snap.caughtOnFloor=caughtOnFloor;snap.s_wardenLastCue=s_wardenLastCue;return;}
+    warden=snap.warden;s_patrolStall=snap.s_patrolStall;footstepX=snap.footstepX;footstepY=snap.footstepY;footstepRadius=snap.footstepRadius;footstepTime=snap.footstepTime;caughtOnFloor=snap.caughtOnFloor;s_wardenLastCue=snap.s_wardenLastCue;wdPBOK=0;wdPBRebuildT=0;if(warden.active)wdBfsBuild();
+}
+
+extern int CollapseCandidatePosition(float *x,float *y);
+int CollapseWardenRelocate(void){
+    if(!warden.active)return 1;
+    if(!CollapseCandidatePosition(&warden.x,&warden.y))return 0;
+    warden.lastX=warden.x;warden.lastY=warden.y;wdPBOK=0;wdPBRebuildT=0;if(Blocked(warden.tx,warden.ty)){warden.tx=warden.x;warden.ty=warden.y;}wdBfsBuild();
+    return 1;
+}
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_warden(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(caughtOnFloor); FIELD(footstepRadius); FIELD(footstepTime); FIELD(footstepX);
+    FIELD(footstepY); FIELD(s_patrolStall); FIELD(s_wardenLastCue); FIELD(warden);
+    FIELD(wdB); FIELD(wdMaxDepth); FIELD(wdPB); FIELD(wdPBOK);
+    FIELD(wdPBRebuildT);
+#undef FIELD
+}
+#endif

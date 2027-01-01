@@ -68,7 +68,7 @@ void UiDrawCalibration(void) {
     BlendRectWin(x,y,x+(int)(w*CalibProgress()),y+noteHalf,UI_OK,1);
     FieldChassis(x,y,x+w,y+h,6);
     char text[128],compact[96];
-    CalibLine(inner,y+inset,body,font,0,Tr("RESONANCE / CALIBRATION","节律校准台"),
+    CalibLine(inner,y+inset,body,font,0,Tr("RESONATOR","共振台"),
               Tr("CALIBRATION","节律校准台"),UI_ACCENT);
     snprintf(text,sizeof text,Tr("COMBO %d   MISSES %d/6   SPEED %.2fx","连击 %d   失误 %d/6   速度 %.2f倍"),
              CalibCombo(),CalibErrors(),(double)CalibSpeedScale());
@@ -134,9 +134,9 @@ void UiDrawCalibration(void) {
 
     if(CalibReadyState()) {
         char ready[128];
-        if(CalibReadyState()==1)snprintf(ready,sizeof ready,"%s",Tr("PRESS Q / W / E / R TO START","按 Q / W / E / R 开始"));
+        if(CalibReadyState()==1)snprintf(ready,sizeof ready,"%s",Tr("Q/W/E/R: START  |  ESC NOW: NO COOLDOWN","Q/W/E/R 开始 ｜ 现在退出无冷却"));
         else snprintf(ready,sizeof ready,Tr("READY  %.1f","准备  %.1f"),(double)CalibLeadIn());
-        const char *shortReady=CalibReadyState()==1?Tr("Q/W/E/R TO START","按 Q/W/E/R 开始"):NULL;
+        const char *shortReady=CalibReadyState()==1?Tr("Q/W/E/R: START; ESC: FREE","Q/W/E/R 开始；退出免费"):NULL;
         const int cy=laneTop+(target-laneTop-inkH)/2;
         BlendRectWin(inner,cy-gap,inner+body,cy+inkH+gap,0x06101C,.93f);
         CalibLine(inner,cy,body,font,1,ready,shortReady,UI_ACCENT);

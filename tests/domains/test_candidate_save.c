@@ -7,6 +7,8 @@
 #include "economy.h"
 #include "run_stats.h"
 #include "config_256.h"
+#include "vertical258.h"
+#include "save_format.h"
 
 static void fresh_v46(const char *path,int rank,int bank,int active) {
     SaveBlob legacy={0};
@@ -24,11 +26,18 @@ static void probe_input(const char *a,const char *b){
 }
 static void test_saved_performance(const char *path, const char *bak) {
     static const int masks[]={7,1,2,4,3,0};
-    /* 2.56 RC1 whole-run profit quotes on 1000 gold (1.35 * 1.25 * 1.15, cap 1.940625). */
-    static const int profit256[]={1000,1438,1553,1688,1150,1941};
+    /* Standard contract (1.10x) whole-run profit quotes on 1000 gold (1.35 * 1.25 * 1.15, cap 1.940625). */
+    static const int profit256[]={1100,1581,1708,1856,1265,2135};
     for (unsigned i=0;i<sizeof masks/sizeof masks[0];i++) {
         ResetRunModeFlags();currentState=STATE_MAIN_MENU;
         clear_meta();bankRiskPlan=1;StartFreshTestRun();
+        /* The last case additionally seeds the actual pre-vertical layout for
+         * the historical v47 wire below. A current P6 atlas with its station
+         * chunk erased is malformed, not a historical v47 fixture. */
+        if(i+1==sizeof masks/sizeof masks[0]){
+            VerticalRestore((StorySave258){0});GenerateLevel();
+            CHECK(VerticalCapture(1,posX,posY).generation==0,"generate genuine pre-vertical legacy geometry");
+        }
         CHECK(!tookDamage && !runSpotted && !runLightUse && !floorTookDamage && !floorSpotted,
               "a new run does not inherit the previous run's performance or floor flags");
         int mask=masks[i];
@@ -40,7 +49,7 @@ static void test_saved_performance(const char *path, const char *bak) {
         int expectedProfit=profit256[i];
         int expectedStaged=Config256FloorStagedBonus(currentLevel,!floorTookDamage,!floorSpotted,!g_c256.floorLightUsed);
         int expected=expectedProfit+expectedStaged;
-        CHECK(BankPreviewGain(1)==expected,"exact 2.56 RC1 settlement quote (profit + unmultiplied floor staged bonus)");
+        CHECK(BankPreviewGain(1)==expected,"standard contract settlement quote (profit + unmultiplied floor staged bonus)");
         SaveGame();CHECK(g_saveState==1,"save current floor and run performance");
         ResetRunModeFlags();currentState=STATE_SETTINGS;
         tookDamage=runSpotted=runLightUse=floorTookDamage=floorSpotted=0;
@@ -61,13 +70,21 @@ static void test_saved_performance(const char *path, const char *bak) {
 
     SaveBlob blob=*SaveTestBlob(); unsigned char *bytes=NULL;
     /* The protocol only wrote 10 low bits before this snapshot extension; simulate an older v47 active run. */
-    blob.version=47;
     unsigned legacyBits = blob.protocolRunSave.used & ((1u<<10)-1u);
     unsigned markedBits=blob.protocolRunSave.used;
-    blob.protocolRunSave.used=legacyBits;
-    int n=SaveTestSerialize(&blob,&bytes);
-    CHECK(n>0 && SaveBackendWrite(path,bytes,(size_t)n)==0,"write synthetic pre-extension v47 active run");
-    free(bytes);remove(bak);
+    /* Write the actual historical v47 prefix, not a v50 body relabeled v47. */
+    SaveBlob historic=blob;historic.version=47;historic.protocolRunSave.used=legacyBits;
+    SaveChunkDesc desc={SC_LEGACY29,1,(unsigned)offsetof(SaveBlob,v48)};
+    const void *body[]={&historic};
+    SaveEnvelope head;unsigned char legacyFile[sizeof head+SAVE_PAYLOAD_HEAD_SIZE+sizeof desc+offsetof(SaveBlob,v48)];
+    int pay=SaveContainerPack(&desc,body,1,legacyFile+sizeof head,(int)(sizeof legacyFile-sizeof head),NULL);
+    CHECK(pay>0,"serialize actual v47 prefix in legacy envelope");
+    SaveEnvelopeSeal(&head,legacyFile+sizeof head,pay,1);memcpy(legacyFile,&head,sizeof head);
+    SaveTestClearReadOnly();
+    int n=(int)sizeof head+pay;
+    CHECK(SaveValidateStatus(legacyFile,(size_t)n)==1 && SaveBackendWrite(path,legacyFile,(size_t)n)==0,
+          "write synthetic pre-extension v47 active run");
+    remove(bak);
     ResetRunModeFlags();currentState=STATE_MAIN_MENU;
     tookDamage=runSpotted=runLightUse=floorTookDamage=floorSpotted=1;
     CHECK(LoadSettings(),"older v47 active save remains readable");ContinueRun();

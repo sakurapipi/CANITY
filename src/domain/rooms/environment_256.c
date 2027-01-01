@@ -1,8 +1,17 @@
+#include "relics.h"
+#include "combat_p6_wire.h"
+#include "airlock.h"
+#include "protocol.h"
+#include "cart260.h"
+#include "field_p4.h"
 #include "vertical258.h"
+#include "environment_p1_wire.h"
+#include "loop_api.h"
 #include "system_256.h"
 #include "common.h"
 #include "sound_event.h"
 #include "environment_256.h"
+#include "environment_effects_p1.h"
 #include "mimic.h"
 #include "echo_marks.h"
 #include "config_256.h"
@@ -27,6 +36,7 @@
 #include "campaign.h"
 #include "daily.h"
 #include "spider.h"
+#include "neutral.h"
 #include "warden.h"
 #include "mimic.h"
 #include "audio.h"
@@ -59,6 +69,8 @@ typedef struct {
     int   f3CrankUsed;
 
     EnvSpatialGate gate;
+    float gateBlockedPulse;
+    int gateBlockedEnd;
 
     EnvMadnessCovenant covenant; /* Persists across floors within the same run */
     float madnessHallucinationCd;
@@ -76,19 +88,48 @@ typedef struct {
     /* 10.3 World interactive objects */
     EnvWorldObject objs[ENV_WORLD_OBJ_MAX];
     int objCount;
+    float cartStun[9];
+    int previewFloor;
 } Env256Runtime;
 
 static Env256Runtime s_e;
+/* Run-scoped generation epoch, not the base labyrinth ABI. Frozen P4 carries
+   restore bit-clear. Persist epoch with every generated fixture instance. */
+static int p5Legacy;
+void EnvP5RestoreOldGeneration(void){p5Legacy=1;}
+int EnvP5Generation(void){return s_e.previewFloor&&!p5Legacy&&!trainingMode&&!dailyMode&&!campaignMode&&!protocolRun.story;}
+static unsigned p5OlderMask(void);
+
+static void p1Invalidate(void);
+static int p1InteractionSight(const EnvWorldObject *o,float x,float y);
+
+/* A failed collapse must put movable shelves, cart tracks and switches
+   back on the same cells as the restored cables. This copy stays in RAM. */
+static Env256Runtime preCollapse;
+static void p4Reset(void);
+static void p4Snapshot(void);
+static void p4Restore(void);
+static void p4CartStart(EnvWorldObject *o);
+static void p4CartMove(EnvWorldObject *o);
+static void p4CartStop(void);
+static void p4Commit(int i,int cost);
+static unsigned p4PreviousMask(void);
+void Env256TakeCollapseSnapshot(void){preCollapse=s_e;p4Snapshot();}
+void Env256RestoreCollapseSnapshot(void){s_e=preCollapse;p4Restore();p1Invalidate();}
 
 void Env256ResetFloor(void) {
+    EnvP1EffectsReset();
     EnvMadnessCovenant keepCov = s_e.covenant;
-    memset(&s_e, 0, sizeof s_e);
+    memset(&s_e, 0, sizeof s_e);p1Invalidate();
     s_e.covenant = keepCov;
     s_e.madnessHallucinationCd = 18.0f;
 }
 
 void Env256ResetRun(void) {
-    memset(&s_e, 0, sizeof s_e);
+    p5Legacy=0;
+    p4Reset();
+    EnvP1EffectsReset();
+    memset(&s_e, 0, sizeof s_e);p1Invalidate();
     s_e.madnessHallucinationCd = 18.0f;
 }
 
@@ -155,7 +196,17 @@ float Env256F4StabilizeRemaining(void) { return s_e.f4StabilizeT; }
 /* ================================================================== */
 /* 9.6 F5 Fixed two-way spatial corridor gate (16..40 cells)          */
 /* ================================================================== */
-static void BuildSpatialGateForFloor(float anchorX, float anchorY) {
+static int FractureSocketSafe(float wx,float wy){
+    int x=(int)wx,y=(int)wy;
+    if(x<1||y<1||x>=MAP_WIDTH-1||y>=MAP_HEIGHT-1||worldMap[y][x]||
+       AirReserved(x,y)||VerticalReserved(x,y)||VerticalStair(x,y)||VHAperture(x,y)||
+       Blocked(wx,wy)||!SpotClear(wx,wy,.8f,0,-1))return 0;
+    const CellMeta *cell=CellMetaAt(x,y);
+    if(cell->roomId||(cell->flags&CELLFLAG_ROOMWALL))return 0;
+    return Dist2(wx,wy,exitX,exitY)>=9.f &&
+           (!breaker.active||Dist2(wx,wy,breaker.x,breaker.y)>=4.f);
+}
+static void BuildSpatialGateForFloor(float anchorX, float anchorY,int fracture) {
     memset(&s_e.gate, 0, sizeof s_e.gate);
     /* Pick Terminal B at 16..40 Manhattan cells away on walkable floor, never inside exit/breaker. */
     float bestX = 0.0f, bestY = 0.0f;
@@ -165,9 +216,11 @@ static void BuildSpatialGateForFloor(float anchorX, float anchorY) {
         for (int x = 2; x < MAP_WIDTH - 2; x++) {
             if (worldMap[y][x] || PropBlocksAt(x, y)) continue;
             float wx = x + 0.5f, wy = y + 0.5f;
+            if(VHCompactLayout() && (AirReserved(x,y)||VHAperture(x,y)||VerticalStair(x,y)))continue;
             if(VerticalActive() && (VerticalReserved(x,y) ||
                VHDeck(x,y)!=VHDeck(ax,ay)))continue;
             if (Blocked(wx, wy)) continue;
+            if(fracture && VHCompactLayout() && !FractureSocketSafe(wx,wy))continue;
             if (Dist2(wx, wy, exitX, exitY) < 9.0f) continue;
             if (breaker.active && Dist2(wx, wy, breaker.x, breaker.y) < 4.0f) continue;
             int md = abs(x - ax) + abs(y - ay);
@@ -187,26 +240,85 @@ static void BuildSpatialGateForFloor(float anchorX, float anchorY) {
     }
 }
 
+/* New external stations reserve the real spawn's approach. A fracture
+   anomaly may not materialize its terminal on that corridor. Find a legal
+   same-deck reachable pair in deterministic BFS order; avoid theme walls,
+   shafts, stairs, objective faces and normal interactable footprints.
+   Retained layouts keep the existing anchor convention. */
+static void BuildFractureGate(void){
+    if(!VHCompactLayout()){BuildSpatialGateForFloor(posX,posY,0);return;}
+    int sx=(int)posX,sy=(int)posY,deck=VHDeck(sx,sy);
+    if(sx<1||sy<1||sx>=MAP_WIDTH-1||sy>=MAP_HEIGHT-1)return;
+    const int dx[]={1,-1,0,0},dy[]={0,0,1,-1};
+    unsigned char seen[MAP_HEIGHT][MAP_WIDTH]={{0}};
+    int q[MAP_WIDTH*MAP_HEIGHT],head=0,tail=1;q[0]=sy*MAP_WIDTH+sx;seen[sy][sx]=1;
+    while(head<tail){
+        int v=q[head++],x=v%MAP_WIDTH,y=v/MAP_WIDTH;
+        float wx=x+.5f,wy=y+.5f;
+        if(FractureSocketSafe(wx,wy)){
+            BuildSpatialGateForFloor(wx,wy,1);
+            if(s_e.gate.active)return;
+        }
+        for(int k=0;k<4;k++){
+            int a=x+dx[k],b=y+dy[k];
+            if(a<1||b<1||a>=MAP_WIDTH-1||b>=MAP_HEIGHT-1||seen[b][a]||
+               worldMap[b][a]||VHDeck(a,b)!=deck||VerticalStair(a,b)||VHAperture(a,b)||
+               Blocked(a+.5f,b+.5f)||Env256MovementSegmentBlocked(wx,wy,a+.5f,b+.5f))continue;
+            seen[b][a]=1;q[tail++]=b*MAP_WIDTH+a;
+        }
+    }
+}
 const EnvSpatialGate *Env256SpatialGateState(void) { return &s_e.gate; }
 
 static int DestinationSafe(float x, float y,int departingScavenger) {
     if (Blocked(x, y)) return 0;
     /* Refuse teleport if an active monster occupies the arrival pad (<= 0.9 cells). */
     for (int i = 0; i < MON_HUNTER_MAX; i++)
-        if (monHunters[i].active && Dist2(x, y, monHunters[i].x, monHunters[i].y) < 0.81f) return 0;
+        if (monHunters[i].active && Dist2(x, y, monHunters[i].x, monHunters[i].y) <= 0.81f) return 0;
     for (int i = 0; i < LIGHTBEAST_MAX; i++)
-        if (lightBeasts[i].active && Dist2(x, y, lightBeasts[i].x, lightBeasts[i].y) < 0.81f) return 0;
-    if (WardenActive() && Dist2(x, y, WardenX(), WardenY()) < 0.81f) return 0;
-    if (!departingScavenger && ScavengerActive() && Dist2(x, y, ScavengerX(), ScavengerY()) < 0.81f) return 0;
+        if (lightBeasts[i].active && Dist2(x, y, lightBeasts[i].x, lightBeasts[i].y) <= 0.81f) return 0;
+    if (WardenActive() && Dist2(x, y, WardenX(), WardenY()) <= 0.81f) return 0;
+    if (!departingScavenger && ScavengerActive() && Dist2(x, y, ScavengerX(), ScavengerY()) <= 0.81f) return 0;
     return 1;
 }
 
-int Env256SpatialGateDestinationSafe(float x,float y){return DestinationSafe(x,y,0);}
+int Env256SpatialGateDestinationSafe(float x,float y){
+    if(!DestinationSafe(x,y,0))return 0;
+    if (SpiderActive() && Dist2(x,y,SpiderX(),SpiderY())<=.81f) return 0;
+    if (CollectorActive() && Dist2(x,y,CollectorX(),CollectorY())<=.81f) return 0;
+    for(int i=0;i<mimicCount;i++)
+        if(mimics[i].state==MIM_ANGRY && Dist2(x,y,mimics[i].x,mimics[i].y)<=.81f)return 0;
+    for(int i=0;i<NeutralCount();i++)
+        if(Dist2(x,y,NeutralX(i),NeutralY(i))<=.81f)return 0;
+    if(parasite.active&&Dist2(x,y,parasite.x,parasite.y)<=.81f)return 0;
+    return 1;
+}
 
-int Env256SpatialGateTrigger(float px, float py, char *reason, int cap) {
+int EnvP5BlockedGateEnd(void){return s_e.gateBlockedPulse>0?s_e.gateBlockedEnd:0;}
+float EnvP5GateBlockedPulse(void){return s_e.gateBlockedPulse;}
+const char *EnvP5GateStatus(void){
+    const EnvSpatialGate *g=&s_e.gate;static char info[196];
+    if(!g->active)return "";
+    if(!g->unlocked&&(roomTheme.prepared&3u)!=3u){
+        const int mask=roomTheme.prepared&3;
+        const char *side=!(mask&1)?Tr("LEFT","左"):Tr("RIGHT","右");
+        snprintf(info,sizeof info,Tr("CALIBRATE %s RELAY / %d/2","校准%s继电器 / %d/2"),side,!!mask);
+    }else if(s_e.gateBlockedPulse>0)return Tr("DESTINATION BLOCKED / TRY AGAIN","落点受阻，稍后再试");
+    else if(g->castT>0)snprintf(info,sizeof info,Tr("TRANSFER / %.1fs","正在传送 / %.1f秒"),g->castT);
+    else if(g->cooldown>0)snprintf(info,sizeof info,Tr("COOLING / %.1fs","冷却 / %.1f秒"),g->cooldown);
+    else snprintf(info,sizeof info,Tr("TWO-WAY GATE / %d LEFT / %.1fs + %d STAMINA","双向空间门 / 剩余%d次 / %.1f秒 + %d体力"),
+         g->usesLeft,1.2,g->unlocked?0:25);
+    return info;
+}
+static int gateRequest(float px,float py,char *reason,int cap,int commit) {
     if (reason && cap > 0) reason[0] = 0;
     if (!s_e.gate.active) {
         if (reason && cap > 0) snprintf(reason, (size_t)cap, "%s", Tr("GATE INACTIVE", "空间门未激活"));
+        return 0;
+    }
+    if(EnvP5Generation() && !s_e.gate.unlocked && roomTheme.active &&
+       roomTheme.theme==HATCH_BRICK && RoomThemeIsCurrent(0) && (roomTheme.prepared&3u)!=3u){
+        if(reason&&cap>0)snprintf(reason,(size_t)cap,"%s",EnvP5GateStatus());
         return 0;
     }
     if(s_e.gate.castT>0){
@@ -238,11 +350,13 @@ int Env256SpatialGateTrigger(float px, float py, char *reason, int cap) {
     float destX = nearA ? s_e.gate.bx : s_e.gate.ax;
     float destY = nearA ? s_e.gate.by : s_e.gate.ay;
     if (!Env256SpatialGateDestinationSafe(destX, destY)) {
+        if(EnvP5Generation()&&commit){s_e.gateBlockedPulse=3.f;s_e.gateBlockedEnd=nearA?2:1;}
         /* 9.6: destination occupied -> refuse without consuming a use! */
         if (reason && cap > 0) snprintf(reason, (size_t)cap, "%s", Tr("ARRIVAL OCCUPIED - NO CHARGE USED", "落点被占，未消耗次数"));
         return 0;
     }
-    if (!s_e.gate.unlocked) {
+    if(!commit)return 1;
+    if (!s_e.gate.unlocked && !EnvP5Generation()) {
         PlayerSpendStamina(25.0f);
         s_e.gate.unlocked = 1;
     }
@@ -254,6 +368,9 @@ int Env256SpatialGateTrigger(float px, float py, char *reason, int cap) {
 }
 
 /* ================================================================== */
+int EnvP5GateReady(float x,float y,char *reason,int cap){return gateRequest(x,y,reason,cap,0);}
+int Env256SpatialGateTrigger(float x,float y,char *reason,int cap){return gateRequest(x,y,reason,cap,1);}
+
 /* 9.7 F6 Three-way Madness Covenant                                  */
 /* ================================================================== */
 void Env256SetCovenant(EnvMadnessCovenant cov) {
@@ -362,6 +479,25 @@ int Env256F8TriggerController(EnvF8ControlKind kind, char *reason, int cap) {
     return 0;
 }
 
+int Env256F8Advance(float dt,float *soundX,float *soundY){
+    int pulse=0;
+    /* F8 active controller timers */
+    if (s_e.f8Timer > 0.0f) {
+        s_e.f8Timer = fmaxf(0.0f, s_e.f8Timer - dt);
+        if (s_e.f8Used == F8_CTRL_LURE && s_e.f8Timer > 0.0f) {
+            s_e.f8LurePulseT -= dt;
+            if (s_e.f8LurePulseT <= 0.0f) {
+                s_e.f8LurePulseT = 2.5f;
+                if(soundX && soundY){*soundX=s_e.f8LureX;*soundY=s_e.f8LureY; pulse=1;}
+                SoundFixturePulse(SK_REMOTE,s_e.f8LureX,s_e.f8LureY);
+                AudioPlayWorld(SFX_ECHO,s_e.f8LureX,s_e.f8LureY,.62f,30.f,2);
+            }
+        }
+        if (s_e.f8Timer <= 0.0f) s_e.f8LockActive = 0;
+    }
+
+    return pulse;
+}
 EnvF8ControlKind Env256F8UsedController(void) { return s_e.f8Used; }
 int Env256SealPosition(float *x,float *y){
     if(!s_e.f8LockActive || s_e.f8Timer<=0)return 0;
@@ -416,6 +552,13 @@ int Env256WallInsetBackClear(int cx, int cy, int wallDx, int wallDy) {
 int Env256HideMouth(int spot,float *mx,float *my,float *fx,float *fy) {
     if(!CanityRules256Active() || !CanityMapGenUsesAlcoves(g_c256.mapGenVersion) ||
        spot<0 || spot>=hideSpotCount || !hideSpots[spot].active)return 0;
+    if(AirBooth(spot)){
+        if(mx)*mx=hideSpots[spot].x;
+        if(my)*my=hideSpots[spot].y+.19f;
+        if(fx)*fx=0;
+        if(fy)*fy=1;
+        return 1;
+    }
     float hx=hideSpots[spot].x,hy=hideSpots[spot].y,ax,ay,dx,dy;
     const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_HIDESPOT,spot);
     if(a && Dist2(a->x,a->y,hx,hy)<.0001f){
@@ -451,6 +594,12 @@ static int HideExitLane(float ax,float ay,float tx,float ty){
 static int FindHideExit(int spotIndex,float *outX,float *outY,int emergency) {
     if (spotIndex < 0 || spotIndex >= hideSpotCount) return 0;
     const float hx=hideSpots[spotIndex].x,hy=hideSpots[spotIndex].y;
+    if(AirBooth(spotIndex)){
+        if(Blocked(hx,hy+.88f))return 0;
+        if(outX)*outX=hx;
+        if(outY)*outY=hy+.88f;
+        return 1;
+    }
     float fx=0,fy=0,ax=0,ay=0;
     int alcove=Env256HideMouth(spotIndex,&ax,&ay,&fx,&fy);
     if(alcove) {
@@ -579,6 +728,7 @@ void Env256SyncMovedSupport(float oldX, float oldY, float newX, float newY) {
                SpatialAlcoveGeometryAt(cx,cy,NULL,NULL,NULL,NULL))continue; /* fixed wall mount */
             float nx = cx + dx, ny = cy + dy;
             if (!Blocked(nx, ny)) {
+                CombatDustRelocate(cx,cy,nx,ny);
                 containers[i].x = nx;
                 containers[i].y = ny;
                 for(int m=0;m<mimicCount;m++)if(mimics[m].containerIdx==i &&
@@ -604,25 +754,28 @@ const char *Env256ObjectName(EnvObjectKind kind) {
         "Light Switch", "Sub Breaker", "Steam Valve", "Metal Pipe", "Mine Cart",
         "Movable Shelf", "Roll Shutter", "Isolation Curtain", "Fire Alarm",
         "Emergency Generator", "Service Cabinet", "Vent Fan", "Iron Chain",
-        "Broken Glass", "Water Puddle", "Bio Membrane", "Access Door", "Mechanical Clock"
+        "Broken Glass", "Water Puddle", "Bio Membrane", "Access Door", "Mechanical Clock", "Pressure Leak Pipe", "Suspended Cargo", "Emergency Broadcast", "Distribution Box", "Emergency Locker", "Decayed Planks"
     };
     static const char *zh[ENV_OBJ_COUNT] = {
         "电灯开关", "断路器", "蒸汽阀", "金属管道", "运输矿车",
         "移动货架", "卷帘门", "隔离帘", "消防报警器",
         "应急发电机", "维修电柜", "通风扇", "铁链",
-        "碎玻璃", "水洼", "生物薄膜", "检修门", "机械钟"
+        "碎玻璃", "水洼", "生物薄膜", "检修门", "机械钟", "高压泄漏管", "悬挂货物", "紧急广播终端", "废弃配电箱", "应急储物柜", "腐朽木板"
     };
     if ((unsigned)kind >= ENV_OBJ_COUNT) return "";
-    return Tr(en[kind], zh[kind]);
+    return Tr(en[kind] ? en[kind] : "", zh[kind] ? zh[kind] : "");
 }
 
 static void PushObj(EnvObjectKind kind, float x, float y, float dx, float dy, int uses) {
     if (s_e.objCount >= ENV_WORLD_OBJ_MAX) return;
+    unsigned ordinal=(unsigned)s_e.objCount+1;
     s_e.objs[s_e.objCount++] = (EnvWorldObject){
         1, kind, x, y, dx, dy,
-        (kind == ENV_OBJ_LIGHT_SWITCH || kind == ENV_OBJ_BREAKER_SUB) &&
+        ((kind == ENV_OBJ_LIGHT_SWITCH && !s_e.previewFloor) || kind == ENV_OBJ_BREAKER_SUB) &&
         !Sys256ExpandedAnomaly(END_ANOM_PERMA_DARK) ? 1 : 0,
-        0.0f, 0.0f, uses, 0.0f
+        0.0f, 0.0f, uses, 0.0f,
+        .p1={.stableId=s_e.previewFloor?ordinal:0u,
+             .originX=s_e.previewFloor?x:0.f,.originY=s_e.previewFloor?y:0.f}
     };
 }
 
@@ -675,7 +828,8 @@ static int FixturePanelAxis(int x,int y,float* ax,float* ay) {
 static int FixtureCanInlay(EnvObjectKind kind){
     return kind!=ENV_OBJ_MINE_CART && kind!=ENV_OBJ_MOVABLE_SHELF &&
         kind!=ENV_OBJ_ROLL_SHUTTER && kind!=ENV_OBJ_ISO_CURTAIN &&
-        kind!=ENV_OBJ_BROKEN_GLASS && kind!=ENV_OBJ_PUDDLE;
+        kind!=ENV_OBJ_BROKEN_GLASS && kind!=ENV_OBJ_PUDDLE &&
+        (!EnvP1FloorActive()||kind!=ENV_OBJ_ACCESS_DOOR) && kind!=ENV_OBJ_HANGING_CARGO && kind!=ENV_OBJ_DECAYED_PLANK;
 }
 
 static EnvObjectKind FixtureFloorKind(int theme,int index){
@@ -713,7 +867,7 @@ static int FixtureNearGate(float x,float y){
 
 typedef struct{float x,y,dx,dy,score;} DenseFixtureCandidate;
 static int s_buildGeneratedFloor;
-static int FixtureTryDensePocket(EnvObjectKind kind,unsigned seed,int i,float cx,float cy){
+static int FixtureTryDensePocket(EnvObjectKind kind,unsigned seed,int i,float cx,float cy,const unsigned char *reach){
     if(!FixtureCanInlay(kind)||g_c256.mapGenVersion!=CANITY_MAPGEN_256_DENSE)return 0;
     DenseFixtureCandidate pick[2]={{.score=-1.f},{.score=-1.f}};
     const int dx[4]={1,0,-1,0},dy[4]={0,1,0,-1};
@@ -723,6 +877,10 @@ static int FixtureTryDensePocket(EnvObjectKind kind,unsigned seed,int i,float cx
             if(!SpatialLayoutDensePocket(x,y,k,s_buildGeneratedFloor,&wx,&wy,&ax,&ay) ||
                !Pred256CellSafeForHazard(ax,ay))continue;
             if(Dist2(wx,wy,cx,cy)<2.25f||FixtureNearGate(wx,wy)||FixtureNearGate(ax,ay))continue;
+            if(reach && (!reach[(int)ay*MAP_WIDTH+(int)ax] || Blocked(ax,ay) ||
+               CircuitReserved(x,y) || CircuitReserved((int)ax,(int)ay) ||
+               EnvCart260RailReserved(wx,wy) || EnvCart260RailReserved(ax,ay) ||
+               (VerticalActive() && (VerticalReserved(x,y)||VerticalReserved((int)ax,(int)ay)))))continue;
             float space=FixtureSpace(wx,wy);
             if(space<6.25f || FixtureSpace(ax,ay)<1.21f)continue;
             unsigned h=seed^(unsigned)x*73856093u^(unsigned)y*19349663u^(unsigned)i*83492791u;
@@ -772,8 +930,49 @@ static int FixtureWallMount(EnvObjectKind kind,int x,int y,float* px,float* py,f
     return 0;
 }
 
+/* A reachable corridor can still be the only operating point of a
+   cabinet. Keep these mouths clear of carts, racks and solid panels. */
+static int P1ProtectedMouth(float x,float y){
+    for(int i=0;i<SpatialAnchorCount();i++){
+        const SpatialAnchor *a=SpatialAnchorAt(i);float ax,ay;
+        if(a->recess && SpatialAlcoveGeometryAt(a->x,a->y,NULL,NULL,&ax,&ay) &&
+           Dist2(x,y,ax,ay)<.81f)return 1;
+    }
+    return 0;
+}
+#include "cart260.inc"
+#include "cart260_motion.inc"
+/* A claim is born once, persists in P1 wire and does not touch chest data.
+   A replacement map on the same floor cannot replenish exhausted rewards. */
+static unsigned p5FloorBudget(void);
+static int p5Reserve(EnvWorldObject *o,unsigned flag){
+    unsigned allotted=0;
+    for(int i=0;i<s_e.objCount;i++)if(s_e.objs[i].active&&(s_e.objs[i].p1.flags&P5_STOCK))allotted++;
+    if(allotted>=p5FloorBudget() || (o->p1.flags&P5_STOCK))return 0;
+    o->p1.flags|=flag;o->p1.auxTime=flag==P5_BATTERY?8.f:1.f;return 1;
+}
+static int p5Collect(EnvWorldObject *o){
+    float amount=o->p1.auxTime;
+    if(!(amount>0))return 0;
+    if(o->p1.flags&P5_BATTERY){amount=fminf(amount,fmaxf(0.f,BatteryMax()-battery));
+        if(!(amount>.00001f))return 0;
+        battery+=amount;
+    }else if(o->p1.flags&P5_STONE){if(InventoryCount(1)>=RunItemCap(1))return 0;
+        ++bottles;amount=1;
+    }else return 0;
+    o->p1.auxTime=fmaxf(0.f,o->p1.auxTime-amount);return 1;
+}
+#include "shelf260.inc"
+/* Match P5 placement's 7x7 search at both prompt and commit, rechecking
+   current obstacles. Older layouts retain their original 5x5 rule. */
+static int ShutterBypassNow(const EnvWorldObject *o){
+    return (o->p1.flags&P5_EPOCH)?ShBypass(o->x,o->y,o):FixtureAllowsBypass(o->x,o->y);
+}
+#include "p1_layout.inc"
+
 void Env256BuildFloor(int level, int roomThemeId) {
     Env256ResetFloor();
+    s_e.previewFloor=s_buildGeneratedFloor;
     s_e.isFinalFloor = Env256IsFinalContainmentFloor(level);
 
     float cx = roomTheme.active ? roomTheme.landmarkX : posX + 3.0f;
@@ -781,18 +980,19 @@ void Env256BuildFloor(int level, int roomThemeId) {
 
     /* F5 Spatial Gate */
     if (CanityRules256Active() && roomThemeId == HATCH_BRICK && !s_e.isFinalFloor)
-        BuildSpatialGateForFloor(cx, cy);
+        BuildSpatialGateForFloor(cx, cy,0);
     if(Sys256EndlessHasAnomaly(END_ANOM_FRACTURE_SPACE)){
-        if(!s_e.gate.active)BuildSpatialGateForFloor(posX,posY);
+        if(!s_e.gate.active)BuildFractureGate();
         if(s_e.gate.active)s_e.gate.unlocked=1;
     }
 
     /* Spread fixtures through the playable area. Use a local deterministic
        tie breaker so furniture never advances the loot or encounter RNG. */
     unsigned seed=(unsigned)roomSeedUsed ^ (unsigned)level*2654435761u;
+    if(EnvP1FloorActive()){P1BuildFixtures(roomThemeId,seed,cx,cy);return;}
     for(int i=0;i<7;i++){
         EnvObjectKind kind=FixtureFloorKind(roomThemeId,i);
-        if(FixtureTryDensePocket(kind,seed,i,cx,cy))continue;
+        if(FixtureTryDensePocket(kind,seed,i,cx,cy,NULL))continue;
         float best=-1.f,bx=0,by=0,dx=1,dy=0;
         for(int y=1;y<MAP_HEIGHT-1;y++)for(int x=1;x<MAP_WIDTH-1;x++){
             if(worldMap[y][x] || (VerticalActive() && VerticalReserved(x,y)))continue;
@@ -851,19 +1051,75 @@ void Env256BuildGeneratedFloor(int level,int roomThemeId){
         SpatialAnchorRebuildForFloor(g_c256.floorSeed256?g_c256.floorSeed256:roomSeedUsed,level);
 }
 
+int EnvP1PracticeFixture(int kind,float x,float y,float dx,float dy) {
+    if(!trainingMode || (unsigned)kind>=ENV_OBJ_COUNT || !P1InMap(x,y) ||
+       !isfinite(dx)||!isfinite(dy)||fabsf(dx)+fabsf(dy)!=1.f||
+       (dx!=0.f && dy!=0.f))return -1;
+    s_e.objCount=0;s_e.previewFloor=1;
+    PushObj((EnvObjectKind)kind,x,y,dx,dy,FixtureDefaultUses((EnvObjectKind)kind));
+    if(kind==ENV_OBJ_MINE_CART)s_e.objs[0].cart=(EnvCart260State){
+        .ax=x,.ay=y,.length=3,.mode=CART260_PARKED,.sign=1,.cargoSlot=-1,.variant=0};
+    return 0;
+}
+static P1FloorKey EnvP1Key(void){
+    return (P1FloorKey){g_c256.runUidLo,g_c256.runUidHi,(unsigned)roomSeedUsed,
+                        (unsigned)currentLevel,(unsigned)g_c256.mapGenVersion};
+}
+int EnvP1CaptureInstances(unsigned char *out,int capacity){
+    if(!s_e.previewFloor)return 0;
+    int n=P1Encode(out,capacity,EnvP1Key(),s_e.objs,s_e.objCount);
+    if(!n)return 0;
+    for(int i=0;i<MAX_SMOKE;i++){
+        float travel=EnvP1SmokeTravel(i);if(!P1Finite(travel,0,2))return 0;
+        P1Put(out+P1_ENV_HEADER_BASE+4*i,Cart260FloatBits(travel));
+    }
+    P1Put(out+40,SaveFnv1a(out+P1_ENV_HEADER_BASE,n-P1_ENV_HEADER_BASE));return n;
+}
+int EnvP1RestoreInstances(const void *data,size_t size){
+    EnvWorldObject stage[ENV_WORLD_OBJ_MAX];int n;P1FloorKey key;
+    if(!P1Decode(data,size,&key,stage,&n) || !P1KeyEqual(key,EnvP1Key()))return 0;
+    if(!P1WorldValid(stage,n,(const int (*)[MAP_WIDTH])worldMap,containerCount,hideSpotCount))return 0;
+    memset(s_e.objs,0,sizeof s_e.objs);
+    p5Legacy=!n||!(stage[0].p1.flags&P5_EPOCH);
+    memcpy(s_e.objs,stage,(size_t)n*sizeof *stage);s_e.objCount=n;s_e.previewFloor=1;
+    for(int i=0;i<MAX_SMOKE;i++)EnvP1RestoreSmokeTravel(i,Cart260BitsFloat(P1Get((const unsigned char *)data+P1_ENV_HEADER_BASE+4*i)));
+    p1Invalidate();
+    return 1;
+}
+int EnvP1FloorActive(void) { return s_e.previewFloor; }
+EnvWorldObject *EnvP1WorldObjectMutable(int i) { return i>=0 && i<s_e.objCount ? &s_e.objs[i] : NULL; }
 int Env256WorldObjectCount(void) { return s_e.objCount; }
 const EnvWorldObject *Env256WorldObjectAt(int index) {
     return (index >= 0 && index < s_e.objCount) ? &s_e.objs[index] : NULL;
 }
 
+static int p1InteractionSight(const EnvWorldObject *o,float x,float y){
+    if(!EnvP1FloorActive())return HasLOS(x,y,o->x,o->y);
+    if((VHOpen()||VerticalActive())&&VHDeck((int)x,(int)y)!=VHDeck((int)o->x,(int)o->y))return 0;
+    EnvBarrierGeometry g;if(!RoomP1Panel(o,&g))return HasLOS(x,y,o->x,o->y);
+    float dx=x-o->x,dy=y-o->y,dist=hypotf(dx,dy);if(dist<.01f)return 1;
+    float normal=fabsf(dx*g.axisY-dy*g.axisX)/dist,along=fabsf(dx*g.axisX+dy*g.axisY)/dist;
+    float t=fminf(dist,fminf(g.halfDepth/fmaxf(.001f,normal),g.halfWidth/fmaxf(.001f,along))+.014f);
+    return HasLOS(x,y,o->x+dx/dist*t,o->y+dy/dist*t);
+}
+int EnvP1FixtureStillFocused(int i,float x,float y){
+    const EnvWorldObject *o=Env256WorldObjectAt(i);if(!o||!o->active)return 0;
+    float dx=o->x-x,dy=o->y-y,d2=dx*dx+dy*dy;
+    return d2<=3.24f&&(d2<=.16f||dx*dirX+dy*dirY>=.55f*sqrtf(d2))&&p1InteractionSight(o,x,y);
+}
 int Env256FindNearestObject(float px, float py, float maxDist) {
     int best = -1;
     float bestD2 = maxDist * maxDist;
     for (int i = 0; i < s_e.objCount; i++) {
         if (!s_e.objs[i].active) continue;
+        if(EnvP1FloorActive()){
+            const EnvWorldObject *o=&s_e.objs[i];
+            if(o->kind==ENV_OBJ_PUDDLE || ((o->kind==ENV_OBJ_BROKEN_GLASS||o->kind==ENV_OBJ_BIO_MEMBRANE||o->kind==ENV_OBJ_DECAYED_PLANK)&&o->state&&
+                !(o->kind==ENV_OBJ_BROKEN_GLASS&&(o->p1.flags&P5_STONE)&&o->p1.auxTime>0)))continue;
+        }
         float d2 = Dist2(px, py, s_e.objs[i].x, s_e.objs[i].y);
         if (d2>.16f && (s_e.objs[i].x-px)*dirX+(s_e.objs[i].y-py)*dirY<.55f*sqrtf(d2))continue;
-        if (d2 < bestD2 && HasLOS(px, py, s_e.objs[i].x, s_e.objs[i].y)) {
+        if (d2 < bestD2 && p1InteractionSight(&s_e.objs[i],px,py)) {
             bestD2 = d2; best = i;
         }
     }
@@ -898,6 +1154,10 @@ static int ShelfOccupied(float x,float y,float px,float py){
     return RoomBarrierNewLayout()&&ShapeOccupied(&shape,px,py);
 }
 
+#include "environment_facility_p1.inc"
+#include "field_p4.inc"
+#include "environment_facility_actions_p1.inc"
+
 int Env256FixtureNeedsRepair(int index){
     const EnvWorldObject *o=Env256WorldObjectAt(index);
     return o && o->active && o->usesLeft==99 &&
@@ -910,27 +1170,35 @@ int Env256FinishFixtureRepair(int index){
     if(o->cooldown>0 || Env256FindNearestObject(posX,posY,1.8f)!=index)return 0;
     /* Persist through the existing per-kind use counter. First hold only repairs;
        it does not toggle power/start smoke or bypass any main-path condition. */
-    o->usesLeft=98;return 1;
+    o->usesLeft=98;
+    FieldP4Row *r=p4Row(index);if(r)r->repairs++;
+    return 1;
 }
-int Env256InteractObject(int index, float px, float py, char *feedback, int cap) {
+static int interactFixture(int index, float px, float py, char *feedback, int cap) {
     if (feedback && cap > 0) feedback[0] = 0;
     if (index < 0 || index >= s_e.objCount || !s_e.objs[index].active) return 0;
     EnvWorldObject *o = &s_e.objs[index];
-    if (o->cooldown > 0.0f) return 0;
-    if(Dist2(px,py,o->x,o->y)>3.24f || !HasLOS(px,py,o->x,o->y))return 0;
+    if(o->kind==ENV_OBJ_MINE_CART && o->cart.mode && EnvP1FloorActive())return Cart260TryStart(o,px,py,feedback,cap);
+    if(Dist2(px,py,o->x,o->y)>3.24f || !p1InteractionSight(o,px,py))return 0;
+    if (o->cooldown > 0.0f) {
+        if(EnvP1FloorActive()&&feedback&&cap>0)snprintf(feedback,(size_t)cap,"%s %.1fs",Tr("COOLDOWN","冷却中"),o->cooldown);
+        return 0;
+    }
     if(Env256FixtureNeedsRepair(index)){
         if(feedback && cap>0)snprintf(feedback,(size_t)cap,"%s",Tr("REPAIR DEVICE FIRST","请先维修装置"));
         return 0;
     }
 
+    if(EnvP1FloorActive()){int handled=p1SpecialUse(index,o,feedback,cap);if(handled>=0)return handled;}
     switch (o->kind) {
     case ENV_OBJ_LIGHT_SWITCH:
     case ENV_OBJ_BREAKER_SUB:
         o->state = !o->state;
+        if(o->kind==ENV_OBJ_LIGHT_SWITCH && EnvP1FloorActive())o->timer=o->state?60.f:0.f;
         o->cooldown = 0.5f;
         AudioPlayWorld(SFX_PICKUP, o->x, o->y, 0.45f, 8.0f, 1);
         if (feedback && cap > 0)
-            snprintf(feedback, (size_t)cap, "%s", o->state ? Tr("LOCAL LIGHT ON", "局部灯光开启") : Tr("LOCAL LIGHT OFF", "局部灯光关闭"));
+            snprintf(feedback, (size_t)cap, "%s", o->state ? (o->timer>0?Tr("LIGHT CIRCUIT  /  60 s","照明回路已接通  /  60 秒"):Tr("FLOOR LIGHTS ON", "本层照明回路已接通")) : Tr("FLOOR LIGHTS OFF", "本层照明回路已关闭"));
         return 1;
     case ENV_OBJ_STEAM_VALVE:
         /* ★ 8s steam: obscures sight, reveals spider webs, emits sound (dampener cuts valve noise). */
@@ -965,6 +1233,8 @@ int Env256InteractObject(int index, float px, float py, char *feedback, int cap)
         return 1;
     }
     case ENV_OBJ_MOVABLE_SHELF: {
+        /* Preview shelves can only be committed by the latched wrench hold. */
+        if(EnvP1FloorActive())return 0;
         /* ★ 15 stamina -> shift shelf to open side passage & sync mounted containers. */
         if (o->state || stamina < 15.0f) return 0;
         float oldX = o->x, oldY = o->y;
@@ -981,8 +1251,11 @@ int Env256InteractObject(int index, float px, float py, char *feedback, int cap)
     }
     case ENV_OBJ_ROLL_SHUTTER:
         /* 8s temporary two-way barrier; checks player isn't crushed inside shutter cell. */
-        if (ShutterOccupied(o,px,py) || !FixtureAllowsBypass(o->x,o->y)) return 0;
-        o->state = 1; o->timer = 8.0f; o->cooldown = 16.0f;
+        if (ShutterOccupied(o,px,py) || !ShutterBypassNow(o)) {
+            if(EnvP1FloorActive()&&feedback&&cap>0)snprintf(feedback,(size_t)cap,"%s",Tr("CLEAR THE SHUTTER PATH","请让开门口"));
+            return 0;
+        }
+        o->state = 1; o->timer = 8.0f; o->cooldown = 16.0f;p1Invalidate();
         MakeNoise(o->x, o->y, 16.0f);
         AudioPlayWorld(SFX_GATE, o->x, o->y, 0.70f, 16.0f, 3);
         if (feedback && cap > 0) snprintf(feedback, (size_t)cap, "%s", Tr("ROLL SHUTTER CLOSED FOR 8 SECONDS","卷帘门已关闭，持续8秒"));
@@ -1037,6 +1310,30 @@ int Env256InteractObject(int index, float px, float py, char *feedback, int cap)
     }
 }
 
+int Env256InteractObject(int index,float px,float py,char *feedback,int cap){
+    FieldP4Row *r=p4Row(index);
+    if(!r)return interactFixture(index,px,py,feedback,cap);
+    float b=battery,s=sanity,e=energy;
+    int gold=carryGold,items=p4Inventory();
+    int ok=interactFixture(index,px,py,feedback,cap);
+    if(!ok)return 0;
+    const EnvWorldObject *o=s_e.objs+index;
+    /* The choice menu, motor preparation and loot door are not payouts. */
+    if(((o->p1.flags&P5_EPOCH)&&(o->kind==ENV_OBJ_IRON_CHAIN||o->kind==ENV_OBJ_MECH_CLOCK||
+          (o->kind==ENV_OBJ_DISTRIBUTION_BOX&&o->state==4)))||
+       (o->kind==ENV_OBJ_DISTRIBUTION_BOX && o->state==1)||
+       (o->kind==ENV_OBJ_EMERGENCY_LOCKER && o->state==1)||
+       (o->kind==ENV_OBJ_MINE_CART && o->cart.mode)||
+       (o->kind==ENV_OBJ_VENT_FAN && o->state==1)||
+       o->kind==ENV_OBJ_BROADCAST || o->kind==ENV_OBJ_HANGING_CARGO)return 1;
+    r->battery10+=p4Tenths(battery-b);r->sanity10+=p4Tenths(sanity-s);r->energy10+=p4Tenths(energy-e);
+    if(carryGold>gold)r->gold+=(unsigned)(carryGold-gold);
+    int gained=p4Inventory()-items;if(gained>0)r->items+=(unsigned)gained;
+    if(o->kind==ENV_OBJ_VENT_FAN && !o->state)r->uses++;
+    else p4Commit(index,0);
+    return 1;
+}
+
 /* Projectile centre and height are local to the same supporting deck.
    Do not reuse the walker's padded footprint or infinite vertical column. */
 int Env256FlightBlocked(float x,float y,float height){
@@ -1045,6 +1342,8 @@ int Env256FlightBlocked(float x,float y,float height){
     for(int i=0;i<s_e.objCount;i++){
         const EnvWorldObject *o=&s_e.objs[i];
         if(!o->active || fabsf(x-o->x)>1 || fabsf(y-o->y)>1)continue;
+        if(o->kind==ENV_OBJ_MINE_CART&&o->cart.mode&&height<.65f&&Cart260Overlap(o,o->x,o->y,x,y,.01f))return 1;
+        EnvBarrierGeometry pg;if(RoomP1Panel(o,&pg)&&height<=pg.height&&RoomPointInRectangle(&pg,x,y,.02f))return 1;
         if(o->kind==ENV_OBJ_ROLL_SHUTTER){
             EnvBarrierGeometry g;
             if(!Env256BarrierGeometry(o,&g) || height>g.height+.09f ||
@@ -1087,6 +1386,7 @@ int Env256HardSightBlocked(float x0,float y0,float x1,float y1){
     if(!CanityRules256Active()||!RoomBarrierNewLayout())return 0;
     for(int i=0;i<s_e.objCount;i++){
         const EnvWorldObject *o=&s_e.objs[i];EnvBarrierGeometry g;
+        if(RoomP1Panel(o,&g)&&RoomRectangleCutsLane(&g,x0,y0,x1,y1,0))return 1;
         if(o->kind==ENV_OBJ_ROLL_SHUTTER&&o->state&&o->timer>0&&
            Env256BarrierGeometry(o,&g)&&RoomRectangleCutsLane(&g,x0,y0,x1,y1,0))return 1;
     }
@@ -1100,6 +1400,14 @@ int Env256SightBlockedBySteamOrCurtain(float x0, float y0, float x1, float y1) {
         int blocks = (o->kind == ENV_OBJ_STEAM_VALVE && o->state && o->timer > 0.0f) ||
                      (o->kind == ENV_OBJ_ISO_CURTAIN && o->state);
         if (!blocks) continue;
+        if(EnvP1FloorActive() && o->kind==ENV_OBJ_STEAM_VALVE){
+            float dx=x1-x0,dy=y1-y0,len=hypotf(dx,dy);if(len<.001f)continue;
+            float projection=((o->x-x0)*dx+(o->y-y0)*dy)/len;
+            float first=fmaxf(0,projection-3.4f),last=fminf(len,projection+3.4f);
+            for(float s=first;s<=last+.1f;s+=.22f){float t=fminf(last,s)/len;
+                float x=x0+dx*t,y=y0+dy*t;if(EnvP1JetAt(o,x,y)&&!EnvP1FanArea(x,y,6))return 1;}
+            continue;
+        }
         if(o->kind==ENV_OBJ_ISO_CURTAIN&&RoomBarrierNewLayout()){
             EnvBarrierGeometry g;
             if(Env256BarrierGeometry(o,&g)&&RoomCurtainCutsSight(&g,x0,y0,x1,y1))return 1;
@@ -1117,11 +1425,35 @@ int Env256SightBlockedBySteamOrCurtain(float x0, float y0, float x1, float y1) {
     return 0;
 }
 
+/* Split the floor into deterministic, interleaved feeds. A switch owns
+   its own bay as well as distant fittings, independent of draw order. */
+float EnvLampFeed7(float x,float y){
+    if(!CanityRules256Active() || !EnvP1FloorActive())return 1.f;
+    if(!p1LightingPower(x,y) || !p1BranchOn(x,y))return 0.f;
+    int ids[ENV_WORLD_OBJ_MAX],n=0,local=-1;float nearest=4.f;
+    for(int j=0;j<s_e.objCount;j++){
+        const EnvWorldObject *o=s_e.objs+j;
+        if(!o->active || o->kind!=ENV_OBJ_LIGHT_SWITCH)continue;
+        ids[n++]=j;
+        float d=Dist2(x,y,o->x,o->y);
+        if(d<nearest){nearest=d;local=j;}
+    }
+    if(!n)return 0.f;
+    unsigned hash=(unsigned)(int)x*73856093u^(unsigned)(int)y*19349663u^(unsigned)roomSeedUsed;
+    hash^=hash>>16;
+    /* One short pool by the switch, sparse relays across the rest of the floor. */
+    if(local<0 && hash%10u>=4u)return 0.f;
+    int owner=local>=0?local:ids[(hash/10u)%(unsigned)n];
+    const EnvWorldObject *bus=s_e.objs+owner;
+    return bus->state?fminf(1.f,bus->timer*2.f):0.f;
+}
 float Env256LightSwitchAmbientMul(float x, float y) {
+    if(EnvP1FloorActive())return EnvLampFeed7(x,y)>0.f?(EnvP1ServiceLamp(x,y)?1.16f:1.f):.47f;
+    if(EnvP1ServiceLamp(x,y))return 1.16f;
     for (int i = 0; i < s_e.objCount; i++) {
         const EnvWorldObject *o = &s_e.objs[i];
         if (o->active && (o->kind == ENV_OBJ_LIGHT_SWITCH || o->kind == ENV_OBJ_BREAKER_SUB) &&
-            !o->state && Dist2(x, y, o->x, o->y) <= 25.0f)
+            !o->state && (EnvP1FloorActive()?p1Reach(o,x,y,5):Dist2(x,y,o->x,o->y)<=25.f))
             return 0.45f; /* Local lights switched off */
     }
     return 1.00f;
@@ -1146,16 +1478,18 @@ int Env256SteamRevealsWebAt(float x, float y) {
     for (int i = 0; i < s_e.objCount; i++) {
         const EnvWorldObject *o = &s_e.objs[i];
         if (o->active && o->kind == ENV_OBJ_STEAM_VALVE && o->state && o->timer > 0.0f &&
-            Dist2(x, y, o->x, o->y) <= 6.25f)
+            (EnvP1FloorActive()?(EnvP1JetAt(o,x,y)&&!EnvP1FanArea(x,y,6)):Dist2(x,y,o->x,o->y)<=6.25f))
             return 1;
     }
     return 0;
 }
 
 void Env256OnActorMoveThrough(float x, float y, int isPlayer) {
+    /* P1 passive contacts tracked per actor, not per moving frame. */
     for (int i = 0; i < s_e.objCount; i++) {
         EnvWorldObject *o = &s_e.objs[i];
         if(!o->active)continue;
+        if(EnvP1FloorActive() && o->kind!=ENV_OBJ_ISO_CURTAIN)continue;
         if(o->kind==ENV_OBJ_ISO_CURTAIN&&RoomBarrierNewLayout()){
             EnvBarrierGeometry g;
             if(!Env256BarrierGeometry(o,&g)||!RoomPointInRectangle(&g,x,y,PLAYER_RADIUS))continue;
@@ -1168,7 +1502,7 @@ void Env256OnActorMoveThrough(float x, float y, int isPlayer) {
             }
         } else if (isPlayer && (o->kind == ENV_OBJ_BROKEN_GLASS || o->kind == ENV_OBJ_PUDDLE) && o->cooldown <= 0.0f) {
             o->cooldown = 1.5f;
-            MakeNoise(o->x, o->y, o->kind == ENV_OBJ_BROKEN_GLASS ? 12.0f : 7.0f);
+            MakeNoise(o->x, o->y, (o->kind == ENV_OBJ_BROKEN_GLASS ? 12.0f : 7.0f)*RelicStepScale(1));
         }
     }
 }
@@ -1214,11 +1548,14 @@ int Env256AssetTotalCovered(void) {
 /* ================================================================== */
 void Env256Tick(float dt) {
     if (!(dt > 0.0f) || !isfinite(dt)) return;
+    if(field.notice>0 && !air.phase)field.notice=fmaxf(0,field.notice-dt);
+    if(EnvP1FloorActive())EnvP1EffectsTick(dt);
     if (s_e.f4StabilizeT > 0.0f) s_e.f4StabilizeT = fmaxf(0.0f, s_e.f4StabilizeT - dt);
     if (s_e.hideAnimDur > 0.0f && s_e.hideAnimT < s_e.hideAnimDur)
         s_e.hideAnimT = fminf(s_e.hideAnimDur, s_e.hideAnimT + dt);
 
     /* F5 Spatial Gate 1.2s activation & 12s cooldown */
+    s_e.gateBlockedPulse=fmaxf(0,s_e.gateBlockedPulse-dt);
     if (s_e.gate.cooldown > 0.0f) s_e.gate.cooldown = fmaxf(0.0f, s_e.gate.cooldown - dt);
     if (s_e.gate.castT > 0.0f) {
         s_e.gate.castT -= dt;
@@ -1229,29 +1566,25 @@ void Env256Tick(float dt) {
             float sx=s_e.gate.castFromB?s_e.gate.bx:s_e.gate.ax;
             float sy=s_e.gate.castFromB?s_e.gate.by:s_e.gate.ay;
             if (hiddenIn<0 && Dist2(posX,posY,sx,sy)<=6.25f && HasLOS(posX,posY,sx,sy) &&
-                Env256SpatialGateDestinationSafe(dx, dy) && s_e.gate.usesLeft > 0) {
+                Env256SpatialGateDestinationSafe(dx, dy) && s_e.gate.usesLeft > 0 &&
+                (s_e.gate.unlocked||stamina>=25.f)) {
+                if(EnvP5Generation()&&!s_e.gate.unlocked){s_e.gate.unlocked=1;PlayerSpendStamina(25);}
+                if(EnvP5Generation()&&hatchCount&&roomTheme.theme==HATCH_BRICK){
+                    HatchSetState(0,HATCH_FIRED);roomTheme.spent=1;
+                }
                 posX = dx; posY = dy;
                 s_e.gate.usesLeft--;
                 s_e.gate.cooldown = 12.0f;
                 MakeNoise(dx, dy, 18.0f);
                 AudioPlayWorld(SFX_POWER, dx, dy, 0.70f, 18.0f, 2);
+            }else if(EnvP5Generation()){
+                if(!Env256SpatialGateDestinationSafe(dx,dy)){s_e.gateBlockedPulse=3.f;s_e.gateBlockedEnd=s_e.gate.castFromB?1:2;}
+                if(!s_e.gate.unlocked&&hatchCount&&roomTheme.theme==HATCH_BRICK)HatchSetState(0,HATCH_SEALED);
             }
         }
     }
 
-    /* F8 active controller timers */
-    if (s_e.f8Timer > 0.0f) {
-        s_e.f8Timer = fmaxf(0.0f, s_e.f8Timer - dt);
-        if (s_e.f8Used == F8_CTRL_LURE && s_e.f8Timer > 0.0f) {
-            s_e.f8LurePulseT -= dt;
-            if (s_e.f8LurePulseT <= 0.0f) {
-                s_e.f8LurePulseT = 2.5f;
-                SoundFixturePulse(SK_REMOTE,s_e.f8LureX,s_e.f8LureY);
-                AudioPlayWorld(SFX_ECHO,s_e.f8LureX,s_e.f8LureY,.62f,30.f,2);
-            }
-        }
-        if (s_e.f8Timer <= 0.0f) s_e.f8LockActive = 0;
-    }
+    Env256F8Advance(dt,NULL,NULL);
 
     /* F6 low-frequency non-lethal atmospheric hallucinations */
     if (CanityRules256Active() && s_e.covenant != COV_NONE) {
@@ -1262,12 +1595,15 @@ void Env256Tick(float dt) {
         }
     }
 
+    for(int k=5;k<9;k++)s_e.cartStun[k]=fmaxf(0,s_e.cartStun[k]-dt);
     /* 18 interactive environment objects */
     for (int i = 0; i < s_e.objCount; i++) {
         EnvWorldObject *o = &s_e.objs[i];
         if (!o->active) continue;
         if (o->cooldown > 0.0f) o->cooldown = fmaxf(0.0f, o->cooldown - dt);
+        if(o->kind==ENV_OBJ_MINE_CART && o->cart.mode && EnvP1FloorActive()){Cart260Tick(o,dt);continue;}
         if (o->sway > 0.0f) o->sway = fmaxf(0.0f, o->sway - dt * 1.5f);
+        if(EnvP1FloorActive()&&p1SpecialTick(i,o,dt))continue;
         if (o->timer > 0.0f) {
             float previous=o->timer;
             o->timer -= dt;
@@ -1281,10 +1617,13 @@ void Env256Tick(float dt) {
             if (o->timer <= 0.0f) {
                 o->timer = 0.0f;
                 if (o->kind == ENV_OBJ_MECH_CLOCK && o->state) {
-                    SoundFixturePulse(SK_PIPE,o->x,o->y);
+                    if(o->p1.flags&P5_EPOCH)p4Commit(i,0);
+                    if(EnvP1FloorActive())EnvP1FixtureSound(SK_PIPE,o->x,o->y,18.f,-1);
+                    else SoundFixturePulse(SK_PIPE,o->x,o->y);
                     AudioPlayWorld(SFX_ECHO, o->x, o->y, 0.65f, 18.0f, 2);
                 }
-                if (o->kind == ENV_OBJ_STEAM_VALVE || o->kind == ENV_OBJ_ROLL_SHUTTER ||
+                if(o->kind==ENV_OBJ_ROLL_SHUTTER)p1Invalidate();
+                if (o->kind == ENV_OBJ_LIGHT_SWITCH || o->kind == ENV_OBJ_STEAM_VALVE || o->kind == ENV_OBJ_ROLL_SHUTTER ||
                     o->kind == ENV_OBJ_FIRE_ALARM || o->kind == ENV_OBJ_MECH_CLOCK)
                     o->state = 0;
             }
@@ -1341,7 +1680,7 @@ static void RestoreDenseObjectLayout(const unsigned int* w){
         PushObj(kind,x,y,dx,dy,FixtureDefaultUses(kind));
     }
 }
-void Env256Restore(const unsigned int *w){
+static void Env256RestoreShared(const unsigned int *w,int bodies){
     if(w[0]!=(unsigned)currentLevel || w[1]!=(unsigned)roomSeedUsed ||
        w[2]!=g_c256.runUidLo || w[3]!=g_c256.runUidHi)return;
     Tact256RestorePhaseCooldown(w[15]);
@@ -1360,10 +1699,14 @@ void Env256Restore(const unsigned int *w){
         if(w[9]==F8_CTRL_LOCKDOWN && EnvReadPoint(w[12],&s_e.f8LockX,&s_e.f8LockY))
             s_e.f8LockActive=s_e.f8Timer>0 && Dist2(posX,posY,s_e.f8LockX,s_e.f8LockY)>.64f;
     }
+    if(!bodies)return;
     RestoreDenseObjectLayout(w);
     for(int i=0;i<s_e.objCount;i++){
         EnvWorldObject *o=&s_e.objs[i];
         if((unsigned)o->kind>=18)continue;
+        int duplicates=0;
+        for(int j=0;j<s_e.objCount;j++)if(s_e.objs[j].active && s_e.objs[j].kind==o->kind)duplicates++;
+        if(duplicates!=1)continue; /* No stable ordinal in old records: never fan one reward out. */
         const unsigned *q=w+16+6*o->kind;
         float x,y;
         if(q[1]>1 || q[5]<1 || q[5]>4 || !EnvReadPoint(q[0],&x,&y))continue;
@@ -1377,11 +1720,29 @@ void Env256Restore(const unsigned int *w){
         }
         o->x=x;o->y=y;
         o->state=(int)q[1];o->timer=EnvSeconds(q[2]);o->cooldown=EnvSeconds(q[3]);
+        if(EnvP1FloorActive() && o->kind==ENV_OBJ_LIGHT_SWITCH){
+            o->timer=o->state?fminf(60.f,o->timer):0.f;
+            o->state=o->timer>0.f;
+        }
         if(q[4]<=(unsigned)o->usesLeft)o->usesLeft=(int)q[4];
         o->dirX=q[5]==1?1:q[5]==2?-1:0;o->dirY=q[5]==3?1:q[5]==4?-1:0;
         if(o->kind==ENV_OBJ_ROLL_SHUTTER && o->state &&
-           (ShutterOccupied(o,posX,posY) || !FixtureAllowsBypass(o->x,o->y))){
+           (ShutterOccupied(o,posX,posY) || !ShutterBypassNow(o))){
             o->state=0;o->timer=0;
         }
     }
 }
+
+void Env256Restore(const unsigned *w){Env256RestoreShared(w,1);}
+void EnvP1RestoreLegacyHeader(const unsigned *w){Env256RestoreShared(w,0);}
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_environment_256(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(s_e); FIELD(field); FIELD(fieldBeforeCollapse); FIELD(preCollapse);
+    FIELD(p1Epoch); FIELD(p5Legacy); FIELD(s_buildGeneratedFloor);
+#undef FIELD
+}
+#endif

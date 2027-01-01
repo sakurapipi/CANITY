@@ -8,6 +8,9 @@
 #include "telemetry.h"
 #include "plan20_ledger.h"
 #include "skills.h"
+#include "threat.h"
+static float passive7(void){return 0.f;}
+#include "../src/pressure_math.inc"
 int carryGold,bankGold,bankHistMax,bankCarryPct,carryAtRunStart,bankStreak,trainingMode;
 int tookDamage,runSpotted,runLightUse,currentLevel,skillRank[SKILL_COUNT];
 static int tier;

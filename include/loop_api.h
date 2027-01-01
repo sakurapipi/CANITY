@@ -40,6 +40,7 @@ extern int campaignMode;
 extern const char* campaignName(int stage);
 void CloseSkillPick(void);
 void StartGame(void);
+void LoopStartNetworkWorld(unsigned int expeditionSeed);
 void StartDailyRun(void);
 void StartCampaign(int stage);
 void PauseGame(void);

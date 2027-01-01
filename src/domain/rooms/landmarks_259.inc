@@ -30,6 +30,7 @@ int TrailFace259(int x,int y,int side){
     return trail.faces[y][x][side];
 }
 static int TrailOccupied259(int x,int y){
+    if(CircuitReserved(x,y))return 1;
     for(int i=0;i<grid257.count;++i)
         if(abs((int)grid257.panel[i].x-x)+abs((int)grid257.panel[i].y-y)<=1)return 1;
     for(int i=0;i<Env256WorldObjectCount();++i){

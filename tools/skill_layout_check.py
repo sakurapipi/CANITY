@@ -32,8 +32,9 @@ def main():
     nominal=constant(ui,'SK_NODE_K')
     failure=False
     for zoom in (constant(ui,'SK_K_MIN'),nominal,constant(ui,'SK_K_MAX')):
-        width=max(26,int(wx*.55*min(zoom,nominal)))
-        height=max(18,int(wy*.62*min(zoom,nominal)))
+        scale=zoom if zoom<=nominal else nominal+(zoom-nominal)*.36
+        width=max(9,int(wx*.55*scale))
+        height=max(5,int(wy*.62*scale))
         ids=[i for i in range(definitions) if i!=40]
         points=[(nx[i]*wx*6*zoom,ny[i]*wy*6*zoom) for i in ids]
         bad=[]

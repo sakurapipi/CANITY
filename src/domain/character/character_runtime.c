@@ -1,5 +1,8 @@
 #include "common.h"
+#include "airlock.h"
+#include "airlock_effects_p6.h"
 #include "protocol.h"
+#include "airlock.h"
 #include "role_runtime_save.h"
 #include "map_rooms.h"
 #include "state.h"
@@ -24,6 +27,7 @@
 #include "warden.h"
 #include "upgrade_run.h"
 #include "config_256.h"
+#include "vertical258.h"
 
 ProtocolRun protocolRun;
 ProtocolProfile protocolProfile;
@@ -38,7 +42,7 @@ static float lostSight[MON_HUNTER_MAX];
 static unsigned redirected;
 
 static const char *const names[][2] = {
-    {"00  The Survivor", "00  无名幸存者"}, {"01  Mason", "01  维修员 程默"},
+    {"00  The Survivor", "00  无名求生者"}, {"01  Mason", "01  维修员 程默"},
     {"02  Lumen", "02  档案员 林岑"}, {"03  Ward", "03  隔离警卫 沈砚"}
 };
 static const char *const abilities[][2] = {
@@ -77,32 +81,44 @@ static float AbilityDuration(int role,unsigned nodes,int tuning) {
     return (role==2?seconds*1.5f:seconds)+.5f*tuning;
 }
 
+/* The same effective numbers drive execution and both preview surfaces. */
+static float AbilityCooldown(int role,unsigned nodes,int tuning) {
+    static const float base[]={45,36,40,38},modern[]={42,38,42,35};
+    return (CanityRules256Active()?modern[role]:base[role])-(nodes&4u?(role==0?7:role==3?6:0):0)-3.f*tuning;
+}
+static float AbilityCost(int role,unsigned nodes) {
+    static const float base[]={4,12,6,16},modern[]={4,15,5,12};
+    static const float cheap[]={4,9,4,12},modernCheap[]={4,12,4,9};
+    return nodes&2u?(CanityRules256Active()?modernCheap[role]:cheap[role]):(CanityRules256Active()?modern[role]:base[role]);
+}
+static float BraceRate(unsigned nodes) {
+    return (CanityRules256Active()?.50f:.40f)+(nodes&16u?.05f:0);
+}
+
 const char *ProtocolRoleAbility(int role) {
+    if(role<0||role>3)return "";
     if (CanityRules256Active()) {
-        static char detail256[4][240];
-        if (role == 0) {
-            snprintf(detail256[0], sizeof detail256[0], "%s", LangTr(
-                "Costs 4 sanity. Restores 20 stamina, +15% sprint speed & -20% sprint drain for 5s. Cooldown 42s.",
-                "理智-4，体力+20。5秒内冲刺提速15%、体耗-20%。冷却42秒。"));
-            return detail256[0];
-        }
-        if (role == 1) {
-            snprintf(detail256[1], sizeof detail256[1], "%s", LangTr(
-                "Cranking +10%. Spend 15 battery for a 5s field; first entry slows hunters/light beasts 40% for 2s. Cooldown 38s.",
-                "手摇充电+10%。消耗15电量展开5秒力场；听声/追光首次进入减速40%持续2秒。冷却38秒。"));
-            return detail256[1];
-        }
-        if (role == 2) {
-            snprintf(detail256[2], sizeof detail256[2], LangTr(
-                "Spend 5 sanity for a %.1fs moving sound lure (up to 6 tiles). Cooldown 42s.",
-                "消耗5点理智，放出持续%.1f秒的移动声源（最远6格）。冷却42秒。"),
-                (double)AbilityDuration(role, 0, 0));
-            return detail256[2];
-        }
-        snprintf(detail256[3], sizeof detail256[3], "%s", LangTr(
-            "Spend 12 stamina. First eligible contact hit within 4s loses up to 50% damage. Sprint drain -20% for 1s on block. Cooldown 35s.",
-            "体力-12。4秒内首次接触减伤至多50%，随后1秒冲刺体耗-20%。冷却35秒。"));
-        return detail256[3];
+        static char detail256[4][300];
+        unsigned nodes=0;int tuning=0;
+        if(role==protocolRun.role && (currentState==STATE_PLAYING||currentState==STATE_PAUSED||currentState==STATE_SAFEHOUSE)){nodes=protocolRun.nodes;tuning=RunUpgLevel(RUN_UPG_ROLE);}
+        double cost=AbilityCost(role,nodes),duration=AbilityDuration(role,nodes,tuning),cd=AbilityCooldown(role,nodes,tuning);
+        if(role==0)snprintf(detail256[0],sizeof detail256[0],LangTr(
+            "Costs %.0f sanity. Restores %d stamina, +%d%% sprint speed & -%d%% sprint drain for %.1fs. Cooldown %.0fs.",
+            "理智-%.0f，体力+%d；冲刺移速+%d%%，体耗-%d%%，持续%.1f秒。冷却%.0f秒。"),
+            cost,nodes&1u?30:20,nodes&16u?20:15,nodes&32u?30:20,duration,cd);
+        if(role==1)snprintf(detail256[1],sizeof detail256[1],LangTr(
+            "Cranking +10%%. Spend %.0f battery for a %.1fs field; first entry slows hunters/light beasts %d%% for %.1fs. Cooldown %.0fs.",
+            "手摇发电+10%%。消耗%.0f电量，展开%.1f秒力场；首次进入减速%d%%、持续%.1f秒。冷却%.0f秒。"),
+            cost,duration,nodes&8u?50:40,nodes&16u?2.8:2.0,cd);
+        if(role==2)snprintf(detail256[2],sizeof detail256[2],LangTr(
+            "Spend %.0f sanity for a %.1fs moving sound lure (up to %d tiles). Cooldown %.0fs.",
+            "消耗%.0f理智，释放持续%.1f秒的移动声源（最远%d格）。冷却%.0f秒。"),
+            cost,duration,nodes&1u?8:6,cd);
+        if(role==3)snprintf(detail256[3],sizeof detail256[3],LangTr(
+            "Spend %.0f stamina. First eligible contact hit within %.1fs loses up to %.0f%% damage. Sprint drain -20%% for 1s on block. Cooldown %.0fs.",
+            "体力-%.0f，%.1f秒内首次接触伤害最多减免%.0f%%；格挡后1秒冲刺体耗-20%%。冷却%.0f秒。"),
+            cost,duration,(double)(BraceRate(nodes)*100.f),cd);
+        return detail256[role];
     }
     if (role==2) {
         static char detail[224];
@@ -164,7 +180,7 @@ static void AbilityNotice(const char *text) {
 static int MarkerPlacement(float *x,float *y) {
     for (float d=1.5f;d>=.5f;d-=.25f) {
         *x=posX+dirX*d;*y=posY+dirY*d;
-        if (!Blocked(*x,*y) && HasLOS(posX,posY,*x,*y)) return 1;
+        if (!Blocked(*x,*y) && VerticalContact(posX,posY,*x,*y) && HasLOS(posX,posY,*x,*y)) return 1;
     }
     return 0;
 }
@@ -177,9 +193,9 @@ static void EmitDouble(float strength) {
 }
 static int DoubleContact(void) {
     for (int i=0;i<MON_HUNTER_MAX;i++)
-        if (monHunters[i].active && Dist2(markerX,markerY,monHunters[i].x,monHunters[i].y)<.18f) return 1;
+        if (monHunters[i].active && VerticalContact(markerX,markerY,monHunters[i].x,monHunters[i].y) && HasLOS(markerX,markerY,monHunters[i].x,monHunters[i].y) && Dist2(markerX,markerY,monHunters[i].x,monHunters[i].y)<.18f) return 1;
     for (int i=0;i<LIGHTBEAST_MAX;i++)
-        if (lightBeasts[i].active && Dist2(markerX,markerY,lightBeasts[i].x,lightBeasts[i].y)<.18f) return 1;
+        if (lightBeasts[i].active && VerticalContact(markerX,markerY,lightBeasts[i].x,lightBeasts[i].y) && HasLOS(markerX,markerY,lightBeasts[i].x,lightBeasts[i].y) && Dist2(markerX,markerY,lightBeasts[i].x,lightBeasts[i].y)<.18f) return 1;
     return 0;
 }
 static void FadeDouble(void) {
@@ -189,20 +205,17 @@ static void FadeDouble(void) {
 }
 
 void ProtocolActivate(void) {
-    static const float baseCooldown[]={45,36,40,38};
-    static const float baseCooldown256[]={42,38,42,35}; /* 5.3 */
-    static const float baseCost[]={4,12,6,16};
-    static const float baseCost256[]={4,15,5,12};      /* 5.3 */
-    static const float cheapCost[]={4,9,4,12};
-    static const float cheapCost256[]={4,12,4,9};
     int role=protocolRun.role;
+    if(AirP6External()&&air.phase &&
+       !AirP6CombatInputAllowed()){
+        AbilityNotice(LangTr("This ability requires the open sector","该能力需在开放区域使用"));return;
+    }
     if (protocolRun.cooldown>0) return;
     if (hiddenIn>=0 || ControlActive()) {
         AbilityNotice(LangTr("Leave cover or break free before using the ability.","先离开藏身点或挣脱控制，再使用能力。"));
         return;
     }
-    int r256 = CanityRules256Active();
-    float cost=Own(1)?(r256?cheapCost256[role]:cheapCost[role]):(r256?baseCost256[role]:baseCost[role]);
+    float cost=AbilityCost(role,protocolRun.nodes);
     float *resource=role==0 || role==2?&sanity:role==1?&battery:&stamina;
     if (*resource<cost || ((role==0 || role==2) && *resource<=cost)) {
         AbilityNotice(role==1?LangTr("Not enough battery","电量不足"):
@@ -211,16 +224,15 @@ void ProtocolActivate(void) {
         return;
     }
     float tx=posX,ty=posY;
-    if ((role==1 || role==2) && !MarkerPlacement(&tx,&ty)) {
+    int tuning=RunUpgLevel(RUN_UPG_ROLE);
+    int local=AirP6External()&&air.phase==AIR_ENTRY&&(role==1||role==2);
+    if ((role==1 || role==2) && (local?!AirP6RoleActivate(role,AbilityDuration(role,protocolRun.nodes,tuning),NULL,NULL):!MarkerPlacement(&tx,&ty))) {
         AbilityNotice(LangTr("Aim at clear floor ahead","请瞄准前方可用地面"));
         return;
     }
     if(role==3)PlayerSpendStamina(cost);
     else *resource-=cost;
-    float baseCd = r256 ? baseCooldown256[role] : baseCooldown[role];
-    float cooldown=baseCd-(Own(2)?role==0?7:role==3?6:0:0);
-    int tuning=RunUpgLevel(RUN_UPG_ROLE);
-    protocolRun.cooldown=cooldown-3.f*tuning;
+    protocolRun.cooldown=AbilityCooldown(role,protocolRun.nodes,tuning);
     if (role==0) stamina=fminf(StaminaMax(),stamina+(Own(0)?30:20));
     markerX=tx;markerY=ty;motionX=dirX;motionY=dirY;
     soundTimer=traceDistance=activeAge=traceTail=grace=chaseQuiet=0;
@@ -232,7 +244,7 @@ void ProtocolActivate(void) {
     protocolRun.used|=1u;
     TutorialRecordAction(TUTOR_PULSE);
     PlaySfx(role==3?SFX_IMPACT:role==2?SFX_ECHO:SFX_POWER,.45f);
-    if (role==1 || role==2) SpawnParticles(tx,ty,0);
+    if (!local && (role==1 || role==2)) SpawnParticles(tx,ty,0);
 }
 void ProtocolTickAbilityInput(void) {
     int down=ActionIsDown(ACT_DECOY), pressed=IsActionPressed(ACT_DECOY);
@@ -243,7 +255,7 @@ void ProtocolTickAbilityInput(void) {
             return;
         }
     }
-    if (pressed && !abilityHeld) ProtocolActivate();
+    if (pressed && !abilityHeld && !(AirP6External()&&air.phase==AIR_ENTRY&&AirP6EffectAbilityEdge())) ProtocolActivate();
     if (pressed && binding>0 && binding<256) keyPressed[binding]=0;
     abilityHeld=down;
 }
@@ -256,13 +268,18 @@ void ProtocolTick(float dt) {
     shieldImpact=fmaxf(0,shieldImpact-dt);
     elapsed+=dt;
     int role=protocolRun.role;
+    /* Canonical timer continues, but the local sidecar owns spatial markers.
+       Never reinterpret a related EAST marker as world atlas position. */
+    if(AirP6RoleLocalActive()&&(role==1||role==2)){
+        active=fmaxf(0,active-dt);activeAge+=dt;traceTail=fmaxf(0,traceTail-dt);return;
+    }
     if (active<=0) {
         if (role==2 && traceTail>0) {
             float before=traceTail;
             traceTail=fmaxf(0,traceTail-dt);
             if (Own(9)) {
                 float nx=markerX+motionX*dt,ny=markerY+motionY*dt;
-                if (!Blocked(nx,ny)) {markerX=nx;markerY=ny;}
+                if (!Blocked(nx,ny) && VerticalContact(markerX,markerY,nx,ny) && HasLOS(markerX,markerY,nx,ny)) {markerX=nx;markerY=ny;}
                 if ((int)ceilf(before*2)!=(int)ceilf(traceTail*2)) EmitDouble(55);
             }
         }
@@ -295,13 +312,25 @@ void ProtocolTick(float dt) {
             nx=markerX+motionX*step;ny=markerY+motionY*step;
         }
     }
-    if (!Blocked(nx,ny)) {markerX=nx;markerY=ny;traceDistance+=step;}
+    if (!Blocked(nx,ny) && VerticalContact(markerX,markerY,nx,ny) && HasLOS(markerX,markerY,nx,ny)) {markerX=nx;markerY=ny;traceDistance+=step;}
     soundTimer-=dt;
     if (soundTimer<=0) {EmitDouble(Own(4)?75:Own(3)?65:55);soundTimer=Own(3)?.5f:.6f;}
+}
+void ProtocolStationTick(float dt,int allow){
+    /* Non-spatial survival/guard roles continue their ordinary lifecycle.
+       Do not simulate old maze-position markers as cabin-local geometry. */
+    if(protocolRun.role==0||protocolRun.role==3)ProtocolTick(dt);
+    else{
+        protocolRun.cooldown=fmaxf(0,protocolRun.cooldown-dt);active=fmaxf(0,active-dt);
+        traceTail=fmaxf(0,traceTail-dt);activeAge+=dt;
+    }
+    if(allow)ProtocolTickAbilityInput();
+    else {int key=g_bindings[ACT_DECOY];if(key>0&&key<256)keyPressed[key]=0;abilityHeld=ActionIsDown(ACT_DECOY);}
 }
 float ProtocolAbilityAge(void) { return activeAge; }
 float ProtocolShieldImpact(void) { return shieldImpact; }
 float ProtocolAbilityRemaining(void) {
+    if(AirP6RoleLocalActive())return AirP6RoleRemaining();
     return protocolRun.role==3 && guarded?0:active;
 }
 float ProtocolSprintBonus(void) { return protocolRun.role==0 && active>0?(Own(4)?.20f:.15f):0; }
@@ -330,10 +359,9 @@ float ProtocolContactLoss(float loss,float raw) {
         once=1;stamina=fminf(StaminaMax(),stamina+15);
     }
     if (protocolRun.role!=3) return loss;
-    float baseRate = CanityRules256Active() ? .50f : .40f; /* 5.3: Guard max mitigation 40% -> 50% */
-    float rate=0,cap=baseRate;
+    float rate=0,cap=BraceRate(protocolRun.nodes);
     if (active>0 && !guarded) {
-        guarded=1;rate=Own(4)?(baseRate + .05f):baseRate;cap=rate;
+        guarded=1;rate=BraceRate(protocolRun.nodes);cap=rate;
         shieldImpact=.28f;
         PlaySfx(SFX_IMPACT,.75f);
         SpawnParticles(posX+dirX*.4f,posY+dirY*.4f,0);
@@ -362,22 +390,21 @@ void ProtocolAbilityEffect(char *out,int capacity) {
         snprintf(out,capacity,"%s",Own(5)?LangTr("Distracts with sound and light","以声音和光诱导"):LangTr("Moving sound lure","移动声源诱导"));
         break;
     default: {
-        int basePct = CanityRules256Active() ? 50 : 40;
-        snprintf(out,capacity,LangTr("Blocks up to %d%% of one hit","一次命中最多减免%d%%"),Own(4)?basePct+5:basePct);
+        snprintf(out,capacity,LangTr("Blocks up to %.0f%% of one hit","一次命中最多减免%.0f%%"),(double)(BraceRate(protocolRun.nodes)*100.f));
         break;
     }
     }
 }
 
 int ProtocolFieldContains(float x,float y) {
-    if (protocolRun.role!=1 || active<=0 || !HasLOS(markerX,markerY,x,y)) return 0;
+    if (AirP6RoleLocalActive() || protocolRun.role!=1 || active<=0 || !VerticalContact(markerX,markerY,x,y) || !HasLOS(markerX,markerY,x,y)) return 0;
     float dx=x-markerX,dy=y-markerY;
     float forward=dx*motionX+dy*motionY;
     return forward>=-.5f && forward<=(Own(7)?1.1f:.5f) &&
            fabsf(dx*motionY-dy*motionX)<=(Own(0)?1.75f:1.25f);
 }
 float ProtocolHunterMul(const void *actor, int optical) {
-    if (protocolRun.role != 1) return 1;
+    if (AirP6RoleLocalActive() || protocolRun.role != 1) return 1;
     (void)optical;
     const Monster *m = actor;
     int count = (int)(sizeof affected/sizeof affected[0]);
@@ -397,6 +424,7 @@ float ProtocolHunterMul(const void *actor, int optical) {
     return Own(3)?.5f:.6f;
 }
 int ProtocolAbilityMarker(float *x,float *y) {
+    if (AirP6RoleLocalActive())return 0;
     if ((active<=0 && !(protocolRun.role==2 && Own(8) && traceTail>0)) ||
         (protocolRun.role!=1 && protocolRun.role!=2)) return 0;
     *x=markerX;*y=markerY;
@@ -404,7 +432,7 @@ int ProtocolAbilityMarker(float *x,float *y) {
 }
 void ProtocolAbilityFacing(float *x,float *y) { *x=motionX; *y=motionY; }
 int ProtocolHearingTarget(int index,float dt,int chasing,int seesPlayer,float x,float y,float *tx,float *ty) {
-    if (protocolRun.role!=2 || active<=0 || (unsigned)index>=MON_HUNTER_MAX) return 0;
+    if (AirP6RoleLocalActive() || protocolRun.role!=2 || active<=0 || (unsigned)index>=MON_HUNTER_MAX) return 0;
     if (!chasing || seesPlayer) {lostSight[index]=0;return 0;}
     lostSight[index]+=dt;
     unsigned bit=1u<<index;
@@ -416,7 +444,7 @@ int ProtocolHearingTarget(int index,float dt,int chasing,int seesPlayer,float x,
     return 1;
 }
 int ProtocolOpticalTarget(float *x,float *y) {
-    if (protocolRun.role!=2 || !Own(5) || (active<=0 && !(Own(8) && traceTail>0))) return 0;
+    if (AirP6RoleLocalActive() || protocolRun.role!=2 || !Own(5) || (active<=0 && !(Own(8) && traceTail>0))) return 0;
     *x=markerX; *y=markerY;
     return 1;
 }
@@ -452,8 +480,11 @@ const char *ProtocolNodeStatus(int id) {
     if (!WalletCanPayRun(costs[id])) return LangTr("Not enough run gold","局内金币不足");
     return LangTr("Available","可购买");
 }
+static int RoleUpgradeAccessible(void){
+    return hiddenIn>=0 || (CanityRules256Active()&&air.phase==AIR_READY&&currentState==STATE_SAFEHOUSE);
+}
 int ProtocolBuyNode(int id) {
-    if(hiddenIn<0 || !ProtocolNodeAvailable(id))return 0;
+    if(!RoleUpgradeAccessible() || !ProtocolNodeAvailable(id))return 0;
     WalletRunSnapshot wallet=WalletCaptureRun();
     float previousThreat=ThreatRaw();
     if(!WalletSpendRun(costs[id]))return 0;
@@ -485,7 +516,7 @@ void ProtocolReleaseStoryNodes(void) { (void)RefundNodes(); }
 
 int ProtocolRefund(void) {
     if(!protocolRun.nodes)return -2;
-    if(hiddenIn<0 || active>0 || (protocolRun.used&1u))return 0;
+    if(!RoleUpgradeAccessible() || active>0 || (protocolRun.used&1u))return 0;
     WalletRunSnapshot wallet=WalletCaptureRun();
     float previousThreat=ThreatRaw();
     unsigned previousNodes=protocolRun.nodes;
@@ -587,12 +618,21 @@ const char *ProtocolNodeName(int id) {
     return LangTr(node->name[0],node->name[1]);
 }
 const char *ProtocolNodeDetail(int id) {
-    if (protocolRun.role==2 && id==2) {
-        static char detail[128];
-        snprintf(detail,sizeof detail,LangTr("Double duration becomes %.1fs before shop upgrades",
-                                             "替身基础持续时间延长至%.1f秒"),
-                 (double)AbilityDuration(2,4u,0));
-        return detail;
+    static char detail[160];
+    const int role=protocolRun.role,tuning=RunUpgLevel(RUN_UPG_ROLE);
+    const unsigned nodes=protocolRun.nodes|(1u<<id);
+    if((role==0||role==3)&&id==2){
+        snprintf(detail,sizeof detail,LangTr("Cooldown becomes %.0fs (includes role tuning)","冷却缩短至%.0f秒（含角色调校）"),(double)AbilityCooldown(role,nodes,tuning));return detail;
+    }
+    if((role==1||role==2||role==3)&&id==1){
+        snprintf(detail,sizeof detail,LangTr("Activation costs %.0f %s","发动消耗 %.0f %s"),(double)AbilityCost(role,nodes),
+                 role==1?LangTr("battery","电量"):role==2?LangTr("sanity","理智"):LangTr("stamina","体力"));return detail;
+    }
+    if((role==0&&id==1)||((role==1||role==2)&&id==2)||(role==3&&id==0)){
+        snprintf(detail,sizeof detail,LangTr("Ability duration becomes %.1fs (includes role tuning)","技能持续时间延长至%.1f秒（含角色调校）"),(double)AbilityDuration(role,nodes,tuning));return detail;
+    }
+    if(role==3&&id==4){
+        snprintf(detail,sizeof detail,LangTr("First block reduces up to %.0f%% damage","首次格挡最多减免%.0f%%伤害"),(double)(BraceRate(nodes)*100.f));return detail;
     }
     const RoleNodeText *node=&roleNodes[protocolRun.role][id];
     return LangTr(node->detail[0],node->detail[1]);
@@ -667,3 +707,16 @@ void RoleRuntimeApply(const RoleRuntimeWire *w) {
     }
     RoleHunterClockApply(w->spawnCount,w->spawnTime,w->breathTime);
 }
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_character_runtime(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(protocolRun); FIELD(active); FIELD(markerX); FIELD(markerY);
+    FIELD(motionX); FIELD(motionY); FIELD(soundTimer); FIELD(slowUntil);
+    FIELD(elapsed); FIELD(traceDistance); FIELD(activeAge); FIELD(jammed);
+    FIELD(lostSight); FIELD(redirected);
+#undef FIELD
+}
+#endif

@@ -69,7 +69,7 @@ void UiDrawFrameStats(void) {
         const char *env=getenv("CANITY_RENDER_TIMINGS");
         breakdown=env && env[0]=='1' && !env[1];
     }
-    char costs[6][100];
+    char costs[8][100];
     int costRows=0,top=height;
     if(breakdown && winW>=720 && height+4*(FONT_H+pad)<winH-UIS(36)){
         const VolumeFrameCost *c=&volumeCost;
@@ -80,7 +80,13 @@ void UiDrawFrameStats(void) {
         snprintf(costs[3],sizeof costs[3],"WALL HIT %u MISS %u  CUT %u",c->hits,c->misses,c->rejected);
         const TrailStats259 *record=TrailRead259();
         int count=4;
-        if(record && height+6*(FONT_H+pad)<winH-UIS(36)){
+        if(c->rasterWidth && height+6*(FONT_H+pad)<winH-UIS(36)){
+            snprintf(costs[count++],sizeof costs[0],"%s %dx%d  SCALE %.2f ms",
+                     c->softwarePath?"CPU":"GPU",c->rasterWidth,c->rasterHeight,c->scaleMs);
+            snprintf(costs[count++],sizeof costs[0],"CABIN %.2f ms  TRI %u  RETYPE %u",
+                     c->stationMs,c->stationTriangles,c->signUpdates);
+        }
+        if(record && height+(count+2)*(FONT_H+pad)<winH-UIS(36)){
             snprintf(costs[count++],sizeof costs[0],"FUSE %.1f / %.1f s   BACK %d",
                 record->firstFuse,record->secondFuse,record->returns);
             snprintf(costs[count++],sizeof costs[0],"EXIT SAN %.0f BAT %.0f   CUES %d",

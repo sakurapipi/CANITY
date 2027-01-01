@@ -1,3 +1,4 @@
+#include "airlock.h"
 #include "system_256.h"
 #include "interaction.h"
 #include "spatial_anchor.h"
@@ -8,6 +9,8 @@
 #include "state.h"
 #include "common.h"
 #include "tactical_256.h"
+#include "env_shelf260.h"
+#include "environment_effects_p1.h"
 #include "config_256.h"
 #include "predatory_256.h"
 #include "monster_evolution.h"
@@ -27,6 +30,8 @@
 #include "lang.h"
 #include "difficulty.h"
 #include "phase.h"
+#include "vertical258.h"
+#include "plat.h"
 
 /* ================================================================== */
 /* 8.1-8.3 Static tables: prices, caps, short roles, 14x7 matrix      */
@@ -121,29 +126,32 @@ typedef struct {
     int   envActive, fixtureSlot, coverSlot, targetSlot;
     WrenchEnvKind envKind;
     float envX, envY, envElapsed, envDuration;
+    float shelfEndX,shelfEndY;
 
     /* 5-category tactical wheel */
-    int   wheelOpen;
+    int   wheelOpen, pending;
+    float wheelAge, wheelSimElapsed;
+    double wheelStart;
     int   wheelCat;
     float wheelSlowRemaining;
     float wheelReopenCd;
 } Tact256State;
 
-static Tact256State s_t;
+static Tact256State s_t={.wheelSlowRemaining=2.f,.pending=-1};
 
 void Tact256ResetFloor(void) {
-    float remainingCd=s_t.phaseCooldown;
+    float remainingCd=s_t.phaseCooldown, slow=s_t.wheelSlowRemaining, cd=s_t.wheelOpen?.35f:s_t.wheelReopenCd;
     memset(&s_t, 0, sizeof s_t);
     s_t.flareSanityLeft = 24.0f; /* 8.1: max 24 sanity heal budget per floor from flares */
     s_t.phaseCooldown=remainingCd;
-    s_t.wheelSlowRemaining = 2.0f;
+    s_t.wheelSlowRemaining=slow; s_t.wheelReopenCd=cd; s_t.pending=-1;
 }
 
 void Tact256ResetRun(void) {
     memset(&s_t, 0, sizeof s_t);
     s_t.flareSanityLeft = 24.0f;
 
-    s_t.wheelSlowRemaining = 2.0f;
+    s_t.wheelSlowRemaining = 2.0f; s_t.pending=-1;
 }
 
 /* ================================================================== */
@@ -230,7 +238,7 @@ float Tact256SmokeVisibilityMul(float x, float y) {
     return 1.f-densest;
 }
 
-float Tact256GlueSpeedMulFor(int monsterFamily, float x, float y) {
+static float GlueScale(int monsterFamily, float x, float y) {
     if (!MonsterInGlue(x, y)) return 1.0f;
     if (!CanityRules256Active()) return monsterFamily < 0 ? 1.0f : GLUE_MONSTER_MUL;
     if (monsterFamily < 0) return 0.85f; /* Player self-slow 15% */
@@ -240,6 +248,10 @@ float Tact256GlueSpeedMulFor(int monsterFamily, float x, float y) {
     static const float keep[7] = { 0.60f, 0.55f, 0.75f, 0.40f, 0.70f, 0.80f, 0.45f };
     if (monsterFamily >= 7) return 0.60f;
     return keep[monsterFamily];
+}
+
+float Tact256GlueSpeedMulFor(int family,float x,float y){
+    return fminf(GlueScale(family,x,y),EnvP1MoveScale(family,x,y));
 }
 
 float Tact256FlareSanityBudgetLeft(void) { return s_t.flareSanityLeft; }
@@ -319,6 +331,11 @@ int Tact256PhaseRecordTeleport(void) {
     return 1;
 }
 int Tact256PhaseTeleportsRemaining(void) { return phaseOwned?phaseCharges:0; }
+float Tact256PhaseCastRemaining(void){return s_t.phaseCasting?s_t.phaseCastTimer:0.f;}
+int Tact256RestorePhaseCast(float seconds){
+    if(!isfinite(seconds)||seconds<=0||seconds>.8f||s_t.phaseCooldown>0)return 0;
+    s_t.phaseCasting=1;s_t.phaseCastTimer=seconds;return 1;
+}
 void Tact256RestorePhaseCooldown(unsigned ms){
     s_t.phaseCooldown=ms<=15000?ms*.001f:0.f;
 }
@@ -375,19 +392,22 @@ void Tact256TriggerTraceSuppress(float seconds) {
 }
 float Tact256TraceSuppressRemaining(void) { return s_t.traceSuppressT; }
 
-int Tact256TetherDisruptFakeCoins(float x, float y, float radius) {
+static int TetherCoins(float x,float y,float radius,int apply) {
     int cleared = 0;
     float r2 = radius * radius;
     for (int i = 0; i < EVO_ZONES; i++) {
         if (evolution.zones[i].ttl > 0.0f && evolution.zones[i].kind == EVO_ZONE_COINS &&
             Dist2(x, y, evolution.zones[i].x, evolution.zones[i].y) <= r2 &&
+            VerticalContact(x,y,evolution.zones[i].x,evolution.zones[i].y) &&
             HasLOS(x, y, evolution.zones[i].x, evolution.zones[i].y)) {
-            evolution.zones[i].ttl = 0.0f;
+            if(apply)evolution.zones[i].ttl = 0.0f;
             cleared++;
         }
     }
     return cleared;
 }
+int Tact256TetherDisruptFakeCoins(float x,float y,float radius){return TetherCoins(x,y,radius,1);}
+int Tact256TetherDetectFakeCoins(float x,float y,float radius){return TetherCoins(x,y,radius,0);}
 
 /* ================================================================== */
 /* 13.3 Four-tier wrench 3-branch & 10 environmental interactions     */
@@ -398,7 +418,8 @@ int Tact256WrenchUpgradeCost(int currentLevel) {
     return cost[currentLevel];
 }
 
-void Tact256WrenchSpec(WrenchActionKind kind, int level, WrenchActionSpec *out) {
+#include "station7.h"
+void Tact256WrenchBaseSpec(WrenchActionKind kind, int level, WrenchActionSpec *out) {
     if (!out) return;
     if (level < 0) level = 0;
     if (level > 3) level = 3;
@@ -419,6 +440,15 @@ void Tact256WrenchSpec(WrenchActionKind kind, int level, WrenchActionSpec *out) 
         *out = (WrenchActionSpec){
             WRENCH_ACT_LIGHT, 1.45f, 0.76604f /* cos(40 deg) */, 1.60f, 1.00f, lightCd[level], 6.0f
         };
+    }
+}
+void Tact256WrenchSpec(WrenchActionKind kind,int level,WrenchActionSpec *out){
+    if(!out)return;
+    Tact256WrenchBaseSpec(kind,level,out);
+    if(StationPart7(P7_WRENCH)==1)out->range+=.35f;
+    if(StationPart7(P7_WRENCH)==2){
+        out->stun*=1.35f;
+        if(kind!=WRENCH_ACT_PERFECT)out->cooldown+=.5f;
     }
 }
 
@@ -512,6 +542,22 @@ int Tact256EnvStart(WrenchEnvKind kind, float x, float y) {
 const WrenchEnvSpec *Tact256FixtureSpec(int index){
     const EnvWorldObject *o=Env256WorldObjectAt(index);
     if(!o || !o->active)return NULL;
+    if(EnvP1FloorActive()){
+        if(o->kind==ENV_OBJ_MOVABLE_SHELF&&(o->p1.flags&P5_EPOCH)&&o->state)return NULL;
+        static const WrenchEnvSpec specs[]={
+          {ENV_WRENCH_BREAK_PLANK,"SWEEP GLASS","清理碎玻璃",1.5f,4},
+          {ENV_WRENCH_BREAK_PLANK,"TEAR MEMBRANE","撕开薄膜",1.3f,12},
+          {ENV_WRENCH_BREAK_PLANK,"BREAK PLANKS","拆除木板",2.f,16},
+          {ENV_WRENCH_BREAK_PLANK,"RUPTURE JOINT","破坏接头",1.2f,18},
+          {ENV_WRENCH_BREAK_PLANK,"RELEASE CARGO","释放挂钩",1.2f,22},
+          {ENV_WRENCH_PRY_PANEL,"SERVICE CABINET","检修电柜",2.f,15},
+          {ENV_WRENCH_BREAK_PLANK,"PRY DOOR","撬开检修门",1.2f,12}
+        };
+        const int kinds[]={ENV_OBJ_BROKEN_GLASS,ENV_OBJ_BIO_MEMBRANE,ENV_OBJ_DECAYED_PLANK,ENV_OBJ_LEAK_PIPE,ENV_OBJ_HANGING_CARGO,ENV_OBJ_SERVICE_CAB,ENV_OBJ_ACCESS_DOOR};
+        for(unsigned k=0;k<sizeof kinds/sizeof *kinds;k++)if((int)o->kind==kinds[k])return o->state?NULL:&specs[k];
+        if(o->kind==ENV_OBJ_ACCESS_DOOR&&o->state)return NULL;
+        if(o->kind==ENV_OBJ_LIGHT_SWITCH)return NULL;
+    }
     switch(o->kind){
     case ENV_OBJ_BREAKER_SUB:return Tact256EnvSpec(ENV_WRENCH_TEMP_POWER);
     case ENV_OBJ_MOVABLE_SHELF:return Tact256EnvSpec(ENV_WRENCH_PRY_SHELF);
@@ -525,16 +571,29 @@ const WrenchEnvSpec *Tact256FixtureSpec(int index){
 static int FixtureReady(int index){
     const EnvWorldObject *o=Env256WorldObjectAt(index);
     if(!o || !o->active || o->cooldown>0 || o->usesLeft<=0 ||
-       Env256FindNearestObject(posX,posY,1.8f)!=index)return 0;
+       ((s_t.envActive&&EnvP1FloorActive()&&s_t.fixtureSlot==index+1)?
+        !EnvP1FixtureStillFocused(index,posX,posY):Env256FindNearestObject(posX,posY,1.8f)!=index))return 0;
     if(o->kind==ENV_OBJ_MOVABLE_SHELF && (stamina<15 || o->state))return 0;
     return !((o->kind==ENV_OBJ_ACCESS_DOOR || o->kind==ENV_OBJ_SERVICE_CAB) && o->state);
 }
 int Tact256FixtureStart(int index){
     const WrenchEnvSpec *sp=Tact256FixtureSpec(index);
-    if(!sp || !FixtureReady(index))return 0;
     const EnvWorldObject *o=Env256WorldObjectAt(index);
+    float tx=0,ty=0;
+    if(o&&o->kind==ENV_OBJ_MOVABLE_SHELF&&EnvP1FloorActive()){
+        const char *why=NULL;if(!EnvP1ShelfPreview(index,posX,posY,&tx,&ty,&why)){
+            if(why){pickupMsg=why;pickupMsgTimer=1.2f;}return 0;
+        }
+    }
+    if(!sp || !FixtureReady(index))return 0;
     if(Tact256EnvStart(sp->kind,o->x,o->y)!=1)return 0;
+    if(EnvP1FloorActive()){
+        s_t.envDuration=sp->duration*(Sys256EndlessHasAnomaly(END_ANOM_RUST_FACILITY)?1.25f:1.f);
+    }
     s_t.fixtureSlot=index+1;
+    if(o->kind==ENV_OBJ_MOVABLE_SHELF&&EnvP1FloorActive()){
+        s_t.shelfEndX=tx;s_t.shelfEndY=ty;s_t.envDuration=1.8f;
+    }
     return 1;
 }
 /* A broken locker is not a generated world fixture. Bind the hold to its real
@@ -589,8 +648,16 @@ int Tact256ServiceTargetStart(WrenchEnvKind kind,int index){
     s_t.targetSlot=index+1;
     return 1;
 }
+int EnvP1ShelfLatched(int index,float *x,float *y){
+    if(!s_t.envActive||s_t.envKind!=ENV_WRENCH_PRY_SHELF||s_t.fixtureSlot!=index+1)return 0;
+    if(x)*x=s_t.shelfEndX;
+    if(y)*y=s_t.shelfEndY;
+    return 1;
+}
 int Tact256EnvActive(void) { return s_t.envActive; }
 WrenchEnvKind Tact256EnvCurrentKind(void) { return s_t.envKind; }
+int Tact256ActiveFixture(void){return s_t.envActive?s_t.fixtureSlot-1:-1;}
+float Tact256EnvSeconds(void){return s_t.envActive?s_t.envDuration:0.f;}
 float Tact256EnvProgress(void) {
     if (!s_t.envActive || s_t.envDuration <= 0.001f) return 0.0f;
     float p = s_t.envElapsed / s_t.envDuration;
@@ -614,7 +681,13 @@ int Tact256EnvTick(float dt) {
         }
     }
     if(cover>=0 && !CoverRepairReady(cover)){Tact256EnvInterruptByHit();return 0;}
+    if(index>=0 && s_t.envKind==ENV_WRENCH_PRY_SHELF && EnvP1FloorActive()){
+        const char *why=NULL;if(!EnvP1ShelfLandingValid(index,posX,posY,s_t.shelfEndX,s_t.shelfEndY,&why)){
+            Tact256EnvInterruptByHit();if(why){pickupMsg=why;pickupMsgTimer=1.2f;}return 0;
+        }
+    }
     if(index>=0 && (!FixtureReady(index) || ControlActive() || hiddenIn>=0)){
+        if(EnvP1FloorActive()){pickupMsg=Tr("TARGET LOST","目标已丢失");pickupMsgTimer=1.2f;}
         Tact256EnvInterruptByHit();
         return 0;
     }
@@ -660,8 +733,15 @@ int Tact256EnvTick(float dt) {
                 pickupMsg=Tr("DEVICE REPAIRED / ACTIVATE AGAIN","装置已修好，再按键启动");
                 pickupMsgTimer=1.6f;return 1;
             }
-            if(!Env256InteractObject(index,posX,posY,message,sizeof message))return 0;
-            if(sp && sp->kind!=ENV_WRENCH_TURN_VALVE && sp->kind!=ENV_WRENCH_PRY_SHELF)
+            if(sp && sp->kind==ENV_WRENCH_PRY_SHELF && EnvP1FloorActive()){
+                int ok=EnvP1ShelfCommit(index,posX,posY,s_t.shelfEndX,s_t.shelfEndY,message,sizeof message);
+                if(message[0]){pickupMsg=message;pickupMsgTimer=1.5f;}return ok;
+            }
+            if(!Env256InteractObject(index,posX,posY,message,sizeof message)){
+                if(EnvP1FloorActive()&&message[0]){pickupMsg=message;pickupMsgTimer=1.5f;}
+                return 0;
+            }
+            if(sp && !EnvP1FloorActive() && sp->kind!=ENV_WRENCH_TURN_VALVE && sp->kind!=ENV_WRENCH_PRY_SHELF)
                 MakeNoise(s_t.envX,s_t.envY,sp->noise);
             pickupMsg=message[0]?message:Tr("SERVICE COMPLETE","检修完成");
             pickupMsgTimer=1.5f;
@@ -692,46 +772,83 @@ static const int kWheelItems[WHEEL_CAT_COUNT][5] = {
 };
 static const int kWheelCounts[WHEEL_CAT_COUNT] = { 2, 3, 3, 5, 1 };
 
-int Tact256WheelOpen(void) { return s_t.wheelOpen; }
-void Tact256WheelSetOpen(int open) {
-    if (open) {
-        if (!s_t.wheelOpen && s_t.wheelReopenCd <= 0.0f) {
-            s_t.wheelOpen = 1;
-            s_t.wheelSlowRemaining = 2.0f;
-        }
-    } else if (s_t.wheelOpen) {
-        s_t.wheelOpen = 0;
-        s_t.wheelReopenCd = 0.35f;
+/* IDs remain independent in the backpack, wire format, workbench and actual consumption. */
+static const signed char groups[5][3][2]={
+ {{1,-1},{5,-1},{-1,-1}}, {{0,-1},{4,11},{-1,-1}},
+ {{2,-1},{3,-1},{7,12}}, {{8,13},{9,-1},{10,-1}}, {{6,-1},{-1,-1},{-1,-1}}
+};
+static const int rows[5]={2,2,3,3,1};
+int wheelToggleMode, wheelFlatLayout;
+int Tact256WheelOpen(void){return s_t.wheelOpen;}
+int Tact256WheelRowCount(int c){return c<0||c>=5?0:wheelFlatLayout?kWheelCounts[c]:rows[c];}
+int Tact256WheelCell(int c,int row,int side){
+    if(row<0||row>=Tact256WheelRowCount(c)||side<0||side>1)return -1;
+    return wheelFlatLayout?(side?-1:kWheelItems[c][row]):groups[c][row][side];
+}
+int Tact256WheelPending(void){return s_t.wheelOpen?s_t.pending:-1;}
+int Tact256WheelExpired(void){return s_t.wheelOpen && PlatNow()-s_t.wheelStart>=2.;}
+/* Both clocks measure the same hold. Use the larger elapsed value, not their sum;
+   a stalled drawing frame must neither unlock free slow time nor charge it twice. */
+static void WheelSpendElapsed(float dt){
+    s_t.wheelSimElapsed+=dt;
+    float elapsed=fminf(2.f,fmaxf(s_t.wheelSimElapsed,(float)(PlatNow()-s_t.wheelStart)));
+    float delta=fmaxf(0,elapsed-s_t.wheelAge);
+    s_t.wheelSlowRemaining=fmaxf(0,s_t.wheelSlowRemaining-delta);
+    s_t.wheelAge=fmaxf(s_t.wheelAge,elapsed);
+}
+void Tact256WheelSetOpen(int open){
+    if(open){
+        if(s_t.wheelOpen || s_t.wheelReopenCd>0 || s_t.wheelSlowRemaining<=.001f)return;
+        s_t.wheelOpen=1;s_t.pending=-1;s_t.wheelAge=s_t.wheelSimElapsed=0;s_t.wheelStart=PlatNow();
+    }else if(s_t.wheelOpen){
+        WheelSpendElapsed(0);s_t.wheelOpen=0;s_t.pending=-1;s_t.wheelReopenCd=.35f;
     }
 }
-int Tact256WheelCategory(void) { return s_t.wheelCat; }
-void Tact256WheelSetCategory(int cat) {
-    if (cat < 0) cat = WHEEL_CAT_COUNT - 1;
-    if (cat >= WHEEL_CAT_COUNT) cat = 0;
-    s_t.wheelCat = cat;
+void Tact256WheelConfirm(void){
+    if(AirP6External()&&air.phase==AIR_READY){Tact256WheelSetOpen(0);return;}
+    int id=Tact256WheelPending();
+    if(!Tact256WheelExpired() && id>=0 && InventoryCount(id)>0)throwSelected=id;
+    Tact256WheelSetOpen(0);
 }
-int Tact256WheelItemCount(int cat) {
-    return (cat >= 0 && cat < WHEEL_CAT_COUNT) ? kWheelCounts[cat] : 0;
+int Tact256WheelCategory(void){return s_t.wheelCat;}
+void Tact256WheelSetCategory(int c){int n=((c%5)+5)%5;if(n!=s_t.wheelCat)s_t.pending=-1;s_t.wheelCat=n;}
+void Tact256WheelPick(int row,int side){
+    if(!s_t.wheelOpen)return;
+    int a=Tact256WheelCell(s_t.wheelCat,row,0),b=Tact256WheelCell(s_t.wheelCat,row,1);
+    int first=a>=0&&InventoryCount(a)>0,second=b>=0&&InventoryCount(b)>0;
+    if(!first&&!second){s_t.pending=-1;return;}
+    if(!first)s_t.pending=b;else if(!second)s_t.pending=a;
+    else if(side>=0)s_t.pending=side?b:a;
+    else s_t.pending=s_t.pending==a?b:a;
 }
-int Tact256WheelItemAt(int cat, int index) {
-    if (cat < 0 || cat >= WHEEL_CAT_COUNT || index < 0 || index >= kWheelCounts[cat]) return -1;
-    return kWheelItems[cat][index];
+void Tact256WheelCycle(int steps){
+    if(!s_t.wheelOpen || !steps)return;
+    int ids[14],cats[14],n=0,at=-1;
+    for(int c=0;c<5;c++)for(int r=0;r<Tact256WheelRowCount(c);r++)for(int k=0;k<2;k++){
+        int id=Tact256WheelCell(c,r,k);
+        if(id>=0 && InventoryCount(id)>0){ids[n]=id;cats[n]=c;if(id==(s_t.pending>=0?s_t.pending:throwSelected))at=n;n++;}
+    }
+    if(n){if(at<0)at=steps>0?-1:0;at=((at+steps)%n+n)%n;s_t.wheelCat=cats[at];s_t.pending=ids[at];}
 }
-
-float Tact256WheelTimeScale(int difficulty) {
-    if (!CanityRules256Active() || !s_t.wheelOpen) return 1.0f;
-    if (difficulty >= DIFF_HARD) return 1.0f; /* Hardcore disables slow-mo */
-    return s_t.wheelSlowRemaining > 0.0f ? 0.40f : 1.0f;
+int Tact256WheelItemCount(int c){return c>=0&&c<5?kWheelCounts[c]:0;}
+int Tact256WheelItemAt(int c,int i){return i>=0 && i<Tact256WheelItemCount(c)?kWheelItems[c][i]:-1;}
+float Tact256WheelTimeScale(int difficulty){
+    if (!CanityRules256Active()||!s_t.wheelOpen||difficulty>=DIFF_HARD)return 1.f;
+    return s_t.wheelSlowRemaining>0?.4f:1.f;
 }
-
-void Tact256WheelTickReal(float realDt) {
-    if (!(realDt > 0.0f) || !isfinite(realDt)) return;
-    if (s_t.wheelOpen && s_t.wheelSlowRemaining > 0.0f)
-        s_t.wheelSlowRemaining = fmaxf(0.0f, s_t.wheelSlowRemaining - realDt);
-    if (!s_t.wheelOpen && s_t.wheelReopenCd > 0.0f)
-        s_t.wheelReopenCd = fmaxf(0.0f, s_t.wheelReopenCd - realDt);
+void Tact256WheelTickReal(float dt){
+    if(!(dt>0)||!isfinite(dt))return;
+    if(s_t.wheelOpen){
+        WheelSpendElapsed(dt);
+        if(s_t.wheelAge>=2.f || Tact256WheelExpired() || s_t.wheelSlowRemaining<=.0001f)Tact256WheelSetOpen(0);
+    }else{
+        s_t.wheelReopenCd=fmaxf(0,s_t.wheelReopenCd-dt);
+        s_t.wheelSlowRemaining=fminf(2.f,s_t.wheelSlowRemaining+.5f*dt);
+    }
 }
-float Tact256WheelSlowLeft(void) { return s_t.wheelSlowRemaining; }
+float Tact256WheelSlowLeft(void){return s_t.wheelSlowRemaining;}
+float Tact256WheelReadyIn(void){return fmaxf(s_t.wheelReopenCd,fmaxf(0,.0011f-s_t.wheelSlowRemaining)*2.f);}
+void Tact256WheelRestore(int ms){Tact256WheelSetOpen(0);s_t.wheelSlowRemaining=fminf(2.f,fmaxf(0,ms*.001f));s_t.wheelReopenCd=.35f;}
 
 /* ================================================================== */
 /* Per-frame tick                                                     */
@@ -765,3 +882,12 @@ void Tact256Tick(float dt) {
     if (s_t.lastWrenchFeedback > 0.0f)
         s_t.lastWrenchFeedback = fmaxf(0.0f, s_t.lastWrenchFeedback - dt);
 }
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+void RoomFields_tactical_256(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(s_t);
+#undef FIELD
+}
+#endif

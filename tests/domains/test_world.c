@@ -5,11 +5,14 @@
  */
 #include "../test_common.h"
 #include "interaction.h"
+#include "env_shelf260.h"
 #include "decoy_runtime.h"
 #include "core_rng.h"
 #include "hints.h"
 #include "monster_rules.h"
 #include "room_theme.h"
+#include "spatial_anchor.h"
+#include "environment_256.h"
 #include "room_archetype.h"
 #include "airlock.h"
 #include "vertical258.h"
@@ -381,6 +384,15 @@ static void test_mote_neutral(void) {
     CHECK(NeutralCount() == 0, "the neutral creature must start absent");
 
     /* ---- 受惊逃走 ---- */
+    /* The arrival shutter can be east of spawn. Place both actors in
+       a clear, same-floor lane so a blocked wall cannot fake a failed flee. */
+    int lane=0;
+    for(int y=1;y<MAP_HEIGHT-1&&!lane;y++)for(int x=1;x<MAP_WIDTH-4;x++){
+        float a=x+.5f,b=y+.5f;
+        if(Blocked(a,b)||Blocked(a+1,b)||Blocked(a+2,b)||Blocked(a+3,b)||!HasLOS(a,b,a+3,b))continue;
+        posX=a;posY=b;lane=1;break;
+    }
+    CHECK(lane,"a clear flee lane is available");
     NeutralDebugPlace(posX + 1.0f, posY);      /* 就在玩家旁边 */
     CHECK(NeutralCount() == 1, "debug placement must activate it");
 
@@ -1298,10 +1310,16 @@ static void test_endless_crate_modifiers_survive_room_generation(void) {
                     active++;
                     if(containers[i].content==1) fuses++;
                 }
-                counts[m]=active;
+                int reserved=0;
+                for(int i=0;i<containerCount;i++)if(!containers[i].active){
+                    CHECK(EnvP1CargoSlot(i)&&!containers[i].searched&&containers[i].content>1,
+                          "inactive ordinary loot must belong to a live carrier");
+                    reserved++;
+                }
+                counts[m]=active+reserved;
                 CHECK(Sys256EndlessHasAnomaly(END_ANOM_LIVING_WALLS)==walls &&
                       (levelEvent==EV_SUPPLY)==supply, "natural fixture hits requested anomaly and supply state");
-                CHECK(active==containerCount && fuses==fusesNeeded &&
+                CHECK(active+reserved==containerCount && fuses==fusesNeeded &&
                       active>=fuses+3 && active<=MAX_CONTAINERS,
                       "deep Endless preserves all mandatory fuses and space for ordinary loot");
                 MapCheck route;
@@ -1324,6 +1342,9 @@ static void test_endless_crate_modifiers_survive_room_generation(void) {
  * interaction; the wallet delta must include the covenant multiplier here too. */
 static void prepare_ordinary_search_fixture(void) {
     StartFreshTestRun();
+    /* This fixture overwrites the entire generated map. Clear stale
+       real furniture/barriers and recess collision geometry as well. */
+    Env256ResetFloor();SpatialAnchorReset();
     RoomPropReset();HatchReset();CellMetaReset();EventClearFloor();
     memset(worldMap,0,sizeof worldMap);
     memset(monHunters,0,sizeof monHunters);
@@ -1491,16 +1512,16 @@ static void test_vault_pool_is_bounded_and_persistent(void) {
     StartFreshTestRun();
 }
 static void test_pressure_reaches_monster_rules(void) {
-    float previous=ThreatValue();ThreatReset();float calm[SPAWN_KIND_COUNT];
+    int originalStake=carryAtRunStart;float previous=ThreatRaw();ThreatReset();carryAtRunStart=0;float calm[SPAWN_KIND_COUNT];
     for(int i=0;i<SPAWN_KIND_COUNT;i++)calm[i]=MonsterThreatScale(i);
-    ThreatSet(THREAT_MAX);
+    carryAtRunStart=1000000;
     for(int i=0;i<SPAWN_KIND_COUNT;i++) {
         float high=MonsterThreatScale(i);
         CHECK(isfinite(high) && high>=.7f && high<=1.3f,"live pressure modifiers remain bounded");
         CHECK(i==SPAWN_WARDEN?high<calm[i]:high>calm[i],"pressure reaches each monster family with its intended direction");
     }
     CHECK(ThreatHearMul()>1,"hunter sensing uses an actual pressure hearing modifier");
-    ThreatSet(previous);
+    carryAtRunStart=originalStake;ThreatSet(previous);
 }
 /* Go through the real input binding and wallet, not a fabricated HUD value. */
 static void test_drop_preview_matches_wallet(void) {
@@ -1524,6 +1545,12 @@ static void test_drop_preview_matches_wallet(void) {
 
     keys['K'] = 0;
     MoneyTick(0.01f);
+    CHECK(carryGold==1003 && !MoneyBagAmount(0),"an unconfirmed short tap cannot drop gold");
+    keys['K']=1;MoneyTick(.36f);MoneyCancelDrop();
+    keys['K']=0;MoneyTick(.01f);
+    CHECK(carryGold==1003 && !MoneyBagAmount(0),"interrupted hold cannot spend");
+    keys['K']=1;MoneyTick(.36f);
+    keys['K']=0;MoneyTick(.01f);
     CHECK(carryGold == 1003 - shown.amount && MoneyBagAmount(0) == shown.amount,
           "amount debited and amount in the new bag equal the last displayed amount");
     CHECK(!MoneyGetDropPreview().percent, "releasing the key closes the selector");

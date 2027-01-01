@@ -123,6 +123,7 @@ void RunPhase(int phase);
    cjktext.c 只负责 UTF-8 解码。字宽/字高与 8x12 英文点阵同一套。 */
 #define CJK_CELL_W 12
 #define CJK_CELL_H 12
+unsigned StationGlyphRow(unsigned cp,int row);
 int  CjkHasNonAscii(const char* s);
 /* 解一个 UTF-8 码点并前移指针；返回 0 表示字符串结束。 */
 unsigned int CjkDecodeOne(const char** s);

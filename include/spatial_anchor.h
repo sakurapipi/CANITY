@@ -55,10 +55,10 @@ typedef struct {
 
 /* These are sentinels in the UNUSED lockCode of an unlocked ordinary box.
    Old codes are <=4095. Do not change Container's frozen save layout. */
-enum { CABINET_TOP_UNSEARCHED=0x5210, CABINET_TOP_SEARCHED=0x5211 };
+enum { CABINET_TOP_UNSEARCHED=0x5210, CABINET_TOP_SEARCHED=0x5211, CABINET_UPPER_ONLY=0x5212 };
 static inline int SpatialCabinetTiers(const Container *c){
     return c && !c->locked && !c->mimicShell && !c->mimicHost &&
-          (c->lockCode==CABINET_TOP_UNSEARCHED || c->lockCode==CABINET_TOP_SEARCHED);
+          (c->lockCode==CABINET_TOP_UNSEARCHED || c->lockCode==CABINET_TOP_SEARCHED || c->lockCode==CABINET_UPPER_ONLY);
 }
 int SpatialVaultFaceBlocks(float x,float y);
 int SpatialSolidRecessCell(int x,int y);

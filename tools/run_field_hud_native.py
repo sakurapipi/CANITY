@@ -40,7 +40,7 @@ def run():
         fresh=tempfile.mkdtemp(prefix='run-tree-',dir=cache)
         env.update(LOCALAPPDATA=fresh,APPDATA=fresh,USERPROFILE=fresh,CANITY_DATA_DIR=fresh,CANITY_SAVE_DIR=fresh)
         binary=cache/'run_tree_probe.exe'
-        wraps=['PlatAcquireTarget','PlatShowCursor','PlatFocused','UiFitSettingLine','UiTrack']
+        wraps=['PlatAcquireTarget','PlatShowCursor','PlatFocused','UiFitSettingLine','UiTrack','UiRoleText']
         cmd([gcc,*flags,'-DCANITY258_UI_READING','tests/test_tree_visual_native.c',*map(str,objects),str(rc),
              *[f'-Wl,--wrap={w}' for w in wraps],'-lgdi32','-luser32','-lwinmm','-o',str(binary)])
         output=subprocess.run([str(binary)],cwd=fresh,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)

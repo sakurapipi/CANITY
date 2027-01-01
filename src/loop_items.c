@@ -21,6 +21,9 @@ SmokeCloud smokes[MAX_SMOKE];
 GlueZone  glues[MAX_GLUE];     /* v3.3 粘胶区域 */
 
 
+#include "environment_effects_p1.h"
+#include "environment_256.h"
+#include "vertical258.h"
 void SpawnSmoke(float x, float y) {
     int slot=0;
     for(int i=0;i<MAX_SMOKE;i++){
@@ -30,6 +33,7 @@ void SpawnSmoke(float x, float y) {
     smokes[slot].x=x;smokes[slot].y=y;
     smokes[slot].life = SmokeLifetimeMax(); /* 0.65 spread + 8s active + 2s fade */
     smokes[slot].active=1;
+    EnvP1SmokeBorn(slot);
 }
 
 int MonsterInGlue(float x, float y) {
@@ -92,7 +96,7 @@ float SmokeDensityAt(float x,float y) {
         if(!CanityRules256Active())return 1.f;
         /* The opacity is strongest inside, with a feathered outer edge.
            Never bleed a cloud straight through a solid wall or shutter. */
-        if(!HasLOS(c->x,c->y,x,y))continue;
+        if((EnvP1FloorActive()&&!VerticalContact(x,y,c->x,c->y))||!HasLOS(c->x,c->y,x,y))continue;
         float edge=fminf(1.f,(r-sqrtf(d2))/fminf(.35f,r));
         density=fmaxf(density,SmokeCloudDensity(c)*edge);
     }
@@ -118,8 +122,10 @@ int PlayerInSmoke(void) {
 }
 
 void UpdateSmokes(float dt) {
+    if(!(dt>0.f)||!isfinite(dt))return;
     for (int i = 0; i < MAX_SMOKE; i++) {
         if (!smokes[i].active) continue;
+        EnvP1SmokeStep(i,dt);
         smokes[i].life -= dt;
         if (smokes[i].life <= 0.0f) smokes[i].active = 0;
     }
@@ -130,3 +136,14 @@ void UpdateSmokes(float dt) {
         if (glues[i].life <= 0.0f) { glues[i].active = 0; glues[i].life = 0.0f; }
     }
 }
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+void RoomFields_loop_items(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(smokes);FIELD(glues);FIELD(flares);FIELD(bottles);FIELD(phaseBeacons);
+    FIELD(bricks);FIELD(acids);FIELD(smokeBombs);FIELD(firePots);FIELD(gluePots);
+    FIELD(mirrors);FIELD(echoBolts);FIELD(decoys);FIELD(throwSelected);
+#undef FIELD
+}
+#endif

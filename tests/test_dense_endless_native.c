@@ -97,11 +97,16 @@ static int floor_start(int d,unsigned run,unsigned map,int marker){
     if(!isEndlessRun||currentState!=STATE_PLAYING||g_c256.mapGenVersion!=CANITY_MAPGEN_256_DENSE)return 0;
     Config256ResetRun(run,1);g_c256.mapGenVersion=marker;Sys256ResetRun(run);
     currentLevel=d;difficulty=DIFF_NORMAL;g_forceMod=-2;EventResetRun();
+    /* Forced maps bypass RollLevelMod. StartGame may already have applied
+       an unrelated first-floor anomaly, including a 1.20x gold bonus.
+       Start both sides from neutral multipliers before generating the floor. */
+    modBatteryMul=modShardMul=modNoiseMul=1.f;
     RunRngSeed(run);srand(map);rng_set_version(2);rng_world_seed(map);GenerateLevel();
     return currentState==STATE_PLAYING&&g_c256.mapGenVersion==marker;
 }
-static int pick_boon(int d,int id){
-    int a[3],n=Sys256EndlessOffer(d-1,a,NULL);
+static int pick_boon(int d,int id,unsigned seed){
+    /* Legacy ranks remain effective even though playable drafts are retired. */
+    int a[3],n=Sys256EndlessRollBoons(seed,(d-1)/5,a);
     for(int i=0;i<n;i++)if(a[i]==id){
         int old=Sys256EndlessBoonRank(id);
         return Sys256EndlessPickBoon((d-1)/5,i)&&Sys256EndlessBoonRank(id)==old+1&&
@@ -444,13 +449,18 @@ static void anomaly(int depth,int id){
         metric="actual_ordinary_box_gold_and_committed_threat_step";
         int matched=paired_gold(depth,seed,pair,&map,&a,&b);
         if(!matched)break;
-        carryGold=1000;ThreatSet(0);CommitThreatTierForFloor(depth);int normal=CurrentRunThreatTier();
+        carryAtRunStart=650;carryGold=650;ThreatSet(0);ThreatTierRestore(depth,0,0);CommitThreatTierForFloor(depth);int normal=CurrentRunThreatTier();
         if(!floor_start(depth,seed,map,CANITY_MAPGEN_256_DENSE))break;
-        carryGold=1000;ThreatSet(0);CommitThreatTierForFloor(depth);c=(float)(CurrentRunThreatTier()-normal);
+        carryAtRunStart=650;carryGold=650;ThreatSet(0);ThreatTierRestore(depth,0,0);CommitThreatTierForFloor(depth);c=(float)(CurrentRunThreatTier()-normal);
         ok=a>=0&&b>a&&c>0;break;
     }
     case END_ANOM_RUST_FACILITY:
         metric="real_E_cancel_repair_99_to98_then_independent_E_activate";
+        /* The themed fixture pool rotates. Keep the anomaly and depth fixed;
+           use the first map containing a steam valve, never retry a failed repair. */
+        while(!find_env(ENV_OBJ_STEAM_VALVE,NULL) && map<89){
+            if(!floor_start(depth,seed,++map,CANITY_MAPGEN_256_DENSE))goto done;
+        }
         ok=rust_probe(&a,&b,&c);break;
     case END_ANOM_LIVING_WALLS:{
         metric="actual_generation_terrain_delta_optional_boxes";
@@ -499,59 +509,61 @@ static void boon(int depth,int id){
     if(!seed||!floor_start(depth,seed,map,CANITY_MAPGEN_256_DENSE))goto done;
     switch(id){
     case END_BOON_EMERG_POWER:
-        metric="actual_battery_cap";a=(float)BatteryMax();if(!pick_boon(depth,id))break;
+        metric="actual_battery_cap";a=(float)BatteryMax();if(!pick_boon(depth,id,seed))break;
         b=(float)BatteryMax();ok=b==a+20;break;
     case END_BOON_CALM_WILL:
-        metric="actual_sanity_cap";a=SanityMax();if(!pick_boon(depth,id))break;
+        metric="actual_sanity_cap";a=SanityMax();if(!pick_boon(depth,id,seed))break;
         b=SanityMax();ok=b==a+10;break;
     case END_BOON_MECH_WRIST:
-        metric="actual_input_charge_0.1_seconds";a=wrist_charge();if(!pick_boon(depth,id))break;
+        metric="actual_input_charge_0.1_seconds";a=wrist_charge();if(!pick_boon(depth,id,seed))break;
         b=wrist_charge();ok=near_ratio(a,b,1.f/.85f,.06f);break;
     case END_BOON_LIGHT_PACK:
-        metric="actual_bag_capacity";a=(float)BottleCap();if(!pick_boon(depth,id))break;
+        metric="actual_bag_capacity";a=(float)BottleCap();if(!pick_boon(depth,id,seed))break;
         b=(float)BottleCap();ok=b==a+1;break;
     case END_BOON_DARK_ADAPT:
         metric="actual_renderer_same_view_central_luminance";
-        a=luminance();if(!pick_boon(depth,id))break;b=luminance();
+        a=luminance();if(!pick_boon(depth,id,seed))break;b=luminance();
         ok=a>=0&&b>a;break;
     case END_BOON_SILENT_STEP:{
         metric="actual_walking_event_only_not_search_or_sprint";
         a=noise(NOISE_WALK);float search=noise(NOISE_SEARCH),spr=noise(NOISE_SPRINT);
-        if(!pick_boon(depth,id))break;
+        if(!pick_boon(depth,id,seed))break;
         b=noise(NOISE_WALK);
         c=fabsf(search-noise(NOISE_SEARCH))+fabsf(spr-noise(NOISE_SPRINT));
         ok=near_ratio(a,b,.85f,.04f)&&c<.01f;break;
     }
     case END_BOON_FAST_REPAIR:
         metric="real_E_hold_progress_at_generated_box";
-        a=fast_hold();if(a<=0||!pick_boon(depth,id))break;
+        a=fast_hold();if(a<=0||!pick_boon(depth,id,seed))break;
         b=fast_hold();ok=near_ratio(a,b,1.15f,.07f);break;
     case END_BOON_DEEP_SEARCH:{
         metric="actual_unlocked_ordinary_box_search_extra_battery";
         int g=-1;
-        for(map=57;map<81;map++){
+        /* Shelves reserve some natural drops. Search more real maps,
+           keeping both arms on the same eligible ordinary chest. */
+        for(map=57;map<313;map++){
             if(!floor_start(depth,seed,map,CANITY_MAPGEN_256_DENSE))goto done;
             if((g=search_gold(1,&a))>=0)break;
         }
-        if(g<0||!floor_start(depth,seed,map,CANITY_MAPGEN_256_DENSE)||!pick_boon(depth,id))break;
+        if(g<0||!floor_start(depth,seed,map,CANITY_MAPGEN_256_DENSE)||!pick_boon(depth,id,seed))break;
         int h=search_gold(1,&b);
         c=(float)h;ok=h>=0&&b-a>=11.9f;break;
     }
     case END_BOON_EMERG_BREATH:
         metric="actual_low_sanity_first_second_update";
-        a=breath();if(!pick_boon(depth,id))break;
+        a=breath();if(!pick_boon(depth,id,seed))break;
         b=breath();c=breath();ok=b-a>7.8f&&fabsf(c-a)<.2f;break;
     case END_BOON_MECH_INSTINCT:
         metric="actual_shared_wrist_response_same_goal_0.05_seconds";
-        a=response();if(!pick_boon(depth,id))break;
+        a=response();if(!pick_boon(depth,id,seed))break;
         b=response();ok=a>0&&b>a&&b<1.f;break;
     case END_BOON_TACT_SALVAGE:
         metric="actual_bound_throw_key_inventory_first_second";
-        bottles=3;a=throw_count();if(a!=2||!pick_boon(depth,id))break;
+        bottles=3;a=throw_count();if(a!=2||!pick_boon(depth,id,seed))break;
         bottles=3;throwCd=0;b=throw_count();throwCd=0;c=throw_count();ok=b==3&&c==2;break;
     case END_BOON_DESP_COUNTER:
         metric="actual_wrench_hit_displacement_on_generated_clear_lane";
-        a=knock();if(a<=0||!pick_boon(depth,id))break;
+        a=knock();if(a<=0||!pick_boon(depth,id,seed))break;
         b=knock();ok=near_ratio(a,b,1.15f,.06f);break;
     default:break;
     }

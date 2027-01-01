@@ -16,6 +16,7 @@
 from pathlib import Path
 import os
 import base64
+import hashlib
 import json
 import shutil
 import subprocess
@@ -60,6 +61,7 @@ def _resolve_emcc():
     return (None, None)
 
 
+EMSDK_HOME = Path.home() / '.dsh' / 'tools' / 'emsdk'
 EMCC_CMD, EM_CONFIG_DEFAULT = _resolve_emcc()
 EMCC = Path(EMCC_CMD[-1]) if EMCC_CMD else None
 
@@ -68,7 +70,16 @@ DIST = ROOT / 'web' / 'dist'
 SHELL = ROOT / 'web' / 'shell.html'
 
 
+def build_origin():
+    try:
+        commit = subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,stderr=subprocess.DEVNULL,text=True).strip()
+        dirty = bool(subprocess.check_output(['git','status','--porcelain','--untracked-files=no'],cwd=ROOT,stderr=subprocess.DEVNULL))
+        return commit,dirty
+    except (OSError,subprocess.CalledProcessError):
+        return None,True  # Standalone source archives can build, but not attest to a clean release.
+
 def main(argv):
+    origin=build_origin()
     if not verify_cjk_coverage(ROOT):
         return 1
 
@@ -104,7 +115,7 @@ def main(argv):
         '-std=c99',
         '-Werror=implicit-function-declaration',
         '-Werror=incompatible-pointer-types',
-        '-DCANITY_WEB=1',
+        '-DCANITY_WEB=1', '-DCANITY_CONNECTION_FINAL=1',
         '-O0' if debug else '-O3',
         '-sWASM=1',
         '-sALLOW_MEMORY_GROWTH=1', '-sMAXIMUM_MEMORY=536870912', '-sMALLOC=emmalloc',
@@ -147,6 +158,10 @@ def main(argv):
         content=html.read_text(encoding='utf-8')
         content=content.replace('<script','<script>globalThis.CANITY_SINGLE_FILE=true;globalThis.CANITY_MUSIC_TRACKS='+json.dumps(tracks,separators=(',',':'))+';</script><script',1)
         html.write_text(content,encoding='utf-8')
+        end=build_origin()
+        note={'source_commit':origin[0],'clean_stable_source':bool(origin[0]) and not origin[1] and end==origin,
+              'html_sha256':hashlib.sha256(html.read_bytes()).hexdigest(),'offline_translation_units':len(srcs)}
+        html.with_suffix('.build.json').write_text(json.dumps(note,indent=2)+'\n',encoding='utf8')
 
     if (ROOT / 'music').is_dir():
         shutil.copytree(ROOT / 'music', DIST / 'music', dirs_exist_ok=True,

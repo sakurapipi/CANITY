@@ -7,16 +7,19 @@
 typedef struct { float x,y,z; } VolPoint;
 typedef struct { VolPoint p; float u,v; uint32_t rgb,mat; } VolVertex;
 typedef struct {
-    float eye[4], lens[4], tone[4], haze[4], light[4][4], smoke[4][4];
+    float eye[4], lens[4], tone[4], haze[4], light[4][4], smoke[4][4], torch[4];
 } VolView;
-typedef char VolLayout[(sizeof(VolVertex)==28 && sizeof(VolView)==192)?1:-1];
-enum { VOL_SOLID=21,VOL_LAMP=22,VOL_WET=23,VOL_HAND=24,VOL_HAND_LIT=25,VOL_DARK=26,VOL_FLESH=27 };
+typedef char VolLayout[(sizeof(VolVertex)==28 && sizeof(VolView)==208)?1:-1];
+enum { VOL_SOLID=21,VOL_LAMP=22,VOL_WET=23,VOL_HAND=24,VOL_HAND_LIT=25,VOL_DARK=26,VOL_FLESH=27,VOL_CABIN_STEEL=28 };
 /* Durations are CPU wall time. Map wait includes outstanding GPU work,
    not just the transfer. Values are reset at the start of each 3D frame. */
 typedef struct {
     double geometryMs,portalMs,echoMs,postMs,hitMs,mapWaitMs,readbackMs;
     unsigned hits,misses,rejected,rowPitch;
     int copyMode;
+    double stationMs,scaleMs;
+    unsigned stationTriangles,signUpdates;
+    int rasterWidth,rasterHeight,softwarePath;
 } VolumeFrameCost;
 extern VolumeFrameCost volumeCost;
 #ifndef CANITY_WEB

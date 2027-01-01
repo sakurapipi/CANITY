@@ -1,3 +1,4 @@
+#include "airlock.h"
 #include "common.h"
 #include "environment_256.h"
 #include "spatial_anchor.h"
@@ -23,7 +24,7 @@ static int LoadedHidePosition(float x,float y){
 void RestoreUsableHideSpots(void){
     hideSpotNear=-1;
     if(!isfinite(posX) || !isfinite(posY) || posX<1 || posY<1 || posX>=MAP_WIDTH-1 || posY>=MAP_HEIGHT-1 ||
-       Blocked(posX,posY) || !LoadedFloorCell((int)posX,(int)posY)){
+       !AirP6PlayerPositionClear(posX,posY) || !LoadedFloorCell((int)posX,(int)posY)){
         float best=1e30f,bx=posX,by=posY;
         float ox=isfinite(posX)?posX:1.5f,oy=isfinite(posY)?posY:1.5f;
         for(int y=1;y<MAP_HEIGHT-1;y++)for(int x=1;x<MAP_WIDTH-1;x++)if(LoadedFloorCell(x,y)){
@@ -40,6 +41,9 @@ void RestoreUsableHideSpots(void){
     }
     for(int i=0;i<hideSpotCount;i++){
         HideSpot* h=&hideSpots[i];if(!h->active)continue;
+        /* A sealed cabin and the pre-power booth belong to disconnected
+           components on purpose. Never move their shelters into the lift. */
+        if(AirBooth(i) || (AirNative() && air.phase))continue;
         if(h->kind<0 || h->kind>2)h->kind=0;
         h->broken=h->broken?1:0;
         float mx=0,my=0;

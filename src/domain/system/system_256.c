@@ -511,7 +511,7 @@ const char *Sys256DailyTemplateName(SysDailyTemplate tpl) {
 
 const char *Sys256DailyTemplateRule(SysDailyTemplate tpl) {
     static const char *en[DAILY_TPL_COUNT] = {
-        "Flashlight restricted; extra Light Orbs supplied.",
+        "Flashlight restricted; extra Glow Sticks supplied.",
         "Noise travels farther; Acoustic Dampeners supplied.",
         "Wrench disabled; extra tactical tools supplied; forced wrench locks removed.",
         "Increased spider webs; bypass lanes preserved.",
@@ -523,7 +523,7 @@ const char *Sys256DailyTemplateRule(SysDailyTemplate tpl) {
         "Compact floor count with high-tier pursuit pressure."
     };
     static const char *zh[DAILY_TPL_COUNT] = {
-        "手电受限，光球补给增多。",
+        "手电受限，荧光棒补给增多。",
         "噪声传播提高，提供吸声装置。",
         "禁用扳手，战术工具增多，并移除强制扳手交互。",
         "蛛网明显增多，但保留绕行通道。",
@@ -595,11 +595,11 @@ const char *Sys256TrainingDrillName(SysTrainDrill drill) {
     static const char *en[TRAIN_DRILL_COUNT] = {
         "Sound Lure Drill", "Light Diversion Drill", "Web Clearance Drill", "Gold Recovery Drill",
         "Trace Erase Drill", "Scan Freeze Drill", "Mimic Detection Drill", "Multi-Threat Escape Drill",
-        "Seal the Shutter", "Atrium Drop", "Lure and Dampen"
+        "Seal the Shutter", "Atrium Drop", "Lure and Dampen", "Minecart Rail", "Sliding Shelf", "Ventilation Fan"
     };
     static const char *zh[TRAIN_DRILL_COUNT] = {
         "诱声演练", "转光演练", "解网演练", "追钱演练",
-        "清痕演练", "扫描静止演练", "拟态识破演练", "多怪脱险演练", "关门脱身", "跨层投掷", "诱声与隔噪"
+        "清痕演练", "扫描静止演练", "拟态识破演练", "多怪脱险演练", "关门脱身", "跨层投掷", "诱声与隔噪", "矿车轨道", "移动货架", "通风扇"
     };
     if ((unsigned)drill >= TRAIN_DRILL_COUNT) return "";
     return Tr(en[drill], zh[drill]);
@@ -694,7 +694,7 @@ void Sys256ComputeBuildPreview(int role, int difficultyVal, SysBuildPreview *out
        still hold a prior run's relics, cooldowns or anomalies; never use them. */
     float baseMove = MOVE_SPEED;
     float noise = SkillNoiseMul()*QuietSoleMul();
-    float flash = Config256FlashlightDrainBase() * SkillEcoMul() * SkillGhostStepDrainMul();
+    float flash = Config256FlashlightDrainBase();
     float san = Config256ClassicSanityDrain(1) * Config256DiffSanityDrain(difficultyVal, 1.0f) * SkillCalmMul();
     int wLv = 0;
     WrenchActionSpec sl, sh, sp;
@@ -732,6 +732,7 @@ int Sys256ApplyMigrationRefund(unsigned int receiptId, int refundGold) {
 
 /* Use the unbounded five-floor ordinal for boon receipts. Anomaly bands cap at 6. */
 int Sys256EndlessOffer(int depth,int *ids,int *preview){
+    if(!DRAFT_ENABLED_P6)return 0;
     if(!CanityRules256Active() || !isEndlessRun || depth<=0 || depth%5 ||
        depth/5<=s_sys.lastBoonStagePicked)return 0;
     unsigned seed=s_sys.runSeed?s_sys.runSeed:0x2565u;

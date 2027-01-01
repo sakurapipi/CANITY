@@ -7,6 +7,7 @@
 enum { EVENT_CACHE_CONTENT = 11 };
 typedef enum { EVENT_SEARCH, EVENT_CRATE, EVENT_MIMIC, EVENT_BREAKER, EVENT_EXIT } EventGoldSource;
 
+void EventCollapseJournal(int restore);
 void EventResetRun(void);
 void EventPlanFloor(int rebuild, int tier, unsigned floorSeed);
 void EventPlaceFloor(void);

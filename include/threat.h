@@ -40,9 +40,13 @@ void  ThreatAdd(float v);
 void  ThreatSet(float v);
 void  ThreatRestoreTotal(float savedTotal);
 float ThreatValue(void);
+float ThreatBenchDelta(int id);
 float ThreatRaw(void);
 float ThreatEffective(void);
 float ThreatRatio(void);
+float PressurePreview7(int band,int plan);
+float PressureProfit7(int principal);
+float PressureHearing7(float pressure);
 
 float ThreatCostForTier(int tier, int isCapstone);
 void  ThreatAddForTier(int tier, int isCapstone);

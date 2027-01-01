@@ -93,8 +93,7 @@ static void TestPointerAndChapterHandoff(void) {
     /* Retry is a saved chapter re-entry, not a second cinematic. */
     currentState=STATE_GAMEOVER;gameWon=0;menuSelection=0;
     CanityKeyDown(VK_RETURN,0);
-    CHECK(protocolRun.story==2 && currentLevel==2 && currentState==STATE_PLAYING &&
-          !ProtocolCinematicActive());
+    CHECK(currentState==STATE_MAIN_MENU && !ProtocolCinematicActive());
     PollInput();
     CHECK(!ActionIsDown(ACT_MOVE_FWD) && !ActionIsDown(ACT_THROW));
 

@@ -26,7 +26,7 @@ static inline int WristSelectResponsive(const Container *boxes,int count,int lev
        consume a chest. Filter before prioritising or retaining a target. */
     unsigned nearby=0;
     for(int i=0;i<count&&i<MAX_CONTAINERS;i++)if(available&(1u<<i)){
-        if(abs((int)floorf(boxes[i].x)-(int)x)<=4 && abs((int)floorf(boxes[i].y)-(int)y)<=4)
+        if(abs((int)floorf(boxes[i].x)-(int)x)<=5 && abs((int)floorf(boxes[i].y)-(int)y)<=5)
             nearby|=1u<<i;
     }
     unsigned pending=locked&nearby;

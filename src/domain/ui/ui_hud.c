@@ -1,4 +1,13 @@
+#if defined(CANITY_PEER3)
+#include "network/net_lan.h"
+#include "network/peer_bridge.h"
+#endif
+#include "field_p4.h"
+#include "cart260.h"
+#include "env_shelf260.h"
+#include "environment_facility_p1.h"
 #include "vertical258.h"
+#include "throwing.h"
 #include "airlock.h"
 #include "training_drills_256.h"
 #include "campaign_ops.h"
@@ -69,6 +78,9 @@
 
 #include "ui_field_style.h"
 #include "tutorial.h"
+#include "coop/coop_closure.h"
+#include "coop/coop_session.h"
+#include "coop/coop_immersion.h"
 
 /* Compact terminal type when the actual render receipt is volumetric. CPU
    retains the original atlas, ink, and integer pixel scale. No global font
@@ -249,7 +261,7 @@ static int DrawHudRunHeader(int effDetail) {
     }
     static const char* roman[]={"I","II","III","IV"};
     const int tier=CurrentRunThreatTier();
-    snprintf(buf,sizeof buf,Tr("THREAT %s %.1f","威胁 %s %.1f"),roman[tier],(double)ThreatValue());
+    snprintf(buf,sizeof buf,Tr("PRESSURE %s %.0f%%","综合压力 %s %.0f%%"),roman[tier],100.*EconomyPressureRatio());
     /* The printed threat is still the true rules tier. Training borrows the
        selected visual tone without suggesting it gained rewards or enemies. */
     if(!trainingMode || guideMode || !CanityRules256Active())HudHeaderField(&g,buf,UI_FIELD_ACCENT);
@@ -306,6 +318,11 @@ static int DrawHudFloorEvent(int y,int effDetail) {
     HudPaintCaption(x+pad,y+(row-header.height)/2,title,header,event->color);
 
     const char *line=EventPhaseLine();
+    if(!line && FieldP4Resolved() && isMapOpen && effDetail>=1){
+        if(levelEvent==EV_GRID_SURGE)line=Tr("Surge / charge +25%, noise +15%","增压时回电 +25%，噪声 +15%");
+        if(levelEvent==EV_FLOOD)line=Tr("Wet sprint noise +25%","涉水冲刺噪声 +25%");
+        if(levelEvent==EV_WHISPER)line=Tr("Drain +15%, near speaker +25%","理智流失 +15%，靠近广播时 +25%");
+    }
     if(!line && (EventElapsed()<2.5f || (isMapOpen && effDetail>=1)))
         line=Tr(event->descEn,event->descZh);
     if(!line)return row;
@@ -422,6 +439,13 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
                 snprintf(buf,sizeof buf,Tr("BREAKER  /  %dF","配电箱  /  %dF"),1+VHDeck((int)breaker.x,(int)breaker.y));
             else snprintf(buf,sizeof buf,Tr("FUSES %d/%d  /  1F + 2F","保险丝 %d/%d  /  1F + 2F"),obj.done,obj.total);
         }
+        if(CircuitIsolated() && !breakerOpen){
+            if(CircuitMasterReady() && VerticalActive())
+                snprintf(buf,sizeof buf,Tr("MAIN  /  %dF","总闸 / %dF"),VHDeck((int)breaker.x,(int)breaker.y)+1);
+            else if(CircuitMasterReady())
+                snprintf(buf,sizeof buf,"%s",Tr("CLOSE MAIN","前往总闸"));
+            else snprintf(buf,sizeof buf,Tr("PRELOAD %d/3","分闸预压 %d/3"),obj.done);
+        }
         /* Same colours/IDs as physical cables. Distinguish complete by fill as
            well as hue; never turn this into a waypoint or reveal map positions. */
         const int lines=obj.kind==FLOOR_OBJ_CIRCUIT && obj.independent ? 3 : 0;
@@ -442,6 +466,15 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
     }
 
     int eventHeight=DrawHudFloorEvent(hudY2,effDetail);
+    if(effDetail>=1 && !mapFullScreen && !lockActive && !calibActive && hiddenIn<0){
+        char order[160];
+        if(FieldP4Caption(order,sizeof order,isMapOpen)){
+            int scale=HudCaptionScale(),pad=UIS(6);
+            HudCaption c=HudFitCaption(order,hudRight-left-2*pad,scale);
+            HudPaintCaption(left+pad,hudY2+eventHeight,order,c,FieldP4Resolved()?0x8de6c7:0xf0c58b);
+            eventHeight+=c.height+UIS(4);
+        }
+    }
 
     /* ===== v3.4 左上角新增两行（用户要求）=====
        ① 带入金币 —— 这局手上还有多少可花
@@ -505,20 +538,8 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
          * 老玩家想要就开 Full —— 信息没删，只是默认不糊在脸上。
          * ================================================================ */
         if (effDetail >= 2) {
-            int tier = GoldTier();
-            sprintf(buf, Tr("CARRY %d / GOLD TIER %d", "携带 %d / 金币档 %d"), carryGold, tier);
-            /* 档位越高颜色越烫：0~4 灰 / 5~9 黄 / 10~15 红 */
-            unsigned int tc = (tier >= 10) ? 0x00FF6050u
-                            : (tier >= 5  ? UI_ACCENT : 0x00A0A0A0u);
-            HudText(UIS(20), hudY3, buf, tc);
-        }
-
-        if (effDetail >= 2) {
-            float pressure=EconomyPressureRatio();
-            int next=GoldNextThreshold();
-            if(next>=0) snprintf(buf,sizeof(buf),Tr("PRESSURE %d%% / NEXT %dG","综合压力 %d%% / 下档 %d金"),(int)(pressure*100.0f+.5f),next);
-            else snprintf(buf,sizeof(buf),Tr("PRESSURE %d%% / GOLD MAX","综合压力 %d%% / 金币满档"),(int)(pressure*100.0f+.5f));
-            HudText(UIS(20),hudY3+hudTH+UIS(4),buf,pressure>=.8f?PAL_MAGENTA:PAL_CYAN);
+            snprintf(buf,sizeof buf,Tr("CARRY %d G","携带 %d 金"),carryGold);
+            HudText(UIS(20),hudY3,buf,UI_ACCENT);
         }   /* end hudDetail >= 2 */
     }
 
@@ -567,14 +588,22 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
                 HudText(x,y,wb,wc);
                 if (currentState==STATE_PLAYING && !calibActive) {
                     char skill[128],effect[112];
-                    const char *name=ProtocolAbilityName(protocolRun.role);
+                    const CoopPlayerState *self=NULL;
+#ifndef CANITY_WEB
+                    if(CoopIsActive()){
+                        int id=CoopWorld()->localView.localPlayerId;
+                        if((unsigned)id<COOP_MAX_PLAYERS)self=&CoopWorld()->players[id];
+                    }
+#endif
+                    float cd=self?self->abilityCd:protocolRun.cooldown;
+                    const char *name=ProtocolAbilityName(self?self->role&3:protocolRun.role);
                     const char *key=VkName(g_bindings[ACT_DECOY]);
-                    float remaining=ProtocolAbilityRemaining();
+                    float remaining=self?self->abilityActiveT:ProtocolAbilityRemaining();
                     if (remaining>0) {
                         snprintf(skill,sizeof skill,Tr("%s  ACTIVE %.1fs","%s  生效 %.1f秒"),name,remaining);
-                        ProtocolAbilityEffect(effect,sizeof effect);
-                    } else if (protocolRun.cooldown>0) {
-                        snprintf(skill,sizeof skill,Tr("%s  CD %.0fs","%s  冷却 %.0f秒"),name,ceilf(protocolRun.cooldown));
+                        if(!self)ProtocolAbilityEffect(effect,sizeof effect);else effect[0]=0;
+                    } else if (cd>0) {
+                        snprintf(skill,sizeof skill,Tr("%s  CD %.0fs","%s  冷却 %.0f秒"),name,ceilf(cd));
                         effect[0]=0;
                     } else {
                         snprintf(skill,sizeof skill,Tr("%s  %s","%s  %s"),key,name);
@@ -583,7 +612,7 @@ static void DrawHudVitalsAndStatus(int effDetail,int hudY1) {
                     x+=HudCaptionWidth(wb,HudScale())+UIS(13);
                     const int right=HudCaptionRight(),avail=winW*73/100;
                     const int width=(avail<right?avail:right)-x-UIS(6);
-                    const unsigned color=remaining>0?UI_FIELD_ACCENT:protocolRun.cooldown>0?UI_FIELD_DIM:UI_FIELD_INK;
+                    const unsigned color=remaining>0?UI_FIELD_ACCENT:cd>0?UI_FIELD_DIM:UI_FIELD_INK;
                     if(width>UIS(12)){
                         const HudCaption label=HudFitCaption(skill,width,HudScale());
                         HudPaintCaption(x,y+(HudCaptionHeight(HudScale())-label.height)/2,skill,label,color);
@@ -694,11 +723,11 @@ static void DrawHudSafeHints(void) {
         if (calibActive) {
             hint = Tr("QWER: HIT NOTES", "QWER：跟随节律");
             hcol = 0x00FFFFFFu;
-        } else if (calibCooldown > 0.0f) {
+        } else if (calibCooldown > 0.0f && (sanity<SanityMax()*.8f || hideSpotNear>=0)) {
             sprintf(cool, "%s %.0fs", Tr("CALIB COOLING", "校准冷却"), calibCooldown);
             hint = cool;
             hcol = 0x00C08040u;
-        } else {
+        } else if(sanity<SanityMax()*.8f || hideSpotNear>=0) {
             hint = Tr("FIND COVER TO CALIBRATE","在藏身点里校准");
         }
         /* v2.6：安全区里的操作提醒放到**左下角**（RUN 条下面）——
@@ -781,13 +810,14 @@ static const char *Hud256ContainerName(int i){
     return Env256ContainerArchetypeName(arch);
 }
 static const char *Hud256HideName(int i){
+    if(AirBooth(i))return Tr("SERVICE BOOTH","隔压检修柜");
     const HideSpot *h=&hideSpots[i];int material=Hud256MaterialAt((int)h->x,(int)h->y);
     const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_HIDESPOT,i);
     EnvHideArchetype arch=Env256HideArchetypeFor(material,i);
     if((a&&a->recess)||arch==HIDE_ARCH_MED_BED||material==3)return Env256HideArchetypeName(arch);
     static const char *const en[]={"STORAGE CABINET","METAL LOCKER","IRON LOCKER","ISOLATION CABINET","COLD ROOM LOCKER","MAINTENANCE DRUM","ORGANIC HIDE POD"};
     static const char *const zh[]={"储物柜","金属储物柜","铁皮藏身柜","医疗隔离柜","冰库储物柜","维修藏身桶","生物藏身囊"};
-    return (unsigned)material<7?Tr(en[material],zh[material]):Tr("HIDE SPOT","藏身点");
+    return (unsigned)material<7?Tr(en[material],zh[material]):Tr("HIDING SPOT","藏身点");
 }
 static const char *Hud256FurnitureName(int kind){
     static const char *const en[]={"STORAGE SHELF","CONTROL CONSOLE","CRATE STACK","DRIVE ASSEMBLY","ARCHIVE TERMINAL","POWER UNIT","MEDICAL DEVICE","SIGNAL DEVICE","MACHINE PARTS","ORGANIC SUPPLY DEVICE"};
@@ -1147,7 +1177,7 @@ static void FieldFittedLabel(int x,int y,int width,int height,const char *label,
 static void DrawFieldSelector(void){
     static const char *en[]={"LURE","RECON","CONTROL","COUNTER","ESCAPE"};
     static const char *zh[]={"诱导","侦察","控场","反制","逃生"};
-    const int cat=Tact256WheelCategory(),n=Tact256WheelItemCount(cat);
+    const int cat=Tact256WheelCategory(),n=Tact256WheelRowCount(cat);
     int h=UIS(286);
     if(h>winH*3/4)h=winH*3/4;
     if(h>winW*5/11)h=winW*5/11;
@@ -1187,18 +1217,26 @@ static void DrawFieldSelector(void){
     int base=x+h+p,rw=h-2*p,rh=h/7;
     FieldFittedLabel(base,y+p/2,rw,rh*3/4,Tr("1-5  /  EQUIP","1-5  /  选用工具"),brass,0);
     for(int k=0;k<n;k++){
-        int id=Tact256WheelItemAt(cat,k),qty=InventoryCount(id),selected=qty>0&&throwSelected==id;
-        int top=y+rh+k*rh,size=rh*3/4;
-        char key[16],amount[24];
-        snprintf(key,sizeof key,"%d",k+1);snprintf(amount,sizeof amount,"x%d",qty);
-        BlendRectWin(base,top,base+rw,top+rh-2,selected?0x382f20:0x171916,1);
-        if(selected)BlendRectWin(base,top,base+3,top+rh-2,brass,1);
-        FieldFittedLabel(base,top,rw/9,rh,key,qty?brass:dim,1);
-        EquipStamp(id,base+rw/9,top+rh/8,size,qty>0);
-        FieldFittedLabel(base+rw/4,top,rw*55/100,rh,InventoryName(id),qty?ivory:dim,0);
-        FieldFittedLabel(base+rw*4/5,top,rw/5,rh,amount,qty?brass:dim,1);
+        int pair=Tact256WheelCell(cat,k,1)>=0, width=pair?rw/2:rw;
+        int top=y+rh+k*rh;
+        for(int side=0;side<=pair;side++){
+            int id=Tact256WheelCell(cat,k,side),qty=InventoryCount(id),sx=base+side*width;
+            int selected=qty>0 && id==Tact256WheelPending(),size=rh*2/3;
+            BlendRectWin(sx,top,sx+width-1,top+rh-2,selected?0x493a21:0x171916,1);
+            if(selected)FrameRectWin(sx,top,sx+width-1,top+rh-2,brass,1,1);
+            EquipStamp(id,sx+2,top+rh/8,size,qty>0);
+            char name[96],amount[64];snprintf(name,sizeof name,"%s",InventoryName(id));
+            if(id==6 && PhaseBeaconRegionBlocked())snprintf(amount,sizeof amount,"%s  x%d",Tr("HEART: BLOCKED","心室禁用"),qty);
+            else snprintf(amount,sizeof amount,"%d   x%d",k+1,qty);
+            FieldFittedLabel(sx+size+3,top,width-size-4,rh/2,name,qty?ivory:dim,0);
+            FieldFittedLabel(sx+size+3,top+rh/2,width-size-4,rh/2,amount,qty?brass:dim,0);
+        }
     }
-    FieldFittedLabel(base,y+h-rh,rw,rh,Tr("WHEEL / ARROWS   H EXIT","滚轮或方向键切换   H 关闭"),dim,0);
+    char action[100];snprintf(action,sizeof action,"%s %s",VkName(g_bindings[ACT_WHEEL]),
+        wheelToggleMode?Tr("CONFIRM","确认"):Tr("RELEASE TO EQUIP","松开选用"));
+    FieldFittedLabel(base,y+h-rh,rw,rh,action,dim,0);
+    int mx,my;TacticalWheelCursor(&mx,&my);int d=UIS(3);
+    FrameRectWin(mx-d,my-d,mx+d+1,my+d+1,ivory,1,1);
 }
 
 #include "flat_cabin.inc"
@@ -1227,9 +1265,13 @@ static void DrawWristGuidance(void){
     char title[128],detail[128];
     snprintf(title,sizeof title,"%s",WristMode257());
     snprintf(detail,sizeof detail,"%s x2   /   %s",VkName(g_bindings[ACT_WRIST]),Tr("AUTO","自动"));
+    if(WristTracingCircuit() && VHWristGoal()<0){
+        if(CircuitMasterReady())snprintf(detail,sizeof detail,"%s",Tr("CHECK ROUTE","查看路线"));
+        else snprintf(detail,sizeof detail,Tr("FOLLOW CABLE ARROWS  %d/3","沿电缆箭头找分闸  %d/3"),grid257.done);
+    }
     if(VerticalActive() && VHWristGoal()>=0){
         int delta=VHWristDelta();
-        if(VHLine()>=0)
+        if(VHLine()>=0 && !CircuitMasterReady())
             snprintf(title,sizeof title,Tr("LINE %d   /   %d of %d","回路 %d   /   已接通 %d/%d"),VHLine()+1,grid257.done,grid257.count);
         size_t used=strlen(title);
         const char *floorDir=delta>0?Tr("UP","上层"):delta<0?Tr("DOWN","下层"):Tr("SAME","同层");
@@ -1240,14 +1282,26 @@ static void DrawWristGuidance(void){
     FieldFittedLabel(left,top,width,h,title,0xe0ce9a,1);
     FieldFittedLabel(left,top+h,width,h,detail,0x8de6c7,1);
 }
+/* Cabin is the special case where backlit metal and emissive surfaces lie
+   immediately behind labels. Center a compact dark plate around measured
+   glyph bounds, leaving the scene and neighbouring rows unobstructed. */
+static void CabinFittedLabel(int x,int y,int width,int height,const char *label,unsigned ink,int centered){
+    char buf[256];snprintf(buf,sizeof buf,"%s",label);
+    int scale=HudCaptionScale();while(scale>1 && HudCaptionHeight(scale)>height)scale--;
+    HudCaption c=HudFitCaption(buf,width-UIS(8),scale);
+    if(c.width<=0 || c.height>height)return;
+    int tx=x+UIS(4)+(centered?(width-UIS(8)-c.width)/2:0),ty=y+(height-c.height)/2;
+    BlendRectWin(tx-UIS(4),y,tx+c.width+UIS(4),y+height,0x0C1214,.96f);
+    HudPaintCaption(tx,ty,buf,c,ink);
+}
 static void DrawCabinHud(void){
-    char line[256],detail[256];
+    char line[256];
     UiWalletAt(winW-UIS(16),UIS(12),HudScale(),WalletRun(),0);
     int h=UIS(32),w=winW/4,x=winW-w-UIS(14),y=winH/3;
     if(h>winH/24)h=winH/24;
     if(AirCombatActive()){
         int count=0,stunned=0;float wake=6.f;
-        for(int i=0;i<AIR_THREAT_SLOTS;i++){
+        for(int i=0;i<AirP6ThreatSlots();i++){
             count+=AirFollowerAt(i,NULL,NULL);
             if(AirFollowerStunned(i)){stunned++;wake=fminf(wake,AirStunRemaining(i));}
         }
@@ -1258,7 +1312,7 @@ static void DrawCabinHud(void){
                 if(wake<=1.5f || count>stunned)tint=UI_WARN;
                 snprintf(line,sizeof line,Tr("Active %d/%d  Wake %.1fs  Sanity %.0f","活动 %d/%d  苏醒 %.1f秒  理智 %.0f"),count-stunned,count,ceilf(wake*10)*.1f,sanity);
             }
-            FieldFittedLabel(UIS(12),0,winW/2,h,line,tint,0);
+            CabinFittedLabel(UIS(12),0,winW/2,h,line,tint,0);
             int left=UIS(12),width=winW/4;
             DrawFloatMeter(left,h,width,h/6,stamina/StaminaMax(),stamina<25?UI_WARN:UI_FIELD_ACCENT);
             const char *key=VkName(g_bindings[ACT_CANCEL_CHARGE]);
@@ -1267,45 +1321,58 @@ static void DrawCabinHud(void){
             else if(wrenchCd>0)snprintf(line,sizeof line,Tr("Wrench  %.1fs","扳手  %.1f秒"),wrenchCd);
             else if(wrenchCharge>0)snprintf(line,sizeof line,Tr("[%s] Charge  %.0f%%","[%s] 蓄力  %.0f%%"),key,100*wrenchCharge);
             else snprintf(line,sizeof line,Tr("[%s] Tap to push / Hold for stun","[%s] 轻击推开 / 蓄力重击"),key);
-            FieldFittedLabel(left,h+h/5,width,h,line,0xffdfad,0);
+            CabinFittedLabel(left,h+h/5,width,h,line,0xffdfad,0);
         }
     }
-    if(air.phase>=AIR_READY && dirX>.62f && CounterRow()<0){
+    if(air.phase>=AIR_READY && !(AirP6External() && air.phase==AIR_READY) && dirX>.62f && CounterRow()<0){
         AirForecast(line,sizeof line);
-        if(air.phase>=AIR_DRAFT && levelMod>=0 && levelMod<MOD_COUNT)
+        if(AirArriving() && levelMod>=0 && levelMod<MOD_COUNT)
             snprintf(line+strlen(line),sizeof line-strlen(line),"   /   %s",Transl(modNames[levelMod]));
-        FieldFittedLabel(0,2*h+h/4,winW,h,line,0x87d8c3,1);
+        CabinFittedLabel(0,2*h+h/4,winW,h,line,0x87d8c3,1);
     }
-    if(CounterRow()==4){
-        snprintf(line,sizeof line,Tr("Battery %.0f / %d   LEFT / RIGHT   20%%   50%%   FULL","电量 %.0f / %d   左右选择   20%%   50%%   充满"),battery,BatteryMax());
-        FieldFittedLabel(0,winH-3*h,winW,h,line,0x8de6c7,1);
+    /* Net deposit and hold meter live on the lock, not on a second HUD. */
+    if(AirP6External() && air.phase==AIR_READY && (sanity<SanityMax() || battery<BatteryMax())){
+        snprintf(line,sizeof line,Tr("Auto +10/s   Sanity %.0f/%d   Battery %.0f/%d","自动恢复 +10/秒   理智 %.0f/%d   电量 %.0f/%d"),
+                 (double)sanity,(int)SanityMax(),(double)battery,(int)BatteryMax());
+        CabinFittedLabel(0,winH-3*h,winW,h,line,0x8de6c7,1);
     }
-    if(CounterMenu()){
-        BlendRectWin(x,y,x+w,y+5*h,0x101817,.87f);
-        char rows[5][256];
-        int scale=HudCaptionScale(),pad=UIS(8);
+    if(CounterMenu() && !AirP6External()){
+        int left=winW*54/100,pad=UIS(9);
+        w=winW-left- UIS(14);x=left;
+        int row=UiRoleHeight(UI_FONT_BODY)+UIS(14);
+        UiFieldPlate(x,y,x+w,y+row*6+pad,1);
+        UiRoleText(x+pad,y+pad,Tr("STATION SERVICES","中转站服务"),UI_FIELD_INK,UI_FONT_HEADING);
         for(int i=0;i<5;i++){
-            CounterText(i,rows[i],sizeof rows[i]);
-            while(scale>1 && (HudCaptionHeight(scale)>h || HudCaptionWidth(rows[i],scale)>w-2*pad))--scale;
-        }
-        for(int i=0;i<5;i++){
-            if(i==CounterRow())BlendRectWin(x,y+i*h,x+w,y+(i+1)*h,0x785430,.64f);
-            HudCaption c=HudFitCaption(rows[i],w-2*pad,scale);
-            HudPaintCaption(x+pad,y+i*h+(h-c.height)/2,rows[i],c,i==CounterRow()?0xffdfad:0xb7d4c9);
+            CounterText(i,line,sizeof line);
+            int top=y+row*(i+1);
+            if(i==CounterRow())BlendRectWin(x+4,top,x+w-4,top+row,0x785430,.56f);
+            if(UiRoleWidth(line,UI_FONT_BODY)<=w-2*pad)
+                UiRoleText(x+pad,top+(row-UiRoleHeight(UI_FONT_BODY))/2,line,i==CounterRow()?0xF2E8D2:0xB7D4C9,UI_FONT_BODY);
+            else UiFitReadingBlock((RECT){x+pad,top,x+w-pad,top+row},line,UI_FIELD_INK);
         }
     }
-    if(CounterRow()==5)snprintf(line,sizeof line,Tr("Carry %dG   Bank %dG   Extraction estimate %+dG","携带 %dG   银行 %dG   撤离预计 %+dG"),WalletRun(),WalletBank(),BankPreviewGain(1));
-    else snprintf(line,sizeof line,Tr("Sector %02d    %dG","区域 %02d    %dG"),currentLevel,WalletRun());
-    FieldFittedLabel(0,h,winW,h,line,0xffdfad,1);
-    if(AirOption(AirTarget(),line,sizeof line,detail,sizeof detail)){
-        FieldFittedLabel(0,winH-4*h,winW,h,line,0xffdfad,1);
-        FieldFittedLabel(0,winH-3*h,winW,h,detail,0xc7e0d6,1);
-        snprintf(line,sizeof line,"[%s]",VkName(g_bindings[ACT_INTERACT]));
-    }else AirLabel(line,sizeof line);
-    FieldFittedLabel(0,winH-2*h,winW,h,line,0xffdfad,1);
-    if(air.phase==AIR_SEAL || air.phase==AIR_PRESSURE){
-        snprintf(line,sizeof line,"P   %03d %%",(int)(100*AirPressure()));
-        FieldFittedLabel(0,winH-3*h,winW,h,line,0x7fddcf,1);
+    if(CounterRow()==5)snprintf(line,sizeof line,Tr("Bank %dG","银行 %dG"),WalletBank());
+    else if(ShopStationActive() && CounterMenu())snprintf(line,sizeof line,Tr("[%s] Counter   %s","[%s] 柜台详情   %s"),
+        VkName(g_bindings[ACT_UPGRADE]),shopRefreshUsed?Tr("Refresh used","已刷新"):Tr("F5 Refresh","F5 刷新"));
+    else if(air.phase==AIR_READY && g_bindings[ACT_UPGRADE] && !FieldP4Receipt(line,sizeof line))
+        snprintf(line,sizeof line,Tr("[%s] Supplies","[%s] 补给柜"),VkName(g_bindings[ACT_UPGRADE]));
+    else if(air.phase!=AIR_READY||!FieldP4Receipt(line,sizeof line))
+        snprintf(line,sizeof line,Tr("Sector %02d    %dG","区域 %02d    %dG"),currentLevel,WalletRun());
+    CabinFittedLabel(0,h,winW,h,line,0xffdfad,1);
+    AirLabel(line,sizeof line);
+    if(AirLocker7()){
+#ifdef CANITY_WEB
+        for(int slat=0;slat<9;slat++)BlendRectWin(0,winH*slat/9,winW,winH*(slat*10+7)/90,0x080b10,.95f);
+#endif
+    }
+    if(line[0])CabinFittedLabel(0,winH-2*h,winW,h,line,0xffdfad,1);
+    if(AirSealingLive()){
+        snprintf(line,sizeof line,Tr("WEST CLOSING   /   %d INSIDE","西门关闭中  /  舱内追兵 %d"),AirThreatCount());
+        CabinFittedLabel(0,h*2,winW,h,line,0xffae67,1);
+    }
+    if(air.phase==AIR_SEAL || (air.phase==AIR_PRESSURE && air.time<1.2f)){
+        snprintf(line,sizeof line,Tr("Pressure %d%%","均压 %d%%"),(int)(100*AirPressure()));
+        CabinFittedLabel(0,winH-3*h,winW,h,line,0x7fddcf,1);
     }
 }
 static void DrawChargeArc(void){
@@ -1329,19 +1396,40 @@ void DrawHUD(void) {
     if (currentState == STATE_PLAYING && !isMapOpen) {DrawCrosshair();DrawChargeArc();}
 #ifdef CANITY_WEB
     if(currentState==STATE_PLAYING){
-        if(air.phase)DrawFlatCabin();
-        else WebRelayGuide();
+        if(air.phase && !AirNative() && !AirP6External())DrawFlatCabin();
+        else if(!air.phase)WebRelayGuide();
     }
 #else
-    if(air.phase && currentState==STATE_PLAYING && !VolumeActive())DrawFlatCabin();
+    if(air.phase && !AirNative() && currentState==STATE_PLAYING && !VolumeActive() && !AirP6External())DrawFlatCabin();
 #endif
     if(air.phase && currentState==STATE_PLAYING){
         DrawCabinHud();
         return;
     }
+    if(AirOpenMarket() && !(isMapOpen && mapFullScreen) && !Tact256WheelOpen() && !lockActive && !calibActive){
+        if(CounterMenu() && !AirP6External()){
+            DrawCabinHud();
+            return;
+        }
+        if(hideSpotNear<0){
+            char hint[160];
+            AirLabel(hint,sizeof hint);
+            int h=UIS(27);
+            BlendRectWin(winW/4,winH-3*h,winW*3/4,winH-2*h,0x11191b,.78f);
+            FieldFittedLabel(winW/4,winH-3*h,winW/2,h,hint,AirCanInteract()?0x88ffda:0xffb96c,1);
+        }
+    }
     if(currentState==STATE_PLAYING && CanityRules256Active() && Tact256WheelOpen()){
         DrawFieldSelector();
         return;
+    }
+    if(currentState==STATE_PLAYING && !TacticalPanelOpen() && !isMapOpen && hiddenIn<0 && !calibActive &&
+       throwSelected==TOOL_FIRST_ITEM+TOOL_TETHER && InventoryCount(throwSelected)>0){
+        int target=TacticalTetherTarget();const char *label=NULL;
+        if(target==-3)label=Tr("STOLEN LOOT","赃物");else if(target==-2)label=Tr("FALSE GOLD","假金币");
+        else if(target>=0){const EnvWorldObject *o=Env256WorldObjectAt(target);
+            label=o&&o->kind==ENV_OBJ_IRON_CHAIN?Tr("CHAIN RING","铁链环"):Tr("CLOCK RING","机械钟环");}
+        if(label)FieldFittedLabel(winW*2/5,winH/2+UIS(13),winW/5,UIS(24),label,0xe6cc89,1);
     }
     int effDetail = keys[VK_TAB] ? 2 : hudDetail;
     const int vitalsY=DrawHudRunHeader(effDetail);
@@ -1355,14 +1443,19 @@ void DrawHUD(void) {
     DrawHudPerception();
     DrawHudActionHints(&bars);
     if (currentState == STATE_PLAYING && CanityRules256Active()) {
-        if(!hoverKind && hiddenIn<0 && hideSpotNear<0 && !calibActive && !exitChoiceOpen &&
+        int cargoHandle=hoverKind==1?EnvCart260CargoHandle(hoverIndex,posX,posY):-1;
+        if((!hoverKind||cargoHandle>=0)&&hiddenIn<0 && hideSpotNear<0 && !calibActive && !exitChoiceOpen &&
            !isCharging && !protocolRun.story && !Tact256PhaseCasting() && !(isMapOpen&&mapFullScreen)){
-            int index=Env256FindNearestObject(posX,posY,1.8f);
+            int index=Tact256ActiveFixture();
+            if(index<0)index=cargoHandle>=0?cargoHandle:Env256FindNearestObject(posX,posY,1.8f);
             const EnvWorldObject *o=Env256WorldObjectAt(index);
             const EnvSpatialGate *gate=Env256SpatialGateState();
-            char line[192]={0};
-            if(gate->active && gate->unlocked &&
-               (Dist2(posX,posY,gate->ax,gate->ay)<=6.25f || Dist2(posX,posY,gate->bx,gate->by)<=6.25f)){
+            /* Light steel / teleport and lamp backdrops still need readable small type. */
+            unsigned hintInk=0xf0ebdf;
+            char line[256]={0};
+            const int inGate=gate->active && gate->unlocked &&
+               (Dist2(posX,posY,gate->ax,gate->ay)<=6.25f || Dist2(posX,posY,gate->bx,gate->by)<=6.25f);
+            if(inGate){
                 if(gate->castT>0)snprintf(line,sizeof line,Tr("TRANSIT  %.1fs","传送中  %.1f秒"),(double)gate->castT);
                 else if(gate->usesLeft<=0)snprintf(line,sizeof line,"%s",Tr("GATE DEPLETED","空间门已耗尽"));
                 else if(gate->cooldown>0)snprintf(line,sizeof line,Tr("GATE  %.1fs","空间门冷却  %.1f秒"),(double)gate->cooldown);
@@ -1378,7 +1471,26 @@ void DrawHUD(void) {
                     if(o->kind==ENV_OBJ_SERVICE_CAB)specAction=Tr("PRY SERVICE PANEL","撬开维修电柜");
                     if(Env256FixtureNeedsRepair(index))specAction=Tr("REPAIR DEVICE","维修装置");
                 }
-                if(Tact256EnvActive() && spec)snprintf(line,sizeof line,"%s   %d%%",specAction,(int)(Tact256EnvProgress()*100));
+                const char *p1Hint=o->p1.stableId?EnvP1FacilityHint(index):NULL;
+                if(Tact256EnvActive()&&spec)hintInk=0xf1cf92;
+                else if(o->cooldown>0||o->usesLeft==0)hintInk=0xc5cec7;
+                if(!Tact256EnvActive()&&o->cart.mode){
+                    char action[160]={0};
+                    if(EnvCart260Prompt(index,posX,posY,action,sizeof action))
+                        snprintf(line,sizeof line,"[%s]  %s",VkName(g_bindings[ACT_INTERACT]),action);
+                    else{snprintf(line,sizeof line,"%s",action);hintInk=0xf1bda8;}
+                }else if(!Tact256EnvActive()&&o->p1.stableId&&o->kind==ENV_OBJ_MOVABLE_SHELF){
+                    float x,y;const char *why=NULL;
+                    if(o->state)snprintf(line,sizeof line,"%s: %s",name,EnvP1ShelfRevealName(index));
+                    else if(!EnvP1ShelfPreview(index,posX,posY,&x,&y,&why)){
+                        snprintf(line,sizeof line,"%s / %s",name,why?why:Tr("BLOCKED","受阻"));hintInk=0xf1bda8;
+                    }else snprintf(line,sizeof line,Tr("Hold [%s] to shift shelf / 1.8s","按住 [%s] 撬动货架 / 1.8秒"),VkName(g_bindings[ACT_INTERACT]));
+                }else if(!Tact256EnvActive()&&o->cooldown<=0&&p1Hint&&*p1Hint)
+                    snprintf(line,sizeof line,"[%s] %s: %s",VkName(g_bindings[ACT_INTERACT]),name,p1Hint);
+                else if(Tact256EnvActive() && spec){
+                    float duration=Tact256EnvSeconds();
+                    snprintf(line,sizeof line,"%s   %.1f / %.1fs",specAction,(double)(duration*Tact256EnvProgress()),(double)duration);
+                }
                 else if(o->usesLeft<=0)snprintf(line,sizeof line,Tr("%s / USES DEPLETED","%s / 次数已耗尽"),name);
                 else if(o->kind==ENV_OBJ_ROLL_SHUTTER && o->state&&o->timer>0)
                     snprintf(line,sizeof line,Tr("%s / CLOSED %.1fs","%s / 已落下 %.1f秒"),name,(double)o->timer);
@@ -1410,11 +1522,22 @@ void DrawHUD(void) {
                     else snprintf(line,sizeof line,"[%s]  %s",VkName(g_bindings[ACT_INTERACT]),name);
                 }
             }
-            if(*line)FieldFittedLabel(winW/4,winH/2+UIS(52),winW/2,UIS(25),line,UI_FIELD_INK,1);
+            if(*line && !inGate && o && FieldP4Target(index)){
+                const char *tag=Tr("   / SERVICE","   / 巡检");
+                if(strlen(line)+strlen(tag)<sizeof line)strcat(line,tag);
+            }
+            if(*line){
+                int pad=UIS(6),maxw=winW*72/100,top=winH/2+UIS(48),scale=HudCaptionScale();
+                HudCaption c=HudFitCaption(line,maxw,scale);
+
+                int x=(winW-c.width)/2;
+                BlendRectWin(x-pad,top-2,x+c.width+pad,top+c.height+2,0x0c1212,.74f);
+                HudPaintCaption(x,top,line,c,hintInk);
+            }
         }
         if(!lockActive && !isCharging && !DailyForbidWrench() && hiddenIn<0 && !calibActive && !exitChoiceOpen &&
            !protocolRun.story && !(isMapOpen&&mapFullScreen)){
-            int probe=hoverKind==1 && hoverIndex>=0 && hoverIndex<containerCount &&
+            int probe=cargoHandle<0 && hoverKind==1 && hoverIndex>=0 && hoverIndex<containerCount &&
                 containers[hoverIndex].active && !containers[hoverIndex].searched &&
                 Dist2(posX,posY,containers[hoverIndex].x,containers[hoverIndex].y)<=1.45f*1.45f;
             const EnvSpatialGate *sg=Env256SpatialGateState();
@@ -1425,7 +1548,7 @@ void DrawHUD(void) {
                 char msg[160],key[48]; snprintf(key,sizeof key,"%s",VkName(g_bindings[ACT_CANCEL_CHARGE]));
                 if(Tact256EnvActive() && Tact256EnvCurrentKind()==sp->kind)
                     snprintf(msg,sizeof msg,"%s  %d%%",Tr(sp->en,sp->zh),(int)(100*Tact256EnvProgress()));
-                else snprintf(msg,sizeof msg,Tr("HOLD %s%s%s / %s / %.1fs / NOISE %.0f","按住 %s%s%s / %s / %.1f秒 / 噪声 %.0f"),
+                else snprintf(msg,sizeof msg,Tr("%s%s%s: %s  %.1fs / noise %.0f","%s%s%s：%s  %.1f秒 / 噪声%.0f"),
                      probe?key:"",probe?" + ":"",VkName(g_bindings[ACT_INTERACT]),Tr(sp->en,sp->zh),
                      (double)sp->duration*(Sys256EndlessHasAnomaly(END_ANOM_RUST_FACILITY)?1.25:1.),(double)sp->noise);
                 FieldFittedLabel(winW/4,winH/2+UIS(78),winW/2,UIS(22),msg,UI_FIELD_INK,1);
@@ -1467,4 +1590,23 @@ void DrawHUD(void) {
         }
     }
     DrawWristGuidance();
+#ifndef CANITY_WEB
+    CoopDrawClosureHud();
+    CoopWristDrawHud();
+#ifdef CANITY_PEER3
+    if(NetLanGetRole()==NET_ROLE_HOST || (NetLanGetRole()==NET_ROLE_CLIENT && NetLanStatusIsError())){
+        char code[12]={0},line[192]={0};
+        float remaining=0;
+        for(int i=1;i<COOP_MAX_PLAYERS;i++){
+            const CoopPlayerState *seat=&CoopWorld()->players[i];
+            if(seat->active && seat->seat==COOP_SEAT_DISCONNECTED)remaining=fmaxf(remaining,seat->disconnectTimer);
+        }
+        if(FriendMode() && remaining>0)PeerInfo(2,code,sizeof code);
+        if(NetLanStatusIsError()&&strstr(NetLanStatusText(0),"pending"))
+            snprintf(line,sizeof line,"%s",NetLanStatusText(g_lang==LANG_ZH));
+        else if(code[0])snprintf(line,sizeof line,Tr("Return code %s / %.0fs","原队友回房码 %s · %.0f秒"),code,(double)remaining);
+        if(line[0])UiFitSettingLine((RECT){UIS(20),UIS(150),UIS(368),UIS(178)},line,UI_GOLD,-1);
+    }
+#endif
+#endif
 }

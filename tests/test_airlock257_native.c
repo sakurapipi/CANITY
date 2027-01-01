@@ -2,6 +2,7 @@
    threats are staged. No UI state assignments during a transition. */
 #include "common.h"
 #include "airlock.h"
+#include "vertical258.h"
 #include "present_api.h"
 #include "world_api.h"
 #include "player_api.h"
@@ -41,6 +42,9 @@ static void fresh(int mode){
     LoopQueueStart(mode,0);StartGame();
     if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
     CHECK(air.enabled && currentLevel==1 && !air.phase);
+    /* Legacy threshold, pursuit and disk resume. The walk-in dock
+       uses its own current-generation regression. */
+    VerticalNewRun(0);GenerateLevel();CHECK(!AirNative());
 }
 static void resume(void){
     SaveGame();CHECK(g_saveState==1);
@@ -85,11 +89,38 @@ static void services(void){
     for(int i=0;i<4;i++)CHECK(shopOffer[i]==stock[i]);
     pose(5.45f,2.8f,0,1);tick(1,61);CHECK(WalletRun()==before-gross);
 }
+static void drivePanel(int i,int step){
+        int stages=CircuitStep7(i)>=0?4:1;
+        for(int k=0;k<stages;k++){
+            if(stages==4)CHECK(CircuitStep7(i)==k);
+            if(k==2){
+                CHECK(CircuitCool7(i)>14.9f);
+                tick(1,10);CHECK(CircuitPressure(i)==0 && grid257.done==step);
+                tick(0,745);CHECK(CircuitCool7(i)<=0);
+            }
+            /* The mandatory 15 s overload can let a roaming threat interrupt
+               the next grip. Simulate release and re-grip; never skip a stage
+               or grant the latch while input is interrupted. */
+            int releases=0;
+            for(int t=0;t<260&&CircuitPressure(i)<.5f*(CircuitLow(i)+CircuitHigh(i));t++){
+                tick(1,1);
+                if(CircuitNeedsRelease()){
+                    CHECK(++releases<=3 && grid257.done==step && !breakerOpen);
+                    if(stages==4)CHECK(CircuitStep7(i)==k);
+                    tick(0,2);CHECK(!CircuitNeedsRelease());
+                }
+            }
+            if(CircuitPressure(i)<CircuitLow(i))fprintf(stderr,"relay %d stage %d hover %d/%d holding=%d heat=%.2f pos=%.2f %.2f dir=%.2f %.2f target=%.2f %.2f\n",i,k,hoverKind,hoverIndex,holdingNow,CircuitWarmup(),posX,posY,dirX,dirY,breaker.x,breaker.y);
+            CHECK(CircuitPressure(i)>=CircuitLow(i)&&CircuitPressure(i)<=CircuitHigh(i));
+            tick(0,1);
+            if(k+1<stages)CHECK(grid257.done==step && (i==CIRCUIT_MASTER?!breakerOpen:!CircuitPanelDone(i)));
+        }
+}
 static void grid(int total){
     CHECK(grid257.count==total && grid257.done==0 && !breakerOpen);
     CHECK(total==3 && CircuitIndependent());
     CHECK(!CircuitPull(3) && !CircuitPull(-1));
-    const int sequence[]={2,0,1}; /* no prerequisite, no final central pull */
+    const int sequence[]={2,0,1}; /* any order, then the master */
     for(int step=0;step<total;step++){
         int i=sequence[step];
         quiet();Relay257 p=grid257.panel[i];
@@ -97,15 +128,27 @@ static void grid(int total){
         dirX=-cosf(a);dirY=-sinf(a);
         posX=(int)p.x+.5f-(p.recess?dirX:0);
         posY=(int)p.y+.5f-(p.recess?dirY:0);
-        fusesHeld=step?0:1;
+        fusesHeld=1;
         CHECK(CircuitPanelReady(i) && !CircuitPanelDone(i));
         tick(0,1);tick(1,12);tick(0,2);
         CHECK(grid257.done==step);
-        tick(1,119);tick(0,1);
-        CHECK(grid257.done==step+1 && !fusesHeld && !!breakerOpen==(step+1==total));
+        drivePanel(i,step);
+        CHECK(grid257.done==step+1 && fusesHeld==1 && !breakerOpen);
         CHECK(CircuitPanelDone(i) && !CircuitPull(i));
         if(!step){resume();CHECK(CircuitIndependent() && grid257.done==1 && CircuitPanelDone(2) && !CircuitPanelDone(0));}
     }
+    CHECK(CircuitMasterReady());
+    quiet();
+    const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_BREAKER,0);
+    float angle=a?a->yawDeg*.01745329252f:0;
+    dirX=-cosf(angle);dirY=-sinf(angle);
+    posX=(int)breaker.x+.5f-(a&&a->recess?dirX:0);
+    posY=(int)breaker.y+.5f-(a&&a->recess?dirY:0);
+    tick(0,1);keys[g_bindings[ACT_SPRINT]]=1;
+    drivePanel(CIRCUIT_MASTER,grid257.done);
+    keys[g_bindings[ACT_SPRINT]]=0;
+    CHECK(breakerOpen && CircuitBuffered() && !fusesHeld);
+    tick(0,60);
 }
 static void route(int mode,int last){
     fresh(mode);
@@ -120,18 +163,12 @@ static void route(int mode,int last){
         tick(0,110);CHECK(air.phase==AIR_READY && !airServices);
         if(level==1 && mode==START_NORMAL)services();
         if(mode==START_ENDLESS && !(level%5)){
-            int ids[3];CHECK(Sys256EndlessOffer(level,ids,NULL)==3);
-            int rank=Sys256EndlessBoonRank(ids[1]);
-            pose(3.5f,2,0,-1);tick(1,1);
-            CHECK(Sys256EndlessBoonRank(ids[1])==rank+1);
+            int ids[3];CHECK(!Sys256EndlessOffer(level,ids,NULL));
         }
         pose(5.1f,2.5f,1,0);tick(1,1);
         CHECK(currentLevel==level+1 && !airServices);
-        if(level==1){CHECK(AirDraft());resume();CHECK(AirDraft());}
-        for(int k=0;k<6 && AirDraft();k++){
-            int t=0;while(t<3 && skillPickOptions[t]<0)t++;
-            CHECK(t<3);pose(2.5f+t,2,0,-1);CHECK(AirTarget()==t);tick(1,1);
-        }
+        CHECK(!AirDraft());
+        if(level==1){resume();CHECK(!AirDraft());}
         CHECK(air.phase==AIR_OPEN);
         tick(0,50);CHECK(air.phase==AIR_LEAVE);
         pose(5.6f,2.5f,1,0);keys[g_bindings[ACT_MOVE_FWD]]=1;
@@ -186,7 +223,7 @@ static void wallAndPursuit(void){
     tick(0,90);CHECK(AirFollowerStunned(0));tick(0,150);CHECK(!AirFollowerStunned(0));
     tick(0,130);CHECK(sanity<hp);
     pose(5.1f,2.5f,1,0);tick(1,1);
-    CHECK(AirDraft() && !AirFollowerAt(0,NULL,NULL));
+    CHECK(air.phase==AIR_OPEN && !AirFollowerAt(0,NULL,NULL));
     saved.floor=currentLevel;saved.seed=roomSeedUsed;
     AirFollowLoad(&saved);
     CHECK(!AirFollowerAt(0,NULL,NULL) && !AirFollowSave(&loaded));

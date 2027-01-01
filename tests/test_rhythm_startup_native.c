@@ -29,7 +29,7 @@ float __wrap_AudioOutputLatencySeconds(void){return LATENCY;}
 static void tap(int vk){CanityKeyDown(vk,0);CanityKeyUp(vk);}
 static float baselineSpeed(float elapsed){
  float f=fmaxf(0.f,fminf(1.f,(elapsed-4.f)/32.f));
- return 2.2f/(1.05f-.30f*f*f*(3.f-2.f*f));
+ return 2.30f+(2.2f/.75f-2.30f)*f*f*(3.f-2.f*f);
 }
 static void checkRoute(int station){
  ResetRunModeFlags();currentState=STATE_MAIN_MENU;runInProgress=0;
@@ -45,7 +45,9 @@ static void checkRoute(int station){
  CK(CalibReadyState()==1 && seeks==0 && CalibProgress()==0,"wait for player start; no automatic play");
  tap('Q');CK(CalibReadyState()==2 && fabsf(CalibLeadIn()-.625f)<.0001f,"READY duration is half of previous 1.25 seconds");
  const ScoreChart *c=&scoreCharts[MUSIC_EXPLORE];
- CK(CalibNoteCount()==c->count,"existing chart still selected");
+ int extra=0;
+ for(int i=1;i<c->count;i++)if(c->notes[i].ms-c->notes[i-1].ms>=550)extra++;
+ CK(extra>0 && CalibNoteCount()==c->count+extra,"original plus one note per qualifying gap");
  int ticks=0,readyEnd=0;
  while(!seeks && ticks<1200 && calibActive){
    CalibTick(DT);ticks++;

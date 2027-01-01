@@ -1,4 +1,19 @@
+#include "actor_journal.h"
+#include "airlock_p6.h"
+#include "airlock_effects_p6.h"
+#include "station_combat_p6.h"
+#include "phase.h"
+#include "tactical_256.h"
+#include "monster_evolution.h"
+#include "vertical258.h"
+#include "tactical_tools.h"
+#include "mimic.h"
+#include "state.h"
+#include "field_p4.h"
 #include "airlock.h"
+#include "config_256.h"
+#include "environment_256.h"
+#include "spatial_anchor.h"
 #include "event_runtime.h"
 /* src/domain/collapse/collapse.c —— 崩塌层
  *
@@ -38,6 +53,13 @@ static int   s_collapseRerollCount = 0; /* 进程内累计重掷次数（测试�
 
 /* 原层快照 —— 只在崩塌开始时写一次，失败时整块还原 */
 typedef struct {
+    EvolutionState evolutionSave;
+    TacticalState tacticalSave;
+    Monster hunters[MON_HUNTER_MAX],lights[LIGHTBEAST_MAX],parasiteSave;
+    Mimic mimicSave[MIM_MAX];int mimicN,mimicEscapes,hideStreakSave,hiddenSave;
+    float floorTimeSave;
+    int phaseOwnedSave,phaseChargesSave,phasePlacedSave,phaseBeaconsSave;
+    float phaseXSave,phaseYSave,phaseCastSave;
     RoomThemeState roomThemeSave;
     int   worldMap[MAP_HEIGHT][MAP_WIDTH];
     int   explored[MAP_HEIGHT][MAP_WIDTH];
@@ -50,7 +72,10 @@ typedef struct {
     int   roomPropCount;
     Hatch hatches[MAX_HATCHES];
     int   hatchCount;
+    Airlock257 lock;
+    int roomSeed, floorSeed, streak, native;
     Circuit257 grid;
+    int powered;
     Breaker breaker;
     float exitX, exitY, posX, posY;
     int   fusesHeld, fusesNeeded, roomCount;
@@ -61,8 +86,6 @@ typedef struct {
     int   flaresSave, bottlesSave;
     float batterySave;
     Thrown thrownSave[MAX_THROWN];
-    unsigned char eventState[EVENT_WIRE_BYTES];
-    int hasEventState;
     float modSanityMulSave, modSpeedMulSave;
     float modBatteryMulSave, modShardMulSave, modNoiseMulSave;
 } CollapseSnapshot;
@@ -73,6 +96,20 @@ static void CollapseSnapshotTake(void) {
     
     if (!s_collapseSnap) s_collapseSnap = (CollapseSnapshot*)malloc(sizeof(CollapseSnapshot));
     if (!s_collapseSnap) return;
+    CollapseActorJournal(0);
+    AirCollapseJournal(0);AirP6EffectCollapseJournal(0);AirP6FlightCollapseJournal(0);
+    s_collapseSnap->phaseOwnedSave=phaseOwned;s_collapseSnap->phaseChargesSave=phaseCharges;
+    s_collapseSnap->phasePlacedSave=phasePlaced;s_collapseSnap->phaseBeaconsSave=phaseBeacons;
+    s_collapseSnap->phaseXSave=phaseX;s_collapseSnap->phaseYSave=phaseY;
+    s_collapseSnap->phaseCastSave=Tact256PhaseCastRemaining();
+    s_collapseSnap->evolutionSave=evolution;s_collapseSnap->tacticalSave=tactical;
+    memcpy(s_collapseSnap->hunters,monHunters,sizeof monHunters);
+    memcpy(s_collapseSnap->lights,lightBeasts,sizeof lightBeasts);
+    s_collapseSnap->parasiteSave=parasite;
+    memcpy(s_collapseSnap->mimicSave,mimics,sizeof mimics);s_collapseSnap->mimicN=mimicCount;
+    s_collapseSnap->mimicEscapes=mimicsEscapedThisRun;
+    s_collapseSnap->hideStreakSave=hideStreak;s_collapseSnap->floorTimeSave=floorTime;
+    s_collapseSnap->hiddenSave=hiddenIn;
     s_collapseSnap->roomThemeSave=roomTheme;
     memcpy(s_collapseSnap->worldMap, worldMap, sizeof(worldMap));
     memcpy(s_collapseSnap->explored, explored, sizeof(explored));
@@ -85,14 +122,21 @@ static void CollapseSnapshotTake(void) {
     s_collapseSnap->hideSpotCount  = hideSpotCount;
     s_collapseSnap->roomPropCount  = roomPropCount;
     s_collapseSnap->hatchCount     = hatchCount;
-    s_collapseSnap->grid=grid257;
+    s_collapseSnap->lock=air;
+    s_collapseSnap->native=AirNative();
+    s_collapseSnap->roomSeed=roomSeedUsed;
+    s_collapseSnap->floorSeed=g_c256.floorSeed256;
+    s_collapseSnap->streak=g_c256.noDirectSupplyStreak;
+    Env256TakeCollapseSnapshot();
+    s_collapseSnap->grid=CircuitCapture();
+    s_collapseSnap->powered=breakerOpen;
     s_collapseSnap->breaker        = breaker;
     s_collapseSnap->exitX = exitX; s_collapseSnap->exitY = exitY;
     s_collapseSnap->posX  = posX;  s_collapseSnap->posY  = posY;
     s_collapseSnap->themeIdSave     = themeId;
     s_collapseSnap->levelModSave    = levelMod;
     s_collapseSnap->levelEventSave  = levelEvent;
-    s_collapseSnap->hasEventState=EventWireEncode(s_collapseSnap->eventState);
+    EventCollapseJournal(0);
     s_collapseSnap->flaresSave      = flares;
     s_collapseSnap->bottlesSave     = bottles;
     s_collapseSnap->batterySave     = battery;
@@ -122,15 +166,19 @@ static void CollapseSnapshotRestore(void) {
     roomPropCount  = s_collapseSnap->roomPropCount;
     hatchCount     = s_collapseSnap->hatchCount;
     breaker        = s_collapseSnap->breaker;
-    CircuitRestore(s_collapseSnap->grid);
     exitX = s_collapseSnap->exitX; exitY = s_collapseSnap->exitY;
+    breakerOpen=s_collapseSnap->powered;
+    air=s_collapseSnap->lock;
+    AirResumeLayout(s_collapseSnap->native);
+    AirCollapseJournal(1);
+    roomSeedUsed=s_collapseSnap->roomSeed;
+    g_c256.floorSeed256=s_collapseSnap->floorSeed;
+    g_c256.noDirectSupplyStreak=s_collapseSnap->streak;
     posX  = s_collapseSnap->posX;  posY  = s_collapseSnap->posY;
     fusesHeld = s_collapseSnap->fusesHeld;
     themeId      = s_collapseSnap->themeIdSave;
     levelMod     = s_collapseSnap->levelModSave;
-    if (s_collapseSnap->hasEventState &&
-        EventWireRestore(s_collapseSnap->eventState,EVENT_WIRE_BYTES,currentLevel)) EventPlaceFloor();
-    else {EventResetRun();levelEvent=s_collapseSnap->levelEventSave;}
+    EventCollapseJournal(1);
     flares       = s_collapseSnap->flaresSave;
     bottles      = s_collapseSnap->bottlesSave;
     battery      = s_collapseSnap->batterySave;
@@ -142,16 +190,81 @@ static void CollapseSnapshotRestore(void) {
     modNoiseMul  = s_collapseSnap->modNoiseMulSave;
     /* 审计·中 7：临时实体会在新层重新生成过一次，回滚后必须按老地图重刷，
        否则蜘蛛/拾光虫停在新层的出生点（可能是墙里或不可达区）。 */
-    {   SpiderReset(); }
-    {  NeutralReset(); }
-    {   SpawnLightBeast(); }
-    {  SpawnLightBeast2(); }
     fusesNeeded = s_collapseSnap->fusesNeeded;
     roomCount = s_collapseSnap->roomCount;
+    Env256RestoreCollapseSnapshot();
+    SpatialAnchorRebuildForFloor(isEndlessRun?roomSeedUsed:g_c256.floorSeed256,currentLevel);
+    if(!AirP6External())AirLayoutRestore();
+    if(air.enabled)AirPlanDoors();
+    CircuitRestore(s_collapseSnap->grid);
+    memcpy(monHunters,s_collapseSnap->hunters,sizeof monHunters);
+    memcpy(lightBeasts,s_collapseSnap->lights,sizeof lightBeasts);parasite=s_collapseSnap->parasiteSave;
+    memcpy(mimics,s_collapseSnap->mimicSave,sizeof mimics);mimicCount=s_collapseSnap->mimicN;
+    mimicsEscapedThisRun=s_collapseSnap->mimicEscapes;
+    hideStreak=s_collapseSnap->hideStreakSave;floorTime=s_collapseSnap->floorTimeSave;hiddenIn=s_collapseSnap->hiddenSave;
+    /* Rebuild actor navigation only against the RESTORED fixtures, not the rejected map. */
+    CollapseActorJournal(1);
+    evolution=s_collapseSnap->evolutionSave;tactical=s_collapseSnap->tacticalSave;
+    /* Proposal generation clears the canonical placement and transient
+       timer. Restore those exact prior values only after reinstating the
+       actual old geometry/actors/room epoch; charges remain unchanged. */
+    phaseOwned=s_collapseSnap->phaseOwnedSave;phaseCharges=s_collapseSnap->phaseChargesSave;
+    phasePlaced=s_collapseSnap->phasePlacedSave;phaseBeacons=s_collapseSnap->phaseBeaconsSave;
+    phaseX=s_collapseSnap->phaseXSave;phaseY=s_collapseSnap->phaseYSave;
+    Tact256PhaseCancelCast();
+    if(s_collapseSnap->phaseCastSave>0.f)(void)Tact256RestorePhaseCast(s_collapseSnap->phaseCastSave);
+    AirP6EffectCollapseJournal(1);AirP6FlightCollapseJournal(1);
 }
 
 /* 崩塌层是否可玩 —— 用现成的校验器，不自己写一套判据 */
+/* Reserve mutually exclusive safe actor centers on the proposed map.
+   No geometry or live state survives a rejection. Relocate only within
+   the original physical deck; an invalid/unplaceable actor rejects. */
+static struct {float x,y;} arrival[32];
+static int arrivalN;
+static int CollapseArrivalFree(float x,float y){
+    if(Blocked(x,y)||arrivalN>=32)return 0;
+    /* The first reservation is the player. Newly spawned/relocated actors
+       must not consume the distinct external throat exclusion zone. */
+    if(arrivalN&&VHCompactLayout()&&AirReserved((int)x,(int)y))return 0;
+    for(int i=0;i<arrivalN;i++)if(Dist2(x,y,arrival[i].x,arrival[i].y)<.64f)return 0;
+    return 1;
+}
+int CollapseCandidatePosition(float *x,float *y){
+    if(!isfinite(*x)||!isfinite(*y)||*x<1||*y<1||*x>=MAP_WIDTH-1||*y>=MAP_HEIGHT-1)return 0;
+    float bx=*x,by=*y;
+    if(!CollapseArrivalFree(bx,by)){
+        float best=144.f;
+        int found=0,deck=VHDeck((int)*x,(int)*y);
+        for(int j=1;j<MAP_HEIGHT-1;j++)for(int i=1;i<MAP_WIDTH-1;i++){
+            if(VHDeck(i,j)!=deck||VerticalStair(i,j)||VHAperture(i,j))continue;
+            float a=i+.5f,b=j+.5f,d=Dist2(a,b,*x,*y);
+            if(d>=best||!CollapseArrivalFree(a,b))continue;
+            bx=a;by=b;best=d;found=1;
+        }
+        if(!found)return 0;
+    }
+    arrival[arrivalN].x=bx;arrival[arrivalN++].y=by;
+    *x=bx;*y=by;return 1;
+}
+static int CollapseMonsterPlace(Monster *m){
+    if(!m->active)return 1;
+    if(!CollapseCandidatePosition(&m->x,&m->y))return 0;
+    if(Blocked(m->tx,m->ty)){m->tx=m->x;m->ty=m->y;}
+    m->pathLen=m->pathIdx=0;m->repath=0;return 1;
+}
+static int CollapseActorsPlayable(void){
+    arrivalN=0;
+    if(!CollapseCandidatePosition(&posX,&posY))return 0;
+    for(int i=0;i<MON_HUNTER_MAX;i++)if(!CollapseMonsterPlace(&monHunters[i]))return 0;
+    for(int i=0;i<LIGHTBEAST_MAX;i++)if(!CollapseMonsterPlace(&lightBeasts[i]))return 0;
+    for(int i=0;i<mimicCount;i++)if(mimics[i].state==MIM_ANGRY&&
+        !CollapseCandidatePosition(&mimics[i].x,&mimics[i].y))return 0;
+    return CollapseMonsterPlace(&parasite)&&CollapseSpiderRelocate()&&CollapseCollectorRelocate()&&
+           CollapseScavengerRelocate()&&CollapseWardenRelocate()&&CollapseNeutralRelocate();
+}
 static int CollapseLevelPlayable(void) {
+    if(CircuitPlan(currentLevel) && !CircuitIsolated())return 0;
     MapCheck mc;
     memset(&mc, 0, sizeof(mc));
     MapValidate(&mc);
@@ -246,7 +359,9 @@ int CollapseTick(float dt) {
         collapsedLevel = 1;
         s_collapseGen = 1;      /* 告诉 GenerateLevel：这一次是崩塌重掷 */
         GenerateLevel();
-        if (!CollapseLevelPlayable()) {
+        int valid=CollapseLevelPlayable();
+        if(valid){CollapseUnstickPlayer();valid=!Blocked(posX,posY)&&CollapseActorsPlayable();}
+        if (!valid) {
             /* ---- 用户要求：失败就回到原来的层 ---- */
             CollapseSnapshotRestore();
             collapsedLevel = 0;
@@ -264,7 +379,12 @@ int CollapseTick(float dt) {
              * 现在：塌成功之后检查脚下，被埋就挪到最近的空地中心。
              * 顺着半径一圈圈找，找到的第一个空地就是最近的。
              * ================================================================ */
-            CollapseUnstickPlayer();
+            /* A real accepted fracture owns a new geometry epoch even
+               when the deterministic floor/room seed repeats. Only commit
+               clears local cabin objects; rejected proposals preserve
+               every raw flight/effect/phase record. */
+            AirP6EffectsReset();AirP6FlightCollapseAccepted();
+            FieldP4CollapseAccepted();
         }
         /* 重掷会把舱门表清空并重置计时器 —— 这是期望行为，
            崩塌层不生成舱门（防止连锁刷）。 */

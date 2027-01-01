@@ -160,7 +160,7 @@ int main(int argc,char **argv){
     currentState=STATE_PAUSED;UiDrawThreatNotice();CHECK(n==0);
     currentState=STATE_MAIN_MENU;UiDrawThreatNotice();currentState=STATE_PLAYING;
     Frame();CHECK(n==0);
-    CanityKeyUp(VK_TAB);CHECK(!isMapOpen);
+    CanityKeyUp(VK_TAB);CHECK(isMapOpen);CanityKeyDown(VK_TAB,0);CanityKeyUp(VK_TAB);CHECK(!isMapOpen);
     printf("THREATS %dx%d %s live scavenger + warden, timer/modals, corner-map: %d checks %d failures\n",renderW,renderH,zh?"zh":"en",checks,errors);
     ShutdownWorkers();return errors?1:0;
 }

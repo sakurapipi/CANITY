@@ -1,3 +1,4 @@
+#include "loop_api.h"
 /* Read-only main menu artwork and mode briefings. The menu owns focus,
  * navigation, and the ambient event clock; this component owns card pixels
  * and briefing text only. All render routes use the same visual rules. */
@@ -12,6 +13,9 @@
 #include "ui_theme.h"
 #include "ui_pages.h"
 #include "shop.h"
+#include "station7.h"
+#include "world_api.h"
+#include "protocol.h"
 #include "upgrade_run.h"
 #include "economy.h"
 #include "run_economy.h"
@@ -163,12 +167,38 @@ void UiDrawStoryCard(RECT card,MainMenuAction a){
          card.left+UIS(10),top,w,card.bottom-UIS(10),UI_INK);
 }
 
+/* One counter, in physical left-to-right tray order. These window-space
+   rectangles are also used by the touch and mouse hit tests. */
+static RECT trayRect7(int i){
+    int margin=winW/16,top=winH*15/100,base=winH*74/100,gap=winH/100;
+    int step=(base-top)/SHOP_OFFERS;
+    return (RECT){margin,top+i*step,winW-margin,top+(i+1)*step-gap};
+}
 /* Safehouse cards share their geometry with pointer navigation. */
 void SafehouseCardRect(int row,RECT* rect) {
     *rect=(RECT){0,0,0,0};if(row<0 || shopPage==SHP_TREE || row>=ShopRowCount())return;
+    if(ShopStationDetail()){*rect=trayRect7(row);return;}
+    if(StationWorkshop7()){
+        int g7=StationGroup7();
+        if(g7>=0){
+            int badge=g7==P7_BADGE,base=!badge && row<3;
+            int slot=row-(!badge&&!base?3:0),cols=base?3:2;
+            int rows=base?1:(StationRows7()-(badge?0:3)+1)/2;
+            int top=winH*(base||badge?21:44)/100;
+            int height=winH*(base?14:badge?64:41)/100;
+            int x=winW*6/100,span=winW*45/100;
+            int a=x+span*(slot%cols)/cols,b=x+span*(slot%cols+1)/cols;
+            int y=top+(slot/cols)*height/rows;
+            *rect=(RECT){a+winW/180,y,b-winW/180,y+height/rows-winH/70};
+            return;
+        }
+        int step=winH*72/100/StationRows7(),y=winH*15/100+step*row;
+        *rect=(RECT){winW/16,y,winW*51/100,y+step-winH/180};return;
+    }
     MenuGeo g=GetMenuGeo();int tx0,ty0,tx1,ty1;PageTabRect(0,&tx0,&ty0,&tx1,&ty1);
     int left=tx1+UIS(20),right=g.panel.right-UIS(18),gap=UIS(10);
     int top=g.panel.top+TextHeightWin()*2+UIS(22),bottom=g.panel.bottom-UIS(64);
+    if(ShopStationActive())left=g.panel.left+UIS(18);
     int count=shopPage==SHP_UPGRADE?RUN_UPG_COUNT:shopPage==SHP_REST?5:SHOP_OFFERS;
     if(row==count){
         if(shopPage==SHP_SHOP)right-=UIS(240);
@@ -384,7 +414,7 @@ static void DrawUpgradeCard(int row,RECT r) {
             (double)light.cooldown,(double)heavy.cooldown,(double)heavy.knockback);
         desc=effect;
     }else if(row==RUN_UPG_MINIMAP){
-        snprintf(effect,sizeof effect,Tr("Drain %.0f/s  Full map free","耗电 %.0f/秒  大地图免费"),(double)RunUpgMapDrainPct());
+        snprintf(effect,sizeof effect,Tr("Trail: %d cells / Free map","足迹：%d 格 / 地图免费"),6*level);
         desc=effect;
     }
     if(cost<0)snprintf(price,sizeof price,"%s",Tr("MAX LEVEL","已满级"));
@@ -399,7 +429,11 @@ static void DrawUpgradeCard(int row,RECT r) {
     UiFitReadingBlock((RECT){x,y+3,right,bottom-h},desc,UI_INK);
     UiFitSettingLine((RECT){x,bottom-h,right,bottom},price,cost>=0&&WalletCanPayRun(cost)?UI_GOLD:UI_INK_DIM,-1);
 }
+#include "station_counter_p7.inc"
+#include "station_workshop_p7.inc"
 void DrawSafehousePage(void) {
+    if(ShopStationDetail()){drawCounter7();return;}
+    if(StationWorkshop7()){drawWorkshop7();return;}
     MenuGeo g=GetMenuGeo();
     UiPanel9(g.panel.left,g.panel.top,g.panel.right,g.panel.bottom,0);
     DrawPageTabs();

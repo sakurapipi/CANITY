@@ -22,7 +22,7 @@ static unsigned wearAtlas3[THEME_COUNT][3][TEX_HEIGHT][TEX_WIDTH];
 static unsigned wearGen3;
 static int wearReady3;
 static void ensureWear3(void){
-    if(wearReady3&&wearGen3==s_wallAtlasGeneration)return;
+    if(wearReady3&&wearGen3==surfaceRevision7)return;
     /* One material bake per original atlas revision, never per pixel per frame.
        Low-frequency wear belongs in albedo so both renderers describe the
        same space. No gameplay random state or classic atlas mutations. */
@@ -41,7 +41,7 @@ static void ensureWear3(void){
             }
         }
     }
-    wearReady3=1;wearGen3=s_wallAtlasGeneration;
+    wearReady3=1;wearGen3=surfaceRevision7;
 }
 static V3 v3(float x,float y,float z){return (V3){x,y,z};}
 static V3 plus3(V3 a,V3 b){return v3(a.x+b.x,a.y+b.y,a.z+b.z);}
@@ -242,11 +242,55 @@ static void trailRelief3(int code,V3 a,V3 b){
         }
     }
 }
+/* Keep the steel finish aligned to the room on both sides of a portal. */
+static void cabinSteel3(int chamberStart,float ox,float oy){
+    for(int j=chamberStart;j+2<vertCount;j+=3){
+        if(verts[j].mat!=VOL_SOLID)continue;
+        V3 n=cross3(minus3(verts[j+1].p,verts[j].p),minus3(verts[j+2].p,verts[j].p));
+        int floorFace=fabsf(n.z)>fabsf(n.x)&&fabsf(n.z)>fabsf(n.y);
+        int side=fabsf(n.x)>fabsf(n.y);
+        for(int k=j;k<j+3;k++){
+            VolVertex *v=verts+k;
+            v->mat=VOL_CABIN_STEEL;
+            v->u=!floorFace&&side?v->p.y-oy:v->p.x-ox;
+            v->v=floorFace?v->p.y-oy:v->p.z;
+        }
+    }
+}
+/* Clip rising slats at the lintel. */
+static void cabinShutter3(float x,float y,float lift){
+    if(lift>=1.f)return;
+    int start=vertCount;
+    for(int k=0;k<8;k++){
+        float bottom=k*.155f+lift*1.25f,top=fminf(1.24f,bottom+.155f);
+        if(bottom>=top)break;
+        slab3(v3(x,y,(bottom+top)*.5f),.10f,ST_HALF_OPEN*2.f,top-bottom,
+              k==4?0xa7753f:(k&1)?0x303938:0x343f3f,VOL_SOLID);
+    }
+    /* Closed exterior bypasses chamber3's material pass. Retain the steel
+       grain and local UV origin as the first slat begins moving. */
+    if(!air.phase && lift<=0.f)cabinSteel3(start,x-1.f,y-2.5f);
+}
 static void architecture3(void){
+    /* Resolve sockets once per geometry pass, not once per wall face. */
+    const int external=AirP6External();
+    AirDoor externalDoor={0};
+    const int dockVisible=external && (air.phase || isEndlessRun || currentLevel<Sys256RunLastFloor()) &&
+                          AirGetDoor(air.phase>=AIR_OPEN,&externalDoor);
     const float roof=1.46f;
     const int dx[]={1,0,-1,0},dy[]={0,1,0,-1};
-    for(int y=0;y<MAP_HEIGHT;y++)for(int x=0;x<MAP_WIDTH;x++){
-        if(worldMap[y][x]>0||!near3(x+.5f,y+.5f,21))continue;
+    int x0=0,x1=MAP_WIDTH,y0=0,y1=MAP_HEIGHT;
+    /* Ordinary cells have a 21 m range. Galleries and portal previews
+       use displaced origins and must retain their own visibility tests. */
+    if(!gallery3 && !portalPreview3){
+        int cx=(int)posX,cy=(int)posY;
+        if(cx>22)x0=cx-22;
+        if(cy>22)y0=cy-22;
+        if(cx+23<x1)x1=cx+23;
+        if(cy+23<y1)y1=cy+23;
+    }
+    for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++){
+        if(worldMap[y][x]>0 || !near3(x+.5f,y+.5f,21) || AirChamberCell(x,y))continue;
         if(portalPreview3 && !portalCell3(x+.5f,y+.5f)){
             ++volumeCost.rejected;
             continue;
@@ -268,11 +312,11 @@ static void architecture3(void){
         unsigned floorPaint=mixPaint3(0xffffff,shell3[family],wear);
         quad3(pts[3],pts[0],pts[1],pts[2],wet?0x71a9ae:floorPaint,mat+1);
         if(grid257.count && near3(x+.5f,y+.5f,9)){
-            if(CircuitIndependent() && y*MAP_WIDTH+x==grid257.start){
+            if(CircuitIndependent() && !CircuitIsolated() && y*MAP_WIDTH+x==grid257.start){
                 /* Flush three-way feed plate, purely visual: never a corridor obstacle. */
                 slab3(v3(x+.5f,y+.5f,.008f),.28f,.21f,.009f,0x263036,VOL_SOLID);
                 for(int w=0;w<3;w++){
-                    float d=(w-1)*.065f;
+                    float d=CircuitIsolated()?0.f:(w-1)*.065f;
                     slab3(v3(x+.5f+d,y+.5f+d,.025f),.037f,.037f,.009f,
                           CircuitPanelDone(w)?0x549b82:CircuitWireColor(w),VOL_LAMP);
                 }
@@ -281,6 +325,7 @@ static void architecture3(void){
                 slab3(v3(x+.5f,y+.5f,1.401f),.30f,.08f,.035f,0x344840,VOL_SOLID);
                 slab3(v3(x+.5f,y+.5f,1.376f),.24f,.052f,.018f,0x69d4aa,VOL_LAMP);
             }
+            int toward=CircuitArrow(x,y);
             for(int side=0;side<4;side++){
                 int link=CircuitCable(x,y,side);
                 if(!link)continue;
@@ -289,11 +334,19 @@ static void architecture3(void){
                     /* Three offset lanes join at distinct, consistent elbow
                        centers. Shared corridor trunks never hide another wire. */
                     for(int w=0;w<3;w++)if(mask&(1u<<w)){
-                        float off=(w-1)*.065f;
+                        float off=CircuitIsolated()?0.f:(w-1)*.065f;
                         V3 a=v3(x+.5f+off,y+.5f+off,.021f);
                         V3 b=v3(a.x+dx[side]*.5f,a.y+dy[side]*.5f,.021f);
                         unsigned tint=CircuitPanelDone(w)?0x549b82:CircuitWireColor(w);
                         bar3(a,b,.018f,.016f,tint,VOL_LAMP,5);
+                        if(toward==side && !CircuitPanelDone(w) && near3(a.x,a.y,6)){
+                            float u=(float)dx[side],v=(float)dy[side];
+                            V3 tip=v3(a.x+.31f*u,a.y+.31f*v,.044f);
+                            for(int sign=-1;sign<=1;sign+=2){
+                                V3 tail=v3(a.x+.11f*u-.137f*sign*v,a.y+.11f*v+.137f*sign*u,.044f);
+                                bar3(tail,tip,.018f,.014f,0xffe6ae,VOL_LAMP,4);
+                            }
+                        }
                     }
                     continue;
                 }
@@ -314,7 +367,7 @@ static void architecture3(void){
             if(!(x%2) && !(y%2)){
                 block3(x+.5f,y+.5f,ceiling-.05f,.69f,.23f,.084f,0x323333);
                 slab3(v3(x+.5f,y+.5f,ceiling-.1f),.57f,.12f,.018f,
-                      VHTriple()?0xe6a35a:0x97d9ed,VOL_LAMP);
+                      (VHTriple()?0xe6a35a:0x97d9ed),EnvLampFeed7(x+.5f,y+.5f)>.1f?VOL_LAMP:VOL_SOLID);
             }
             continue;
         }
@@ -324,8 +377,30 @@ static void architecture3(void){
         for(int k=0;k<4;k++){
             int xx=x+dx[k],yy=y+dy[k];
             if((unsigned)xx<MAP_WIDTH&&(unsigned)yy<MAP_HEIGHT&&!worldMap[yy][xx])continue;
+            /* Aperture uses the exact P6 1F wall face, not a fake inset.
+               In the maze renderer the chamber leaf & jambs now own its
+               opening. All unrelated walls remain opaque. */
+            if(dockVisible && externalDoor.nx==dx[k] && externalDoor.ny==dy[k] &&
+               x==(int)externalDoor.x && y==(int)externalDoor.y){
+                if(air.phase)continue;
+                /* Solid recessed reveal. The frame straddles the shared cut
+                   so grazing rays see the return, including at the threshold. */
+                float face=externalDoor.x-.045f,mid=externalDoor.y;
+                if(AirEntryOpening()<=0.f)cabinShutter3(externalDoor.x,mid,0.f);
+                for(int j=-1;j<=1;j+=2){
+                    slab3(v3(face,mid+j*(ST_HALF_OPEN+.040f),roof*.5f),.134f,.092f,roof,0x59605a,VOL_SOLID);
+                    slab3(v3(face-.069f,mid+j*(ST_HALF_OPEN+.028f),.64f),.009f,.021f,1.21f,0x987347,VOL_SOLID);
+                }
+                slab3(v3(face,mid,(1.229f+roof)*.5f),.136f,1.06f,roof-1.229f,0x454d4a,VOL_SOLID);
+                slab3(v3(face,mid,-.009f),.152f,.91f,.028f,0x646662,VOL_SOLID);
+                continue;
+            }
             /* Remove just the incoming west wall while the real doorway is connected. */
-            if(air.phase>=AIR_OPEN && k==2 && x==(int)posX && y==(int)posY)continue;
+            if(AirNative()){
+                int ox,oy;AirDockOrigin(&ox,&oy);
+                if(AirChamberCell(xx,yy) && yy==oy+2 &&
+                  ((xx==ox && k==0) || (xx==ox+6 && k==2 && AirArriving())))continue;
+            }else if(!external && air.phase>=AIR_OPEN && k==2 && x==(int)posX && y==(int)posY)continue;
             int wm=3*SceneMaterialAt(xx,yy);
             V3 a=pts[k],b=pts[(k+1)%4];
             if(VHAperture(xx,yy)){balcony3(a,b,VHDeck(x,y));continue;}

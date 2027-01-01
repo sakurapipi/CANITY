@@ -1,3 +1,4 @@
+#include "loop_api.h"
 /*
  * Canity — 钱包（v6 货币统一的唯一入口）
  *
@@ -42,6 +43,7 @@ int WalletTotal(void) {
 }
 
 int WalletCanPayRun(int n) {
+    if(trainingMode && n>=0)return 1;
     if (n < 0) return 0;
     if (n == 0) return 1;
     return WalletRun() >= n;
@@ -67,6 +69,7 @@ void WalletRestoreRun(WalletRunSnapshot snapshot) {
 }
 
 int WalletSpendRun(int n) {
+    if(trainingMode && n>=0)return 1;
 
     if (n < 0) return 0;
     if (n == 0) return 1;
@@ -147,6 +150,9 @@ int WalletWithdraw(int n) {
 
 /* ---- 结算：撤离 / 死亡 ---- */
 
+int WalletDeathRefund(int amount,int percent){
+    return (int)(((long long)(amount>0?amount:0)*percent+50)/100);
+}
 int WalletPreviewSettle(int survived, int profit) {
 
 
@@ -167,7 +173,7 @@ int WalletPreviewSettle(int survived, int profit) {
         gain = value >= INT_MAX ? INT_MAX : (int)value;
 
     } else {
-        gain = (int)(((long long)(carryGold > 0 ? carryGold : 0) * ThreatTierRefundPercent(CurrentRunThreatTier()) + 50) / 100);
+        gain = WalletDeathRefund(carryGold,ThreatTierRefundPercent(CurrentRunThreatTier()));
 
     }
 

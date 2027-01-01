@@ -1,3 +1,4 @@
+#include "combat_p6_wire.h"
 #include "progression.h"
 #include "present_api.h"
 /* Local world-space cues only: existing projection/depth, never camera motion. */
@@ -8,6 +9,7 @@
 #include "predatory_256.h"
 #include "tactical_256.h"
 #include "environment_256.h"
+#include "environment_facility_p1.h"
 #include "room_theme.h"
 #include "tactical_tools.h"
 #include "threat_tier.h"
@@ -166,8 +168,10 @@ void EvolutionDrawWorld(void) {
                                (sg->cooldown > 0.0f ? 0xC89D54 : 0x62D6F0);
             int brokenRing = (sg->usesLeft <= 0 || sg->cooldown > 0.0f) ? 1 : 0;
             float r = sg->castT > 0.0f ? (0.58f + 0.08f * sinf((float)g_timeSec * 12.0f)) : 0.52f;
-            GroundMark(sg->ax, sg->ay, r, gateCol, brokenRing);
-            GroundMark(sg->bx, sg->by, r, gateCol, brokenRing);
+            int blockedEnd=EnvP5BlockedGateEnd();
+            unsigned warn=sinf((float)g_timeSec*10.f)>0?0xffc982:0xb85b43;
+            GroundMark(sg->ax, sg->ay, r, blockedEnd==1?warn:gateCol, brokenRing);
+            GroundMark(sg->bx, sg->by, r, blockedEnd==2?warn:gateCol, brokenRing);
         }
         /* 9.9 F8 Final Containment Sector active controller aura. */
         if (Env256IsFinalContainmentFloor(currentLevel) && roomTheme.active) {
@@ -230,8 +234,7 @@ void TacticalDrawWorld(void) {
         }
     }
     for (int i = 0; i < containerCount && i < MAX_CONTAINERS; i++)
-        if (containers[i].active && !containers[i].searched && ((i<12 && tactical.dust[i]>0) ||
-            (CanityRules256Active() && Tact256DustRevealsAt(containers[i].x,containers[i].y)))) {
+        if (containers[i].active && !containers[i].searched && (CanityRules256Active()?CombatDustRemaining(containers[i].x,containers[i].y)>0:(i<12 && tactical.dust[i]>0))) {
             Container *c = &containers[i];
             GroundMark(c->x, c->y, .38f, 0xD7D4B8, 1);
             if (c->mimicHost) {

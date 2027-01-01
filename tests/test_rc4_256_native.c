@@ -482,10 +482,10 @@ static void Test18InteractiveObjects(void) {
             RC4_CHECK(moved && fabsf(moved->x-o->x)<.01f && fabsf(moved->y-o->y)<.01f,
                       "Moved box anchor follows the new shelf collision");
             float mx=o->x-ox,my=o->y-oy;
-            float watchX=(int)ox+.5f-(mx>0?4:mx<0?-4:0),watchY=(int)oy+.5f-(my>0?4:my<0?-4:0);
+            float watchX=(int)ox+.5f-(mx>0?5:mx<0?-5:0),watchY=(int)oy+.5f-(my>0?5:my<0?-5:0);
             RC4_CHECK(WristChestTarget(containers,1,2,watchX,watchY)==-1 &&
                       WristChestTarget(containers,1,2,o->x,o->y)==0,
-                      "Wrist range follows the moved box and clears its old four-cell boundary");
+                      "Wrist range follows the moved box and clears its old five-cell boundary");
             unsigned snapshot[ENV256_SAVE_WORDS];Env256Capture(snapshot);
             Env256BuildFloor(2,HATCH_STORAGE);Env256Restore(snapshot);
             RC4_CHECK(Blocked(o->x,o->y) && !Blocked(ox,oy) && o->state==1,"Restored shelf collision matches the saved pose");

@@ -1,3 +1,20 @@
+# CANITY 2.6 · Connection
+
+[简体中文](README.zh-CN.md) · [English](README.en.md) · [双语 / Bilingual](README.md)
+
+## Download & play
+
+- [Windows x64](https://github.com/sakurapipi/CANITY/releases/download/v2.6.0/CANITY_v2.6.0_win64.zip): extract the archive and run **CANITY.exe**. The game displays **2.6.0 Connection**.
+- [Offline single-file web build](https://github.com/sakurapipi/CANITY/releases/download/v2.6.0/CANITY_v2.6.0_web_single.html): open it in a desktop browser for single-player. The [web ZIP](https://github.com/sakurapipi/CANITY/releases/download/v2.6.0/CANITY_v2.6.0_web.zip) includes the same HTML and license notices.
+- [Release notes, all downloads & SHA-256 manifest](https://github.com/sakurapipi/CANITY/releases/tag/v2.6.0) · [Tagged source](https://github.com/sakurapipi/CANITY/tree/v2.6.0)
+
+Explore layered rooms, wall-recessed facilities and airlock stations. Windows supports CPU and Direct3D 11 Combine rendering. **Single-player is the official release; native co-op is beta.** Matching clients can host and join from the LAN lobby. Cross-router rooms need an operator-provided HTTPS signaling directory plus STUN/TURN. No live matchmaking service or Steam invitations ship with the game. Multi-process checks on one PC do not establish real-world WAN compatibility.
+
+Back up existing saves. This release retains its tested save directory: `%LOCALAPPDATA%\CANITY-2.60-Final5`.
+
+<details>
+<summary>历史画面与玩法手册 / Archived illustrated guide (v2.5.5)</summary>
+
 <div align="center">
 
 <a id="readme-top"></a>
@@ -18,7 +35,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/sakurapipi/CANITY/releases/latest"><img src="https://img.shields.io/badge/release-v2.5.5%20Final-8dc9ed?style=flat-square&logo=github&labelColor=0f172a" alt="Release v2.5.5 Final"></a>
+  <a href="https://github.com/sakurapipi/CANITY/releases/tag/v2.5.5"><img src="https://img.shields.io/badge/release-v2.5.5%20Final-8dc9ed?style=flat-square&logo=github&labelColor=0f172a" alt="Release v2.5.5 Final"></a>
   <a href="https://github.com/sakurapipi/CANITY/actions"><img src="https://img.shields.io/badge/CI-272%20stages%20passing-10b981?style=flat-square&logo=githubactions&logoColor=white" alt="CI 272 Stages Passing"></a>
   <img src="https://img.shields.io/badge/C99-165%20source%20files-3b82f6?style=flat-square&logo=c&logoColor=white" alt="Pure C99">
   <img src="https://img.shields.io/badge/platform-Win64%20%2B%20WebAssembly-6366f1?style=flat-square" alt="Win64 and WebAssembly">
@@ -100,3 +117,5 @@ python -X utf8 tools/build_validate.py
 ## License
 
 MIT + NO CLAUDE License (**MITNC-1.0**). See [LICENSE](LICENSE) for full terms.
+
+</details>

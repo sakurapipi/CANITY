@@ -9,6 +9,8 @@
 #include "monster_evolution.h"
 #include "entity.h"
 #include "world_api.h"
+#include "environment_256.h"
+#include "vertical258.h"
 
 float ProgressionToolValue(int stat) {
     static const float base[] = {TOOL_ACOUSTIC_RADIUS, TOOL_ACOUSTIC_SECONDS, TOOL_PRISM_BLIND_SECONDS,
@@ -31,7 +33,7 @@ int ProgressionAcousticLink(float *ax, float *ay, float *bx, float *by) {
         return 0;
     ToolZone *a = &tactical.acoustic[0], *b = &tactical.acoustic[1];
     float reach = 4 + rank * 2.0f, d = Dist2(a->x, a->y, b->x, b->y);
-    if (d < .01f || d > reach * reach || !HasLOS(a->x, a->y, b->x, b->y))
+    if (d < .01f || d > reach * reach || (EnvP1FloorActive() && !VerticalContact(a->x,a->y,b->x,b->y)) || !HasLOS(a->x, a->y, b->x, b->y))
         return 0;
     if (ax)
         *ax = a->x;
@@ -51,7 +53,7 @@ int ProgressionInAcousticLink(float x, float y) {
     if (t < 0 || t > 1)
         return 0;
     float px = ax + t * dx, py = ay + t * dy;
-    return Dist2(x, y, px, py) <= .25f && !Blocked(x, y) && HasLOS(x, y, px, py);
+    return Dist2(x, y, px, py) <= .25f && !Blocked(x, y) && (!EnvP1FloorActive()||VerticalContact(x,y,px,py)) && HasLOS(x, y, px, py);
 }
 void ProgressionWrenchContact(Monster *target) {
     int rank = SkillClampRank(SK_STILL, skillRank[SK_STILL]);

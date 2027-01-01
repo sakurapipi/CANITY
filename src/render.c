@@ -73,6 +73,7 @@ unsigned char* vignetteMask = NULL;
 
 unsigned int texture[TEX_HEIGHT][TEX_WIDTH];
 static unsigned int sceneTexture[THEME_COUNT][3][TEX_HEIGHT][TEX_WIDTH];
+static unsigned surfaceRevision7;
 
 float zBuffer[MAX_SCREEN];
 float flashTab[MAX_SCREEN];
@@ -187,7 +188,19 @@ void GenerateThemeTextures(int id) {
         StoryMaterialSample(protocolRun.story,8,8,1):RoomMaterialSample(id,8,8,1));
     floorBaseB=ArtDollGrade(storyMaterialActive?
         StoryMaterialSample(protocolRun.story,16,16,1):RoomMaterialSample(id,16,16,1));
-    for (int material=0;material<THEME_COUNT;material++)
+    /* A floor selects an existing material. Only art style/story changes
+       require resampling the common surface atlas and GPU wear texture. */
+    static int bakedStyle=-1,bakedChapter=-1,bakedSlot=-1,lastTexture=-1;
+    int style=ArtStyleDoll(),chapter=storyMaterialActive?protocolRun.story:0;
+    int slot=storyMaterialActive?id:-1;
+    int rebuild=!surfaceRevision7||bakedStyle!=style||bakedChapter!=chapter||bakedSlot!=slot;
+    if(!rebuild && lastTexture==id && noiseReady){BuildShadeTables();return;}
+    if(rebuild){
+        bakedStyle=style;bakedSlot=slot;bakedChapter=chapter;
+        if(++surfaceRevision7==0)++surfaceRevision7;
+    }
+    lastTexture=id;
+    if(rebuild)for (int material=0;material<THEME_COUNT;material++)
         for (int surface=0;surface<3;surface++)
             for (int y=0;y<TEX_HEIGHT;y+=2) for (int x=0;x<TEX_WIDTH;x+=2) {
                 unsigned c=ArtDollGrade(storyMaterialActive && material==id?
@@ -293,7 +306,7 @@ static int SmokeTorchOn(void) {
     return flashlightOn && battery>0.f && (CanityRules256Active() || smokeDim>=1.f);
 }
 static float SpriteShade(float ty, float minK) {
-    float k = 1.0f - ty / 16.0f;
+    float k = 1.0f - ty / (16.0f*(SmokeTorchOn()?BenchLightRangeMul():1.f));
     if (k < minK) k = minK;
     if (k > 1.0f) k = 1.0f;
     if(!SmokeTorchOn())k*=.22f;
@@ -533,6 +546,8 @@ void DrawTrackedCreature(int slot,int spr,float wx,float wy,float halfH,float he
     DrawCreatureActor(spr,wx,wy,halfH,1,1,heading,phase,tint,tintMix,activity);
 }
 
+#include "domain/render/fixture_circuit_p2.inc"
+#include "domain/render/annex_fixtures_p3.inc"
 #include "domain/render/classic_fixture_geometry.inc"
 
 static void DrawCrateSprite(int i) {
@@ -1379,6 +1394,7 @@ static void DrawListedRoomProp(int ri) {
          * ================================================================ */
         RoomProp* prop=&roomProps[ri];
         if(RoomPropIsLandmark(prop->kind)) {
+            if(EnvP5Generation() && Env256IsFinalContainmentFloor(currentLevel)){FixtureClassicGroup group={0};if(FixtureP5Console(EmitClassicFixture,&group)){DrawClassicFixtures(&group);return;}}
             int theme=prop->kind-ROOMPROP_LANDMARK_FIRST,stage=RoomThemeVisualStage();
             float height=prop->height;
             /* Only the mechanical heart moves, and only its world sprite. */
@@ -1395,6 +1411,7 @@ static void DrawListedRoomProp(int ri) {
         }
         if(RoomPropIsControl(prop->kind)) {
             int offset=prop->kind-ROOMPROP_CONTROL_FIRST;
+            if(offset/2==HATCH_BRICK){FixtureClassicGroup wires={0};FixtureP5Relay(EmitClassicFixture,&wires,prop,offset%2,(float)g_timeSec);DrawClassicFixtures(&wires);}
             /* Both swap relays are required by the current room rules. */
             int sprite=SPR_ROOM_V2_CONTROL_BASE+offset;
             if(prop->searched && !roomTheme.spent) {
@@ -1441,7 +1458,10 @@ static void DrawSpriteEntries(const SpriteDrawEntry* list,int n,const StoryDecor
             case 0: DrawCrateSprite(list[i].idx); break;
             case FIXTURE_DRAW_ENTRY: DrawClassicEnvironment(list[i].idx);break;
             case 1:
-                if(list[i].idx>0)DrawClassicFeeder(list[i].idx-1);
+                if(list[i].idx>=4){
+                    FixtureClassicGroup g={0};
+                    feedPost(EmitClassicFixture,&g,list[i].idx-4);DrawClassicFixtures(&g);
+                }else if(list[i].idx>0)DrawClassicFeeder(list[i].idx-1);
                 else if(!DrawClassicRecessBreaker())DrawBreakerSprite();
                 break;
             case 2: DrawMonsterSprite(); break;
@@ -1458,7 +1478,12 @@ static void DrawSpriteEntries(const SpriteDrawEntry* list,int n,const StoryDecor
             case 6: DrawFlareSprite(list[i].idx); break;
             case 8: DrawShotSprite(list[i].idx); break;
             case 10: DrawSlashSprite(); break;
-            case 12: DrawHideSpotSprite(list[i].idx); break;   /* v3.0 藏身点 */
+            case 12: if(!AirBooth(list[i].idx))DrawHideSpotSprite(list[i].idx); break;
+            case 26:{
+                FixtureClassicGroup g={0};
+                portableAnnex(EmitClassicFixture,&g,list[i].idx);DrawClassicFixtures(&g);
+                break;
+            }   /* v3.0 藏身点 */
         case 19: {   /* 2026-11-06：缚丝蛛 */
 
             DrawBakedPropArt(SPR_PROP_SPIDER, SpiderX(), SpiderY(), 0.0f, 0.30f, 1.0f);
@@ -1530,16 +1555,22 @@ static void DrawSpriteOverlays(void) {
 }
 
 void RenderSprites(void) {
-    SpriteDrawEntry list[MAX_SPRITES+ENV_WORLD_OBJ_MAX];
+    SpriteDrawEntry list[MAX_SPRITES+2*ENV_WORLD_OBJ_MAX+24];
     StoryDecoration story[STORY_DRAW_COUNT];
     int n=CollectStoryVisuals(list,0,story);
     n = CollectSpriteScenery(list, n);
     n = CollectSpriteActorsAndMarkers(list, n);
     n = CollectSpriteEffectsAndExit(list, n);
-    if(CanityRules256Active())for(int j=0;j<Env256WorldObjectCount()&&n<MAX_SPRITES+ENV_WORLD_OBJ_MAX;j++){
+    if(CanityRules256Active())for(int j=0;j<Env256WorldObjectCount()&&n<MAX_SPRITES+2*ENV_WORLD_OBJ_MAX-1;j++){
         const EnvWorldObject *o=Env256WorldObjectAt(j);EnvBarrierGeometry geometry;
-        if(o&&o->active&&(g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE||Env256BarrierGeometry(o,&geometry))&&Dist2(posX,posY,o->x,o->y)<196)
+        if(o&&o->active&&o->kind==ENV_OBJ_BROADCAST&&o->p1.pairX>0&&Dist2(posX,posY,o->p1.pairX,o->p1.pairY)<196)
+            list[n++]=(SpriteDrawEntry){Dist2(posX,posY,o->p1.pairX,o->p1.pairY),FIXTURE_DRAW_ENTRY,-1-j};
+        if(o&&o->active&&(o->p1.stableId||o->kind>=ENV_OBJ_LEAK_PIPE||g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE||Env256BarrierGeometry(o,&geometry))&&Dist2(posX,posY,o->x,o->y)<196)
             list[n++]=(SpriteDrawEntry){Dist2(posX,posY,o->x,o->y),FIXTURE_DRAW_ENTRY,j};
+    }
+    if(EnvP1FloorActive())for(int k=0;k<24;k++){
+        float x,y,a;if(EnvP1WetPrint(k,&x,&y,&a)&&Dist2(posX,posY,x,y)<36)
+            list[n++]=(SpriteDrawEntry){Dist2(posX,posY,x,y),FIXTURE_DRAW_ENTRY,-1-ENV_WORLD_OBJ_MAX-k};
     }
     SortSpriteEntries(list, n);
     DrawSpriteEntries(list,n,story);
@@ -1738,7 +1769,7 @@ static void RenderFloorRows(int y0, int y1) {
 
         /* 亮度：环境光 + 手电的平方衰减 */
         float ambF = 1.0f / (1.0f + rowDistance * (lightOnF ? 0.75f : 0.55f));
-        float reachF = 1.0f - rowDistance / 5.5f;
+        float reachF = 1.0f - rowDistance / (5.5f*BenchLightRangeMul());
         if (reachF < 0.0f) reachF = 0.0f;
         reachF *= reachF;
 
@@ -1838,13 +1869,13 @@ static WallRay CastWallRay(int x) {
     if (rayDirY < 0) { stepY = -1; sideDistY = (posY - mapY) * deltaDistY; }
     else { stepY = 1; sideDistY = (mapY + 1.0f - posY) * deltaDistY; }
 
+    const int stopAtStair=VHOpen() && !VHVolume() && !VerticalStair(mapX,mapY);
     while (hit == 0) {
         if (sideDistX < sideDistY) { sideDistX += deltaDistX; mapX += stepX; side = 0; }
         else { sideDistY += deltaDistY; mapY += stepY; side = 1; }
         if (mapX < 0 || mapX >= MAP_WIDTH || mapY < 0 || mapY >= MAP_HEIGHT) break;
         if (worldMap[mapY][mapX] > 0) hit = 1;
-        if(VHOpen() && !VHVolume() && VerticalStair(mapX,mapY) &&
-           !VerticalStair((int)posX,(int)posY) &&
+        if(stopAtStair && VerticalStair(mapX,mapY) &&
            Dist2(posX,posY,mapX+.5f,mapY+.5f)>2.56f)hit=1;
     }
 
@@ -1856,6 +1887,7 @@ static WallRay CastWallRay(int x) {
 }
 
 #include "domain/render/trail_art_259.inc"
+static unsigned CabinPreviewPixel6(float side,float z,float lateralRate,float verticalRate);
 #include "domain/render/wall_pass.inc"
 #include "domain/render/post_pass.inc"
 #include "domain/render/hit_flash.inc"
@@ -1901,6 +1933,12 @@ static void DrawGroundShadow(int cx, int cyFloor, int halfW, float ty) {
 /* 运行时只做「双线性 blit + 亮度查表」。                                */
 /* ------------------------------------------------------------------ */
 
+#include "station_combat_p6.h"
+#include "airlock_effects_p6.h"
+#include "domain/render/cabin_effect_style_p6.h"
+#include "station_geometry_p6.h"
+#include "station7.h"
+#include "domain/render/station_signs.inc"
 #ifndef CANITY_WEB
 #include "domain/render/volume_geometry.inc"
 #include "domain/render/volume_actors.inc"
@@ -1908,6 +1946,7 @@ static void DrawGroundShadow(int cx, int cyFloor, int halfW, float ty) {
 #include "domain/render/volume_equipment.inc"
 #include "domain/render/volume_raster.inc"
 #endif
+#include "domain/render/cabin_portable_p6.inc"
 
 static void FinishSceneFrame(void) {
     double startPost=PlatNow();
@@ -2058,15 +2097,17 @@ void Render3D(void) {
     /* Stable illumination: no periodic low-charge or enemy-proximity strobe. */
     const float flick=perception.flicker * s_frameDim256;
     int lightOn=SmokeTorchOn();
+    const float coneWidth7=1.f+StationBeam7()*1.65f;
+    const float beamPower=lightOn?flick*SmokeTorchMul():0.f;
     for (int x = 0; x < renderW; x++) {
         float f;
         if (lightOn) {
             /* 中心特别亮：核心 1.15 倍，边缘 0.55，用平方做成聚光斑 */
-            float t = fabsf(x - renderW * 0.5f) / (renderW * 0.5f);
+            float t = coneWidth7*fabsf(x - renderW * 0.5f) / (renderW * 0.5f);
             if (t > 1.0f) t = 1.0f;
             float core = 1.0f - t * t * 0.75f;
             f = 0.40f + core * 0.75f;      /* 0.40 .. 1.15 */
-            f *= flick*SmokeTorchMul();
+            f *= beamPower;
         } else {
             /* v1.9：手电熄了就该「几乎看不见」。
                原来 0.32 太亮 —— 关灯还能看清走廊，手电就没意义了。 */
@@ -2090,6 +2131,9 @@ void Render3D(void) {
     storyFloorTrailActive=PrepareStoryFloorTrail(storyFloorTrail);
 #ifndef CANITY_WEB
     if(scene3(lightOn))goto post3;
+#endif
+    if(AirP6External()&&air.phase){RenderCabinPortable6();DrawViewModel();FinishSceneFrame();return;}
+#ifndef CANITY_WEB
     int wallSubmitted=0;
     s_wallCollect=renderW>0&&renderW<=MAX_SCREEN&&renderH>0&&renderH<=MAX_SCREEN&&
                   s_wallAtlasGeneration!=0&&PlatGpuWallWanted();

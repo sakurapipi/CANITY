@@ -7,10 +7,12 @@
 #include "loop_api.h"
 #include "loop_private.h"
 #include "config_256.h"
+#include "environment_256.h"
 #include "state.h"
 #include "save.h"
 #include "system_256.h"
 #include "spatial_anchor.h"
+#include "vertical258.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -52,7 +54,9 @@ static void audit(void){
     dist(grid257.start,-1,d);
     for(int r=0;r<3;r++){
         require(d[mouth[r]]>=3,"unblocked walk to terminal");if(d[mouth[r]]<leastLeg)leastLeg=d[mouth[r]];
-        dist(grid257.start,r,route);require(route[mouth[r]]>=3,"matching wire reaches terminal");
+        require(CircuitPost(r)>=0,"separate post");
+        dist(CircuitPost(r),r,route);
+        require(route[mouth[r]]>=10 && route[mouth[r]]<=17,"matching post-to-terminal route length");
         int unique=0,ends=0,edges=0;
         for(int i=0;i<NC;i++){
             int degree=0;
@@ -63,13 +67,15 @@ static void audit(void){
                 require(CircuitWireMask(j%MAP_WIDTH,j/MAP_WIDTH,k^2)==m,"continuous reverse edge");
                 require(route[i]>=0,"no loose wire");
                 if(k<2){
-                    float c=.5f+(r-1)*.065f;
-                    require(CircuitDeckInk(i%MAP_WIDTH+c+.30f*dx[k],i/MAP_WIDTH+c+.30f*dy[k])==CircuitWireColor(r),"classic/Web raycast ink matches the physical cable");
-                    edges++;unique+=(m==(1u<<r));
+                    require(m==(1u<<r),"disjoint paths");
+                    /* Off the direction chevron and clear of post trim. */
+                    require(CircuitDeckInk(i%MAP_WIDTH+.5f+.22f*dx[k],i/MAP_WIDTH+.5f+.22f*dy[k])
+                            ==CircuitWireColor(r),"classic/Web ink matches the physical cable");
+                    edges++;unique++;
                 }
                 degree++;
             }
-            if(degree==1){ends++;require(i==grid257.start || i==mouth[r],"no false endpoints");}
+            if(degree==1){ends++;require(i==CircuitPost(r) || i==mouth[r],"no false endpoints");}
             require(degree<=2,"no ambiguous same-color junction");
         }
         require(ends==2 && edges==route[mouth[r]],"one continuous route");
@@ -112,14 +118,31 @@ int main(void){
     ResetRunModeFlags();currentState=STATE_MAIN_MENU;runInProgress=0;
     Config256SetSeedOverride(1,183);LoopQueueStart(START_NORMAL,0);StartGame();if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
     require(CircuitObjective().kind==FLOOR_OBJ_FUSES,"fuse floor preserved");
-    for(int f=2;f<=6;f+=4){
+    /* A preregistered failure replay can run in isolation before the full
+       64-map gate. Default suite and its assertions remain unchanged. */
+    int focused=getenv("CANITY_P6_CIRCUIT_FOCUS")!=NULL;
+    for(int f=2;f<=(focused?2:6);f+=4){
         currentLevel=f;
-        for(unsigned n=0;n<32;n++){
-            seed=n<4?(unsigned[]){1,257071,0x7fffffffu,0xffffffffu}[n]:n*2654435761u;
+        for(unsigned n=0;n<(focused?2u:32u);n++){
+            seed=focused?(unsigned[]){0xffffffffu,774553834u}[n]:n<4?(unsigned[]){1,257071,0x7fffffffu,0xffffffffu}[n]:n*2654435761u;
+            /* Complete input includes predecessor fixture history (density,
+               rotation and inventory budget are deliberately history-aware).
+               Capture the real prior runtime journal, not a fabricated seed
+               or an already-generated current-floor state. */
+            Env256TakeCollapseSnapshot();
+            int priorStreak=g_c256.noDirectSupplyStreak;
             air.span=f==2?28:32;breakerOpen=0;Config256SetSeedOverride(1,seed);GenerateLevel();
             audit();Circuit257 layout=grid257;unsigned fp=fingerprint();
-            CircuitBuild();require(!memcmp(&layout,&grid257,sizeof(layout)) && fingerprint()==fp,"deterministic live layout/wire rebuild");
-            CircuitRestore(layout);require(!memcmp(&layout,&grid257,sizeof(layout)) && fingerprint()==fp,"saved geometry/lines");
+            int oldMap[MAP_HEIGHT][MAP_WIDTH];memcpy(oldMap,worldMap,sizeof oldMap);
+            int adopted=g_c256.floorSeed256;
+            /* Replaying a seeded birth preserves the pre-furniture planning order. */
+            Env256RestoreCollapseSnapshot();g_c256.noDirectSupplyStreak=priorStreak;
+            air.span=f==2?28:32;breakerOpen=0;Config256SetSeedOverride(1,seed);GenerateLevel();
+            require(!memcmp(&layout,&grid257,sizeof(layout)) && fingerprint()==fp,"repeatable seeded layout and wiring");
+            if(VHCompactLayout())require(adopted==g_c256.floorSeed256&&!memcmp(oldMap,worldMap,sizeof oldMap),"P6 adopted seed and complete map replay");
+            if(focused)printf("Focused F%d requested=%u adopted=%u circuitHash=%u mapReplay=1\n",f,seed,(unsigned)adopted,fp);
+            Circuit257 captured=CircuitCapture();require(CircuitSavedPaths(&captured),"packed paths");
+            require(CircuitRestore(captured),"independent restore");require(!memcmp(&layout,&grid257,sizeof(layout)) && fingerprint()==fp,"saved geometry/lines");
             oldSave();
         }
     }

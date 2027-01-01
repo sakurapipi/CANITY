@@ -40,7 +40,6 @@ void FlareHealTick(float dt) {
      * （回得更快、单根上限更高）。这样"照明弹能回理智"是稳定预期，
      * 卡牌负责把它变成值得专门去构筑的方向。
      * ================================================================ */
-    int boosted = RunSkillOwned(IR_BIOLUM);
     if (sanity >= SanityMax()) return;
     if (s_floorFlareHealed >= FLARE_HEAL_FLOOR_BUDGET) return;
 
@@ -58,7 +57,12 @@ void FlareHealTick(float dt) {
         bestD2 = d2;
         windowLeft=FLARE_HEAL_SECONDS-elapsed;
     }
-    if (windowLeft<=0 || dt<=0) return;
+    FlareHealGrant(dt,windowLeft);
+}
+
+void FlareHealGrant(float dt,float windowLeft){
+    int boosted=RunSkillOwned(IR_BIOLUM);
+    if(windowLeft<=0||dt<=0||sanity>=SanityMax()||s_floorFlareHealed>=FLARE_HEAL_FLOOR_BUDGET)return;
 
     /* 单根上限靠"窗口 + 速率"自然成立：1.5/s × 8s = 12，
        正好等于 FLARE_HEAL_CAP。这里再用总量封一次顶，防止帧率异常。 */

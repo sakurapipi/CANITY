@@ -1,8 +1,14 @@
+#ifndef CANITY_WEB
+#include "coop/coop_session.h"
+#endif
+#include "environment_256.h"
+#include "bench.h"
 /* The sector and the pressure cabin are separate coordinate spaces. Link a
    reachable sector cell to a wall plane without carving through adjacent rooms.
    Store the approach point on the walkable side for maps, AI and legacy saves. */
 #include "ai_steering.h"
 #include "barrier_view.h"
+#include "station_geometry_p6.h"
 static AirDoor doors[2];
 static AirFollowWire followers;
 static int distanceToHatch[MAP_HEIGHT][MAP_WIDTH];
@@ -40,13 +46,21 @@ static AirDoor nearestFace(int sx,int sy){
 }
 void AirPlanDoors(void){
     memset(doors,0,sizeof doors);if(!air.enabled)return;
+    if(extLayout){
+        doors[1]=socketsP6[1];
+        if(socketsP6[0].nx){doors[0]=socketsP6[0];return;}
+    }
+    if(AirNative()){
+        nativeDoors();
+        if(AirHasAnnex())return;
+    }
     doors[0]=nearestFace((int)exitX,(int)exitY);
     if(doors[0].nx || doors[0].ny){
         exitX=doors[0].x-.259f*doors[0].nx;exitY=doors[0].y-.259f*doors[0].ny;
     }
     /* First sector has no previous level; on later floors this is the physical
        far side of the shutter the player has just left. */
-    if(currentLevel>1)doors[1]=nearestFace(1,1);
+    if(currentLevel>1 && !AirNative() && !extLayout)doors[1]=nearestFace(1,1);
 }
 int AirGetDoor(int previous,AirDoor *out){
     if(!air.enabled || previous<0 || previous>1 || !(doors[previous].nx || doors[previous].ny))return 0;
@@ -62,6 +76,17 @@ float AirPortalDepth(AirDoor d,float x,float y){
     return (d.x-x)*d.nx+(d.y-y)*d.ny;
 }
 float AirEntryOpening(void){
+#ifndef CANITY_WEB
+    if(CoopIsActive()){
+        const CoopWorldState *w=CoopWorld();
+        if(!w->sharedBreakerOpen || w->doorSealed || w->doorTempLockT>0 ||
+           (w->roster.mode==COOP_MODE_NORMAL && w->floor==8 && w->finalControl==0))return 0;
+        return fminf(1.f,fmaxf(0.f,w->doorOpen));
+    }
+#endif
+    if(extLayout&&air.phase==AIR_ENTRY && westLeaf7>0)return 1.f-westLeaf7;
+    if(extLayout&&!air.phase&&AirP6HasOutgoing())return breakerOpen?(CircuitIsolated()?CircuitGateLift():fminf(1.f,air.time/.92f)):0;
+    if(AirHasAnnex() && !air.phase)return breakerOpen?(CircuitIsolated()?CircuitGateLift():fminf(1.f,air.time/.92f)):0;
     return air.phase==AIR_ENTRY?1.f:air.phase==AIR_SEAL?fmaxf(0,1-air.time/.85f):0.f;
 }
 static int inMouth(float x,float y){
@@ -71,7 +96,7 @@ static int inMouth(float x,float y){
     return depth>=-.01f && depth<=.32f && fabsf(AirPortalSide(d,x,y))<.35f &&
            (int)x==(int)d.x && (int)y==(int)d.y;
 }
-int AirAtThreshold(void){return inMouth(posX,posY);}
+int AirAtThreshold(void){if(extLayout&&AirP6HasOutgoing())return AirEntryOpening()>=1.f && inMouth(posX,posY);return !AirHasAnnex() && CircuitGateLift()>=1.f && inMouth(posX,posY);}
 static float transferY(float x,float y){
     if(!AirGetDoor(0,NULL))return 2.5f;
     return 2.5f+fmaxf(-.31f,fminf(.31f,AirPortalSide(doors[0],x,y)));
@@ -100,23 +125,38 @@ static void calcDoorDistances(void){
 /* All followers live on the west side of the sector swap. Never consult
    a new sector's actors for old cabin damage, drawing or serialization. */
 int AirCombatActive(void){
-    return air.enabled && air.level==currentLevel && air.phase>=AIR_ENTRY && air.phase<=AIR_READY;
+    return !AirNative() && air.enabled && air.level==currentLevel && air.phase>=AIR_ENTRY && air.phase<=(extLayout?AIR_PRESSURE:AIR_READY);
 }
 static void clearPursuit(void){
-    memset(&followers,0,sizeof followers);
+    memset(&followers,0,sizeof followers);memset(specials6,0,sizeof specials6);
     hatchFieldRefresh=0;
 }
+int AirP6ThreatSlots(void){return extLayout?AIR_THREAT_SLOTS+AIR_P6_SPECIAL_COUNT:AIR_THREAT_SLOTS;}
 int AirFollowerAt(int i,float *x,float *y){
+#ifndef CANITY_WEB
+    if(CoopIsActive() && (unsigned)i<MON_HUNTER_MAX){
+        if(!(CoopWorld()->hunterCabinMask & (1u<<i)) || !monHunters[i].active)return 0;
+        if(x)*x=monHunters[i].x;
+        if(y)*y=monHunters[i].y;
+        return 1;
+    }
+#endif
+    if(extLayout && i>=AIR_THREAT_SLOTS && i<AirP6ThreatSlots()){
+        AirP6ActorWire *a=&specials6[i-AIR_THREAT_SLOTS];if(!AirCombatActive()||!a->entered)return 0;
+        if(x)*x=a->x;
+        if(y)*y=a->y;
+        return 1;
+    }
     if(!AirCombatActive() || (unsigned)i>=AIR_THREAT_SLOTS || !followers.actors[i].entered)return 0;
     if(x)*x=followers.actors[i].x;
     if(y)*y=followers.actors[i].y;
     return 1;
 }
 float AirStunRemaining(int i){
-    return AirFollowerAt(i,NULL,NULL)?followers.stun[i]:0.f;
+    return AirFollowerAt(i,NULL,NULL)?i<AIR_THREAT_SLOTS?followers.stun[i]:specials6[i-AIR_THREAT_SLOTS].stun:0.f;
 }
 int AirFollowerStunned(int i){
-    return AirFollowerAt(i,NULL,NULL) && followers.stun[i]>0;
+    return AirStunRemaining(i)>0;
 }
 static float followerSpeed(int i){
     Monster *m=i<3?&monHunters[i]:&lightBeasts[i-3];
@@ -132,29 +172,24 @@ int AirFollowSave(AirFollowWire *out){
 
 /* Continuous usable band between the north terminals and the south
    counter. Include the front lip of each unit, plus a body radius. */
-static float cabinNorth(float x){
-    for(int i=0;i<3;i++)if(fabsf(x-(2.5f+i))<=.53f)return 1.43f;
-    return 1.32f;
-}
-static float cabinSouth(float x){
-    return x>=1.82f && x<=5.18f?3.28f:3.33f;
-}
+static float cabinNorth(float x){return AirP6CabinNorth(x);}
+static float cabinSouth(float x){return AirP6CabinSouth(x);}
 static float cabinY(float x,float y){
     return fmaxf(cabinNorth(x),fminf(y,cabinSouth(x)));
 }
 static int cabinClear(float x,float y,float tx,float ty){
     /* Intersect the segment with the front edge of each solid footprint.
        The open central lane is convex and bypasses the edge cases. */
-    if(fminf(y,ty)>=1.43f && fmaxf(y,ty)<=3.28f)return 1;
-    for(int k=0;k<4;k++){
-        float lo=k==3?1.82f:1.97f+k,hi=k==3?5.18f:3.03f+k;
+    if(fminf(y,ty)>=ST_N_STOP && fmaxf(y,ty)<=ST_S_STOP)return 1;
+    for(int k=0;k<2;k++){
+        float lo=k?ST_S_MIN:ST_N_MIN,hi=k?ST_S_MAX:ST_N_MAX;
         if(fmaxf(x,tx)<lo || fminf(x,tx)>hi)continue;
         float a=y,b=ty;
         if(fabsf(tx-x)>.00001f){
             float left=fmaxf(lo,fminf(x,tx)),right=fminf(hi,fmaxf(x,tx));
             a=y+(left-x)/(tx-x)*(ty-y);b=y+(right-x)/(tx-x)*(ty-y);
         }
-        if(k==3?fmaxf(a,b)>3.2801f:fminf(a,b)<1.4299f)return 0;
+        if(k?fmaxf(a,b)>ST_S_STOP+.0001f:fminf(a,b)<ST_N_STOP-.0001f)return 0;
     }
     return 1;
 }
@@ -188,6 +223,7 @@ static void pressurePulse(void){
         interruptFollower(i,6.f);
         wrenchCd=fminf(wrenchCd,3.f);
     }
+    if(extLayout)for(int i=0;i<AIR_P6_SPECIAL_COUNT;i++)if(specials6[i].entered)specials6[i].stun=6.f;
 }
 int AirWrenchContact(float reach,float arc,float push,float stun){
     int hits=0;
@@ -202,6 +238,15 @@ int AirWrenchContact(float reach,float arc,float push,float stun){
         interruptFollower(i,stun);
         hits++;
     }
+    if(extLayout)for(int i=0;i<AIR_P6_SPECIAL_COUNT;i++){
+        AirP6ActorWire *a=&specials6[i];if(!a->entered)continue;
+        float dx=a->x-air.x,dy=a->y-air.y,d=hypotf(dx,dy);
+        if(d>reach||!cabinClear(air.x,air.y,a->x,a->y))continue;
+        if(d>.01f){dx/=d;dy/=d;}else{dx=dirX;dy=dirY;}
+        if(dx*dirX+dy*dirY<arc)continue;
+        AirFollower v={1,a->x,a->y,a->hit};moveFollower(&v,dx*push,dy*push);
+        a->x=v.x;a->y=v.y;a->stun=fmaxf(stun,a->stun);a->hit=fmaxf(.35f,a->hit);hits++;
+    }
     return hits;
 }
 void AirTickAdmitted(float dt){
@@ -209,6 +254,7 @@ void AirTickAdmitted(float dt){
     if((air.phase==AIR_ENTRY || air.phase==AIR_SEAL) && (hatchFieldRefresh-=dt)<=0)calcDoorDistances();
     for(int i=0;i<AIR_THREAT_SLOTS;i++){
         AirFollower *v=&followers.actors[i];Monster *m=i<3?&monHunters[i]:&lightBeasts[i-3];
+        if(!v->entered && (hiding7 || doorGrace7>0))continue;
         if(!v->entered && (!m->active || (air.phase!=AIR_ENTRY && air.phase!=AIR_SEAL)))continue;
         if(v->entered && followers.stun[i]>0){
             followers.stun[i]=fmaxf(0,followers.stun[i]-dt);
@@ -255,11 +301,17 @@ void AirTickAdmitted(float dt){
             }
         }
         float tx=air.x,ty=air.y;
+        if(AirLocker7()){tx=2.6f+1.12f*sinf(air.time*.84f+i);ty=2.65f+.31f*cosf(air.time+i);}
+        if(extLayout){travel*=AirP6EffectSpeed(i,v->x,v->y);AirP6EffectTarget(i,v->x,v->y,&tx,&ty);}
+        if(retiring7()){
+            if(backOutside7(i,v->x,v->y,dt))continue;
+            tx=AirEntryOpening()>.92f?1.19f:1.65f;ty=2.5f;
+        }
         if(!cabinClear(v->x,v->y,tx,ty)){
             /* Move out of the furniture recess, then follow the clear aisle
                until directly opposite the player's recess. */
             ty=fminf(3.20f,fmaxf(1.51f,ty));
-            if(v->y<1.43f || v->y>3.28f)tx=v->x;
+            if(v->y<ST_N_STOP || v->y>ST_S_STOP)tx=v->x;
         }
         float dx=tx-v->x,dy=ty-v->y,dist=hypotf(dx,dy);
         float stop=(tx==air.x && ty==air.y)?.55f:0;
@@ -267,9 +319,9 @@ void AirTickAdmitted(float dt){
         if(stop>0 && dist<.001f){dx=dirX;dy=dirY;f=stop;}
         moveFollower(v,dx*f,dy*f);
         v->hit=fmaxf(0,v->hit-dt);
-        if(v->hit<=0 && hypotf(air.x-v->x,air.y-v->y)<.58f && cabinClear(v->x,v->y,air.x,air.y)){
+        if(contact7(i,v->x,v->y,dt,&v->hit)){
             float loss=(i<3?12.f:10.f);
-            sanity=fmaxf(0,sanity-ProtocolContactLoss(loss*RunDamageTakenMul(),loss));
+            sanity=fmaxf(0,sanity-Plan20PawnInterruptHit(RelicContactLoss(ProtocolContactLoss(loss*RunDamageTakenMul()*BenchFearDamageMul(),loss),currentLevel)));
             floorTookDamage=tookDamage=1;AddHitFlash(.72f);PlaySfx(SFX_IMPACT,.64f);v->hit=2.2f;
         }
     }

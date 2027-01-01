@@ -131,8 +131,8 @@ void MusicMoodMix(float *l,float *r,int n){
     if(slot!=lastSlot && slot>=0 && voice[slot]==0)pos[slot]=0;
     lastSlot=slot;
     int quiet=InterlockedCompareExchange(&damped,0,0)!=0;
-    float targetBase=MusicMoodBacking(tier),targetRing=tier==MUSIC_MOOD_CRISIS?gain*.001f*InterlockedCompareExchange(&ringRequest,0,0):0;
-    if(!quiet && !muffled && slot<0 && base==1 && !ringVoice){
+    float targetBase=MusicMoodBacking(tier),targetRing=gain*.001f*InterlockedCompareExchange(&ringRequest,0,0);
+    if(!quiet && !muffled && slot<0 && base==1 && !ringVoice && !targetRing){
         int fading=0;for(int q=0;q<VOICE_COUNT;q++)fading|=voice[q]>0;if(!fading)return;
     }
     for(int i=0;i<n;i++){

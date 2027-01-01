@@ -13,7 +13,7 @@ def ensure_volume_shader(root):
     root = Path(root)
     folder = root / "src/platform"
     source = folder / "volume.hlsl"
-    tag = "source-sha256: " + hashlib.sha256(source.read_bytes()).hexdigest()
+    tag = "source-sha256: " + hashlib.sha256(source.read_bytes().replace(b'\r\n', b'\n')).hexdigest()
     stages = [folder / ("volume_" + stage + ".inc") for stage in ("vs", "ps", "shadow")]
     def current():
         return all(path.is_file() and tag in path.read_text(encoding="ascii").partition("\n")[0]

@@ -1073,7 +1073,7 @@ static float armor_contact_loss(enum ArmorContact contact, int armor, int stacke
 
     RunSkillsReset();
     if (armor) RunSkillTake(IR_ARMOR);
-    RunUpgSetLevel(1, stacked ? 2 : 0); /* RESISTANCE: two levels = x0.80 */
+    RunUpgSetLevel(1, stacked ? 2 : 0); /* Preview 7 respirator rank 2 = x0.82. */
     benchOwned = stacked ? (UINT64_C(1) << BENCH_THICK_SKIN) : 0;
     CatchCountResetFloor();
     hiddenIn = -1; counterKillUsed = 0;
@@ -1167,7 +1167,7 @@ static void test_thick_hide_contacts(void) {
         if (i == ARMOR_HUNTER) {
             float other = armor_contact_loss(i,0,1);
             float all = armor_contact_loss(i,1,1);
-            CHECK(fabsf(other - raw * .80f * .80f) < .001f &&
+            CHECK(fabsf(other - raw * .80f * .82f) < .001f &&
                   fabsf(all - other * .65f) < .001f,
                   "hunter applies bench resistance, run upgrades and Thick Hide once each");
         }

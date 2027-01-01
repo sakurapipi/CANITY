@@ -2,7 +2,7 @@
    framebuffer, nearest sampling and vertex lighting. Clip before dividing. */
 typedef struct {V3 c;float u,v,g;} SoftVert;
 static float *depth3;
-static unsigned *image3;
+static unsigned *image3,*rasterTarget3;
 enum { SOFT_W=960, SOFT_H=720, TORCH_SIZE=384 };
 static float torchDepth[TORCH_SIZE*TORCH_SIZE];
 static int sw3,sh3,torchPass;
@@ -94,10 +94,10 @@ static void drawTri3(const SoftTriangle *t,int start,int end){
             unsigned color=rgb,fog=0;
             if(!hand){
                 float dx=(x+.5f-hx)*invX,dy=(y+.5f-hy)*invY;
-                if(camera3.tone[2]>0&&mat!=VOL_LAMP&&z<8){
+                if(camera3.tone[2]>0&&mat!=VOL_LAMP&&mat!=VOL_CABIN_STEEL&&z<8){
                     int sx=(int)(TORCH_SIZE*(.5f+.4f*(dx-.105f*z)));
                     int sy=(int)(TORCH_SIZE*(.5f+.4f*(dy-.098f*z)));
-                    if(air.phase && (unsigned)sx<TORCH_SIZE-1 && (unsigned)sy<TORCH_SIZE-1){
+                    if((air.phase || AirInside()) && (unsigned)sx<TORCH_SIZE-1 && (unsigned)sy<TORCH_SIZE-1){
                         /* A tiny contact-shadow footprint on the stationary
                            cabin deck softens shadow-map stair steps without
                            smearing text or filtering the entire framebuffer. */
@@ -122,8 +122,13 @@ static void drawTri3(const SoftTriangle *t,int start,int end){
                 if(rgb!=0xffffff)color=((((color>>16)*(rgb>>16))>>8)<<16)|
                     (((((color>>8)&255)*((rgb>>8)&255))>>8)<<8)|(((color&255)*(rgb&255))>>8);
             }
+            if(mat==VOL_CABIN_STEEL){
+                float uv=(A*a.v+B*b.v+C*c.v)/z;
+                float broad=fabsf((uv*1.5f-floorf(uv*1.5f))-.5f);
+                gain=fmaxf(.41f,gain)*(.975f+.075f*broad);
+            }
             if(mat==VOL_FLESH)gain*=.68f;
-            image3[i]=softColor3(color,gain,fog);
+            rasterTarget3[i]=softColor3(color,gain,fog);
         }
     }
 }
@@ -178,11 +183,14 @@ static void prepare3(int part){
                 if(!emissive){
                     gain=.83f;
                     if(!hand){
-                        float cone=sat3((in[k].c.z/r-.58f)*2.45f);
-                        gain=.146f+camera3.tone[2]*(.12f+1.62f*cone*cone)/(1+.135f*r+.06f*r*r);
+                        float cone=sat3((in[k].c.z/r-.58f-camera3.torch[1])/(1.f/2.45f-camera3.torch[1]));
+                        float br=r*(camera3.torch[0]>0?camera3.torch[0]:1.f);
+                        gain=.146f+camera3.tone[2]*(.12f+1.62f*cone*cone)/(1+.135f*br+.06f*br*br);
                         for(int l=0;l<lightCount;l++){
                             float *light=lights[l];
-                            V3 offset=minus3(p[k].p,v3(light[0],light[1],light[2]));
+                            int cabin=light[2]<-100.f;
+                            if(cabin && p->mat!=VOL_CABIN_STEEL)continue;
+                            V3 offset=minus3(p[k].p,v3(light[0],light[1],cabin?-light[2]-100.f:light[2]));
                             gain+=light[3]/(.24f+dot3(offset,offset));
                         }
                     }
@@ -226,22 +234,33 @@ static inline unsigned blendRgb3(unsigned a,unsigned b,unsigned f){
     unsigned g=((a&0xff00)*(256-f)+(b&0xff00)*f)>>8;
     return (rb&0xff00ff)|(g&0xff00);
 }
+static void resolveLine3(unsigned *dst,int row){
+    const unsigned *src=image3+(size_t)row*sw3;
+    for(int x=0;x<renderW;x++)
+        dst[x]=blendRgb3(src[sourceColumn3[x]],src[columnNext3[x]],columnWeight3[x]);
+}
 static void scaleRows3(int part){
     int first,last;
     SplitRange(0,renderH,part,activeParts3,&first,&last);
+    if(first>=last)return;
+    /* Worker-local rows. Preserve the horizontal then vertical fixed-point
+       rounding, including replicated samples at the top and bottom edges. */
+    unsigned line0[MAX_SCREEN],line1[MAX_SCREEN];
+    unsigned *a=line0,*b=line1;
+    int previous=-2;
     for(int y=first;y<last;y++){
         unsigned *dst=pixels+(size_t)y*renderW;
-        if(sw3==renderW && sh3==renderH){
-            memcpy(dst,image3+(size_t)y*sw3,sw3*sizeof(*dst));continue;
-        }
         int v=(int)(((2*y+1)*128LL*sh3)/renderH)-128;
         if(v<0)v=0;
         int row=v>>8;
-        const unsigned *a=image3+(size_t)row*sw3,*b=row+1<sh3?a+sw3:a;
-        for(int x=0;x<renderW;x++){
-            int i=sourceColumn3[x],j=columnNext3[x],f=columnWeight3[x];
-            dst[x]=blendRgb3(blendRgb3(a[i],a[j],f),blendRgb3(b[i],b[j],f),v&255);
+        if(row!=previous){
+            if(row==previous+1){unsigned *swap=a;a=b;b=swap;}
+            else resolveLine3(a,row);
+            if(row+1<sh3)resolveLine3(b,row+1);
+            previous=row;
         }
+        if(!(v&255) || row+1==sh3)memcpy(dst,a,renderW*sizeof(*dst));
+        else for(int x=0;x<renderW;x++)dst[x]=blendRgb3(a[x],b[x],v&255);
     }
 }
 static void volumeWork(int phase,int part){
@@ -274,7 +293,8 @@ static int software3(void){
     const unsigned horizon=((unsigned)(camera3.haze[0]*255+.5f)<<16) |
                            ((unsigned)(camera3.haze[1]*255+.5f)<<8) |
                             (unsigned)(camera3.haze[2]*255+.5f);
-    for(int i=0;i<sw3*sh3;i++)image3[i]=horizon;
+    rasterTarget3=(renderW==sw3 && renderH==sh3)?pixels:image3;
+    for(int i=0;i<sw3*sh3;i++)rasterTarget3[i]=horizon;
     activeParts3=g_workersBroken?1:g_parts;
     for(int x=0;x<renderW;x++){
         int u=(int)(((2*x+1)*128LL*sw3)/renderW)-128;
@@ -295,7 +315,13 @@ static int software3(void){
         InterlockedExchange(&nextStrip3,0);
         RunPhase(VOLUME_DRAW);
     }
-    RunPhase(VOLUME_SCALE);
+    volumeCost.softwarePath=1;
+    volumeCost.rasterWidth=sw3;volumeCost.rasterHeight=sh3;
+    if(rasterTarget3!=pixels){
+        double scaleStart=PlatNow();
+        RunPhase(VOLUME_SCALE);
+        volumeCost.scaleMs=(PlatNow()-scaleStart)*1000.;
+    }
     return 1;
 }
 #include "volume_airlock.inc"
@@ -333,6 +359,68 @@ static int doorAhead3(int east){
     float bound=ahead+.22f*fabsf(dirX)+.78f*fabsf(dirY);
     return bound*camera3.lens[2]+.88f*fabsf(camera3.lens[3])>=-.12f;
 }
+/* Cut only the part of the maze that projects through the west aperture.
+   Work in the common triangle stream before CPU/Combine diverge. The room
+   uses the complementary cut, so a corridor beyond the wall stays visible
+   through its own window, never through the transfer cabin. */
+static float portDistance7(V3 v,AirDoor door,int plane,float eye){
+    float x=v.x-door.x,run=x+eye;
+    switch(plane){
+    case 0:return x;
+    case 1:return run*(ST_HALF_OPEN+.002f)-(eye*(v.y-door.y)-x*(posY-door.y));
+    case 2:return run*(ST_HALF_OPEN+.002f)+(eye*(v.y-door.y)-x*(posY-door.y));
+    case 3:return eye*v.z+x*camera3.eye[2];
+    default:return run*1.243f-eye*v.z-x*camera3.eye[2];
+    }
+}
+static VolVertex portEdge7(VolVertex a,VolVertex b,float t){
+    a.p=plus3(a.p,times3(minus3(b.p,a.p),t));
+    a.u+=(b.u-a.u)*t;a.v+=(b.v-a.v)*t;return a;
+}
+static void portFan7(VolVertex *p,int n){
+    if(n<3 || !reserve3((n-2)*3))return;
+    for(int j=2;j<n;j++){verts[vertCount++]=p[0];verts[vertCount++]=p[j-1];verts[vertCount++]=p[j];}
+}
+static void portClip7(AirDoor d,int start,int cabin){
+    const int end=vertCount;
+    const float eye=fmaxf(.0002f,d.x-posX);
+    int keep=start;
+    for(int i=start;i+2<end;i+=3){
+        VolVertex *v=verts+i;
+        if(v[0].p.x<=d.x && v[1].p.x<=d.x && v[2].p.x<=d.x){
+            if(!cabin){if(keep!=i)memmove(verts+keep,v,3*sizeof *v);keep+=3;}
+            continue;
+        }
+        VolVertex a[12],b[12],outside[12];int n=3,cut=0;
+        memcpy(a,v,3*sizeof *v);
+        for(int k=0;k<5 && n;k++){
+            float dist[12];int positive=0;
+            for(int j=0;j<n;j++){dist[j]=portDistance7(a[j].p,d,k,eye);positive+=dist[j]>=0;}
+            if(positive==n)continue;
+            if(!positive){
+                if(!cabin && cut)portFan7(a,n);
+                n=0;break;
+            }
+            int ni=0,no=0;cut=1;
+            for(int j=0;j<n;j++){
+                int next=(j+1)%n;
+                if(dist[j]>=0)b[ni++]=a[j];else outside[no++]=a[j];
+                if((dist[j]>=0)!=(dist[next]>=0)){
+                    VolVertex split=portEdge7(a[j],a[next],dist[j]/(dist[j]-dist[next]));
+                    b[ni++]=split;outside[no++]=split;
+                }
+            }
+            if(!cabin)portFan7(outside,no);
+            n=ni;memcpy(a,b,n*sizeof *a);
+        }
+        if(!cut && (cabin?(n>0):(n==0))){
+            if(keep!=i)memmove(verts+keep,verts+i,3*sizeof *verts);
+            keep+=3;
+        }else if(cabin && cut)portFan7(a,n);
+    }
+    if(vertCount>end)memmove(verts+keep,verts+end,(vertCount-end)*sizeof *verts);
+    vertCount=keep+vertCount-end;
+}
 static int scene3(int lightOn){
     sceneActive=0;gallery3=0;VHSetVolume(0);
     if(!load3()||renderW<1||renderH<1)return 0;
@@ -352,6 +440,7 @@ static int scene3(int lightOn){
     float plane=fmaxf(.12f,sqrtf(planeX*planeX+planeY*planeY));
     int blood=levelEvent==EV_BLOOD_MOON;
     camera3=(VolView){
+        .torch={1.f/BenchLightRangeMul(),StationBeam7(),0,0},
         .eye={posX,posY,.704f,clock3},
         .lens={dirX,dirY,cosf(theta),sinf(theta)},
         .tone={1/plane,renderW/(plane*renderH),lightOn?perception.flicker*(levelEvent==EV_BLACKOUT?.55f:1)*SmokeTorchMul():0,
@@ -361,42 +450,78 @@ static int scene3(int lightOn){
     if(!air.phase)camera3.eye[2]+=VerticalHeight(posX,posY);
     if(!storyMaterialActive&&!blood&&levelEvent!=EV_FOG&&levelEvent!=EV_BLACKOUT)
         familyAir3(&camera3,SceneMaterialAt((int)posX,(int)posY));
-    if(air.phase){
-        camera3.tone[2]=1.05f;
+    /* Blend local haze by physical distance. No exposure change on crossing
+       the west sill, and a sealed lift is independent of the next event. */
+    if(AirNative() && (air.phase || AirInside())){
+        int a,b;AirDockOrigin(&a,&b);(void)b;
+        float t=air.phase?1.f:sat3((posX-a-1.f)*.63f);
+        if(AirArriving())t=sat3((7.24f-air.x)*.8f);
+        t=t*t*(3-2*t);
+        const float chamberFog[]={.063f,.068f,.061f,.041f};
+        for(int k=0;k<4;k++)camera3.haze[k]+=(chamberFog[k]-camera3.haze[k])*t;
+    }
+    /* Ease only at the room boundary; ordinary torch/flicker outside
+       still responds immediately. This is visual state, never saved. */
+    if(!AirNative()){
+        static int previous=-1;
+        static float last,from;
+        static double changed;
+        int inRoom=air.phase && (!AirP6External() || air.phase>=AIR_PRESSURE); double now=PlatNow();
+        float target=inRoom?1.05f:camera3.tone[2];
+        if(previous<0){last=target;changed=now-1.;}
+        else if(previous!=inRoom){from=last;changed=now;}
+        previous=inRoom;
+        float t=sat3((float)((now-changed)/.38));
+        last=from+(target-from)*t*t*(3.f-2.f*t);
+        camera3.tone[2]=last;
+    }
+    if(air.phase && !AirNative()){
         int east=air.phase>=AIR_OPEN;
         AirDoor d;
         /* Look back through the same open doorway used by the pursuit AI.
            Render in door-local coordinates on either side of the cabin. */
-        if((east || AirEntryOpening()>0) && doorAhead3(east) && AirGetDoor(east,&d)){
+        if(!AirLocker7() && (east || AirEntryOpening()>0) && doorAhead3(east) && AirGetDoor(east,&d)){
             /* Only the old sector uses the portal frustum. Cabin actors are
                already in local space and must not be culled against the exit. */
             double portalStart=PlatNow();
             previewDoor3=d;
+            /* World-space weathering must not inherit the cabin camera shift. */
+            camera3.torch[2]=d.x-(posX+(east?6.f:1.f)-air.x);
+            camera3.torch[3]=d.y-(posY+2.5f-air.y);
             portalPreview3=1;
             architecture3();int sceneryStart=vertCount;scenery3();walkers3();supportObjects3(sceneryStart);
             portalPreview3=0;
             float floorZ=VerticalHeight(d.x,d.y);
             float sign=east?1.f:-1.f;
-            int out=0;
-            for(int i=0;i+2<vertCount;i+=3){
-                float depth[3],high=-1,low=1;
+            int out=0,sourceEnd=vertCount;
+            for(int i=0;i+2<sourceEnd;i+=3){
+                float depth[3],high=-1;
                 for(int j=0;j<3;j++){
                     V3 p=verts[i+j].p;
                     depth[j]=(d.x-p.x)*d.nx+(d.y-p.y)*d.ny;
                     if(depth[j]>high)high=depth[j];
-                    if(depth[j]<low)low=depth[j];
                 }
-                if(high<=.018f || low<-.08f)continue;
+                if(high<=0)continue;
+                VolVertex part[6]; int count=0;
                 for(int j=0;j<3;j++){
-                    VolVertex v=verts[i+j];
-                    float side=(v.p.y-d.y)*d.nx-(v.p.x-d.x)*d.ny;
-                    v.p.x=posX+(east?6:1)-air.x+sign*fmaxf(0,depth[j]);
-                    v.p.y=posY+2.5f-air.y-sign*side;
-                    v.p.z-=floorZ;
-                    verts[out++]=v;
+                    int k=(j+1)%3;
+                    if(depth[j]>=0)part[count++]=verts[i+j];
+                    if((depth[j]>=0)!=(depth[k]>=0))
+                        part[count++]=portEdge7(verts[i+j],verts[i+k],depth[j]/(depth[j]-depth[k]));
                 }
+                for(int j=0;j<count;j++){
+                    V3 *p=&part[j].p;
+                    float side=(p->y-d.y)*d.nx-(p->x-d.x)*d.ny;
+                    float z=(d.x-p->x)*d.nx+(d.y-p->y)*d.ny;
+                    p->x=posX+(east?6:1)-air.x+sign*fmaxf(0,z);
+                    p->y=posY+2.5f-air.y-sign*side;
+                    p->z-=floorZ;
+                }
+                if(count==3){memcpy(verts+out,part,sizeof(*part)*3);out+=3;}
+                else portFan7(part,count);
             }
-            vertCount=out;
+            if(vertCount>sourceEnd)memmove(verts+out,verts+sourceEnd,(vertCount-sourceEnd)*sizeof *verts);
+            vertCount=out+vertCount-sourceEnd;
             volumeCost.portalMs=(PlatNow()-portalStart)*1000.;
         }
         chamber3();
@@ -405,23 +530,46 @@ static int scene3(int lightOn){
     architecture3();int sceneryStart=vertCount;scenery3();
     /* Keep facility outage/active steam apparent on both CPU and GPU meshes
        without changing the shader ABI, actor colors, or the portable light. */
-    const float district=CampaignAmbientMulAt(posX,posY)*(DailyPowerLostAt(posX,posY)?.60f:1.f);
-    if(district<1.f)for(int i=0;i<vertCount;i++)if(verts[i].mat!=VOL_LAMP){
+    /* Dark Adapt also applies to opaque 3D surfaces that cover the
+       raycast background. Use identical saturated colors on CPU and Combine. */
+    const float district=CampaignAmbientMulAt(posX,posY)*(DailyPowerLostAt(posX,posY)?.60f:1.f)*
+                         Sys256BoonScale(END_BOON_DARK_ADAPT,.1f);
+    if(district!=1.f)for(int i=0;i<vertCount;i++)if(verts[i].mat!=VOL_LAMP){
         unsigned rgb=verts[i].rgb;
-        verts[i].rgb=((unsigned)((rgb>>16&255u)*district)<<16) |
-                     ((unsigned)((rgb>>8&255u)*district)<<8) |
-                     (unsigned)((rgb&255u)*district);
+        unsigned r=(unsigned)((rgb>>16&255u)*district);
+        unsigned g=(unsigned)((rgb>>8&255u)*district);
+        unsigned b=(unsigned)((rgb&255u)*district);
+        verts[i].rgb=((r>255?255:r)<<16)|((g>255?255:g)<<8)|(b>255?255:b);
     }
     walkers3();effects3();supportObjects3(sceneryStart);projectGallery3();sectorMark3();
+    AirDoor extDoor;
+    if(AirP6External() && !air.phase && AirGetDoor(0,&extDoor) &&
+       (isEndlessRun||currentLevel<Sys256RunLastFloor()) &&
+       !VHDeck((int)posX,(int)posY) && AirEntryOpening()>0.f &&
+       posX<=extDoor.x && near3(extDoor.x,extDoor.y,21) &&
+       (extDoor.x-posX<2.f || stationVisible3(extDoor.x,extDoor.y,.45f,1.f))){
+        portClip7(extDoor,0,0);
+        int entryStart=vertCount;
+        externalView3=1;externalOx3=extDoor.x-1.f;externalOy3=extDoor.y-2.5f;
+        chamber3();externalView3=0;
+        portClip7(extDoor,entryStart,1);
+    }
+    if(AirHasAnnex() || (AirNative() && AirArriving())){
+        int a,b;AirDockOrigin(&a,&b);
+        if(air.phase || Dist2(posX,posY,a+3.5f,b+2.5f)<23.f*23.f)chamber3();
+    }
     }
     VHFrame((unsigned)vertCount/3,air.phase?0u:gallery3?(1u<<VHDeckCount())-1u:1u<<VHDeck((int)posX,(int)posY));
     int handStart=vertCount;
-    hands3();
+    if(!AirLocker7())hands3();
     protectHands3(handStart);
     volumeCost.geometryMs=(PlatNow()-geometryStart)*1000.;
     if(!sceneFailed&&vertCount>0){
         ensureWear3();
-        if(PlatVolumeDraw(verts,vertCount,&camera3,&wearAtlas3[0][0][0][0],s_wallAtlasGeneration,pixels,renderW,renderH))return 1;
+        if(PlatVolumeDraw(verts,vertCount,&camera3,&wearAtlas3[0][0][0][0],surfaceRevision7,pixels,renderW,renderH)){
+            volumeCost.rasterWidth=renderW;volumeCost.rasterHeight=renderH;
+            return 1;
+        }
         if(software3())return 1;
     }
     foldRowsActive=0;

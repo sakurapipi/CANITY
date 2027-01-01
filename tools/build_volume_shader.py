@@ -5,7 +5,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 platform = root / 'src/platform'
-hlsl = (platform / 'volume.hlsl').read_bytes()
+hlsl = (platform / 'volume.hlsl').read_bytes().replace(b'\r\n', b'\n')
 source_tag = 'source-sha256: ' + hashlib.sha256(hlsl).hexdigest()
 dll = C.WinDLL('d3dcompiler_47.dll', winmode=0x800)
 compile_ = dll.D3DCompile

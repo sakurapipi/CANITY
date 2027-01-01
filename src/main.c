@@ -29,6 +29,13 @@
 #include "monster_rules.h"
 #include "calibration.h"
 #include "shop.h"
+#include "coop/coop_session.h"
+#include "coop/coop_immersion.h"
+#include "network/net_lan.h"
+#include "network/net_online.h"
+#include "network/net_steam_adapter.h"
+#include "network/net_server_metrics.h"
+#include "domain/ui/ui_multiplayer.h"
 
 /* ==================================================================
  * 2026-11-06（R4）：**桌面入口是 Win32 专属**
@@ -186,63 +193,44 @@ static int CombinePreviewProfileIsolated(void) {
 #ifdef CANITY_LOCAL_RENEWAL
 #include "qa_score_receipt.inc"
 #endif
-#ifdef CANITY_LOCAL_RENEWAL
+/* P4 is a local preview. Even if launched with a retail data path in its
+   inherited environment, operate only in a distinct child profile. Deny
+   redirection via junctions and fail closed if the folder is inaccessible. */
 static int SelectCandidateProfile(void){
-    /* Desktop candidate bootstrap only. The production save backend already
-       treats an explicit profile with AUTO=0 as authoritative; do not add a
-       new save format, cloud sync path, migration, or fallback to retail. */
-    wchar_t localData[MAX_PATH], localCandidate[MAX_PATH];
-    if (!GetEnvironmentVariableW(L"CANITY_DATA_DIR",NULL,0)) {
-        DWORD count=GetEnvironmentVariableW(L"LOCALAPPDATA",localData,MAX_PATH);
-        if(!count || count>=MAX_PATH-30)return 70;
-#if defined(CANITY_LOCAL_259_BETA)
-        const wchar_t* candidateDir=L"CANITY-259-Beta-Local";
-#elif defined(CANITY_LOCAL_258_RC3)
-        const wchar_t* candidateDir=L"CANITY-258-RC3-Local";
-#elif defined(CANITY_LOCAL_258_RC2)
-        const wchar_t* candidateDir=L"CANITY-258-RC2-Local";
-#elif defined(CANITY_LOCAL_258_RC1)
-        const wchar_t* candidateDir=L"CANITY-258-RC1-Local";
-#elif defined(CANITY_LOCAL_257_RC3)
-        const wchar_t* candidateDir=L"CANITY-257-RC3-Local";
-#elif defined(CANITY_LOCAL_257_RC2)
-        const wchar_t* candidateDir=L"CANITY-257-RC2-Local";
-#elif defined(CANITY_LOCAL_257_RC1)
-        const wchar_t* candidateDir=L"CANITY-257-RC1-Local";
-#elif defined(CANITY_LOCAL_256_RC5)
-        const wchar_t* candidateDir=L"CANITY-256-RC5-Local";
-#elif defined(CANITY_LOCAL_256_RC4)
-        const wchar_t* candidateDir=L"CANITY-256-RC4-Local";
-#elif defined(CANITY_LOCAL_256_RC3)
-        const wchar_t* candidateDir=L"CANITY-256-RC3-Local";
-#elif defined(CANITY_LOCAL_256_RC2)
-        const wchar_t* candidateDir=L"CANITY-256-RC2-Local";
-#elif defined(CANITY_LOCAL_256_RC1)
-        const wchar_t* candidateDir=L"CANITY-256-RC1-Local";
-#elif defined(CANITY_LOCAL_HORROR4)
-        const wchar_t* candidateDir=L"CANITY-253-Horror4-Local";
-#elif defined(CANITY_LOCAL_HORROR3)
-        const wchar_t* candidateDir=L"CANITY-253-Horror3-Local";
-#elif defined(CANITY_LOCAL_HORROR2)
-        const wchar_t* candidateDir=L"CANITY-253-Horror2-Local";
+    wchar_t base[MAX_PATH],resolved[MAX_PATH],path[MAX_PATH];
+    DWORD n=GetEnvironmentVariableW(L"CANITY_DATA_DIR",base,MAX_PATH);
+    if(!n)n=GetEnvironmentVariableW(L"LOCALAPPDATA",base,MAX_PATH);
+    if(!n || n>=MAX_PATH)return 70;
+    n=GetFullPathNameW(base,MAX_PATH,resolved,NULL);
+    if(!n || n>MAX_PATH-32)return 70;
+#ifdef FINAL1_LOCAL
+    if(swprintf(path,MAX_PATH,L"%ls\\CANITY-2.60-Final5",resolved)<0)return 70;
+#elif defined(CANITY_CONNECTION_FINAL)
+    if(swprintf(path,MAX_PATH,L"%ls\\CANITY-2.6.0-Connection",resolved)<0)return 70;
+#elif defined(CANITY_CONNECTION_C6)
+    if(swprintf(path,MAX_PATH,L"%ls\\CANITY-2.6-Connection-C6",resolved)<0)return 70;
+#elif defined(CANITY_CONNECTION_C5)
+    if(swprintf(path,MAX_PATH,L"%ls\\CANITY-2.6-Connection-C5",resolved)<0)return 70;
+#elif defined(CANITY_CONNECTION_C4)
+    if(swprintf(path,MAX_PATH,L"%ls\\CANITY-2.6-Connection-C4",resolved)<0)return 70;
+#elif defined(CANITY_CONNECTION_C3)
+    if(swprintf(path,MAX_PATH,L"%ls\\CANITY-2.6-Connection-C3",resolved)<0)return 70;
+#elif defined(CANITY_CONNECTION_C2)
+    if(swprintf(path,MAX_PATH,L"%ls\\CANITY-2.6-Connection-C2",resolved)<0)return 70;
+#elif defined(CANITY_CONNECTION_C1)
+    if(swprintf(path,MAX_PATH,L"%ls\\CANITY-2.6-Connection-C1",resolved)<0)return 70;
 #else
-        const wchar_t* candidateDir=L"CANITY-253-Renewal-Local";
+    if(swprintf(path,MAX_PATH,L"%ls\\CANITY-2.6-Preview-7-Training",resolved)<0)return 70;
 #endif
-        if(swprintf(localCandidate,MAX_PATH,L"%ls\\%ls",localData,candidateDir)<0)return 70;
-        if(!CreateDirectoryW(localCandidate,NULL) && GetLastError()!=ERROR_ALREADY_EXISTS)return 70;
-        DWORD attrs=GetFileAttributesW(localCandidate);
-        if(attrs==INVALID_FILE_ATTRIBUTES || !(attrs&FILE_ATTRIBUTE_DIRECTORY) ||
-           (attrs&FILE_ATTRIBUTE_REPARSE_POINT))return 70;
-        if(!SetEnvironmentVariableW(L"CANITY_DATA_DIR",localCandidate) ||
-           _wputenv_s(L"CANITY_DATA_DIR",localCandidate))return 70;
-    }
-    if(!SetEnvironmentVariableW(L"CANITY_DATA_DIR_AUTO",L"0") ||
-       _wputenv_s(L"CANITY_DATA_DIR_AUTO",L"0") ||
-       !SetEnvironmentVariableW(L"CANITY_DEPTH_LOCAL",L"1") ||
-       _wputenv_s(L"CANITY_DEPTH_LOCAL",L"1"))return 70;
+    if(!CreateDirectoryW(path,NULL) && GetLastError()!=ERROR_ALREADY_EXISTS)return 70;
+    DWORD attr=GetFileAttributesW(path);
+    if(attr==INVALID_FILE_ATTRIBUTES || !(attr&FILE_ATTRIBUTE_DIRECTORY) ||
+       (attr&FILE_ATTRIBUTE_REPARSE_POINT))return 70;
+    if(!SetEnvironmentVariableW(L"CANITY_DATA_DIR",path) || _wputenv_s(L"CANITY_DATA_DIR",path) ||
+       !SetEnvironmentVariableW(L"CANITY_DATA_DIR_AUTO",L"0") || _wputenv_s(L"CANITY_DATA_DIR_AUTO",L"0") ||
+       !SetEnvironmentVariableW(L"CANITY_DEPTH_LOCAL",L"1") || _wputenv_s(L"CANITY_DEPTH_LOCAL",L"1"))return 70;
     return 0;
 }
-#endif
 #include "platform/legacy_launch_dialog.inc"
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow) {
@@ -251,9 +239,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     if(lpCmdLine && !strcmp(lpCmdLine,"--qa-score"))return ScoreReceiptRun(0);
     if(lpCmdLine && !strcmp(lpCmdLine,"--qa-score-cues"))return ScoreReceiptRun(1);
 #endif
-#ifdef CANITY_LOCAL_RENEWAL
     if(SelectCandidateProfile())return 70;
-#endif
     /* The normal Windows release uses the standard save path. Keep the
        old opt-in preview namespace fail-closed, never required for play. */
     wchar_t previewProfile[8];
@@ -304,6 +290,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         OfferLauncherRecovery(manual);
     }
     InitAchievements();
+    CoopSessionReset();
+    CoopImmersionInit();
+    NetMetricsInit();
+    NetSteamAdapterInit();
+    NetLanInit();
+    NetOnlineInit();
     SaveDiag("BOOT start exe=%s", (const char*)"");
     hasSave = LoadSettings();
     if (startupCloudError && (g_saveState != 2 || !g_saveError)) {
@@ -340,6 +332,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
                 currentState = STATE_BESTIARY;
             else if (strcmp(ui, "bank") == 0)
                 currentState = STATE_BANK;
+            else if (strcmp(ui, "multiplayer") == 0 || strcmp(ui, "lan") == 0 || strcmp(ui, "online") == 0)
+                UiMultiplayerOpen();
             /* v6 第 ㉚ 轮：**shop / bench 的调试入口已删除**
                它们要先进一局（StartGame → GenerateLevel），
                而这段代码跑在 CreateWindowEx **之前** ——
@@ -348,7 +342,13 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         }
     }
 
-    InitAchievements();          /* 只填静态字段，不覆盖存档里的进度 */
+    InitAchievements();
+    CoopSessionReset();
+    CoopImmersionInit();
+    NetMetricsInit();
+    NetSteamAdapterInit();
+    NetLanInit();
+    NetOnlineInit();          /* 只填静态字段，不覆盖存档里的进度 */
     MusicInit();
     MusicLoadGameTracks();
     InitAudio();
@@ -368,7 +368,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     RegisterClass(&wc);
 
-    g_hwnd = CreateWindowEx(0, CLASS_NAME, "CANITY " CANITY_DISPLAY_VERSION,
+#ifdef FINAL1_LOCAL
+    const char *windowTitle="CANITY 2.6.0 Connection";
+#else
+    const char *windowTitle="CANITY " CANITY_DISPLAY_VERSION " - Training Update";
+#endif
+    g_hwnd = CreateWindowEx(0, CLASS_NAME, windowTitle,
                             WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME,   /* v1.8：保留最大化按钮（原来被 ~WS_MAXIMIZEBOX 禁掉） */
                             CW_USEDEFAULT, CW_USEDEFAULT, 816, 639,
                             NULL, NULL, hInstance, NULL);
@@ -465,6 +470,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
                 double rt0 = PlatNow();
                 RenderFrame();
                 lastRenderMs = (PlatNow() - rt0) * 1000.0;
+                NetMetricsRecordClientFrameMs(lastRenderMs);
                 if (lastRenderMs > frameMsMax) frameMsMax = lastRenderMs;
                 fpsFrames++;
             }
@@ -510,6 +516,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     }
 
     if (currentState == STATE_PLAYING || currentState == STATE_PAUSED) SaveGame();
+    CoopImmersionShutdown();
+    NetOnlineShutdown();
+    NetLanShutdown();
+    NetSteamAdapterShutdown();
     PlatShutdown();
     free(vignetteMask);
     ShutdownAudio();

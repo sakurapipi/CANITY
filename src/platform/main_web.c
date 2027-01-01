@@ -1,3 +1,4 @@
+#include "training_drills_256.h"
 #include "room_theme.h"
 #include "system_256.h"
 #include "protocol.h"
@@ -14,6 +15,9 @@
  * 两个入口都只调用游戏层公开的东西，不自己实现任何玩法。
  */
 #include "common.h"
+#include "wrench.h"
+#include "loop_private.h"
+#include "tactical_256.h"
 #include "entity.h"
 #include "music.h"
 #include "music_frame.h"
@@ -21,8 +25,11 @@
 #include "calibration.h"
 #include "lockbox.h"
 #include "shop.h"
+#include "airlock.h"
+#include "phase.h"
+#include "state.h"
 #include "bench.h"
-#include "wrench.h"
+#include "loop_private.h"
 #include "sprites.h"
 #include "plat.h"
 #include "loop_api.h"
@@ -164,7 +171,7 @@ static void WebFrame(void) {
      * ================================================================ */
     {
         static int s_lockWanted = -1;   /* currentState 在 game.h 里已有正确类型 */
-        int want = (currentState == STATE_PLAYING && PlatFocused() && !ProtocolCinematicActive() && !LoopRunReplacementPending() && !(guideMode && tutorialDone) && !calibActive && !lockActive && !exitChoiceOpen && !TacticalPanelOpen() && !(isMapOpen && mapFullScreen)) ? 1 : 0;
+        int want = (currentState == STATE_PLAYING && PlatFocused() && !ProtocolCinematicActive() && !LoopRunReplacementPending() && !(guideMode && tutorialDone) && !calibActive && !lockActive && !exitChoiceOpen && !TacticalPanelOpen() && !UiTrainingControlsActive() && !(isMapOpen && mapFullScreen)) ? 1 : 0;
         if (want != s_lockWanted) {
             PlatSetCursorLock(want);
             s_lockWanted = want;
@@ -177,7 +184,7 @@ static void WebFrame(void) {
         /* 局内就转，不要求 Pointer Lock 已生效（见上面那段注释） */
         if ((mdx || mdy) && currentState==STATE_PLAYING && PlatFocused() && !ProtocolCinematicActive() &&
             !LoopRunReplacementPending() && !(guideMode && tutorialDone) && !calibActive && !lockActive &&
-            !exitChoiceOpen && !TacticalPanelOpen() && !(isMapOpen && mapFullScreen)) {
+            !exitChoiceOpen && !TacticalPanelOpen() && !UiTrainingControlsActive() && !(isMapOpen && mapFullScreen)) {
             CanityMouseLook(mdx, mdy);
         }
     }
@@ -301,6 +308,8 @@ static const ActionNameRow kActionNames[] = {
     { "CRANK",        ACT_CRANK },
     { "FLASHLIGHT",   ACT_FLASHLIGHT },
     { "MAP",          ACT_MAP },
+    { "MINIMAP", ACT_MINIMAP }, { "BACKPACK", ACT_BACKPACK },
+    { "WORKBENCH", ACT_UPGRADE }, {"ARM_DECOY", ACT_ARM_DECOY}, {"ROOM_DETAILS", ACT_ROOM_DETAILS},
     { "THROW",        ACT_THROW },
     { "CANCEL_CHARGE",ACT_CANCEL_CHARGE },
     { "PAUSE",        ACT_PAUSE },
@@ -312,6 +321,7 @@ static const ActionNameRow kActionNames[] = {
     { "ABILITY",      ACT_DECOY },
     { "DECOY",        ACT_DECOY },
     { "WRIST",        ACT_WRIST },
+    { "WHEEL", ACT_WHEEL }, { "PAWN", ACT_PAWN }, { "DROP_GOLD", ACT_DROP_GOLD },
     { "PHASE_TELE",   ACT_PHASE_TELE },
     { "SELECT_1",     ACT_SELECT_1 },
     { "SELECT_2",     ACT_SELECT_2 },
@@ -342,6 +352,9 @@ EMSCRIPTEN_KEEPALIVE float CanityProbeWorldSound(float dx, float dy) {
 }
 
 EMSCRIPTEN_KEEPALIVE int CanityProbePanner(void) { return js_panner_supported(); }
+
+EMSCRIPTEN_KEEPALIVE void CanityWebWrenchEdge(int vk,int down){WrenchCancelEdgeP6(vk,down);}
+EMSCRIPTEN_KEEPALIVE int CanityWebOwnsF5(void){return ShopRefreshAvailable();}
 
 EMSCRIPTEN_KEEPALIVE int CanityActionVk(const char* name) {
     int i;
@@ -549,6 +562,14 @@ EM_JS(void, WebPublishMenu, (const char *label), {
     if(live && live.textContent!==text)live.textContent=text;
 });
 EMSCRIPTEN_KEEPALIVE void CanityWebAnnounceMenu(void) {
+    if(ShopStationDetail() && (unsigned)shopRow<SHOP_OFFERS){
+        char detail[512];
+        snprintf(detail,sizeof detail,Tr("%d. %s, %d G. Owned %d. %s. %s",
+                 "%d. %s，%d 金币。持有 %d。%s。%s"),shopRow+1,ShopProductName(shopRow),
+                 ShopPriceAt(shopRow),ShopStockCount(shopRow),ShopProductDescription(shopRow),
+                 ShopStationPending(shopRow)?Tr("Confirm purchase","请确认购买"):ShopP6Availability(shopRow));
+        WebPublishMenu(detail);return;
+    }
     if(currentState!=STATE_MAIN_MENU && currentState!=STATE_PAUSED){WebPublishMenu(NULL);return;}
     char text[640]="";
     MenuGeo geometry=GetMenuGeo();
@@ -561,7 +582,11 @@ EMSCRIPTEN_KEEPALIVE void CanityWebAnnounceMenu(void) {
     }
     WebPublishMenu(text);
 }
-EMSCRIPTEN_KEEPALIVE int CanityUiFlags(void){return (currentState==STATE_PLAYING && TacticalPanelOpen()?512:0)|(currentState==STATE_PLAYING && guideMode && !tutorialDone?256:0)| (currentState==STATE_HELP && HelpBookSearching()?64:0)|(currentState==STATE_ACHIEVEMENTS?128:0)| (currentState==STATE_PLAYING && !ProtocolCinematicActive() && !(guideMode && tutorialDone) && !calibActive && !lockActive && !exitChoiceOpen && !TacticalPanelOpen() && !(isMapOpen && mapFullScreen)?1:0)|(calibActive?2:0)|(hiddenIn>=0?4:0)|((currentState==STATE_HUB || (currentState==STATE_SAFEHOUSE && shopPage==SHP_TREE))?8:0)|(currentState==STATE_PLAYING && RoomThemeGuideVisible()?16:0)|((currentState==STATE_MAIN_MENU || currentState==STATE_PAUSED) && !LoopRunReplacementPending()?32:0);}
+EMSCRIPTEN_KEEPALIVE int CanityUiFlags(void){return
+    (currentState==STATE_PLAYING && AirP6External() &&
+     (air.phase==AIR_READY || air.phase==AIR_SEAL || air.phase==AIR_PRESSURE)?2048:0)|
+    (currentState==STATE_PLAYING && AirP6ChargeFocused()?4096:0)|
+    (currentState==STATE_PLAYING && trainingMode && !guideMode && !lockActive && !calibActive && !exitChoiceOpen && !TacticalPanelOpen() && !UiTrainingControlsActive() && !(isMapOpen&&mapFullScreen)?1024:0)|(currentState==STATE_PLAYING && TacticalPanelOpen()?512:0)|(currentState==STATE_PLAYING && guideMode && !tutorialDone && !LoopGameplayKeyBound('B')?256:0)| (currentState==STATE_HELP && HelpBookSearching()?64:0)|(currentState==STATE_ACHIEVEMENTS?128:0)| (currentState==STATE_PLAYING && !ProtocolCinematicActive() && !(guideMode && tutorialDone) && !calibActive && !lockActive && !exitChoiceOpen && !TacticalPanelOpen() && !UiTrainingControlsActive() && !(isMapOpen && mapFullScreen)?1:0)|(calibActive?2:0)|(hiddenIn>=0?4:0)|((currentState==STATE_HUB || (currentState==STATE_SAFEHOUSE && shopPage==SHP_TREE))?8:0)|(currentState==STATE_PLAYING && RoomThemeGuideVisible()?16:0)|((currentState==STATE_MAIN_MENU || currentState==STATE_PAUSED) && !LoopRunReplacementPending()?32:0);}
 EMSCRIPTEN_KEEPALIVE void CanityWebHelpClear(void) {
     if(currentState==STATE_HELP && HelpBookSearching())HelpBookClearSearch();
 }
@@ -587,6 +612,21 @@ EMSCRIPTEN_KEEPALIVE int CanityWebInputState(int field){
     case 7:return trainingMode && !guideMode ? Sys256TrainingCfg()->activeDrill : -2;
     case 8:return trainingMode && !guideMode ? protocolRun.role : -1;
     case 9:return trainingMode && !guideMode ? Sys256TrainingCfg()->tierOverride : -1;
+    case 20:return Tact256WheelOpen();
+    case 21:return Tact256WheelPending();
+    case 22:return throwSelected;
+    case 23:return (int)(Tact256WheelSlowLeft()*1000);
+    case 24:return isCharging;
+    case 25:return InventoryCount(throwSelected);
+    case 26:return carryGold;
+    case 27:return MoneyGetDropPreview().amount;
+    case 28:return currentLevel;
+    case 29:return roomSeedUsed;
+    case 30:return phaseCharges;
+    case 31:{int n=0;for(int i=0;i<MAX_DECOY;i++)n+=decoysArr[i].active&&decoysArr[i].armed;return n;}
+    case 32:return air.phase;
+    case 33:return trainingMode;
+    case 34:return shopPage;
     case 10:return trainingMode && !guideMode ? Sys256TrainingCfg()->aiPaused : -1;
     default:return -1;
     }
@@ -595,5 +635,5 @@ EMSCRIPTEN_KEEPALIVE int CanityWebInputState(int field){
 EMSCRIPTEN_KEEPALIVE int CanityWebSaveSlot(void){return g_saveSlot;}
 EMSCRIPTEN_KEEPALIVE void CanityWebVisibility(int hidden){
     if(hidden)CalibSuspendClock();
-    if(hidden && currentState==STATE_PLAYING){PauseGame();autoPaused=0;resetInputState=1;firstMouseMove=1;CanityPointerCancel();}
+    if(hidden && currentState==STATE_PLAYING){LoopFenceStoryInput();PauseGame();autoPaused=0;resetInputState=1;firstMouseMove=1;CanityPointerCancel();}
 }

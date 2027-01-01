@@ -83,8 +83,16 @@ void DrawCalibBar(int bx, int by, int barW, int barH);
 void UiSectionRuleSpan(int x0, int x1, int y);
 
 void SafehouseCardRect(int row,RECT* rect);
+int CounterActionAt7(int x,int y);
+void StationRefreshRect7(RECT *r);
 int SafehouseCardAt(int x,int y);
 void BankSliderRect(int slider,RECT* rect);
+/* Classic departure choices share the bank's existing draft and confirmation. */
+int BankLaunchChoices(void);
+int BankDraftRole(void);
+int BankDraftDifficulty(void);
+void BankLaunchChoiceRect(int control,RECT* rect);
+int BankLaunchChoiceAt(int x,int y);
 int BankSliderAt(int x,int y);
 void BankTierRect(int tier,RECT* rect);
 int BankTierAt(int x,int y);
@@ -92,5 +100,6 @@ void BankSetSliderFromPointer(int slider,int x);
 void BankAdjustSlider(int slider,int delta);
 void BankBackRect(RECT* rect);
 void BankSaveRect(RECT* rect);
+void BankReuseRect(RECT* rect);
 void ShopRefreshButtonRect(RECT* rect);
 #endif /* CANITY_UI_MENU_H */

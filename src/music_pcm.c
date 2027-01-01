@@ -64,17 +64,9 @@ static int LoadWave(const char* path,PcmTrack* output) {
     free(raw);output->samples=samples;output->frames=frames;return 1;
 }
 
-static int LoadMp3(const char* path,PcmTrack* output){
-    wchar_t wide[MAX_PATH*3];
-    if(!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,path,-1,wide,MAX_PATH*3))return 0;
-    FILE* f=_wfopen(wide,L"rb");if(!f)return 0;
-    if(fseek(f,0,SEEK_END)){fclose(f);return 0;}
-    long size=ftell(f);
-    if(size<=0 || size>32*1024*1024 || fseek(f,0,SEEK_SET)){fclose(f);return 0;}
-    unsigned char* input=malloc((size_t)size);if(!input){fclose(f);return 0;}
-    int readOk=fread(input,1,(size_t)size,f)==(size_t)size;fclose(f);
+static int DecodeTrack(const unsigned char* input,size_t size,PcmTrack* output){
     mp3dec_t decoder;mp3dec_file_info_t decoded;memset(&decoded,0,sizeof(decoded));
-    int result=readOk?mp3dec_load_buf(&decoder,input,(size_t)size,&decoded,NULL,NULL):-1;free(input);
+    int result=mp3dec_load_buf(&decoder,input,(size_t)size,&decoded,NULL,NULL);
     if(result || !decoded.buffer || decoded.hz!=44100 || decoded.channels<1 || decoded.channels>2 ||
        decoded.samples<4 || decoded.samples>(size_t)44100*2*180){free(decoded.buffer);return 0;}
     size_t frames=decoded.samples/(size_t)decoded.channels/2;
@@ -84,6 +76,28 @@ static int LoadMp3(const char* path,PcmTrack* output){
         samples[i*2+c]=(short)(((int)decoded.buffer[(i*2)*decoded.channels+channel]+decoded.buffer[(i*2+1)*decoded.channels+channel])/2);
     }
     free(decoded.buffer);output->samples=samples;output->frames=(int)frames;return 1;
+}
+
+static int LoadMp3(const char* path,PcmTrack* output){
+#ifdef FINAL1_LOCAL
+    if(!strncmp(path,"embedded:",9) && path[9]>='0' && path[9]<='5'){
+        HRSRC asset=FindResourceW(NULL,MAKEINTRESOURCEW(501+path[9]-'0'),MAKEINTRESOURCEW(10));
+        HGLOBAL h=asset?LoadResource(NULL,asset):NULL;
+        const unsigned char* bytes=h?LockResource(h):NULL;
+        return bytes && DecodeTrack(bytes,SizeofResource(NULL,asset),output);
+    }
+#endif
+    wchar_t wide[MAX_PATH*3];
+    if(!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,path,-1,wide,MAX_PATH*3))return 0;
+    FILE* f=_wfopen(wide,L"rb");if(!f)return 0;
+    if(fseek(f,0,SEEK_END)){fclose(f);return 0;}
+    long size=ftell(f);
+    if(size<=0 || size>32*1024*1024 || fseek(f,0,SEEK_SET)){fclose(f);return 0;}
+    unsigned char* input=malloc((size_t)size);if(!input){fclose(f);return 0;}
+    int readOk=fread(input,1,(size_t)size,f)==(size_t)size;fclose(f);
+    int ok=readOk && DecodeTrack(input,(size_t)size,output);
+    free(input);
+    return ok;
 }
 
 static size_t PcmBytes(const PcmTrack* track) {

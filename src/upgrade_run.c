@@ -17,9 +17,12 @@
 #include "bench.h"
 #include "skills.h"
 
+#include "station7.h"
+#include "shop.h"
 static int upg[RUN_UPG_COUNT];
 
 void RunUpgReset(void) {
+    StationNewRun7();
     for (int i = 0; i < RUN_UPG_COUNT; i++) upg[i] = 0;
 }
 
@@ -31,6 +34,10 @@ int RunUpgLevel(int kind) {
 int RunUpgCost(int kind) {
     if (kind < 0 || kind >= RUN_UPG_COUNT) return -1;
     if (upg[kind] >= RUN_UPG_MAX) return -1;
+    if(ShopStationActive()){
+        if(StationOld7(kind) || kind==P7_BADGE)return -1;
+        if(kind<4)return upg[kind]==0?60:upg[kind]==1?140:-1;
+    }
     /* 60 / 130 / 220 —— 一局大约能满 1~2 条线 */
     static const int costs[RUN_UPG_MAX]  = { 60, 130, 220 };
     /* v7：扳手是「拿到就能用」的能力升级，2.56 价格为 100/220/400 (累计720) */
@@ -60,7 +67,7 @@ int RunUpgTryBuy(int kind) {
     upg[kind]++;
     if(!trainingMode) {
         SaveGame();
-        if(g_saveState!=1 && g_saveError){
+        if(g_saveState!=1){
             upg[kind]--;
             WalletRestoreRun(wallet);
             return 5;
@@ -79,7 +86,7 @@ const char* RunUpgName(int kind) {
     case 3: return "FLASHLIGHT";
     case 4: return "WRENCH KNOCK";
     case RUN_UPG_ROLE: return "ABILITY TUNING";
-    default: return "MINIMAP";
+    default: return "ROUTE MEMORY";
     }
 }
 
@@ -91,7 +98,7 @@ const char* RunUpgNameZh(int kind) {
     case 3: return "手电效率";
     case 4: return "扳手击退";
     case RUN_UPG_ROLE: return "角色能力强化";
-    default: return "小地图省电";
+    default: return "路线记忆";
     }
 }
 
@@ -105,7 +112,7 @@ const char* RunUpgDesc(int kind) {
         ? "Light 6/5.5/5/5s, Heavy 8/7/6/5s (1.75-1.90m, 2.8-3.5m push), Perfect Counter 5s."
         : "Cooldown 8/7/6/5s; knockback and stagger improve.";
     case RUN_UPG_ROLE: return "Ability cooldown -3s and duration +0.5s per rank.";
-    default: return "Minimap drains 2 fewer battery units/sec per rank (10 to 4)";
+    default: return "Show the last 6 different walked cells per rank on each floor";
     }
 }
 
@@ -119,7 +126,7 @@ const char* RunUpgDescZh(int kind) {
         ? "轻击6/5.5/5/5秒、重击8/7/6/5秒(1.75-1.90格/2.8-3.5击退)、精准反制5秒。"
         : "冷却8/7/6/5秒；逐级提升击退与硬直。";
     case RUN_UPG_ROLE: return "每级冷却-3秒，持续+0.5秒。";
-    default: return "每级小地图每秒少耗 2 点电（10 → 4）";
+    default: return "每级记录本层最近走过的六个不同格子";
     }
 }
 
@@ -129,9 +136,12 @@ const char* RunUpgDescZh(int kind) {
    审计报告：「CARRY 只进 BottleCap（只管瓶子），文案写投掷物上限」。 */
 /* 2026-11-08（第 13 轮）：RunUpgDamageMul 是常量桩（全工程零调用），已删 */
 int   RunUpgCarryBonus(void)  { return 2 * upg[0]; }
-float RunUpgResistMul(void)   { return 1.0f - 0.10f * (float)upg[1]; }
-float RunUpgStaminaMul(void)  { return 1.0f - 0.15f * (float)upg[2]; }
-float RunUpgFlashMul(void)    { return 1.0f - 0.15f * (float)upg[3]; }
+float RunUpgResistMul(void)   { if(StationModern7() && !StationOld7(1))return upg[1]>=2?.82f:upg[1]?.90f:1.f;
+    return 1.0f - 0.10f * (float)upg[1]; }
+float RunUpgStaminaMul(void)  { if(StationModern7() && !StationOld7(2))return (StationPart7(P7_BOOTS)==1?1.08f:1.f)*(upg[2]>=2?.78f:upg[2]?.88f:1.f);
+    return 1.0f - 0.15f * (float)upg[2]; }
+float RunUpgFlashMul(void)    { if(StationModern7() && !StationOld7(3))return upg[3]>=2?.78f:upg[3]?.88f:1.f;
+    return 1.0f - 0.15f * (float)upg[3]; }
 
 /* ===== 2026-11-05 用户要求：小地图省电 =====
    基准每秒 10%，每级 -2 个百分点，3 级封顶 → 10 / 8 / 6 / 4。
@@ -143,11 +153,8 @@ int RunUpgMapDrainLevel(void) {
     if (lv > RUN_UPG_MAX) lv = RUN_UPG_MAX;
     return lv;
 }
-float RunUpgMapDrainPct(void) {
-    float v = MAP_BATTERY_DRAIN - 2.0f * (float)RunUpgMapDrainLevel();
-    if (v < 1.0f) v = 1.0f;
-    return v;
-}
+/* FIXED_RESULT: P6 maps never charge battery; the persisted rank feeds six per-level route-memory cells instead. */
+float RunUpgMapDrainPct(void) { return 0.0f; }
 
 /* 存档只给 5 个 int（前缀兼容不能改结构），第 6 项单独读 */
 void RunUpgLoadExtra(int minimapLevel) {
@@ -186,6 +193,11 @@ int RunUpgWrenchLevel(void) {
 float RunUpgWrenchCooldown(void) {
     int lv = RunUpgWrenchLevel();
     float cd = 8.0f - (float)lv;    /* 每级 -1 秒 */
+    if(CanityRules256Active()){
+        WrenchActionSpec heavy;
+        Tact256WrenchSpec(WRENCH_ACT_HEAVY,lv,&heavy);
+        cd=heavy.cooldown;
+    }
     if (cd < 5.0f) cd = 5.0f;       /* 冷却上限（最短）5 秒 */
     return fmaxf(5.0f,cd*BenchWrenchCooldownMul()*RunWrenchCooldownMul());
 }

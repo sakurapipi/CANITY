@@ -57,6 +57,7 @@ int  ShopBackButtonAt(int mx, int my);
 #include "bench.h"
 #include "lockbox.h"   /* v3.0 锁盘 */   /* v2.7 改造树 */
 #include "ui_theme.h"
+#include "coop/coop_immersion.h"
 #include "ui_field_style.h"
 #include "threat_tier.h"
 #include "sprites.h"
@@ -976,10 +977,6 @@ int RebindConsumeKey(int vk) {
         uiDirty = 1;
         return 1;
     }
-    if(rebindingAct==ACT_WRIST && (vk=='J' || vk=='H')){
-        UiShowActionError(Tr("Reserved for inventory or wheel.","该键用于战术背包或轮盘。"));
-        return 1;
-    }
     if(!strcmp(VkName(vk),"?")){
         UiShowActionError(Tr("This key cannot be bound.","此按键无法绑定。"));
         return 1;
@@ -1170,6 +1167,9 @@ static void RenderFrameScene(void) {
         if(!VolumeActive())
 #endif
         {EvolutionDrawWorld();TacticalDrawWorld();}
+#ifndef CANITY_WEB
+        CoopRenderWorldAvatarsAndLights();
+#endif
         if (currentState == STATE_PLAYING && isMapOpen && mapFullScreen) RenderMap();
         /* 跳脸虫：屏幕空间 overlay，盖在场景之上、HUD 之下 */
         /* Floor transitions no longer overwrite the frame with white. */

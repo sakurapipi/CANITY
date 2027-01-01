@@ -54,7 +54,7 @@ static int readMeshes(void){
     if(at!=len)return 0;
     initialized=1;return 1;
 }
-#define AV_MAX 256
+#define AV_MAX 384
 static unsigned avPixels[AV_MAX*AV_MAX];
 static float avDepth[AV_MAX*AV_MAX];
 static Av3 avPoints[4096];
@@ -139,6 +139,47 @@ int ArchivePreviewDraw(int family,int variant,int tier,RECT box,float yaw,float 
     x0+=(w-side)/2;y0+=(h-side)/2;
     for(int y=0;y<side;y++)for(int x=0;x<side;x++){
         unsigned p=avPixels[(y*size/side)*size+x*size/side];if(p>>24)PutPixelBlend(x0+x,y0+y,p&0xffffffu,1.f);
+    }
+    return 1;
+}
+
+#include "field_operator7.h"
+typedef struct {float cs,sn,scale,center;int side;} OpView7;
+static Av3 operatorPoint7(OpView7 *v,OpPoint7 p){
+    float z=p.z-v->center,d=p.x*v->cs+p.y*v->sn;
+    return (Av3){v->side*.5f+v->scale*(v->cs*p.y-v->sn*p.x),
+        v->side*.5f-v->scale*(z*.993f-d*.11f),d*.993f+z*.11f};
+}
+static void operatorFace7(void *user,OpPoint7 p,OpPoint7 q,OpPoint7 t,unsigned color){
+    OpView7 *v=user;
+    Av3 a=operatorPoint7(v,p),b=operatorPoint7(v,q),c=operatorPoint7(v,t);
+    Av3 u=sub(b,a),w=sub(c,a);u.z*=v->scale;w.z*=v->scale;
+    Av3 n=cross(u,w);float length=sqrtf(n.x*n.x+n.y*n.y+n.z*n.z);
+    if(length<.0001f)return;
+    if(n.z<0)length=-length;
+    float key=fmaxf(0,(-.51f*n.x-.63f*n.y+.58f*n.z)/length);
+    float rim=1.f-n.z/length;
+    tri(a,b,c,lit(color,.48f+.78f*key+.31f*rim*rim),v->side);
+}
+int OperatorPreview7(int role,RECT box,float yaw,float zoom,int portrait,float seconds){
+    if(!pixels||winW<1||winH<1||(unsigned)role>=4||!isfinite(yaw)||!isfinite(zoom))return 0;
+    int l=box.left*renderW/winW,t=box.top*renderH/winH;
+    int w=box.right*renderW/winW-l,h=box.bottom*renderH/winH-t;
+    if(w<4||h<4)return 0;
+    int edge=w>h?w:h,size=edge<AV_MAX/2?edge*2:AV_MAX;
+    int frame=(int)fmodf(fmaxf(0,seconds)*10.f,4096.f);
+    int key=64+role+4*portrait;
+    if(cachedModel!=key||cachedSize!=size||cachedYaw!=yaw||cachedZoom!=zoom||cachedFrame!=frame||cachedMode!=w||cachedTier!=h){
+        OpView7 v={cosf(yaw*.01745329f),sinf(yaw*.01745329f),size*zoom*(portrait?2.46f:fminf(.99f,1.78f*w/h)),portrait?.716f:.45f,size};
+        memset(avPixels,0,(size_t)size*size*sizeof *avPixels);
+        for(int i=0;i<size*size;i++)avDepth[i]=-1e10f;
+        operatorMesh7((OpMesh7){operatorFace7,&v},role,frame*.22f,0);
+        cachedModel=key;cachedSize=size;cachedYaw=yaw;cachedZoom=zoom;cachedFrame=frame;cachedMode=w;cachedTier=h;
+    }
+    for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+        int j=((edge-h+2*y+1)*size)/(2*edge),i=((edge-w+2*x+1)*size)/(2*edge);
+        unsigned p=avPixels[j*size+i];
+        if(p>>24)PutPixelBlend(l+x,t+y,p&0xffffff,1);
     }
     return 1;
 }

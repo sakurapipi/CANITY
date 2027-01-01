@@ -37,8 +37,8 @@ static inline unsigned UiFieldDim(void){
 #define UI_FIELD_WARN UI_WARN
 static inline void UiFieldPlate(int x0,int y0,int x1,int y1,int active) {
     if(x1<=x0 || y1<=y0)return;
-    BlendRectWin(x0,y0,x1,y1,UI_FIELD_BG,active?.89f:.74f);
-    FrameRectWin(x0,y0,x1,y1,UI_FIELD_EDGE,.75f,1);
-    if(active)BlendRectWin(x0,y0,x0+1,y1,UI_FIELD_ACCENT,1);
+    BlendRectWin(x0,y0,x1,y1,0x0C1214,active?.94f:.88f);
+    FrameRectWin(x0,y0,x1,y1,0x796347,.85f,1);
+    if(active)BlendRectWin(x0,y0,x0+1,y1,0xE7B660,1);
 }
 #endif

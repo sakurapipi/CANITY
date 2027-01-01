@@ -1,3 +1,5 @@
+#include "coop/coop_special.h"
+#include "cart260.h"
 #include "vertical258.h"
 #include "airlock.h"
 #include "map_rooms.h"
@@ -93,12 +95,13 @@ void SpiderDispel(void) {
 /* Live spider state and respawn timer, not constant placeholder implementations. */
 float SpiderRespawnCd(void) { return s_respawnCd; }
 
-int SpiderActive(void) { return s_spider.active; }
-int SpiderState(void)  { return s_spider.state; }
-float SpiderX(void)    { return s_spider.x; }
-float SpiderY(void)    { return s_spider.y; }
+int SpiderCoopSeedPose(float*x,float*y){if(!s_spider.active)return 0;*x=s_spider.x;*y=s_spider.y;return 1;}
+int SpiderActive(void) {const CoopSpecialActor*a=CoopSpecialView(1);if(a)return a->active; return s_spider.active; }
+int SpiderState(void)  {const CoopSpecialActor*a=CoopSpecialView(1);if(a)return a->phase==1?SPIDER_AIM:a->phase==3?SPIDER_COOLDOWN:SPIDER_PATROL; return s_spider.state; }
+float SpiderX(void)    {const CoopSpecialActor*a=CoopSpecialView(1);if(a)return a->x; return s_spider.x; }
+float SpiderY(void)    {const CoopSpecialActor*a=CoopSpecialView(1);if(a)return a->y; return s_spider.y; }
 
-float SpiderForelegLift(void) {
+float SpiderForelegLift(void) {const CoopSpecialActor*a=CoopSpecialView(1);if(a)return a->active&&a->phase==1?fmaxf(0,1-a->timer/SPIDER_AIM_TIME):0;
     if (!s_spider.active) return 0;
     if (s_spider.state == SPIDER_COOLDOWN)
         return s_spider.releaseLift*fminf(1,s_spider.releaseT/.16f);
@@ -109,6 +112,7 @@ float SpiderForelegLift(void) {
     return t*t*(3-2*t); /* raise in first 42%, then hold a readable silhouette */
 }
 int SpiderAimHeading(float *outRadians) {
+    const CoopSpecialActor*c=CoopSpecialView(1);if(c){if(!outRadians||!c->active||c->phase!=1)return 0;*outRadians=c->heading;return 1;}
     if (!outRadians || !s_spider.active ||
         (s_spider.state != SPIDER_AIM && s_spider.state != SPIDER_FIRE)) return 0;
     const EvoActor *a=&evolution.actors[EVO_SPIDER];
@@ -123,7 +127,7 @@ static int SpawnCell(float* ox, float* oy) {
     for (int tries = 0; tries < 200; tries++) {
         int x = 2 + DailyCandidateSimRandom() % (MAP_WIDTH - 4);
         int y = 2 + DailyCandidateSimRandom() % (MAP_HEIGHT - 4);
-        if (worldMap[y][x] || (CanityMapGenUsesAlcoves(g_c256.mapGenVersion)&&Blocked(x+.5f,y+.5f))) continue;
+        if (AirP6SpawnReserved(x+.5f,y+.5f) || worldMap[y][x] || (CanityMapGenUsesAlcoves(g_c256.mapGenVersion)&&Blocked(x+.5f,y+.5f))) continue;
         float d2 = Dist2((float)x + 0.5f, (float)y + 0.5f, posX, posY);
         /* 距离 > 6 格才算"潜伏点"，避免一进门就贴脸 */
         if (d2 < 36.0f) continue;
@@ -233,6 +237,10 @@ static int SpiderVisualLOS(float x,float y,float a,float b) {
     return VerticalContact(x,y,a,b) && AiVisualLOS(x,y,a,b) && (!CanityRules256Active() || !SegmentInSmoke(x,y,a,b));
 }
 void SpiderTick(float dt) {
+    if(EnvCart260Frozen(5)){
+        /* Cooldown overlaps the impact stun, not another 3.5s after it. */
+        s_spider.cdT=fmaxf(0,s_spider.cdT-dt);s_spider.releaseT=fmaxf(0,s_spider.releaseT-dt);return;
+    }
     if (s_respawnCd > 0.0f) {
         s_respawnCd -= dt;
         if (s_respawnCd < 0.0f) s_respawnCd = 0.0f;
@@ -462,3 +470,35 @@ void SpiderTick(float dt) {
      * 那条断言会立刻红。
      * ================================================================== */
 }
+
+void SpiderCart260(float x,float y,float duration){
+    if(!s_spider.active)return;
+    s_spider.x=x;s_spider.y=y;
+    if(duration>0){s_spider.state=SPIDER_COOLDOWN;s_spider.aimT=0;
+        s_spider.cdT=fmaxf(s_spider.cdT,duration);Pred256SetAction(EVO_SPIDER,PRED_ACT_STAGGER,duration); }
+}
+
+/* A collapsed floor is a proposal until its map and actor anchors pass. */
+void CollapseSpiderState(int restore){
+    static struct {Spider s_spider;float s_respawnCd;} snap;
+    if(!restore){snap.s_spider=s_spider;snap.s_respawnCd=s_respawnCd;return;}
+    s_spider=snap.s_spider;s_respawnCd=snap.s_respawnCd;
+}
+
+extern int CollapseCandidatePosition(float *x,float *y);
+int CollapseSpiderRelocate(void){
+    if(!s_spider.active)return 1;
+    if(!CollapseCandidatePosition(&s_spider.x,&s_spider.y))return 0;
+    if(Blocked(s_spider.tx,s_spider.ty)){s_spider.tx=s_spider.x;s_spider.ty=s_spider.y;s_spider.wanderT=0;}
+    return 1;
+}
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_spider(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(s_respawnCd); FIELD(s_spider);
+#undef FIELD
+}
+#endif

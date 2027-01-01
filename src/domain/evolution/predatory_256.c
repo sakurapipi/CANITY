@@ -304,6 +304,9 @@ int Pred256ControlResisted(int evoId, int ccKind) {
 /* ================================================================== */
 /* 7.2 Hunter memory, bait decay & reinforcement throttle             */
 /* ================================================================== */
+void Pred256HunterForgetSound(int index) {
+    if ((unsigned)index < MON_HUNTER_MAX) memset(&s_p.hunters[index],0,sizeof s_p.hunters[index]);
+}
 void Pred256HunterRememberSound(int hunterIdx, float x, float y, int isFootstep, int isBait, unsigned eventId) {
     if (hunterIdx < 0 || hunterIdx >= MON_HUNTER_MAX) return;
     HunterBrain256* hb = &s_p.hunters[hunterIdx];
@@ -888,3 +891,13 @@ void Pred256Tick(float dt) {
         }
     }
 }
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_predatory_256(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(s_p);
+#undef FIELD
+}
+#endif

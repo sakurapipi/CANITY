@@ -149,8 +149,8 @@ static void PushMonsterSafely(Monster *target, float ux, float uy, float push) {
 static void WrenchApplyHit256(void) {
     WrenchActionSpec spec;
     Tact256WrenchSpec(wrenchSwingKind, RunUpgWrenchLevel(), &spec);
-    float push = spec.knockback * wrenchSwingScale * (sanity<30 ? Sys256BoonScale(END_BOON_DESP_COUNTER,.15f) : 1.f);
-    float stun = spec.stun * wrenchSwingScale;
+    float push = (spec.knockback + BenchKnockExtra()) * wrenchSwingScale * (sanity<30 ? Sys256BoonScale(END_BOON_DESP_COUNTER,.15f) : 1.f);
+    float stun = spec.stun * BenchKnockStunMul() * wrenchSwingScale;
     int isHeavy = (wrenchSwingKind == WRENCH_ACT_HEAVY);
     int isPerfect = (wrenchSwingKind == WRENCH_ACT_PERFECT);
     int hitAny = 0;
@@ -191,6 +191,14 @@ static void WrenchApplyHit256(void) {
         }
         Sys256DossierCounterActor(evoId,BST_COUNTER_WRENCH);
         Pred256SetAction(evoId, PRED_ACT_STAGGER, m->stun);
+        if(BenchShock() && finalStun > 0.0f){
+            /* Acknowledge only this listener's old events. The shared sound
+               field and the other listeners' memories remain unchanged. */
+            m->memX=m->tx=m->x;m->memY=m->ty=m->y;m->memAge=0;
+            m->sightHold=m->huntTimer=m->stateTimer=0;m->suspTarget=-1;
+            evolution.actors[evoId].event=evolution.sequence;
+            if(i<MON_HUNTER_MAX)Pred256HunterForgetSound(i);
+        }
         m->state = 0; m->pathLen = 0; m->pathIdx = 0; m->repath = 0.0f;
         if (i == 0) TutorialRecordAction(TUTOR_WRENCH);
         SpawnParticles(m->x, m->y, 1);
@@ -289,16 +297,16 @@ static void WrenchApplyHit256(void) {
 /* ---- 真正结算击退（在命中帧调用一次）---- */
 static unsigned int wrenchHitMask=0;
 static void WrenchApplyHit(float power) {
-    if(air.phase){
+    if(air.phase && !AirSealingLive()){
         if(wrenchSwingHit)return;
         wrenchSwingHit=1;
         if(!AirCombatActive())return;
         WrenchActionSpec spec;
         Tact256WrenchSpec(wrenchSwingKind,RunUpgWrenchLevel(),&spec);
-        float push=spec.knockback*wrenchSwingScale;
+        float push=(spec.knockback+BenchKnockExtra())*wrenchSwingScale;
         if(sanity<30)push*=Sys256BoonScale(END_BOON_DESP_COUNTER,.15f);
         float stun=wrenchSwingKind==WRENCH_ACT_HEAVY?2.5f:spec.stun;
-        int hits=AirWrenchContact(spec.range,spec.halfArcCos,push,stun*wrenchSwingScale);
+        int hits=AirWrenchContact(spec.range,spec.halfArcCos,push,stun*BenchKnockStunMul()*wrenchSwingScale);
         if(hits){
             knockCountRun+=hits;wrenchHitFlashT=.22f;
             if(SkillOwned(SK_COUNTER_REPOSITION))retaliateT=fmaxf(retaliateT,1);
@@ -379,7 +387,8 @@ static void WrenchApplyHit(float power) {
 
 /* ---- 开始一次挥击（只扣资源，不判定）---- */
 void WrenchStartSwing(float charge) {
-    if(air.phase && !AirCombatActive())return;
+    if(AirP6External()&&air.phase&&!AirP6CombatInputAllowed())return;
+    if(air.phase && !AirCombatActive() && !AirSealingLive())return;
     { 
       if (DailyForbidWrench()) {
           pickupMsg = g_lang == LANG_ZH ? "今天不能用扳手" : "TODAY: NO WRENCH";
@@ -414,7 +423,7 @@ void WrenchStartSwing(float charge) {
                 if (stamina > 0.0f) PlayerSpendStamina(stamina);
                 wrenchSwingScale = 0.55f;
             }
-            wrenchCd = fmaxf(4.5f, spec.cooldown * BenchWrenchCooldownMul() * RunWrenchCooldownMul());
+            wrenchCd = fmaxf(5.0f, spec.cooldown * BenchWrenchCooldownMul() * RunWrenchCooldownMul());
             Tact256SetLastWrenchAction(wrenchSwingKind, 0.35f);
         }
         wrenchSwingT     = WRENCH_SWING_TIME * DiffWrenchWindowMul();
@@ -490,7 +499,26 @@ float wrenchSwingFxT  = 0.0f;
 static int wrenchPrev = 0;
 static int wrenchInit = 0;
 static int wrenchArmed = 1;
+static unsigned cancelThrowAt;
+static int cancelThrowGate,cancelBlockedDown;
+void WrenchCancelThrowP6(void){
+    cancelThrowAt=PlatTicksMs();cancelThrowGate=1;cancelBlockedDown=1;WrenchConsumeCancelPress();
+}
 
+/* Called from actual physical down/up edges, not merely a later simulation
+ * frame. This matters when a 240-ms press is not sampled until 260 ms. */
+void WrenchCancelEdgeP6(int vk,int pressed){
+    if(vk!=g_bindings[ACT_CANCEL_CHARGE] || !vk)return;
+    if(!pressed){
+        if(cancelBlockedDown || cancelThrowGate){wrenchPrev=0;wrenchArmed=1;wrenchCharge=0;}
+        cancelBlockedDown=0;return;
+    }
+    if(currentState!=STATE_PLAYING || !PlatFocused())return;
+    if(isCharging){WrenchCancelThrowP6();isCharging=0;mouseCharge=0;HintCancelAction();return;}
+    if(cancelThrowGate && (unsigned)(PlatTicksMs()-cancelThrowAt)<250u){
+        cancelBlockedDown=1;WrenchConsumeCancelPress();
+    }
+}
 void WrenchConsumeCancelPress(void) {
     wrenchPrev=1;
     wrenchArmed=0;
@@ -507,6 +535,14 @@ void WrenchFenceSpace(void){
 
 void WrenchKnockUpdate(float dt) {
     int down = ActionIsDown(ACT_CANCEL_CHARGE);
+    if(cancelBlockedDown && !down)cancelBlockedDown=0;
+    if(cancelBlockedDown && down){wrenchCharge=0;wrenchPrev=1;wrenchArmed=0;return;}
+    if(cancelThrowGate){
+        if((unsigned)(PlatTicksMs()-cancelThrowAt)<250u){wrenchPrev=down;wrenchArmed=!down;wrenchCharge=0;return;}
+        cancelThrowGate=0;
+        /* A press which began inside the fence remains spent until release. */
+        if(wrenchPrev && down){wrenchArmed=0;wrenchCharge=0;}
+    }
 
     if (!air.phase && (lockActive || isCharging || Tact256EnvActive())) {
         WrenchConsumeCancelPress();

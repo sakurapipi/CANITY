@@ -2,6 +2,7 @@
 #include "common.h"
 #include "tutorial.h"
 #include "calibration.h"
+#include "station7.h"
 #include "score_charts.h"
 #include "entity.h"
 #include "state.h"
@@ -22,6 +23,29 @@
 int calibActive=0;
 float calibPos=.5f,calibCooldown=0;
 static const ScoreChart* chart;
+/* Double long gaps on the chart's own pulse; never add a repeated-key
+   overlap or move an authored judgement. No changes to playback rate. */
+static ScoreChart denseChart7;
+static ScoreNote denseNotes7[512];
+static const ScoreChart *densePattern7(const ScoreChart *src){
+    if(!src || src->count<1 || src->count>256)return src;
+    int n=0;
+    for(int i=0;i<src->count;i++){
+        ScoreNote a=src->notes[i];
+        if(a.difficulty==2 || (a.difficulty==3 && i%2==0))a.difficulty=1;
+        else if(a.difficulty==3)a.difficulty=2;
+        denseNotes7[n++]=a;
+        if(i+1>=src->count)break;
+        ScoreNote b=src->notes[i+1];
+        if((int)b.ms-(int)a.ms<550)continue;
+        int lane=(a.lane+1+(i&1))%4;
+        if(lane==b.lane)lane=(lane+1)%4;
+        if(lane==a.lane)lane=(lane+1)%4;
+        denseNotes7[n++]=(ScoreNote){(unsigned short)((a.ms+b.ms)/2),(unsigned char)lane,1};
+    }
+    denseChart7=(ScoreChart){src->startSample,n,denseNotes7};
+    return &denseChart7;
+}
 static int stationSession=0;
 static unsigned char judged[512];
 static float elapsed=0,drainBudget=0,leadIn=0;
@@ -29,6 +53,7 @@ static double lastSpace=-10, outroUntil;
 int CalibOutroActive(void) { return PlatNow() < outroUntil; }
 static int waitingForStart=0, musicStarted=0;
 static float musicStart;
+static int waitingScene=-1,waitingLevel=-1;
 #ifdef CANITY_WEB
 static double calibClock=-1;
 #endif
@@ -54,10 +79,10 @@ static int judgement[4];
 static float HitWindow(void) {return fmaxf(.16f,.26f-(currentLevel-1)*.002f);}
 float CalibZoneScale(void) {return HitWindow()/.26f;}
 /* Chart timestamps, playback and judgement stay in song time.
-   Scroll lead follows 1.05s -> 0.75s, with a gradual ramp after onboarding. */
+   Scroll lead follows 0.957s -> 0.75s, with a gradual ramp after onboarding. */
 float CalibSpeedScale(void) {
     float f=fminf(1.f,fmaxf(0.f,(elapsed-4.f)/32.f));
-    return 2.2f/(1.05f-.30f*f*f*(3.f-2.f*f));
+    return 2.30f+(2.2f/.75f-2.30f)*f*f*(3.f-2.f*f);
 }
 int CalibReadyState(void) {return waitingForStart?1:leadIn>0?2:0;}
 float CalibLeadIn(void) {return leadIn;}
@@ -86,8 +111,11 @@ static void Finish(int result) {
     /* 2026-11-16（用户报告的 bug）：小游戏失败**不许把玩家踢出藏身点**。
        原来这里 `hiddenIn=-1; resetInputState=1;` 会把玩家从柜子里弹出来，
        等于失败一次就暴露在怪物面前。现在只结束音游，藏身状态保持不变。 */
-    MusicEndCalibration();CalibSuspendClock();waitingForStart=0;leadIn=0;outroUntil=PlatNow()+.3;
-    calibActive=0;calibCooldown=guideMode?3:30;
+    int beforeFirst=waitingForStart && result==2;
+    if(beforeFirst){waitingScene=(int)(chart-scoreCharts);waitingLevel=level;}
+    else {waitingScene=-1;waitingLevel=-1;}
+    MusicEndCalibration();CalibSuspendClock();waitingForStart=0;leadIn=0;outroUntil=beforeFirst?0:PlatNow()+.3;
+    calibActive=0;calibCooldown=beforeFirst?0:(guideMode?3:30);
     static char message[160];
     if(result==1){
         TutorialRecordAction(TUTOR_RHYTHM);int gold=RunEconomyRhythmGold(hits,bestCombo);
@@ -102,7 +130,8 @@ static void Finish(int result) {
     stationSession=0;memset(keyPressed,0,sizeof(keyPressed));uiDirty=1;
 }
 void CalibStart(void) {
-    if(calibActive || hiddenIn<0 || calibCooldown>0)return;
+    if(calibActive || (!stationSession && hiddenIn<0) || calibCooldown>0)return;
+    if(waitingLevel==currentLevel && waitingScene>=0)MusicSetScene((MusicScene)waitingScene);
     if(!MusicPrepareForCalibration()){
         if(trainingMode && guideMode && MusicCurrentProvider()==MUSIC_BUILTIN){
             TutorialRecordAction(TUTOR_RHYTHM);
@@ -112,7 +141,7 @@ void CalibStart(void) {
         return;
     }
     int scene=(int)MusicCurrentScene();if(scene<0 || scene>=6)scene=MUSIC_EXPLORE;
-    chart=&scoreCharts[scene];
+    chart=densePattern7(&scoreCharts[scene]);
     if(chart->count>512 || chart->count<=0){MusicEndCalibration();return;}
     memset(flash,0,sizeof(flash));memset(judgement,0,sizeof(judgement));
     memset(judged,0,sizeof(judged));elapsed=-AudioOutputLatencySeconds()-.006f;errors=combo=pending=hits=bestCombo=0;restored=charged=0;drainBudget=0;
@@ -150,9 +179,10 @@ static void Hit(int lane) {
         judged[best]=1;combo++;hits++;if(combo>bestCombo)bestCombo=combo;
         int perfect=delta<=HitWindow()*.35f;
         float chain=1+fminf(20,(float)(combo-1))*.04f;
-        float remainingSanity=fmaxf(0,SanityMax()*.55f-restored);
+        float recovery=StationRhythm7()?2.f:1.5f;
+        float remainingSanity=fmaxf(0,SanityMax()*fminf(1.f,.55f*recovery)-restored);
         float remainingBattery=fmaxf(0,(float)BatteryMax()*.80f-charged);
-        float gain=fminf(remainingSanity,(perfect?1.0f:.8f)*chain+BenchRhythmHealBonus());
+        float gain=fminf(remainingSanity,recovery*((perfect?1.0f:.8f)*chain+BenchRhythmHealBonus()));
         flash[lane]=.45f;judgement[lane]=perfect?2:1;
         float before=sanity;sanity=fminf(SanityMax(),sanity+gain);hitSanity[lane]=sanity-before;restored+=hitSanity[lane];pending=(int)floorf(restored+.5f);
         float cellBefore=battery;battery=fminf((float)BatteryMax(),battery+fminf(remainingBattery,(perfect?3.0f:2.2f)*chain));hitBattery[lane]=battery-cellBefore;charged+=hitBattery[lane];
@@ -166,7 +196,7 @@ void CalibTick(float dt) {
     calibCooldown=fmaxf(0,calibCooldown-dt);
     for(int lane=0;lane<4;lane++)flash[lane]=fmaxf(0,flash[lane]-dt);
     if(!calibActive)return;
-    if(currentLevel!=level || hiddenIn<0 || (stationSession && currentState!=STATE_SAFEHOUSE)){Finish(2);return;}
+    if(currentLevel!=level || (stationSession ? currentState!=STATE_SAFEHOUSE : hiddenIn<0)){Finish(2);return;}
     if(waitingForStart){uiDirty=1;return;}
     if(hiddenIn>=0){
         if(CanityRules256Active()){
@@ -241,7 +271,7 @@ void CalibHandleInput(int inSafe) {
         }
     }
 }
-void CalibResetRun(void) {outroUntil=0;MusicEndCalibration();waitingForStart=0;leadIn=0;stationSession=0;calibActive=0;elapsed=calibCooldown=0;startLatch=0;chart=NULL;}
+void CalibResetRun(void) {waitingScene=-1;waitingLevel=-1;outroUntil=0;MusicEndCalibration();waitingForStart=0;leadIn=0;stationSession=0;calibActive=0;elapsed=calibCooldown=0;startLatch=0;chart=NULL;}
 
 void CalibStartAtStation(void) {
     if(calibActive || currentState!=STATE_SAFEHOUSE || calibCooldown>0)return;

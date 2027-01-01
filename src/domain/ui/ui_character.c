@@ -1,6 +1,7 @@
 #include "ui_field_style.h"
 #include "common.h"
 #include "ui.h"
+#include "archive_preview.h"
 
 void UiDrawCharacterPortrait(int role,int cx,int cy,int pixel) {
     static const char *const portraits[4][19]={
@@ -48,6 +49,7 @@ void UiDrawCharacterPortrait(int role,int cx,int cy,int pixel) {
         for(int i=1;i<=3;i++){int yy=top+i*(bb-top)/4;
             BlendRectWin(left+1,yy,left+pixel+1,yy+1,UI_FIELD_DIM,.8f);}
     }
+    if(OperatorPreview7(role,(RECT){left,top,left+16*pixel,top+19*pixel},-22.f,1,1,0))return;
     for (int y=0;y<19;y++) {
         const char *row=portraits[role][y];
         for (int x=0;row[x];x++) {

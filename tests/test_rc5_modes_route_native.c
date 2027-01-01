@@ -1,4 +1,5 @@
 #include "airlock.h"
+#include "environment_256.h"
 #include "vertical258.h"
 #include "present_api.h"
 #include "campaign_ops.h"
@@ -56,7 +57,7 @@ static void exits(int mode){
    }
  }
  if(mode==START_NORMAL){RC5_CHECK(gameWon && currentState==STATE_GAMEOVER && lifts==3,"classic eight floors/3 lifts");}
- else {RC5_CHECK(currentLevel==37 && boons==7 && !lifts,"endless F1 -> F37 with seven milestones");}
+ else {RC5_CHECK(currentLevel==37 && boons==0 && !lifts,"endless F1 -> F37 without retired offers");}
  printf("route %s level=%d final_state=%d lifts=%d boon_gates=%d draft_confirm=%d\n",mode==START_ENDLESS?"endless":"classic",currentLevel,currentState,lifts,boons,commits);
 }
 static int pressBreaker(void){
@@ -150,8 +151,8 @@ static void drills(void){
  SaveGame();RC5_CHECK(g_saveState==1,"ordinary save committed");
  press(VK_ESCAPE);menuSelection=2;press(VK_RETURN);
  RC5_CHECK(currentState==STATE_MAIN_MENU && SaveHasPendingRun(),"ordinary save remains pending on menu");
- menuSelection=6+!!hasSave;press(VK_RETURN);menuSelection=2+!!EndlessUnlocked();press(VK_RETURN);
- RC5_CHECK(trainingMode && !guideMode && currentState==STATE_PLAYING,"actual Menu > More > Practice Arena");
+ menuSelection=3+!!hasSave;press(VK_RETURN);menuSelection=1;press(VK_RETURN);
+ RC5_CHECK(trainingMode && !guideMode && currentState==STATE_PLAYING,"actual Menu > Training > Practice Arena");
  if(!trainingMode)return;
  int oldKey=g_bindings[ACT_MAP];
  for(int vk=VK_F6;vk<=VK_F7;vk++){
@@ -179,11 +180,22 @@ static void drills(void){
    case 5:live=WardenActive() && evolution.actors[EVO_WARDEN].phase==1;break;
    case 6:live=mimicCount==1 && mimics[0].state==MIM_DISGUISED && containers[mimics[0].containerIdx].mimicHost;break;
    case 7:live=Hunter0()->active && lightBeasts[0].active;break;
-   case TRAIN_DRILL_SEAL:live=air.enabled && air.phase==AIR_ENTRY && Hunter0()->active && AirCanInteract();break;
+   case TRAIN_DRILL_CART:case TRAIN_DRILL_SHELF:case TRAIN_DRILL_FAN:{
+    int kind=d==TRAIN_DRILL_CART?ENV_OBJ_MINE_CART:d==TRAIN_DRILL_SHELF?ENV_OBJ_MOVABLE_SHELF:ENV_OBJ_VENT_FAN;
+    for(int j=0;j<Env256WorldObjectCount();j++){
+     const EnvWorldObject *o=Env256WorldObjectAt(j);
+     if(!o||!o->active||(int)o->kind!=kind||Dist2(posX,posY,o->x,o->y)>1.8f*1.8f)continue;
+     live=d==TRAIN_DRILL_CART?(o->cart.mode==CART260_PARKED&&gluePots>0&&throwSelected==3):
+          d==TRAIN_DRILL_SHELF?((o->p1.flags&15)!=0):(smokeBombs>0&&throwSelected==2);
+    }
+    break;
+   }
+   case TRAIN_DRILL_SEAL:{AirDoor door;live=air.enabled && !air.phase && Hunter0()->active && breakerOpen && AirGetDoor(0,&door) && Dist2(posX,posY,door.x,door.y)<9;break;}
    case TRAIN_DRILL_ATRIUM:live=!air.phase && VerticalActive() && VerticalUpper((int)posX,(int)posY) &&
        Hunter0()->active && !VerticalUpper((int)Hunter0()->x,(int)Hunter0()->y);break;
    case TRAIN_DRILL_SOUND_FIELD:live=!air.phase && !VerticalActive() && Hunter0()->active && bottles>0 && throwSelected==1;break;
   }
+  if(!live)fprintf(stderr,"missing drill state d=%d\n",d);
   RC5_CHECK(live,"real actor, web, cache, or cover trace exists in selected drill");
   int before=protocolRun.role;press(VK_F10);
   RC5_CHECK(protocolRun.role==(before+1)%4 && protocolProfile.selected==role && protocolProfile.unlocked==unlocked,"role switch is simulation only");
@@ -211,12 +223,13 @@ static void campaignMenuMatrix(void){
   currentState=STATE_MAIN_MENU;runInProgress=0;hasSave=sv;bestLevel=unlocked?10:1;gameWon=gameCleared=0;
   while(MainMenuBack()){}
   g_lang=z?LANG_ZH:LANG_EN;winW=z?1920:1280;winH=z?1080:720;
-  int more=6+sv,mission=1+unlocked;menuSelection=0;
+  int more=6+sv,mission=2;menuSelection=0;
   if(mouse){RC5_CHECK(clickRow(more),"mouse hit on More");}
   else {for(int i=0;i<more;i++)press(VK_OEM_6);RC5_CHECK(menuSelection==more,"rebound menu down selects More");press(VK_RETURN);}
   press(VK_ESCAPE);RC5_CHECK(currentState==STATE_MAIN_MENU && menuSelection==more,"Escape from More restores root focus");
   if(mouse){RC5_CHECK(clickRow(more) && clickRow(mission),"mouse reaches campaign under More");}
   else {press(VK_RETURN);for(int i=0;i<mission;i++)press(VK_OEM_6);press(VK_RETURN);}
+  RC5_CHECK(currentState==STATE_BANK && bankCarryPct==0,"campaign consent");press(VK_RETURN);
   if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
   RC5_CHECK(currentState==STATE_PLAYING && campaignMode && campaignStage==0,"campaign starts for EN/ZH x present/absent x unlocked/locked x pointer/keyboard");
  }

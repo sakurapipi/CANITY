@@ -13,6 +13,7 @@
    survived 1 = 撤离 / 0 = 被抓或理智耗尽
    seconds  本局时长
    caught   本局被抓次数 */
+void TelemetryBootChoice(unsigned uidLo,unsigned uidHi,int floor,const int *offered,int count,int chosen);
 void TelemetryRunEnd(int level, int banked, int carried,
                      int survived, float seconds, int caught);
 

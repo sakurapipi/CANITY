@@ -46,6 +46,57 @@ static V3 pitch3(V3 a,float theta){
 static float spiderRoll3(int bone,float lift){
     return bone==2?lift*1.07f:bone==6?-lift*1.07f:0;
 }
+/* Keep the closed host indistinguishable from the real loot. Attach
+   the reveal to the existing lower hull, hinge and stride, never the camera. */
+static void mimicForm7(V3 origin,float c,float s,float size,int type,float cycle,float jaw,float strike){
+    const unsigned bone=0xd5be91,iron=0x8b745c,flesh=0x793337;
+#define MP7(X,Y,Z) plus3(origin,times3(v3((X)*c-(Y)*s,(X)*s+(Y)*c,(Z)),size))
+    float snap=.5f+.5f*sinf(cycle),lift=fmaxf(0,-sinf(jaw));
+    if(type==1){
+        /* Hinged trap: two extra crescent jaws scissor towards the tongue. */
+        for(int side=-1;side<=1;side+=2){
+            float a=side*.21f;
+            V3 last=MP7(-.08f,a,.28f);
+            for(int k=0;k<=6;k++){
+                float p=k*.166667f,x=.12f+.22f*p,y=a*(1-p*p*.72f);
+                float z=.30f+.22f*p*(.48f+lift);
+                V3 next=MP7(x,y,z);
+                bar3(last,next,.021f,.016f,iron,VOL_SOLID,7);
+                bar3(next,MP7(x+.009f,y*.95f,z-.048f-.018f*(k&1)),.014f,.001f,bone,VOL_FLESH,6);
+                last=next;
+            }
+        }
+        bar3(MP7(.12f,0,.31f),MP7(.34f+strike*.09f,.024f*sinf(cycle),.248f+.046f*snap),.048f,.008f,flesh,VOL_FLESH,8);
+    }else if(type==2){
+        /* Signal brood: three tendon-mounted pupils open above the lid. */
+        for(int j=-1;j<=1;j++){
+            V3 p=MP7(-.135f,.145f*j,.38f);
+            for(int k=1;k<=5;k++){
+                float t=.2f*k;
+                V3 end=MP7(-.135f+.165f*t*t,.145f*j+t*(.072f*j+.021f*sinf(cycle+t+j)),
+                    .38f+t*(.38f-.078f*abs(j)+.032f*sinf(cycle+j)));
+                bar3(p,end,.028f-.012f*t,.026f-.012f*t,flesh,VOL_FLESH,7);
+                p=end;
+            }
+            bulb3(p,.049f,.045f,.047f,0xb4a787,VOL_FLESH);
+            V3 eye=plus3(p,v3(.039f*c,.039f*s,.004f));
+            bulb3(eye,.019f,.019f,.021f,0xed7935,VOL_LAMP);
+            bulb3(plus3(eye,v3(.015f*c,.015f*s,0)),.007f,.007f,.016f,0x171310,VOL_SOLID);
+        }
+    }else if(type==3){
+        /* Grave crab: plated knuckles, jointed forelimbs and hooked toes. */
+        for(int j=-1;j<=1;j+=2)for(int k=-1;k<=1;k+=2){
+            float swing=sinf(cycle+j*k*1.55f),step=fmaxf(0,swing);
+            V3 elbow=MP7(.22f*k,.307f*j,.32f+.047f*swing);
+            V3 wrist=MP7(.265f*k+.046f*swing,.356f*j,.091f+.059f*step);
+            bar3(MP7(.092f*k,.169f*j,.25f),elbow,.057f,.035f,0x60463d,VOL_FLESH,8);
+            bulb3(elbow,.043f,.043f,.045f,iron,VOL_SOLID);
+            bar3(elbow,wrist,.032f,.018f,0x402d2a,VOL_FLESH,7);
+            bar3(wrist,MP7(.30f*k+.04f*swing,.307f*j,.011f+.059f*step),.024f,.002f,bone,VOL_FLESH,6);
+        }
+    }
+#undef MP7
+}
 static void actor3(int model,int slot,float x,float y,float yaw,float phase,float speed,float scale,int stun){
     if(!near3(x,y,16))return;
     if(slot>=0&&slot<EVO_ACTORS)ArtGaitSample(slot,x,y,&yaw,&phase,&speed);
@@ -61,6 +112,9 @@ static void actor3(int model,int slot,float x,float y,float yaw,float phase,floa
     if(model>=7)base.z+=.018f;
     shadow3(x,y,scale*(model<7?.213f:.26f));
     int tier=CurrentRunThreatTier(),figure=model+10*tier;
+    int morph=model==9 && slot>=EVO_MIMIC?
+        (int)(((unsigned)roomSeedUsed*2654435761u>>15)+(unsigned)currentLevel+(unsigned)(slot-EVO_MIMIC))%4:0;
+    float hinge7=0;
     /* Let listeners cock an ear and light hunters search with the head,
        never rotating the torso off its locomotion axis. Drop the secondary
        motion as the actual attack tell takes over. */
@@ -97,6 +151,11 @@ static void actor3(int model,int slot,float x,float y,float yaw,float phase,floa
                 bend+=(i<6?.72f*fmaxf(0,stride):-.18f-.19f*breath);
             }
         }
+        if(morph && i==1){
+            if(morph==1)bend-=.19f*fmaxf(0,sinf(cycle));
+            if(morph==2)bend*=.72f;
+            hinge7=bend;
+        }
         float cb=cosf(bend),sb=sinf(bend);
         float roll=spiderRoll3(i,webLift),cr=1,sr=0;
         if(i==1 && model<=3)roll=listen;
@@ -118,6 +177,7 @@ static void actor3(int model,int slot,float x,float y,float yaw,float phase,floa
             VolFace f=mesh->faces[n];
             unsigned tag=f.color>>24,rgb=f.color&0xffffff;
             if(!tag && patina && (rgb&0xe0e0e0u))rgb=mixPaint3(rgb,stain,patina);
+            if(morph && !tag && i<2)rgb=mixPaint3(rgb,morph==1?0x79462c:morph==2?0x3f5744:0x443a53,24);
             if(tag==2)rgb=alertColor;
             if(tag==3)rgb=packColor;
             if(tag==1&&warningLight)rgb=0xff2720;
@@ -130,6 +190,7 @@ static void actor3(int model,int slot,float x,float y,float yaw,float phase,floa
             }
         }
     }
+    if(morph)mimicForm7(base,side,front,scale,morph,stun?0:cycle,hinge7,warning);
 }
 /* Actors without an AI yaw get a world-stable initial orientation. Their
  * per-actor gait subsequently follows displacement/telegraphs, never the eye. */
@@ -158,10 +219,10 @@ static void walkers3(void){
         if(m->active && !(air.phase<=AIR_SEAL && AirFollowerAt(i,NULL,NULL)))actor3(i<3?i:3,i,m->x,m->y,m->facing,m->walkPhase,m->stun>0?0:m->state==1?1:.35f,
                            i==0&&bossLevel?1.17f:i<3?.94f:1.035f,m->stun>0);
     }
-    if(CollectorActive())actor3(4,EVO_COLLECTOR,CollectorX(),CollectorY(),initialFacing3(4,CollectorX(),CollectorY()),clock3,.6f,.88f,0);
-    if(ScavengerActive())actor3(5,EVO_SCAV,ScavengerX(),ScavengerY(),initialFacing3(5,ScavengerX(),ScavengerY()),clock3,.75f,1.08f,0);
-    if(WardenActive())actor3(6,EVO_WARDEN,WardenX(),WardenY(),WardenRenderHeading(),clock3,.5f,1.09f,0);
-    if(SpiderActive())actor3(7,EVO_SPIDER,SpiderX(),SpiderY(),initialFacing3(7,SpiderX(),SpiderY()),clock3,.5f,.87f,0);
+    if(CollectorActive() && !AirFollowerAt(8,NULL,NULL))actor3(4,EVO_COLLECTOR,CollectorX(),CollectorY(),initialFacing3(4,CollectorX(),CollectorY()),clock3,.6f,.88f,0);
+    if(ScavengerActive() && !AirFollowerAt(7,NULL,NULL))actor3(5,EVO_SCAV,ScavengerX(),ScavengerY(),initialFacing3(5,ScavengerX(),ScavengerY()),clock3,.75f,1.08f,0);
+    if(WardenActive() && !AirFollowerAt(5,NULL,NULL))actor3(6,EVO_WARDEN,WardenX(),WardenY(),WardenRenderHeading(),clock3,.5f,1.09f,0);
+    if(SpiderActive() && !AirFollowerAt(6,NULL,NULL))actor3(7,EVO_SPIDER,SpiderX(),SpiderY(),initialFacing3(7,SpiderX(),SpiderY()),clock3,.5f,.87f,0);
     for(int i=0;i<LEECH_MAX;i++){
         if(!leeches[i].active){leechTrack3[i].valid=0;continue;}
         float yaw=leechFacing3(i);

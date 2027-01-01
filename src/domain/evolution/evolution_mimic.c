@@ -1,4 +1,5 @@
 #include "common.h"
+#include "combat_p6_wire.h"
 #include "monster_evolution.h"
 #include "threat_tier.h"
 #include "config_256.h"
@@ -119,6 +120,7 @@ int EvolutionMimicUpdate(int index, float dt) {
                             pm->migratedThisFloor = 1;
                         }
                         if (m->containerIdx >= 0 && m->containerIdx < containerCount) {
+                            CombatDustRelocate(containers[m->containerIdx].x,containers[m->containerIdx].y,m->x,m->y);
                             containers[m->containerIdx].x = m->x;
                             containers[m->containerIdx].y = m->y;
                         }

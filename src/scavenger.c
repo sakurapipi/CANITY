@@ -1,3 +1,8 @@
+#include "coop/coop_special.h"
+#include "bench.h"
+#include "airlock.h"
+#include "relics.h"
+#include "cart260.h"
 #include "vertical258.h"
 #include "item_effects.h"
 #include "suspicion.h"
@@ -177,12 +182,12 @@ static void ScavEvidenceReset(void) {
 static float scavCooldown = 0.0f;   /* 走掉之后的冷却 */
 
 /* Live state queries. SpeedNow exposes the shared movement tuning constant. */
-int   ScavengerActive(void)   { return scavenger.active; }
+int   ScavengerActive(void)   {const CoopSpecialActor*a=CoopSpecialView(2);if(a)return a->active; return scavenger.active; }
 float ScavengerSpeedNow(void) { return fminf(MOVE_SPEED * SPRINT_MULT * .90f, (MOVE_SPEED + .18f) * MonsterThreatScale(SPAWN_SCAVENGER)); }
 int   ScavengerRifling(void) { /* FIXED_RESULT: Crate rifling is retired; legacy callers always receive false. */ return 0; }
-float ScavengerX(void)       { return scavenger.x; }
-float ScavengerY(void)       { return scavenger.y; }
-float ScavengerWarnT(void)   { return scavenger.warnT; }
+float ScavengerX(void)       {const CoopSpecialActor*a=CoopSpecialView(2);if(a)return a->x; return scavenger.x; }
+float ScavengerY(void)       {const CoopSpecialActor*a=CoopSpecialView(2);if(a)return a->y; return scavenger.y; }
+float ScavengerWarnT(void)   {const CoopSpecialActor*a=CoopSpecialView(2);if(a)return a->active&&a->phase==1?a->timer:0; return scavenger.warnT; }
 
 /* ==================================================================
  * 2026-11-08（用户实测）：**清道夫的"待机触发"是一次性上锁**
@@ -262,6 +267,7 @@ static void stepToward(float* x, float* y, float tx, float ty, float sp, float d
    移动时也**沿着 bfsD 梯度往下走**（永远朝玩家方向、永远有路）。
    这样它不可能卡在墙里，也不可能走到不可达的地方。 */
 
+static int lastPX = -999, lastPY = -999;
 static short bfsD[MAP_HEIGHT][MAP_WIDTH];
 static int   bfsOK = 0;
 
@@ -317,7 +323,7 @@ static int findStart(float* ox, float* oy) {
             if (d < 8 || d > 16) continue;          /* 太近会突脸，太远来得慢 */
             float cx = (float)gx + 0.5f;
             float cy = (float)gy + 0.5f;
-            if (Blocked(cx, cy)) continue;
+            if (Blocked(cx, cy)||AirP6SpawnReserved(cx,cy)) continue;
             /* 优先挑「四邻都是空地」的格 —— 过道中间，不会贴墙卡住 */
             int open = 0;
             if (!Blocked(cx + 0.5f, cy)) open++;
@@ -341,7 +347,7 @@ static int findStart(float* ox, float* oy) {
             if (bfsD[gy][gx] < 4) continue;
             float cx = (float)gx + 0.5f;
             float cy = (float)gy + 0.5f;
-            if (Blocked(cx, cy)) continue;
+            if (Blocked(cx, cy)||AirP6SpawnReserved(cx,cy)) continue;
             *ox = cx; *oy = cy;
             return 1;
         }
@@ -584,7 +590,7 @@ static void scavengerLeave(void) {
 static void ApplyScavengerContactLoss(float raw) {
     Sys256DossierCaughtActor(EVO_SCAV);
     float before = sanity;
-    sanity -= ProtocolContactLoss(raw * RunDamageTakenMul(), raw);
+    sanity -= Plan20PawnInterruptHit(RelicContactLoss(ProtocolContactLoss(raw * RunDamageTakenMul() * BenchFearDamageMul(), raw),currentLevel));
     if (sanity < 0.0f) sanity = 0.0f;
     if (sanity < before) tookDamage = floorTookDamage = 1;
 }
@@ -773,7 +779,8 @@ static int ScavengerEncounter(float d,float dt) {
                 /* 减速 30% 持续 120 秒 —— 走现成的 FX_SLOW 通道，
                    game.c 里 slowMul = 1 - FxStrength(FX_SLOW) * 0.45f，
                    所以 0.30 / 0.45 ≈ 0.667 正好得到 30% 减速。 */
-                ApplyFx(FX_SLOW, SCAV_CATCH_SLOW / 0.45f, Plan20ScavSlowTime(SCAV_CATCH_SLOW_T));
+                if(CanityRules256Active())ScavengerSlowApply(Plan20ScavSlowTime(40.f));
+                else ApplyFx(FX_SLOW, SCAV_CATCH_SLOW / 0.45f, Plan20ScavSlowTime(SCAV_CATCH_SLOW_T));
 
                 AddHitFlash(0.80f);
                 AddShake(0.30f, 0.22f);
@@ -840,7 +847,7 @@ static void ScavengerMove(float dt) {
        你跑开之后它走到原地就停了（用户：「只追到召唤位置」）。
        现在**玩家换格就重建**，梯度永远指向你当前所在。 */
     {
-        static int lastPX = -999, lastPY = -999;
+        /* last BFS origin is room-local */
         float targetX=CanityRules256Active()?scavenger.tx:posX;
         float targetY=CanityRules256Active()?scavenger.ty:posY;
         int pxNow=(int)targetX,pyNow=(int)targetY;
@@ -988,6 +995,7 @@ static int ScavengerOldHide(float dt) {
 }
 
 void UpdateScavenger(float dt) {
+    if(EnvCart260Frozen(6))return;
     if (!ScavengerPreflight(dt)) return;
     if((!CanityRules256Active() || !MonsterTierAtLeast(3)) && ScavengerOldHide(dt))return;
     /* ---- ② **每帧**锁定玩家当前位置 ---- */
@@ -1081,3 +1089,35 @@ void ScavengerWrenchImpact(float fromX, float fromY, float push, float stun, int
     scavenger.searchT = fmaxf(scavenger.searchT, stun);
     scavenger.retarget = fmaxf(scavenger.retarget, stun);
 }
+
+void ScavengerCart260(float x,float y,float duration){
+    if(!scavenger.active)return;
+    scavenger.x=scavenger.lastX=x;scavenger.y=scavenger.lastY=y;scavenger.stuckT=0;bfsOK=0;
+    if(duration>0)Pred256SetAction(EVO_SCAV,PRED_ACT_STAGGER,duration);
+}
+
+/* A collapsed floor is a proposal until its map and actor anchors pass. */
+void CollapseScavengerState(int restore){
+    static struct {Scavenger scavenger;float scavCooldown;float s_quietT;} snap;
+    if(!restore){snap.scavenger=scavenger;snap.scavCooldown=scavCooldown;snap.s_quietT=s_quietT;return;}
+    scavenger=snap.scavenger;scavCooldown=snap.scavCooldown;s_quietT=snap.s_quietT;bfsOK=0;
+}
+
+extern int CollapseCandidatePosition(float *x,float *y);
+int CollapseScavengerRelocate(void){
+    if(!scavenger.active)return 1;
+    if(!CollapseCandidatePosition(&scavenger.x,&scavenger.y))return 0;
+    scavenger.lastX=scavenger.x;scavenger.lastY=scavenger.y;bfsOK=0;if(Blocked(scavenger.tx,scavenger.ty)){scavenger.tx=scavenger.x;scavenger.ty=scavenger.y;}
+    return 1;
+}
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_scavenger(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(bfsD); FIELD(bfsOK); FIELD(lastPX); FIELD(lastPY); FIELD(s_quietT); FIELD(scavCooldown);
+    FIELD(scavenger); FIELD(scavEvidence);
+#undef FIELD
+}
+#endif

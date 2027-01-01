@@ -113,6 +113,13 @@ static const unsigned char fontData[95][FONT_H] = {
     {0x00,0x00,0x00,0x00,0x00,0x00,0xE8,0xB8,0x00,0x00,0x00,0x00}, /* ~ */
 };
 
+unsigned StationGlyphRow(unsigned cp,int row){
+    if((unsigned)row>=12)return 0;
+    if(cp<128)return fontData[(cp>=32&&cp<=126?cp:63)-32][row];
+    const unsigned long long *r=CjkRows(cp,1);
+    return r?(unsigned)r[row]:0;
+}
+
 int TextScale(void) {
     /* v3.3：像素字体的缩放必须和 renderH 同步。
        原来固定 2 倍，但 TextHeightWin/TextWidthWin 又乘了 renderH/458，
@@ -408,14 +415,68 @@ void UiTrimSmallText(char* text,int width) {
     }
 }
 
-static int MediumScale(void){return renderW*4>=winW*3?2:1;}
-int TextMediumLiteralWidth(const char* text){return (TextBaseWidth(text)+2)*MediumScale()*winW/(renderW>0?renderW:1);}
-void DrawTextMediumLiteralWin(int x,int y,const char* text,unsigned int color){
-    if(!text || winW<=0 || winH<=0)return;
-    DrawUiTextRaw(x*renderW/winW,y*renderH/winH,text,color,MediumScale());
+int UiFontTargetPx(UiFontRole role,int screenHeight){
+    static const int thresholds[]={720,1080,1440,2160};
+    static const int targets[4][4]={{26,18,16,14},{34,24,20,16},{38,30,24,20},{56,44,36,30}};
+    if((unsigned)role>3)role=UI_FONT_BODY;
+    if(screenHeight<720)return targets[0][role]*screenHeight/720;
+    for(int i=1;i<4;i++)if(screenHeight<=thresholds[i]){
+        int lo=targets[i-1][role],hi=targets[i][role],span=thresholds[i]-thresholds[i-1];
+        return lo+(hi-lo)*(screenHeight-thresholds[i-1])/span;
+    }
+    return targets[3][role];
 }
-
-int TextMediumLiteralHeight(void){return FONT_H*MediumScale()*winH/(renderH>0?renderH:1);}
+static int roleRaster(UiFontRole role){
+    if(winH<=0)return 1;
+    int px=(UiFontTargetPx(role,winH)*renderH+winH/2)/winH;
+    return px<1?1:px;
+}
+static int roleAdvance(unsigned cp,int height){
+    return cp<128?(height*2+2)/3:height;
+}
+int UiRoleHeight(UiFontRole role){
+    int h=roleRaster(role);
+    return renderH>0?(h*winH+renderH-1)/renderH:1;
+}
+int UiRoleWidth(const char *text,UiFontRole role){
+    int w=0,h=roleRaster(role);
+    while(text && *text)w+=roleAdvance(CjkDecodeOne(&text),h);
+    return renderW>0?(w*winW+renderW-1)/renderW:0;
+}
+void UiRoleText(int x,int y,const char *text,unsigned color,UiFontRole role){
+    if(!text || winW<=0 || winH<=0 || renderW<=0 || renderH<=0)return;
+    UiTrack(x,y,UiRoleWidth(text,role),UiRoleHeight(role),text);
+    int h=roleRaster(role),px=x*renderW/winW,py=y*renderH/winH;
+    /* CJK comes from a true rasterisation at >= requested size where
+       available, never from enlarged 12px tiles. Use pixel-centre sampling
+       to match measured width while rendering one crisp destination pixel. */
+    int scale=(h+11)/12;if(scale>4)scale=4;if(scale<2)scale=2;
+    int cell=scale*12;
+    while(*text){
+        unsigned cp=CjkDecodeOne(&text);int w=roleAdvance(cp,h);
+        if(cp<128){
+            const unsigned char *r=fontData[(cp>=32 && cp<=126?cp:63)-32];
+            for(int dy=0;dy<h;dy++){
+                unsigned bits=r[((2*dy+1)*FONT_H)/(2*h)];
+                for(int dx=0;dx<w;dx++)if(bits&(1u<<(FONT_W-1-((2*dx+1)*FONT_W)/(2*w))))
+                    PlotUiPixel(px+dx,py+dy,color,256);
+            }
+        }else{
+            const unsigned long long *r=CjkRows(cp,scale);
+            if(r){
+                for(int dy=0;dy<h;dy++){
+                    unsigned long long bits=r[((2*dy+1)*cell)/(2*h)];
+                    for(int dx=0;dx<w;dx++)
+                        if(bits&(1ULL<<(cell-1-((2*dx+1)*cell)/(2*w))))PlotUiPixel(px+dx,py+dy,color,256);
+                }
+            }else DrawMissingCjk(px,py,h,color,256);
+        }
+        px+=w;
+    }
+}
+int TextMediumLiteralWidth(const char* text){return UiRoleWidth(text,UI_FONT_BODY);}
+void DrawTextMediumLiteralWin(int x,int y,const char* text,unsigned int color){UiRoleText(x,y,text,color,UI_FONT_BODY);}
+int TextMediumLiteralHeight(void){return UiRoleHeight(UI_FONT_BODY);}
 
 void UiDrawLiteralAtScale(int x,int y,const char* text,unsigned color,int scale) {
     if(!text || winW<=0 || winH<=0 || renderW<=0 || renderH<=0 || scale<1 || scale>4)return;

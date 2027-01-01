@@ -1,3 +1,4 @@
+#include "airlock.h"
 #include "vertical258.h"
 #include "common.h"
 #include "spatial_anchor.h"
@@ -175,6 +176,7 @@ static int DenseActorClear(float x,float y){
 
 int SpatialLayoutDensePocket(int cx,int cy,int k,int allowCarve,
                              float* x,float* y,float* approachX,float* approachY){
+    if(AirReserved(cx,cy))return 0;
     if(g_c256.mapGenVersion!=CANITY_MAPGEN_256_DENSE || k<0 || k>=4 ||
        !NeutralTerrain(cx,cy) || (worldMap[cy][cx]&&!allowCarve) || !AlcoveMouth(cx,cy,k))return 0;
     int ax=cx+alcoveDx[k],ay=cy+alcoveDy[k];
@@ -278,7 +280,7 @@ static void PickDenseSideArea(float* x,float* y,int isHide){
         float offset=isHide?0.f:.14f;
         float tx=cx+.5f+offset*dx[wall],ty=cy+.5f+offset*dy[wall];
         if(Dist2(tx,ty,posX,posY)<4.f||Dist2(tx,ty,exitX,exitY)<4.f ||
-           !SpotClear(tx,ty,1.15f,0,-1)||!DenseActorClear(tx,ty))continue;
+           AirReserved((int)tx,(int)ty)||!SpotClear(tx,ty,1.15f,0,-1)||!DenseActorClear(tx,ty))continue;
         float d=Dist2(tx,ty,*x,*y);
         if(d<best){best=d;bx=tx;by=ty;}
     }
@@ -320,7 +322,7 @@ void SpatialLayoutPlaceAlcoves(void){
        A breaker is guaranteed before this pass; don't move vaults/hatches or
        the theme's authored control/landmark geometry. */
     DensePlaceHideSpots();
-    if(breaker.active && !VerticalActive()){
+    if(breaker.active && !VerticalActive() && !CircuitPlan(currentLevel)){
         breaker.active=0;
         (void)PickDensePocket(&breaker.x,&breaker.y,9.f);
         breaker.active=1;
@@ -607,7 +609,7 @@ void SpatialAnchorRebuildForFloor(int floorSeed, int level) {
     }
 
     for (int i = 0; i < hideSpotCount && i < HIDESPOT_MAX; i++) {
-        if (!hideSpots[i].active) continue;
+        if (!hideSpots[i].active || AirBooth(i)) continue;
         int cx = (int)hideSpots[i].x, cy = (int)hideSpots[i].y;
         float yaw = 0.f;
         int wall = HasAdjacentWall(cx, cy, &yaw);
@@ -707,3 +709,13 @@ int SpatialAnchorCanInteract(float px, float py, const SpatialAnchor* anchor) {
     if (d2 > maxR * maxR) return 0;
     return HasLOS(px, py, anchor->x, anchor->y);
 }
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_spatial_anchor(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(s_anchorCount); FIELD(s_anchors); FIELD(solidRecess); FIELD(vaultFace);
+#undef FIELD
+}
+#endif

@@ -89,6 +89,10 @@ enum {
     SC_INVENTORY_ORDER = 0x000D,
     SC_EVENT_V1 = 0x000F,
     SC_RUN_PROGRESS = 0x0010, /* Optional v47 run counters and timers, schema 1. */
+    SC_P6_INPUT = 0x17, SC_P6_STATION, SC_P6_COMBAT, SC_P6_VISUAL, SC_P6_ACHIEVEMENT,
+    SC_P6_FLIGHTS = 0x1C, SC_P6_STATION_EFFECTS = 0x1D,
+    SC_FIELD_P4 = 0x0016, /* Optional service order and local fixture ledger. */
+    SC_ENVIRONMENT_P1 = 0x0015, /* Explicit immutable floor key and bounded instance table. */
     SC_STATION_FOLLOWERS = 0x0014, /* Optional for inside an unsealed playable cabin. */
     SC_DOSSIER_256 = 0x0013, /* Optional observed archive profile + episode masks */
     SC_ENVIRONMENT_256 = 0x0012, /* Optional floor devices, schema 1 */

@@ -38,7 +38,7 @@ float BatteryDrainRate(void) {
     float base=CanityRules256Active()?Config256FlashlightDrainBase():BATTERY_DRAIN;
     float endlessMul=(CanityRules256Active() && isEndlessRun)
         ? (Sys256EndlessBatteryMul(currentLevel) * Sys256EndlessBatteryAnomalyMul()) : 1.0f;
-    float rate=base*SkillEcoMul()*RelicBatteryMul()*eventMul*BenchFlashDrainMul()*RunUpgFlashMul()*endlessMul;
+    float rate=base*RelicBatteryMul()*eventMul*BenchFlashDrainMul()*RunUpgFlashMul()*endlessMul;
     return isfinite(rate)?fmaxf(base*.05f,rate):base;
 }   /* v2.7 省电 */
 

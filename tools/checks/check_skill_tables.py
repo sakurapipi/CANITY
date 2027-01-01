@@ -44,6 +44,24 @@ def _count_ints(body):
     return len([x for x in re.split(r'[,\s]+', body.strip()) if x])
 
 
+def preview_prices(body):
+    pat = re.compile(r'\{\s*"[^"]+"[^{]*?,\s*(-?\d+)\s*,\s*'
+                     r'\{(-?\d+),(-?\d+),(-?\d+)\}\s*,\s*\d+\s*,\s*(?:-?\d+|SK_\w+)\s*,\s*(\d+)', re.S)
+    total = visible = crowns = 0
+    rows_parsed = 0
+    for mm in pat.finditer(body):
+        rank = int(mm.group(1))
+        costs = [int(mm.group(2)), int(mm.group(3)), int(mm.group(4))]
+        rows_parsed += 1
+        if rows_parsed-1 not in (33,40):  # trial-only Form and internal metadata
+            visible += 1
+            crowns += int(mm.group(5))
+            for level, base in enumerate(costs[:max(0, min(3, rank))]):
+                pct = 90 if base >= 3900 or int(mm.group(5)) else 75 if base >= 2400 or (level > 0 and base >= 1600) else 60
+                total += ((base*pct+2500)//5000)*50
+    return rows_parsed,total,visible,crowns
+
+
 def run():
     out = []
     common = _read('include/common.h')
@@ -88,16 +106,7 @@ def run():
     mt = re.search(r'#define\s+SKILL_TOTAL_COST\s+(\d+)', common)
     if mt and body:
         declared = int(mt.group(1))
-        pat = re.compile(r'\{\s*"[^"]+"[^{]*?,\s*(-?\d+)\s*,\s*'
-                         r'\{(-?\d+),(-?\d+),(-?\d+)\}', re.S)
-        total = 0
-        rows_parsed = 0
-        for mm in pat.finditer(body):
-            rank = int(mm.group(1))
-            costs = [int(mm.group(2)), int(mm.group(3)), int(mm.group(4))]
-            rows_parsed += 1
-            if rows_parsed-1 != 40:  # stable SK_GEN_SELFTEST metadata slot
-                total += sum(costs[:max(0, min(3, rank))])
+        rows_parsed,total,_,_ = preview_prices(body)
         out.append((rows_parsed == count,
                     '能解析出价格的节点 %d/%d' % (rows_parsed, count)))
         out.append((total == declared,

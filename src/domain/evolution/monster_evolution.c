@@ -159,3 +159,13 @@ int EvolutionClearWeb(float x, float y, float r) {
     if (CanityRules256Active()) n += Pred256ClearWebs(x, y, r);
     return n;
 }
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_monster_evolution(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(evolution); FIELD(permits);
+#undef FIELD
+}
+#endif

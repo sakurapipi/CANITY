@@ -1,4 +1,6 @@
 #include "vertical258.h"
+#include "airlock.h"
+#include "airlock_effects_p6.h"
 /* src/domain/phase/phase.c —— 相位信标
  *
  * 第 3 轮（2026-11-08）从 game.c 原样搬过来，逻辑一行没改。
@@ -23,6 +25,7 @@
 #include "config_256.h"
 #include "tactical_256.h"
 #include "phase.h"
+#include "throwing.h"
 #include "item_effects.h"
 #include "environment_256.h"
 
@@ -72,6 +75,7 @@ void PhaseGive(void) {
 }
 
 void PhaseReset(void) {
+    AirP6EffectClearPhasePlacement();
     phaseOwned = 0;
     phaseCharges = 0;
     phasePlaced = 0;
@@ -87,7 +91,66 @@ void PhaseReset(void) {
  * 两个都要先校验落点可站立 —— 投进墙里的话，
  * 信标设为无效、锚直接不传送，绝不能把玩家塞进几何体。
  * ================================================================ */
+typedef struct {float x,y;int valid;} PhaseSafe;
+static PhaseSafe flight[MAX_SHOTS];
+/* Phase anchors must offer a full-body standing footprint, even for the
+ * decorative props that normal walking deliberately treats as pass-through.
+ * Conservative per-kind half-widths cover the widest ordinary chest/support
+ * and common shelving silhouettes. Existing recess/door/cart geometry stays
+ * authoritative in Blocked and the swept barrier check; this does not alter
+ * player movement or opaque rays. */
+static int PhaseFixtureFootprint(float x,float y){
+    const float cratePad=PLAYER_RADIUS+.35f,propPad=PLAYER_RADIUS+.40f;
+    for(int i=0;i<containerCount;i++){
+        const Container *c=&containers[i];
+        if(c->active&&fabsf(x-c->x)<=cratePad&&fabsf(y-c->y)<=cratePad&&
+           VerticalContact(x,y,c->x,c->y))return 0;
+    }
+    for(int i=0;i<roomPropCount;i++){
+        const RoomProp *p=&roomProps[i];
+        if(p->active&&fabsf(x-p->x)<=propPad&&fabsf(y-p->y)<=propPad&&
+           VerticalContact(x,y,p->x,p->y))return 0;
+    }
+    return 1;
+}
+static int PhaseSafeAt(float x,float y){
+    return isfinite(x)&&isfinite(y)&&x>=1&&y>=1&&x<MAP_WIDTH-1&&y<MAP_HEIGHT-1&&
+           !Blocked(x,y)&&!Env256CellBlockedByShutterOrShelf(x,y)&&PhaseFixtureFootprint(x,y)&&
+           !ThrowableActorNear(x,y,PLAYER_RADIUS+.18f);
+}
+static void PublishLanding(int kind,float lx,float ly,int traced);
+void PhaseFlightBegin(int slot,float x,float y){
+    if((unsigned)slot<MAX_SHOTS)flight[slot]=(PhaseSafe){x,y,PhaseSafeAt(x,y)};
+}
+static int AdvancePhase(PhaseSafe *s,float x,float y){
+    if(!s->valid || !isfinite(x)||!isfinite(y))return 0;
+    float ox=s->x,oy=s->y,d=hypotf(x-ox,y-oy);
+    if(d>MAP_WIDTH+MAP_HEIGHT)return 0;
+    int n=(int)ceilf(d/.09f);
+    for(int j=1;j<=n;j++){
+        float nx=ox+(x-ox)*j/n,ny=oy+(y-oy)*j/n;
+        if(!PhaseSafeAt(nx,ny)||Env256MovementSegmentBlocked(s->x,s->y,nx,ny)
+            || !VerticalContact(s->x,s->y,nx,ny))return 0;
+        s->x=nx;s->y=ny;
+    }
+    return 1;
+}
+int PhaseFlightAdvance(int slot,float x,float y){
+    return (unsigned)slot<MAX_SHOTS && AdvancePhase(&flight[slot],x,y);
+}
+void PhaseFlightLand(int slot,int kind){
+    if((unsigned)slot>=MAX_SHOTS)return;
+    PhaseSafe s=flight[slot];flight[slot].valid=0;
+    if(s.valid && PhaseSafeAt(s.x,s.y)) PublishLanding(kind,s.x,s.y,1);
+}
 void PhaseOnThrowLanded(int kind, float lx, float ly) {
+    if(CanityRules256Active()){
+        PhaseSafe s={posX,posY,PhaseSafeAt(posX,posY)};
+        (void)AdvancePhase(&s,lx,ly);
+        if(s.valid && PhaseSafeAt(s.x,s.y))PublishLanding(kind,s.x,s.y,1);
+    }else PublishLanding(kind,lx,ly,0);
+}
+static void PublishLanding(int kind, float lx, float ly,int traced) {
     if(kind==12 && VHSeries() && VHSlot(currentLevel)==7)return;
     /* ==================================================================
      * 2026-11-06（用户实测）：**信标丢出去炸掉，坐标不生效**
@@ -100,7 +163,7 @@ void PhaseOnThrowLanded(int kind, float lx, float ly) {
      * 如果这一格恰好是墙，就向四邻找一格地板（最多 1 格），
      * 找不到才真的拒绝。
      * ================================================================ */
-    {
+    if(!traced){
         int cx = (int)floorf(lx), cy = (int)floorf(ly);
         int ok = 0;
         /* ================================================================
@@ -141,6 +204,7 @@ void PhaseOnThrowLanded(int kind, float lx, float ly) {
     }
 
     if (kind == 12) {
+        AirP6EffectClearPhasePlacement();
         /* 信标：2.56 允许重放不扣次数，每枚最多成功传送 2 次 */
         phaseX = lx; phaseY = ly;
         phasePlaced = 1;
@@ -173,6 +237,7 @@ void PhaseOnThrowLanded(int kind, float lx, float ly) {
  *   phasePlaced / phaseX / phaseY 是**场上装置**，换层即失效。
  * ================================================================ */
 void PhaseResetPlacement(void) {
+    AirP6EffectClearPhasePlacement();
     phasePlaced = 0;
     phaseX = 0.0f;
     phaseY = 0.0f;
@@ -182,9 +247,12 @@ void PhaseResetPlacement(void) {
    保留是为了测试与将来的"原地放置"。语义必须和新规则一致：
    放一个 = 一次传送。 */
 int PhaseTryPlace(void) {
+    if(AirP6External()&&air.phase)return 0;
     if(VHSeries() && VHSlot(currentLevel)==7)return 0;
     if (!phaseOwned || phaseCharges <= 0) return 0;
     /* 场上只允许一个：重复按 C 就挪到脚下，不叠第二个 */
+    if(CanityRules256Active() && !PhaseSafeAt(posX,posY))return 0;
+    AirP6EffectClearPhasePlacement();
     phaseX = posX;
     phaseY = posY;
     phasePlaced = 1;
@@ -193,6 +261,7 @@ int PhaseTryPlace(void) {
 }
 
 int PhaseTryTeleport(void) {
+    if(AirP6External()&&air.phase)return 0;
     if(VHSeries() && VHSlot(currentLevel)==7)return 0;
     if (hiddenIn>=0 || !phaseOwned || phaseCharges<=0 || !phasePlaced) return 0;
     if (CanityRules256Active() && ControlActive()) return 0; /* 8.1: forbidden while fully bound */
@@ -221,6 +290,7 @@ int PhaseTryTeleport(void) {
            早先试过"目标被占就往旁边挪一格"，但那会让人穿到墙的另一侧 ——
            等于免费穿墙。目标不可用就明确失败，让玩家重掷一枚信标。 */
     }
+    if(CanityRules256Active() && !PhaseSafeAt(phaseX,phaseY))return 0;
     float originX = posX, originY = posY;
     posX = phaseX;
     posY = phaseY;

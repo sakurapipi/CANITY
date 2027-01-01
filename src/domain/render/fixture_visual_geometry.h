@@ -373,7 +373,7 @@ static inline void FixtureBarrierGeometry(FixtureEmitBox emit,void *ctx,const En
            doorway. Always vertical folds, never a horizontal floor sheet. */
         for(int j=0;j<11;j++){
             float offset=base+(j+.5f)*pitch;
-            FX(b,offset,(j&1?1:-1)*d*.14f,h*.51f,pitch*1.06f,d*.65f,h*.89f,j&1?0x6f8e85:0x526963);
+            FX(b,offset,(j&1?1:-1)*d*.14f+(o->p1.stableId?o->sway*.12f*sinf(j*.43f):0),h*.51f,pitch*1.06f,d*.65f,h*.89f,j&1?0x6f8e85:0x526963);
         }
     }
 }
@@ -381,13 +381,13 @@ static inline void FixtureBarrierGeometry(FixtureEmitBox emit,void *ctx,const En
    world contract. Panels which cross the corridor use a separate barrier
    axis; never infer a curtain face from the cabinet contract. */
 static inline int FixtureWallDevice(int kind){
-    switch(kind){case ENV_OBJ_LIGHT_SWITCH:case ENV_OBJ_BREAKER_SUB:case ENV_OBJ_STEAM_VALVE:case ENV_OBJ_METAL_PIPE:case ENV_OBJ_FIRE_ALARM:case ENV_OBJ_EMERG_GEN:case ENV_OBJ_SERVICE_CAB:case ENV_OBJ_VENT_FAN:case ENV_OBJ_IRON_CHAIN:case ENV_OBJ_ACCESS_DOOR:case ENV_OBJ_MECH_CLOCK:return 1;default:return 0;}
+    switch(kind){case ENV_OBJ_LIGHT_SWITCH:case ENV_OBJ_BREAKER_SUB:case ENV_OBJ_STEAM_VALVE:case ENV_OBJ_METAL_PIPE:case ENV_OBJ_FIRE_ALARM:case ENV_OBJ_EMERG_GEN:case ENV_OBJ_SERVICE_CAB:case ENV_OBJ_VENT_FAN:case ENV_OBJ_IRON_CHAIN:case ENV_OBJ_ACCESS_DOOR:case ENV_OBJ_MECH_CLOCK:case ENV_OBJ_LEAK_PIPE:case ENV_OBJ_BROADCAST:case ENV_OBJ_DISTRIBUTION_BOX:case ENV_OBJ_EMERGENCY_LOCKER:return 1;default:return 0;}
 }
 static inline FixtureBasis FixtureDeviceBasis(const EnvWorldObject *o,int *inset){
     FixtureBasis b={o->x,o->y,0,1};float ax,ay,fx,fy;*inset=0;
     if(FixtureWallDevice(o->kind)&&CanityMapGenUsesAlcoves(g_c256.mapGenVersion)&&SpatialAlcoveGeometryAt(o->x,o->y,&fx,&fy,&ax,&ay)){
         *inset=1;b=(FixtureBasis){o->x,o->y,fx,fy};
-    }else if(FixtureWallDevice(o->kind)&&g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE){
+    }else if(FixtureWallDevice(o->kind)&&(o->p1.stableId||g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE)){
         if(fabsf(o->dirX)>fabsf(o->dirY)){b.fx=o->dirX>0?1:-1;b.fy=0;}
         else if(fabsf(o->dirY)>.5f)b.fy=o->dirY>0?1:-1;
     }else if(o->kind==ENV_OBJ_MINE_CART || o->kind==ENV_OBJ_MOVABLE_SHELF){
@@ -464,11 +464,27 @@ static inline void FixtureStockRack(FixtureEmitBox emit,void *ctx,FixtureBasis b
             FX(b,-.113f+n*.24f,.012f,z+.079f,theme==0?.26f:.144f,.195f,.14f, n?m.base:m.face);
     }
 }
+#include "fixture_p1_geometry.inc"
+#include "fixture_p5_cues.inc"
 static inline void FixtureEnvGeometry(FixtureEmitBox emit,void *ctx,const EnvWorldObject *o,int close,float clock,int theme){
     if(!o||!o->active)return;
+    FixtureP5EnvironmentCue(emit,ctx,o,clock);
     if(o->kind==ENV_OBJ_ROLL_SHUTTER||o->kind==ENV_OBJ_ISO_CURTAIN){FixtureBarrierGeometry(emit,ctx,o);return;}
     int inset=0;FixtureBasis b=FixtureDeviceBasis(o,&inset);
+    if(Fixture260Body(emit,ctx,b,o,close,clock))return;
     if(inset){FixtureBasis cell=FixtureCellBasis(b);if(g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE)FixtureThemeNiche(emit,ctx,cell,theme,0);else FixtureNiche(emit,ctx,cell,0x716c5e,0x363d3a,0);b=cell;b.x-=b.fx*.235f;b.y-=b.fy*.235f;}
+    if(o->kind==ENV_OBJ_EMERG_GEN){
+        int live=o->cooldown>.01f,units=o->usesLeft;
+        unsigned lamp=live?0xffc366:units>0?0x7ce4ad:0xe66243;
+        FX(b,0,.224f,.566f,.432f,.066f,.119f,0x181f22);
+        for(int i=0;i<2;i++)FXL(b,-.145f+i*.085f,.263f,.565f,.059f,.012f,.036f,i<units?lamp:0x4a2925);
+        float spin=live?clock*10.f:0.f;
+        for(int j=0;j<4;j++){
+            float a=spin+j*1.570796f;
+            FX(b,.119f+.039f*cosf(a),.267f,.566f+.039f*sinf(a),.022f,.022f,.022f,live?lamp:0x828787);
+        }
+        if(live)FXL(b,0,.249f,.30f,.295f*fminf(1.f,o->cooldown*.1f),.012f,.025f,0xffbd62);
+    }
     if(close&&FixtureWallDevice(o->kind)&&g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE){
         float w=.33f,h=.40f,z=.71f;
         switch(o->kind){case ENV_OBJ_BREAKER_SUB:w=.43f;h=.49f;break;case ENV_OBJ_STEAM_VALVE:w=.36f;h=1.16f;z=.57f;break;case ENV_OBJ_METAL_PIPE:w=.65f;h=.90f;z=.55f;break;case ENV_OBJ_FIRE_ALARM:z=.82f;break;case ENV_OBJ_EMERG_GEN:w=.59f;h=.58f;z=.36f;break;case ENV_OBJ_SERVICE_CAB:w=.58f;h=.94f;z=.49f;break;case ENV_OBJ_ACCESS_DOOR:w=.73f;h=1.16f;z=.58f;break;case ENV_OBJ_VENT_FAN:w=.61f;h=.62f;z=.55f;break;case ENV_OBJ_IRON_CHAIN:w=.25f;h=.15f;z=1.23f;break;case ENV_OBJ_MECH_CLOCK:w=.38f;h=.58f;z=.70f;break;default:break;}
@@ -494,6 +510,7 @@ static inline void FixtureEnvGeometry(FixtureEmitBox emit,void *ctx,const EnvWor
         for(int i=0;i<8;i++){float a=i*.78539816f+(o->state?.39f:0);FX(b,.13f*cosf(a),.20f,.54f+.13f*sinf(a),.04f,.065f,.04f,0x9b4334);if(close&&!(i&1))FX(b,.065f*cosf(a),.20f,.54f+.065f*sinf(a),.042f,.038f,.042f,0x9f5540);}
         FX(b,0,.20f,.54f,.053f,.065f,.053f,0xada084);if(o->state&&o->timer>0)for(int j=0;j<3;j++){float f=fmodf(clock*.75f+j/3.f,1.f);FX(b,.08f*sinf(j+clock)*f,.11f,.9f+f*.29f,.07f+f*.10f,.08f+f*.12f,.09f+f*.12f,0x899d9e);}break;
     case ENV_OBJ_METAL_PIPE:
+        if(o->p1.stableId)b.x+=.017f*o->sway*sinf(clock*35);
         FX(b,0,-.01f,.74f,.58f,.10f,.095f,0x8b7e68);FX(b,.16f,-.01f,.37f,.08f,.08f,.72f,0x6c6558);
         for(int s=-1;s<=1;s+=2){FX(b,s*.23f,-.03f,.74f,.04f,.16f,.13f,0x4b4d44);FX(b,s*.16f,-.08f,.74f,.09f,.038f,.18f,0x525853);}break;
     case ENV_OBJ_FIRE_ALARM:
@@ -502,12 +519,15 @@ static inline void FixtureEnvGeometry(FixtureEmitBox emit,void *ctx,const EnvWor
     case ENV_OBJ_EMERG_GEN:
         FX(b,0,0,.30f,.49f,.35f,.53f,0x53624f);FX(b,0,.185f,.30f,.43f,.036f,.47f,0x35433a);
         for(int j=0;j<5;j++)FX(b,0,.210f,.17f+j*.043f,.27f,.016f,.019f,0x252b2a);
-        FX(b,.12f,.223f,.42f,.14f,.055f,.06f,0x8c7658);FX(b,.17f,.24f,.48f,.045f,.04f,.095f,0x9c8c70);FXL(b,-.12f,.218f,.43f,.09f,.02f,.05f,o->usesLeft>0?0x7bcfa0:0x5d5f5f);
+        FX(b,.12f,.223f,.42f,.14f,.055f,.06f,0x8c7658);FX(b,.17f,.24f,o->cooldown>0?.40f:.48f,.045f,.04f,.095f,0x9c8c70);FXL(b,-.12f,.218f,.43f,.09f,.02f,.05f,o->usesLeft>0?0x7bcfa0:0x5d5f5f);
         for(int e=-1;e<=1;e+=2){FX(b,e*.19f,0,.035f,.08f,.41f,.06f,0x494a43);FX(b,e*.20f,-.1f,.38f,.05f,.12f,.10f,0x807463);}break;
     case ENV_OBJ_SERVICE_CAB:case ENV_OBJ_ACCESS_DOOR:{int door=o->kind==ENV_OBJ_ACCESS_DOOR;float w=door?.65f:.47f,h=door?1.12f:.88f;
         FX(b,0,-.055f,h*.5f,w,.11f,h,0x363d3d);
         for(int e=-1;e<=1;e+=2)FX(b,e*(w*.5f-.03f),.04f,h*.5f,.07f,.14f,h,0x747b71);
-        if(o->state){FX(b,-w*.44f,.015f,h*.5f,.09f,.12f,h*.86f,0x59665a);FX(b,0,-.001f,h*.52f,w*.69f,.027f,h*.84f,0x293536);FX(b,.12f,-.019f,h*.43f,.071f,.024f,.48f,0x696052);}
+        if(o->state){FX(b,-w*.44f,.015f,h*.5f,.09f,.12f,h*.86f,0x59665a);FX(b,0,-.001f,h*.52f,w*.69f,.027f,h*.84f,0x293536);FX(b,.12f,-.019f,h*.43f,.071f,.024f,.48f,0x696052);
+            if(o->p1.stableId){if(!door){for(int j=-1;j<=1;j++)FXL(b,j*.095f,.02f,h*.61f,.046f,.033f,.094f,0xa0c599);}
+                else if(o->p1.variant==1){FX(b,-.025f,.054f,.18f,.27f,.18f,.20f,0x928162);}
+                else if(o->p1.variant==2)FX(b,-.10f,.025f,.54f,.13f,.042f,.55f,0x45493e);}}
         else {FX(b,0,.045f,h*.51f,w*.79f,.035f,h*.88f,0x626d62);for(int j=0;j<4;j++)FX(b,0,.071f,h*(.64f+j*.034f),w*.55f,.012f,.016f,0x313c3b);FX(b,w*.31f,.095f,h*.43f,.045f,.063f,.14f,0xab956f);}
         FX(b,0,.02f,h-.02f,w,.12f,.06f,0x4e5650);FXL(b,w*.23f,.096f,h*.78f,.037f,.018f,.035f,o->state?0x78ba97:0xa75a3b);FixturePanelFasteners(emit,ctx,b,w,.07f,h*.5f,h);break;}
     case ENV_OBJ_VENT_FAN:
@@ -520,15 +540,30 @@ static inline void FixtureEnvGeometry(FixtureEmitBox emit,void *ctx,const EnvWor
         for(int j=0;j<9;j++){float z=1.15f-j*.10f,off=swing*(j+1)/9.f;if(close){for(int e=-1;e<=1;e+=2){FX(b,off+e*(j&1?.015f:.034f),.015f,z,.017f,j&1?.06f:.025f,.087f,0x807362);FX(b,off,.015f,z+e*.042f,j&1?.035f:.08f,j&1?.063f:.025f,.017f,0x978675);}}else FX(b,off,.015f,z,j&1?.04f:.074f,.045f,.088f,0x83735f);}break;}
     case ENV_OBJ_MECH_CLOCK:
         FX(b,0,0,.70f,.27f,.16f,.48f,0x584538);FX(b,0,.088f,.76f,.23f,.035f,.23f,0x39342e);FX(b,0,.116f,.76f,.18f,.02f,.17f,0xb0a18b);
-        FX(b,0,.130f,.79f,.018f,.012f,.072f,0x423a34);FX(b,.034f,.13f,.756f,.067f,.012f,.018f,0x423a34);FX(b,0,.07f,.49f,.032f,.04f,.13f,0xa18a60);
+        if(o->p1.stableId&&o->timer>0){float a=o->timer*1.5708f;for(int k=1;k<=3;k++)FX(b,.022f*k*sinf(a),.13f,.76f+.022f*k*cosf(a),.018f,.012f,.021f,0x423a34);}
+        else{FX(b,0,.130f,.79f,.018f,.012f,.072f,0x423a34);}FX(b,.034f,.13f,.756f,.067f,.012f,.018f,0x423a34);FX(b,0,.07f,.49f,.032f,.04f,.13f,0xa18a60);
         if(o->state){FXL(b,0,.122f,.90f,.055f,.022f,.018f,0xdcb575);}
         break;
-    case ENV_OBJ_MOVABLE_SHELF: FixtureStockRack(emit,ctx,b,theme,.94f,2);break;
+    case ENV_OBJ_MOVABLE_SHELF: FixtureStockRack(emit,ctx,b,theme,.94f,2);
+        if(o->p1.stableId){for(int s=-1;s<=1;s+=2)for(int j=-1;j<=1;j+=2)FX(b,s*.24f,j*.13f,.045f,.065f,.06f,.079f,0x424641);
+            FX(b,0,.21f,.67f,.24f,.038f,.033f,0xab9165);
+            for(int side=-1;side<=1;side+=2){
+                FX(b,0,side*.234f,.43f,.38f,.035f,.12f,0x252723);
+                for(int k=-1;k<=1;k++)FXL(b,k*.096f,side*.258f,.43f,.057f,.013f,.064f,o->state?0x517168:0xffbc58);
+                FX(b,0,side*.263f,.35f,.40f,.04f,.026f,0xa49370);
+            }
+            if(o->state && (o->p1.flags&P5_STOCK) && o->p1.auxTime>0){
+                FX(b,0,.263f,.58f,.325f,.174f,.124f,0x53615e);
+                FXL(b,0,.354f,.58f,.104f,.014f,.028f,0x95efc7);
+            }}break;
     case ENV_OBJ_MINE_CART:
         FX(b,0,0,.23f,.52f,.36f,.09f,0x655648);for(int e=-1;e<=1;e+=2){FX(b,e*.26f,0,.35f,.045f,.36f,.26f,0x5c4b42);FX(b,0,e*.18f,.35f,.52f,.04f,.26f,0x6e5c4e);for(int t=-1;t<=1;t+=2)FX(b,e*.20f,t*.16f,.07f,.13f,.075f,.13f,0x333c3b);}break;
-    case ENV_OBJ_BROKEN_GLASS:for(int j=0;j<(close?11:5);j++){float a=j*2.4f,r=.07f+.023f*j;FX(b,r*cosf(a),r*sinf(a),.014f,.037f+(j%3)*.018f,.027f,.013f,j%3?0x789793:0xa9b7bb);}break;
-    case ENV_OBJ_PUDDLE:for(int j=0;j<5;j++){float a=j*1.3f;FX(b,.14f*cosf(a),.12f*sinf(a),.007f,.21f,.17f,.010f,j%2?0x3a484c:0x334144);}break;
-    case ENV_OBJ_BIO_MEMBRANE:for(int j=0;j<9;j++){float a=j*.69813f;FX(b,.15f*cosf(a),.12f*sinf(a),.04f+.018f*sinf(clock*3.f+j),.16f,.14f,.06f+.02f*o->sway,j%2?0x763d3f:0x513034);}break;
+    case ENV_OBJ_BROKEN_GLASS:if(o->p1.stableId&&o->state){for(int j=0;j<4;j++)FX(b,.22f+j*.031f,.19f+.02f*(j&1),.016f,.034f,.021f,.014f,0x758783);break;}for(int j=0;j<(close?11:5);j++){float a=j*2.4f,r=.07f+.023f*j;FX(b,r*cosf(a),r*sinf(a),.014f,.037f+(j%3)*.018f,.027f,.013f,j%3?0x789793:0xa9b7bb);}break;
+    case ENV_OBJ_PUDDLE:if(o->p1.stableId&&o->sway>.02f){float r=.10f+(1.f-fminf(o->sway,1.f))*.22f;
+        for(int j=0;j<8;j++){float a=j*.7854f;FX(b,r*cosf(a),r*sinf(a),.015f,.044f,.033f,.008f,0x748989);}}
+        for(int j=0;j<5;j++){float a=j*1.3f;FX(b,.14f*cosf(a),.12f*sinf(a),.007f,.21f,.17f,.010f,j%2?0x3a484c:0x334144);}break;
+    case ENV_OBJ_BIO_MEMBRANE:if(o->p1.stableId&&o->state){for(int j=0;j<5;j++){float a=j*1.257f;
+        FX(b,.20f*cosf(a),.15f*sinf(a),.019f,.09f,.051f,.026f,0x593b39);}break;}for(int j=0;j<9;j++){float a=j*.69813f,stretch=o->p1.auxTime>0?.52f:1.f;FX(b,.15f*stretch*cosf(a),.12f*stretch*sinf(a),.04f+.018f*sinf(clock*3.f+j),.16f,.14f,.06f+.02f*o->sway,j%2?0x763d3f:0x513034);}break;
     default:break;
     }
 }

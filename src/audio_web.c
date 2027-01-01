@@ -285,6 +285,16 @@ EM_JS(void, js_play, (int id, float vol, float pan,int preview), {
         noiseBurst(0.06, 2200, 1800, 0.16);
         break;
 
+    case 21:
+        osc('sine', 82, 76, .92, .36);
+        osc('sine', 165, 152, .81, .12);
+        break;
+    case 33: case 34: case 35: case 36: {
+        var relayHz=83+31*(id-33);
+        osc('sine',relayHz,relayHz+8,.16,.45);
+        osc('triangle',relayHz*2,relayHz*2+12,.14,.16);
+        break;
+    }
     case 29: /* Heavy heel and cloth drag. */
         osc('sine', 118, 72, 0.14, 0.42);
         noiseBurst(0.10, 480, 300, 0.20);
@@ -324,10 +334,16 @@ void PlaySfx(int id, float vol) { if(!(vol*volumeF>0))return; if(id==SFX_SCREAM 
 /* 世界音效：先按听者朝向算声像与距离衰减，再交给合成器。
    这样"背后的脚步"和"正前方的脚步"听起来不一样。 */
 #include "airlock.h"
+#include "sound_propagation.h"
 void AudioPlayWorld(int id, float x, float y, float vol, float maxDist, int priority) {
     float dx,dy;
-    if(VHAudible(posX,posY,x,y,&dx,&dy)==2){
-        x=posX+dx;y=posY+dy;vol*=.1585f;
+    int portal=AirP6Acoustic(&x,&y,&vol);if(!portal)return;
+    int path=portal<0?VHAudible(posX,posY,x,y,&dx,&dy):0;
+    if(!path&&!air.phase&&!SoundPropRouteWorld(posX,posY,&x,&y,maxDist))return;
+    if(path){
+        float dz=VerticalHeight(x,y)-VerticalHeight(posX,posY);
+        x=posX+dx;y=posY+dy;vol*=fmaxf(0,1-fabsf(dz)/fmaxf(maxDist,1.f));
+        if(path==2)vol*=.1585f;
     }
     WristWorldSound(x,y,vol,maxDist);
     if(!(vol*volumeF>0))return;

@@ -28,12 +28,14 @@ int VerticalConnected(void);
 int VerticalContact(float x,float y,float tx,float ty);
 StorySave258 VerticalCapture(int running,float x,float y);
 int VerticalSaveValid(StorySave258 s,int level,float x,float y,const int *map);
+void VerticalRestoreOnFloor(StorySave258 s,int floor);
 void VerticalRestore(StorySave258 s);
 
 /* RC2. A portal projects a local deck into a different atlas region without
    changing its walkable graph. A stair is a walkable edge, never a portal. */
 int VHOpen(void);
 int VHSeries(void);
+int VHCompactLayout(void);
 int VHSlot(int level);
 int VHStories(int level);
 void VHExit(void);

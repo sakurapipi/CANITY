@@ -3,6 +3,7 @@
 #include "calibration.h"
 #include "lockbox.h"
 #include "ui_theme.h"
+#include "ui_text.h"
 #include "ui_field_style.h"
 #include "protocol.h"
 #include "ui_archive.h"
@@ -136,14 +137,43 @@ static void test_training_copy(void) {
             /* The checkpoint has independent labels; isolate the lesson card. */
             float targetX,targetY;
             TutorialTarget(&targetX,&targetY);posX=targetX;posY=targetY;
-            const int expected=story_reference(TutorialHint(),UI_INK)+story_ink(UI_GOLD);
-            memset(pixels,0,bytes);
-            DrawTutorialPanel();
-            const int actual=story_ink(UI_INK)+story_ink(UI_GOLD);
-            if(actual!=expected)
-                fprintf(stderr,"TRAINING width=%d lang=%d step=%d expected=%d actual=%d\n",
-                        winW,g_lang,tutorialStep,expected,actual);
-            CHECK(actual==expected,"all tutorial hint glyphs remain visible");
+            /* Focus borders share neutral body ink in the CPU palette; an
+             * entire-frame count includes the panel perimeter. Verify the
+             * exact hint glyph mask within its measured body rectangle, not
+             * any border, heading, or similarly-coloured decoration. */
+            const int top=UiWalletBottom(),pad=UIS(9),gap=UIS(4);
+            char heading[64];
+            snprintf(heading,sizeof heading,Tr("COURSE %d/%d","课程 %d/%d"),
+                     TutorialStepNumber(),TutorialStepTotal());
+            const char *objective=TutorialObjective(),*hint=TutorialHint();
+            int w=winW*48/100;if(w>UIS(500))w=UIS(500);
+            int width=w-2*pad;
+            if(UiDossierMeasure(hint,width)>winH/5||TextMediumLiteralWidth(objective)>width){
+                w=winW*70/100;width=w-2*pad;
+            }
+            if(UiDossierMeasure(hint,width)>winH*28/100){w=winW*85/100;width=w-2*pad;}
+            const int x=winW-w-UIS(12)+pad;
+            const int y=top+pad+UiDossierMeasure(heading,width)+gap+UiDossierMeasure(objective,width)+gap;
+            const int bottom=y+UiDossierMeasure(hint,width);
+            CHECK(x>=0&&x+width<=winW&&y>=0&&bottom<=winH,"training hint region remains inside screen");
+            unsigned *drawn=malloc(bytes);CHECK(drawn!=NULL,"training glyph mask capture");
+            memset(pixels,0,bytes);DrawTutorialPanel();memcpy(drawn,pixels,bytes);
+            memset(pixels,0,bytes);int remaining=0;
+            UiDossierScrolled(hint,x,y,width,bottom,UI_INK,0,&remaining);
+            CHECK(!remaining,"training hint reference fits every glyph");
+            int expected=0,actual=0,mismatch=0;
+            const int x0=x*renderW/winW,x1=((x+width)*renderW+winW-1)/winW;
+            const int y0=y*renderH/winH,y1=(bottom*renderH+winH-1)/winH;
+            for(int v=y0;v<y1;v++)for(int u=x0;u<x1;u++){
+                size_t n=(size_t)v*renderW+u;
+                int want=pixels[n]==UI_INK,got=drawn[n]==UI_INK;
+                expected+=want;actual+=got;mismatch+=(want!=got);
+            }
+            free(drawn);
+            if(mismatch||!expected)
+                fprintf(stderr,"TRAINING width=%d lang=%d step=%d expected=%d actual=%d mismatched=%d\n",
+                        winW,g_lang,tutorialStep,expected,actual,mismatch);
+            CHECK(expected>0&&actual==expected&&mismatch==0,"all tutorial hint glyphs remain visible");
         }
     }
     winW=oldW;winH=oldH;renderScaleIndex=oldQuality;g_lang=oldLang;isMapOpen=oldMap;
@@ -161,14 +191,21 @@ static void test_localized_map_at_minimum_quality(void){
     MapStatusText(text,sizeof text,1);
     CHECK(strstr(text,"Y") && !strstr(text,"CLOSE") && !strstr(text,"MAP FREE"),
           "Chinese map status retains the rebound close key without English guidance");
-    const unsigned noteColor=0xA9B6C5;
-    const char *note=Tr("WHITE DOT: SHARED CELL","白点：同格多项");
-    memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
-    DrawTextSmallLiteralWin(8,8,note,noteColor);
-    const int expected=story_ink(noteColor);
-    memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
-    RenderMap();
-    CHECK(expected>0 && story_ink(noteColor)==expected,"all Chinese footnote glyphs remain visible at minimum quality");
+    /* P6 intentionally shortens the shared-cell legend and gives it the
+     * semantic metadata role; preserve exact visible-glyph coverage. */
+    for(g_lang=LANG_EN;g_lang<LANG_COUNT;g_lang++){
+        const unsigned noteColor=UI_INK_DIM;
+        const char *note=Tr("WHITE: SHARED","白点：同格");
+        memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
+        UiRoleText(8,8,note,noteColor,UI_FONT_META);
+        const int expected=story_ink(noteColor);
+        memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
+        RenderMap();
+        const int actual=story_ink(noteColor);
+        if(actual!=expected)
+            fprintf(stderr,"MAP NOTE lang=%d expected=%d actual=%d\n",g_lang,expected,actual);
+        CHECK(expected>0&&actual==expected,"all current shared-cell footnote glyphs remain visible at minimum quality");
+    }
     winW=oldW;winH=oldH;renderScaleIndex=oldQuality;g_lang=oldLang;mapFullScreen=oldFull;
     g_bindings[ACT_MAP]=oldKey;InitPixels();UiLayoutBegin();
 }
@@ -179,9 +216,11 @@ void TestUiScaledOverlays(void) {
     test_localized_map_at_minimum_quality();
     const int oldW=winW,oldH=winH,oldQuality=renderScaleIndex,oldLang=g_lang;
     const int oldHidden=hiddenIn,oldSafe=playerInSafe,oldLock=lockActive,oldCalib=calibActive;
-    const float oldCooldown=calibCooldown;
+    const float oldCooldown=calibCooldown,oldSanity=sanity;
+    const int oldHideNear=hideSpotNear;
     const GameState oldState=currentState;
-    winW=800;winH=600;g_lang=LANG_EN;hiddenIn=-1;playerInSafe=0;lockActive=calibActive=0;calibCooldown=0;
+    winW=800;winH=600;g_lang=LANG_EN;hiddenIn=-1;hideSpotNear=-1;playerInSafe=0;lockActive=calibActive=0;calibCooldown=0;
+    sanity=SanityMax()*.6f; /* P6 only presents calibration guidance when relevant. */
     for(renderScaleIndex=2;renderScaleIndex<=3;renderScaleIndex++) {
         InitPixels();
         CHECK(pixels!=NULL,"scaled overlay fixture requires its actual Windows framebuffer");
@@ -203,6 +242,11 @@ void TestUiScaledOverlays(void) {
         CHECK(painted_text(actual,"HIDE TO USE",0,0x00c7d5dfu,renderH*3/4),
               "safe radius without cover never advertises CALIB READY");
         playerInSafe=0;
+        sanity=SanityMax();memset(pixels,0,bytes);UiLayoutBegin();DrawHUD();
+        memcpy(actual,pixels,bytes);
+        CHECK(!painted_text(actual,"HIDE TO USE",0,0x00c7d5dfu,renderH*3/4),
+              "full sanity without a nearby hiding spot suppresses irrelevant calibration guidance");
+        sanity=SanityMax()*.6f;
         g_lang=LANG_ZH;memset(pixels,0,bytes);UiLayoutBegin();DrawHUD();
         memcpy(actual,pixels,bytes);
         CHECK(painted_floating_label(actual,"\u51b2\u523a",UI_FIELD_DIM,renderH*2/3),
@@ -212,7 +256,7 @@ void TestUiScaledOverlays(void) {
     }
     winW=oldW;winH=oldH;renderScaleIndex=oldQuality;g_lang=oldLang;
     currentState=oldState;hiddenIn=oldHidden;playerInSafe=oldSafe;lockActive=oldLock;
-    calibActive=oldCalib;calibCooldown=oldCooldown;InitPixels();UiLayoutBegin();
+    calibActive=oldCalib;calibCooldown=oldCooldown;sanity=oldSanity;hideSpotNear=oldHideNear;InitPixels();UiLayoutBegin();
 }
 
 void TestRunReplacementLabels(void) {

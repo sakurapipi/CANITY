@@ -43,6 +43,7 @@ EM_JS(void, js_plat_init, (void), {
         }
         function setVirtualKey(vk, down) {
             if (down && !Module._keys[vk]) Module._keyPulses[vk]=1;
+            if(!!Module._keys[vk]!==!!down && Module._CanityWebWrenchEdge)Module._CanityWebWrenchEdge(vk,down?1:0);
             Module._keys[vk]=down?1:0;
         }
         function setKey(e, down) {
@@ -50,6 +51,16 @@ EM_JS(void, js_plat_init, (void), {
             // Function-key codes are stable across native/web and user rebinds.
             if (/^F(?:[1-9]|1[0-2])$/.test(e.code || "")) c = 111 + Number(e.code.slice(1));
             if (down && (e.defaultPrevented || browserControl(e))) return;
+            // A repeat after blur is not a fresh press.
+            if(down && e.repeat && !Module._keys[c])return;
+            // A consumed F5 must still get its release after the last
+            // credit is spent. Do not swallow browser refresh outside play.
+            if(c===116){
+                if(!down){setVirtualKey(c,false);return;}
+                if(document.activeElement!==cv && document.pointerLockElement!==cv)return;
+                if(!Module._keys[c] && (!Module._CanityWebOwnsF5 || !Module._CanityWebOwnsF5()))return;
+                e.preventDefault();
+            }
             // The title and pause menus leave Tab to the browser toolbar.
             // Active game surfaces still use it for the map or in-game tabs.
             if (down && c === 9 && Module._CanityUiFlags && (Module._CanityUiFlags() & 32)) return;
@@ -130,16 +141,17 @@ EM_JS(void, js_plat_init, (void), {
         }, { passive: false });
 
         cv.addEventListener('mousedown', function (e) {
-            if (e.button === 0) Module._keys[0x01] = 1;
-            else if (e.button === 2) Module._keys[0x02] = 1;
-            else if (e.button === 1) Module._keys[0x04] = 1;
+            if(e.button===1)e.preventDefault();
+            if (e.button === 0) setVirtualKey(0x01,true);
+            else if (e.button === 2) setVirtualKey(0x02,true);
+            else if (e.button === 1) setVirtualKey(0x04,true);
             var p = toRender(e);
             if (p && e.button === 0 && !Module._pointerRouting) Module._pendingClick = p;
         }, false);
         window.addEventListener('mouseup', function (e) {
-            if (e.button === 0) Module._keys[0x01] = 0;
-            else if (e.button === 2) Module._keys[0x02] = 0;
-            else if (e.button === 1) Module._keys[0x04] = 0;
+            if (e.button === 0) setVirtualKey(0x01,false);
+            else if (e.button === 2) setVirtualKey(0x02,false);
+            else if (e.button === 1) setVirtualKey(0x04,false);
         }, false);
 
         cv.addEventListener('click', function () {
@@ -289,7 +301,7 @@ EM_JS(void, js_present, (const unsigned int* src, int w, int h), {
 /* ---- localStorage 文件后端 ---- */
 EM_JS(int, js_file_size, (const char* name), {
     try {
-        var value = localStorage.getItem('canity:' + UTF8ToString(name));
+        var value = localStorage.getItem('canity-connection:' + UTF8ToString(name));
         if (value === null || value.length % 4 !== 0) return -1;
         var padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
         return value.length / 4 * 3 - padding;
@@ -298,7 +310,7 @@ EM_JS(int, js_file_size, (const char* name), {
 
 EM_JS(int, js_file_read, (const char* name, void* buf, int cap), {
     try {
-        var key = 'canity:' + UTF8ToString(name);
+        var key = 'canity-connection:' + UTF8ToString(name);
         var val = localStorage.getItem(key);
         if (val === null) return -1;
         var bin = atob(val);
@@ -310,7 +322,7 @@ EM_JS(int, js_file_read, (const char* name, void* buf, int cap), {
 
 EM_JS(int, js_file_write, (const char* name, const void* buf, int len), {
     try {
-        var key = 'canity:' + UTF8ToString(name);
+        var key = 'canity-connection:' + UTF8ToString(name);
         if(Module._saveMayWrite && !Module._saveMayWrite(key))return 5;
         var s = "";
         for (var i = 0; i < len; i++) s += String.fromCharCode(HEAPU8[(buf + i) | 0]);
@@ -324,8 +336,8 @@ EM_JS(int, js_file_write, (const char* name, const void* buf, int len), {
 /* ==================================================================
  * 2026-11-07（v2.4.2 / B4）：**复制 / 改名必须连 #ts 一起搬**
  * -----------------------------------------------------------------
- * 存档的"修改时间"在网页端是单独一个键 `canity:<name>#ts`，
- * 而内容在 `canity:<name>`。原来的 copy/rename 只搬内容，
+ * 存档的"修改时间"在网页端是单独一个键 `canity-connection:<name>#ts`，
+ * 而内容在 `canity-connection:<name>`。原来的 copy/rename 只搬内容，
  * 于是：
  *   · PlatFileTime(新文件) 返回 0
  *   · 主档与 .bak 的"谁更新"判定永远拿不到真实时间
@@ -335,8 +347,8 @@ EM_JS(int, js_file_write, (const char* name, const void* buf, int len), {
  * ================================================================== */
 EM_JS(int, js_file_copy, (const char* from, const char* to), {
     try {
-        var fs = 'canity:' + UTF8ToString(from);
-        var fd = 'canity:' + UTF8ToString(to);
+        var fs = 'canity-connection:' + UTF8ToString(from);
+        var fd = 'canity-connection:' + UTF8ToString(to);
         if(Module._saveMayWrite && !Module._saveMayWrite(fd))return 5;
         var v = localStorage.getItem(fs);
         if (v === null) return -1;
@@ -349,8 +361,8 @@ EM_JS(int, js_file_copy, (const char* from, const char* to), {
 
 EM_JS(int, js_file_rename, (const char* from, const char* to), {
     try {
-        var fs = 'canity:' + UTF8ToString(from);
-        var fd = 'canity:' + UTF8ToString(to);
+        var fs = 'canity-connection:' + UTF8ToString(from);
+        var fd = 'canity-connection:' + UTF8ToString(to);
         if(Module._saveMayWrite && (!Module._saveMayWrite(fs) || !Module._saveMayWrite(fd)))return 5;
         var v = localStorage.getItem(fs);
         if (v === null) return -1;
@@ -365,13 +377,13 @@ EM_JS(int, js_file_rename, (const char* from, const char* to), {
 });
 
 EM_JS(int, js_file_exists, (const char* name), {
-    try { return localStorage.getItem('canity:' + UTF8ToString(name)) === null ? 0 : 1; }
+    try { return localStorage.getItem('canity-connection:' + UTF8ToString(name)) === null ? 0 : 1; }
     catch (e) { return -5; }
 });
 
 EM_JS(int, js_file_delete, (const char* name), {
     try {
-        var key = 'canity:' + UTF8ToString(name);
+        var key = 'canity-connection:' + UTF8ToString(name);
         if(Module._saveMayWrite && !Module._saveMayWrite(key))return -5;
         var existed = localStorage.getItem(key) !== null;
         localStorage.removeItem(key);
@@ -383,7 +395,7 @@ EM_JS(int, js_file_delete, (const char* name), {
 
 EM_JS(double, js_file_time, (const char* name), {
     try {
-        var v = localStorage.getItem('canity:' + UTF8ToString(name) + '#ts');
+        var v = localStorage.getItem('canity-connection:' + UTF8ToString(name) + '#ts');
         if (!v) return 0;
         return parseFloat(v) / 1000.0;
     } catch (e) { return 0; }
@@ -650,7 +662,7 @@ double PlatFileTime(const char* path) {
 
 EM_JS(int, js_write_exclusive, (const char* path, const void* data, int len), {
     try {
-        var key = 'canity:' + UTF8ToString(path);
+        var key = 'canity-connection:' + UTF8ToString(path);
         if (localStorage.getItem(key) !== null) return 80;
         var bytes = "";
         for (var i = 0; i < len; i++) bytes += String.fromCharCode(HEAPU8[(data + i) | 0]);
@@ -666,7 +678,7 @@ int PlatWriteFileExclusive(const char* path, const void* data, int len) {
 
 EM_JS(int, js_set_file_time, (const char* name, double seconds), {
     try {
-        var key = 'canity:' + UTF8ToString(name);
+        var key = 'canity-connection:' + UTF8ToString(name);
         if (localStorage.getItem(key) === null) return 2;
         localStorage.setItem(key + '#ts', String(seconds * 1000)); return 0;
     } catch (e) { return 5; }

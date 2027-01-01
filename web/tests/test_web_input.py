@@ -15,13 +15,13 @@ class QuietHandler(SimpleHTTPRequestHandler):
         pass
 
 
-def fresh(browser, base, touch=False):
+def fresh(browser, base, touch=False, entry=""):
     ctx = browser.new_context(viewport={"width": 960, "height": 540}, is_mobile=touch,
                               has_touch=touch, service_workers="block")
     ctx.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base)
               else route.abort())
     page = ctx.new_page()
-    page.goto(base + ("?touch=1" if touch else ""))
+    page.goto(base + entry + ("?touch=1" if touch else ""))
     page.wait_for_function("window.__canityReady && Module._CanityProbeState()===0", timeout=15000)
     page.wait_for_timeout(240)
     return ctx, page
@@ -58,6 +58,14 @@ def open_movement_settings(page):
         press(page,k)
 
 
+def start_classic_p5(page):
+    # Real outside risk panel is now mandatory. Do not inject a state or wallet.
+    press(page, "Enter")  # Classic is the first fresh-account entry.
+    assert state(page)==12, ("expected departure preview",state(page))
+    press(page, "Enter")  # the default is zero principal; no approval has been pre-entered
+    assert state(page)==1, ("expected a running Classic game",state(page))
+
+
 def keyboard_html_focus(ctx, page):
     before = page.evaluate("document.activeElement.tagName")
     visited = []
@@ -74,12 +82,12 @@ def keyboard_html_focus(ctx, page):
             opened=page.evaluate("!!document.fullscreenElement")
             break
     still_menu=state(page)==0
-    # An ordinary new page keeps game Tab (held small map) distinct from toolbar navigation.
+    # An ordinary new page keeps game Tab (latched small map) distinct from toolbar navigation.
     game=ctx.new_page()
     game.goto(page.url)
     game.wait_for_function("window.__canityReady && Module._CanityProbeState()===0")
     game.wait_for_timeout(200)
-    press(game,"ArrowDown");press(game,"Enter")
+    start_classic_p5(game)
     assert state(game)==1,state(game)
     game.keyboard.down("Tab")
     game.wait_for_timeout(150)
@@ -87,18 +95,20 @@ def keyboard_html_focus(ctx, page):
     game.keyboard.up("Tab")
     game.wait_for_timeout(150)
     released=probe(game,0)
+    press(game,"Tab")  # a second physical key edge closes the P6 minimap
+    toggled_off=probe(game,0)
     game.locator("#fullscreenBtn").click()
     game.wait_for_function("!!document.fullscreenElement")
     captured_focus=game.evaluate("document.activeElement.id")
     press(game,"m")
     game_map=probe(game,0)
-    return {"pass":"saveSlotChoice" in visited and opened and still_menu and held==1 and released==0 and game_map==3,
+    return {"pass":"saveSlotChoice" in visited and opened and still_menu and held==1 and released==1 and toggled_off==0 and game_map==3,
             "before":before,"visited":visited,"opened":opened,"still_menu":still_menu,
-            "game_tab":[held,released],"game_fullscreen_focus":captured_focus,"game_map":game_map}
+            "game_tab":[held,released,toggled_off],"game_fullscreen_focus":captured_focus,"game_map":game_map}
 
 
 def horizontal_wheel_zoom(ctx, page):
-    for _ in range(4): press(page,"ArrowDown")
+    for _ in range(3): press(page,"ArrowDown")
     press(page,"Enter")
     page.wait_for_function("Module._CanityProbeState()===5", timeout=5000)
     page.mouse.move(475,280)
@@ -168,8 +178,7 @@ def drag_move(ctx,page):
 
 
 def touch_lift_stop(ctx, page):
-    press(page,"ArrowDown")
-    press(page,"Enter")
+    start_classic_p5(page)
     page.wait_for_function("Module._CanityProbeState()===1",timeout=5000)
     client = drag_move(ctx,page)
     active = page.evaluate("Module._CanityProbeGameKey(87)&1")
@@ -200,8 +209,7 @@ def touch_forward_binding(ctx, page):
 
 
 def live_save_export(ctx, page):
-    press(page, "ArrowDown")
-    press(page, "Enter")
+    start_classic_p5(page)
     assert state(page) == 1, "classic run started"
     press(page, "Escape")
     assert state(page) == 2, "game paused"
@@ -210,12 +218,12 @@ def live_save_export(ctx, page):
     assert state(page) == 0, "saved run and returned to the title"
 
     storage = page.evaluate("""() => {
-        const stored = localStorage.getItem('canity:canity0.sav');
+        const stored = localStorage.getItem('canity-connection:canity0.sav');
         const exported = window.__canityExportBytes();
         return {
             can_export: !!stored && !!exported &&
                 btoa(String.fromCharCode(...exported)) === stored,
-            preview_key: localStorage.getItem('canity:canity-p20-0.sav')
+            preview_key: localStorage.getItem('canity-connection:canity-p20-0.sav')
         };
     }""")
     assert storage["can_export"], "the exported bytes must be the active production save"
@@ -249,15 +257,35 @@ def practice_function_keys(ctx, page):
     pause = probe(page, 10)
     press(page, "F7")
     assert blocked and probe(page, 9)==(tier+1)%4 and pause==1 and probe(page, 10)==0
-    for d in range(1,11):
+    for d in range(1,14):
         press(page, "F9")
         assert probe(page,7)==d
     press(page, "F9")
     assert probe(page,7)==0
-    return {"pass": True, "drills": 11, "role_switch": True, "browser_default_prevented": blocked}
+    return {"pass": True, "drills": 14, "role_switch": True, "browser_default_prevented": blocked}
 
 
-CASES=(practice_function_keys, keyboard_html_focus,horizontal_wheel_zoom,side_specific_modifiers,
+def touch_preview_drills(ctx, page):
+    # Exercise the shipped touch shell, not a direct host call. The actual game
+    # index must remain unchanged after reset, then advance after the next tap.
+    press(page,"b")
+    page.wait_for_function("Module._CanityWebInputState(7)===-1")
+    for d in range(11):
+        press(page,"F9")
+        assert probe(page,7)==d
+    for d in (11,12,13):
+        page.locator("#practiceNext").tap(timeout=5000)
+        page.wait_for_function(f"Module._CanityWebInputState(7)==={d}", timeout=2500)
+        page.locator("#practiceReset").tap(timeout=5000)
+        page.wait_for_timeout(100)
+        assert probe(page,7)==d
+    page.locator("#practiceNext").tap(timeout=5000)
+    page.wait_for_function("Module._CanityWebInputState(7)===0", timeout=2500)
+    return {"pass":True,"touch_drills":[11,12,13],"reset_preserves_selected_drill":True,
+            "wraps_to_first":True}
+
+
+CASES=(practice_function_keys,touch_preview_drills, keyboard_html_focus,horizontal_wheel_zoom,side_specific_modifiers,
        empty_export_visible,live_save_export,touch_lift_stop,touch_forward_binding)
 
 
@@ -268,7 +296,8 @@ def main():
     executable=Path(os.getenv("ProgramFiles(x86)", "C:/Program Files (x86)"))/"Microsoft/Edge/Application/msedge.exe"
     ap.add_argument("--browser", default=os.getenv("CANITY_TEST_BROWSER") or (str(executable) if executable.is_file() else None))
     args=ap.parse_args()
-    assert (args.dist/"index.wasm").is_file(), "Build the Web target before running this test."
+    entry = "" if (args.dist/"index.wasm").is_file() else "standalone.html"
+    assert not entry or (args.dist/entry).is_file(), "Build the Web target before running this test."
     handler=partial(QuietHandler,directory=str(args.dist.resolve()))
     with ThreadingHTTPServer(("127.0.0.1",0),handler) as server:
         Thread(target=server.serve_forever,daemon=True).start()
@@ -281,7 +310,7 @@ def main():
                 for case in CASES:
                     if args.only and case.__name__ not in args.only:
                         continue
-                    ctx,page=fresh(browser,base,case.__name__.startswith("touch_"))
+                    ctx,page=fresh(browser,base,case.__name__.startswith("touch_"),entry)
                     try:
                         result=case(ctx,page)
                     except Exception as exc:

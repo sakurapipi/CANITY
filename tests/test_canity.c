@@ -260,7 +260,7 @@ static void test_no_unwired_api(void) {
         /* 每日修正上一条遥测 */
         { "CatchCountThisRun",       "src/game.c" },
         /* 战役 5 关的规则（第 ⑧ 轮写好，第 ㉓ 轮才接上） */
-        { "CampaignFlashlightLocked", "src/loop_frame.c" },
+        { "CampaignFlashlightLocked", "src/loop_player_tick.c" },
         { "CampaignNoiseAlertMul",    "src/entity.c" },
         { "CampaignNoGiveUp",         "src/entity.c" },
         { "CampaignWardenImmediate",  "src/warden.c" },
@@ -836,31 +836,26 @@ static void test_save_persist_contract(void) {
  *   ② 离开教程后菜单保存只写设置（runSaveSuspended）；
  *   ③ 菜单的 hasSave 回到真实存档状态，而不是强行置 1。
  * ================================================================== */
-/* ==================================================================
- * v29：地图耗电契约（2026-11-05 用户要求）
- * ------------------------------------------------------------------
- *   · 大地图（全屏）打开时游戏暂停，并且**不耗电**
- *   · 小地图耗电可被局内强化降低：10 / 8 / 6 / 4 每秒
- * ================================================================== */
+/* P7: timed minimap debit; the existing upgrade keeps its exact saved ID and now
+ * provides per-floor route memory. Actual route and modal tests are native. */
 static void test_map_drain_contract(void) {
-    const char* game = read_loop_sources();
-    const char* upg  = read_file("src/upgrade_run.c");
-    const char* upgh = read_file("include/upgrade_run.h");
-
-    check(contains(game, "isMapOpen && !mapFullScreen"),
-          "full-screen map still drains the battery");
-    check(contains(game, "RunUpgMapDrainPct()"),
-          "minimap drain does not consult the upgrade level");
-    check(contains(upgh, "RUN_UPG_MINIMAP 5"),
-          "the minimap upgrade slot is missing");
-    check(contains(upg, "MAP_BATTERY_DRAIN - 2.0f"),
-          "minimap saving does not subtract 2 percent per rank");
-    check(contains(upg, "RunUpgMapDrainLevel"),
-          "minimap upgrade level accessor missing");
-
-    free((void*)game);
-    free((void*)upg);
-    free((void*)upgh);
+    const char* frame=read_file("src/loop_frame.c");
+    const char* upg=read_file("src/upgrade_run.c");
+    const char* upgh=read_file("include/upgrade_run.h");
+    const char* atlas=read_file("src/domain/render/map_markers.c");
+    const char* render=read_file("src/domain/render/render_map.c");
+    check(contains(frame,"if (!live || (isMapOpen && mapFullScreen)) return 0"),
+          "full-screen atlas no longer pauses simulation");
+    check(!contains(frame,"RunUpgMapDrainPct()") && contains(frame,"Config256MapDrainStep(") && contains(frame,"battery-drain"),
+          "minimap must use timed drain and ignore obsolete purchase percentage");
+    check(contains(upgh,"RUN_UPG_MINIMAP 5"),"existing minimap upgrade identity disappeared");
+    check(contains(upg,"RunUpgMapDrainPct(void) { return 0.0f; }"),
+          "map cost API does not report zero");
+    check(contains(atlas,"6*RunUpgMapDrainLevel()") &&
+          contains(atlas,"void VisualP6TrackPosition(void)") && contains(frame,"VisualP6TrackPosition();") &&
+          contains(render,"VisualP6TrailCell(VHMapDeck(),x,y)"),
+          "existing upgrade ranks are not wired to per-deck route memory");
+    free((void*)frame);free((void*)upg);free((void*)upgh);free((void*)atlas);free((void*)render);
 }
 
 /* ==================================================================

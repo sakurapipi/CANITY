@@ -1,3 +1,4 @@
+#include "field_p4.h"
 #include "airlock.h"
 #include "dossier_wire.h"
 #include "dossier_save.h"
@@ -39,9 +40,11 @@
 #include "campaign.h"
 #include "achievements.h"
 #include "save.h"
+#include "tactical_256.h"
 #include "config_256.h"
 #include "spatial_anchor.h"
 #include "environment_256.h"
+#include "environment_p1_wire.h"
 #include "calibration.h"
 #include "mimic.h"
 #include "warden.h"
@@ -91,6 +94,8 @@ static int RunPerformanceValid(unsigned bits) {
     return (!(bits & SAVE_PERF_FLOOR_DAMAGE) || (bits & SAVE_PERF_DAMAGE)) &&
            (!(bits & SAVE_PERF_FLOOR_SPOTTED) || (bits & SAVE_PERF_SPOTTED));
 }
+typedef char wheel_pref_words_must_remain_spare[(ACT_PAWN==28)?1:-1];
+
 static void RestoreRunPerformance(unsigned bits) {
     /* Older v47 runs never recorded these facts. Retain the legacy clean
        default for those runs; do not infer from sanity or current light. */
@@ -229,6 +234,9 @@ int SaveTestDeserialize(const void* buf, long n, SaveBlob* out) {
    单独抽出来，训练场里也能只写设置、不动正式进度。 */
 /* 2026-11-16：Vertical Look 开关由 render.c 拥有（默认 0）。 */
 
+#include "save/p6_bindings.inc"
+#include "save/p6_runtime.inc"
+
 static void CopyDisplaySettings(SaveBlob* s) {
     s->resIndex = resIndex;
     s->fullscreen = isFullscreen;
@@ -245,9 +253,12 @@ static void CopyDisplaySettings(SaveBlob* s) {
     s->sens = mouseSens;
     s->volume = volumeF;
     s->musicVolume = musicVolumeF;
-    for (int a = 0; a < BINDING_SLOTS; a++)
-        s->bindings[a] = (a < ACT_COUNT) ? g_bindings[a] : 0;
+    for (int a = 0; a <= ACT_PAWN; a++)
+        s->bindings[a] = g_bindings[a];
     /* 2026-11-06：在最后一槽写绑定表版本，读档时据此判断要不要补默认键 */
+    /* Two spare legacy words; base SaveBlob layout remains byte compatible. */
+    s->bindings[29]=(wheelToggleMode?1:0)|(wheelFlatLayout?2:0);
+    s->bindings[30]=(int)(1000.f*Tact256WheelSlowLeft()+.5f);
     s->bindings[BINDING_SLOTS - 1] = BINDING_SCHEMA;
     s->lang = g_langPreference;
     s->saveSlot = g_saveSlot;
@@ -271,6 +282,7 @@ static void SaveProfileAndSettings(int saveBank,int saveSkills) {
         tmp.gameVersion = CANITY_VERSION_NUM;
         tmp.hasRun = 0;
     }
+    if(!P6PersistBindings()){g_saveError=SAVE_ERR_CAPACITY;g_saveState=2;return;}
     CopyDisplaySettings(&tmp);
     tmp.protocolProfileSave=protocolProfile;
     if(saveBank) {
@@ -307,6 +319,7 @@ static void SaveProfileAndSettings(int saveBank,int saveSkills) {
     g_saveState = 2;
 }
 static void SaveSettingsOnly(void) { SaveProfileAndSettings(0,0); }
+int SaveRiskPreference(void) { SaveSettingsOnly(); return g_saveState==1; }
 int SaveHubSkills(void) { SaveProfileAndSettings(1,1); return g_saveState==1; }
 
 int SaveRetiredStoryPending(void) { return retiredStoryPending; }
@@ -344,11 +357,12 @@ int SaveHasPendingRun(void) {
 typedef char save_skill_capacity_check[(SKILL_COUNT <= 41+4+6) ? 1 : -1];
 typedef char save_skill_regions_check[(sizeof(g_save.skillRank)/sizeof(int) == 26 &&
     sizeof(g_save.extraSkillRanks)/sizeof(int) == 4 &&
-    sizeof(g_save.archetypeRanks)/sizeof(int) >= 11 &&
+    sizeof(g_save.archetypeRanks)/sizeof(int) >= 12 &&
     sizeof(g_save.metaExpansionRanks)/sizeof(int) == 4 && sizeof(g_save.commonSkillRanks)/sizeof(int) >= SKILL_COUNT-45) ? 1 : -1];
 typedef char save_bestiary_regions_check[(sizeof(g_save.bestiaryKnowledge)/sizeof(int) == BESTIARY_LEGACY_VALUES &&
     sizeof(g_save.bestiaryExtraKnowledge)/sizeof(int) == BESTIARY_EXTRA_VALUES) ? 1 : -1];
 static void CaptureSkillRanks(SaveBlob* blob) {
+    blob->archetypeRanks[11]=SkillCaptureLegacyCredit();
     for (int id = 0; id < SKILL_COUNT; id++) {
         int rank = SkillClampRank(id, skillRank[id]);
         if (id < 26) blob->skillRank[id] = rank;
@@ -367,6 +381,7 @@ static void RestoreSkillRanks(void) {
         skillRank[id] = SkillClampRank(id, rank);
     }
     SkillInitOnce();
+    SkillRestoreLegacyCredit(g_save.archetypeRanks[11]);
 }
 
 static void CaptureSaveWorld(void) {
@@ -390,7 +405,7 @@ static void CaptureSaveWorld(void) {
     /* The high bits extend the existing wire field without moving v46 data. */
     g_save.protocolRunSave.used |= (unsigned)RunUpgLevel(RUN_UPG_ROLE)<<PROTOCOL_ROLE_RANK_SHIFT;
     g_save.protocolRunSave.threatRaw=ThreatRaw();
-    g_save.commonRuntimeMask=HushRuntimeMask();g_save.commonRuntimeFloor=HushRuntimeFloor();
+    g_save.commonRuntimeMask=HushRuntimeMask() | (RelicSteelSpent(currentLevel)?32u:0u) | (SkillMetabolismEnabled()?64u:0u) | 512u | ((unsigned)GrowthFuseBenefits()<<7);g_save.commonRuntimeFloor=HushRuntimeFloor();
     g_save.magic = SAVE_MAGIC;
     g_save.version = SAVE_VERSION;
     g_save.gameVersion = CANITY_VERSION_NUM;
@@ -416,8 +431,8 @@ static void CaptureSaveWorld(void) {
     CaptureV48Tail(&g_save, runInProgress);
     g_save.v50.spatial=VerticalCapture(runInProgress,posX,posY);
     g_save.v49=runInProgress ? air : (Airlock257){0};
-    g_save.serviceFlags257=runInProgress && air.enabled ? airServices : 0;
-    g_save.circuit257=runInProgress && air.enabled ? grid257 : (Circuit257){0};
+    g_save.serviceFlags257=runInProgress && air.enabled ? (airServices | (AirNative()?AIR_NATIVE_SAVE:0u)) : 0;
+    g_save.circuit257=runInProgress && air.enabled ? CircuitCapture() : (Circuit257){0};
     g_save.serviceFloor257=g_save.serviceFlags257?(unsigned)currentLevel:0;
     g_save.level = currentLevel;
     g_save.sanity = sanity;
@@ -847,6 +862,19 @@ typedef struct {
     float scavengerQuiet;
     int sprintExhausted;
 } SaveRunProgress;
+#include "station7.h"
+/* Preserve the exact schema-1 prefix, including compiler tail padding. */
+static int RunProgressIndex(void);
+static void restoreStationLedger7(int checkpoint){
+    int i=RunProgressIndex();
+    StationWire7 data={0};
+    if(!checkpoint && i>=0){
+        const SaveCarryChunk *c=&s_carry.chunks[i];
+        if(c->schema==1 && c->size==sizeof(SaveRunProgress)+sizeof data)
+            memcpy(&data,c->data+sizeof(SaveRunProgress),sizeof data);
+    }
+    StationRead7(&data);
+}
 
 static int RunProgressIndex(void) {
     for(int i=0;i<s_carry.count;i++)if(s_carry.chunks[i].id==SC_RUN_PROGRESS)return i;
@@ -897,12 +925,15 @@ static int CaptureRunProgress(void) {
         progress.echo[i].remaining=echoMarkT[i];
         progress.echo[i].kind=echoMarkKind[i];
     }
-    unsigned char *bytes=malloc(sizeof progress);
+    StationWire7 ledger;
+    StationWrite7(&ledger);
+    unsigned char *bytes=malloc(sizeof progress+sizeof ledger);
     if(!bytes)return 0;
     memcpy(bytes,&progress,sizeof progress);
+    memcpy(bytes+sizeof progress,&ledger,sizeof ledger);
     if(index<0)index=s_carry.count++;
     else free(s_carry.chunks[index].data);
-    s_carry.chunks[index]=(SaveCarryChunk){SC_RUN_PROGRESS,1,sizeof progress,bytes};
+    s_carry.chunks[index]=(SaveCarryChunk){SC_RUN_PROGRESS,1,sizeof progress+sizeof ledger,bytes};
     return 1;
 }
 
@@ -921,8 +952,9 @@ static void RestoreRunProgress(int fromCheckpoint) {
                               || chunk->size==offsetof(SaveRunProgress,storyTrial)
                               || chunk->size==offsetof(SaveRunProgress,scavengerQuiet)
                               || chunk->size==offsetof(SaveRunProgress,sprintExhausted)
-                              || chunk->size==sizeof progress))
-            memcpy(&progress,chunk->data,chunk->size);
+                              || chunk->size==sizeof progress
+                              || chunk->size==sizeof progress+sizeof(StationWire7)))
+            memcpy(&progress,chunk->data,chunk->size<sizeof progress?chunk->size:sizeof progress);
     }
     PlayerRestoreSprintExhaustion(progress.floor==currentLevel && progress.sprintExhausted==1);
     wardenCleanFloors=progress.wardenClean<0?0:progress.wardenClean;
@@ -1055,6 +1087,61 @@ static void RestoreEvents(int fromCheckpoint) {
     }
 }
 
+static const SaveCarryChunk *FindP1Carry(void){
+    for(int i=0;i<s_carry.count;i++)if(s_carry.chunks[i].id==SC_ENVIRONMENT_P1)return s_carry.chunks+i;
+    return NULL;
+}
+static int CaptureP1Instances(int keepPendingRun){
+    if(keepPendingRun && g_save.hasRun && !runInProgress)return 1;
+    int i=0,legacy=0,header=0;
+    while(i<s_carry.count && s_carry.chunks[i].id!=SC_ENVIRONMENT_P1)i++;
+    for(int k=0;k<s_carry.count;k++){
+        legacy|=s_carry.chunks[k].id==SC_LEGACY29;
+        header|=s_carry.chunks[k].id==SC_ENVIRONMENT_256;
+    }
+    if(!g_save.hasRun || !runInProgress || !CanityRules256Active() ||
+       protocolRun.story || trainingMode || !EnvP1FloorActive()){
+        if(i<s_carry.count){
+            free(s_carry.chunks[i].data);--s_carry.count;
+            memmove(s_carry.chunks+i,s_carry.chunks+i+1,(size_t)(s_carry.count-i)*sizeof s_carry.chunks[0]);
+        }
+        return 1;
+    }
+    if(!header || (i==s_carry.count && i+!legacy>=SAVE_MAX_CHUNKS))return 0;
+    unsigned char bytes[P1_ENV_MAX];int n=EnvP1CaptureInstances(bytes,sizeof bytes);
+    if(n<=0)return 0;
+    unsigned char *copy=malloc(n);if(!copy)return 0;memcpy(copy,bytes,n);
+    if(i==s_carry.count)s_carry.count++;else free(s_carry.chunks[i].data);
+    s_carry.chunks[i]=(SaveCarryChunk){SC_ENVIRONMENT_P1,1,(unsigned)n,copy};
+    return 1;
+}
+static int CaptureFieldOrder(int keepPendingRun){
+    if(keepPendingRun && g_save.hasRun && !runInProgress)return 1;
+    unsigned char wire[FIELD_P4_BYTES];int i=0,legacy=0;
+    while(i<s_carry.count&&s_carry.chunks[i].id!=SC_FIELD_P4)i++;
+    if(!g_save.hasRun||!runInProgress||!CanityRules256Active()||!FieldP4Save(wire)){
+        if(i<s_carry.count){
+            free(s_carry.chunks[i].data);--s_carry.count;
+            memmove(s_carry.chunks+i,s_carry.chunks+i+1,(size_t)(s_carry.count-i)*sizeof s_carry.chunks[0]);
+        }
+        return 1;
+    }
+    for(int k=0;k<s_carry.count;k++)legacy|=s_carry.chunks[k].id==SC_LEGACY29;
+    if(i==s_carry.count && i+!legacy>=SAVE_MAX_CHUNKS)return 0;
+    unsigned char *copy=malloc(sizeof wire);if(!copy)return 0;
+    memcpy(copy,wire,sizeof wire);
+    if(i==s_carry.count)++s_carry.count;else free(s_carry.chunks[i].data);
+    s_carry.chunks[i]=(SaveCarryChunk){SC_FIELD_P4,1,sizeof wire,copy};
+    return 1;
+}
+static void RestoreFieldOrder(void){
+    for(int i=0;i<s_carry.count;i++){
+        const SaveCarryChunk *c=s_carry.chunks+i;
+        if(c->id==SC_FIELD_P4&&c->schema==1){FieldP4Load(c->data,c->size);return;}
+    }
+    /* A pre-P4 run starts receiving orders next floor. */
+    FieldP4Load(NULL,0);
+}
 static int CaptureStationFollowers(void) {
     int i=0,legacy=0;
     while(i<s_carry.count && s_carry.chunks[i].id!=SC_STATION_FOLLOWERS)i++;
@@ -1135,8 +1222,8 @@ static void RestoreBountyRecovery(int fromCheckpoint) {
 
 static int CandidateRunValid(const SaveBlob *b);
 static void WriteSaveCandidates(int keepPendingRun) {
-    if(!CaptureEvolutionChunks()){g_saveState=2;g_saveError=SaveCarriedSchemasSupported()?SAVE_ERR_CAPACITY:SAVE_ERR_PAYLOAD;return;}
-    if (!CaptureFloorRules() || !CaptureRunProgress() || !CaptureEvents() || !CaptureStationFollowers() || !CaptureBountyRecovery() ||
+    if(!P6PersistBindings() || !CaptureEvolutionChunks()){g_saveState=2;g_saveError=SaveCarriedSchemasSupported()?SAVE_ERR_CAPACITY:SAVE_ERR_PAYLOAD;return;}
+    if (!P6CaptureRun(keepPendingRun) || !CaptureP1Instances(keepPendingRun) || !CaptureFieldOrder(keepPendingRun) || !CaptureFloorRules() || !CaptureRunProgress() || !CaptureEvents() || !CaptureStationFollowers() || !CaptureBountyRecovery() ||
         (captureStoryEntry && !CaptureStoryEntry()) || !SaveDossierCapture(&s_carry,g_save.hasRun && runInProgress && CanityRules256Active(),keepPendingRun)) {
         g_saveState=2;g_saveError=SAVE_ERR_CAPACITY;return;
     }
@@ -1199,7 +1286,13 @@ int SaveInventoryOrder(void) {
     return g_saveState!=2;
 }
 
+#if defined(_WIN32) && defined(CANITY_CONNECTION_FINAL)
+#include "coop/coop_session.h"
+#endif
 void SaveGame(void) {
+#if defined(_WIN32) && defined(CANITY_CONNECTION_FINAL)
+    if (CoopIsActive()) return;
+#endif
     if(BankSettlementStaging())return;
     int restriction = SaveWriteRestriction();
     if (restriction) {
@@ -1273,6 +1366,7 @@ void SaveStoryEntry(void) {
 }
 
 int SaveRetryStory(void) {
+    if(!STORY_ENABLED_P6){LoopFenceStoryInput();return 0;}
     int i=StoryCheckpointIndex();
     if (!ProtocolStoryActive() || i<0 || s_carry.chunks[i].schema!=1) return 0;
     const SaveCarryChunk *chunk=&s_carry.chunks[i];
@@ -1380,6 +1474,7 @@ static void RestoreBankFromSave(void) {
     /* Supported profiles store an explicit carry choice: zero means zero. */
     if (bankCarryPct < 0) bankCarryPct = 0;
     if (bankCarryPct >= BANK_CARRY_STEPS) bankCarryPct = BANK_CARRY_STEPS - 1;
+    LoopBankRestoreReference(bankCarryPct,bankRiskPlan);
     if (bankHistMax < bankGold) bankHistMax = bankGold;
     if (bankHistMax < 1) bankHistMax = 1;
 
@@ -1496,12 +1591,13 @@ static int CandidateRunValid(const SaveBlob *b) {
     const RoleRuntimeWire emptyRole={0};
     if(!VerticalSaveValid(b->v50.spatial,b->level,b->posX,b->posY,&b->worldMap[0][0]))return 0;
     const Airlock257 *a=&b->v49;
-    if(b->v50.spatial.generation==3 && (!a->enabled || b->dailyMode ||
+    if(b->v50.spatial.generation>=3 && (!a->enabled || b->dailyMode ||
        (b->v50.spatial.stories>1 && a->span!=36)))return 0;
-    if((unsigned)a->enabled>1 || (unsigned)a->phase>AIR_LEAVE ||
+    if((unsigned)a->enabled>1 || (unsigned)a->phase>AIR_TRANSFER ||
+       (a->phase==AIR_TRANSFER && !(b->serviceFlags257&AIR_NATIVE_SAVE)) ||
        (a->span && a->span!=28 && a->span!=32 && a->span!=36) ||
        (a->phase && (!a->enabled || !isfinite(a->x) || !isfinite(a->y) || !isfinite(a->time) ||
-       a->x<0 || a->x>7 || a->y<1 || a->y>4 || a->time<0)))return 0;
+       a->x<0 || a->x>((a->phase==AIR_LEAVE && (b->serviceFlags257&AIR_NATIVE_SAVE))?7.33f:7.f) || a->y<1 || a->y>4 || a->time<0)))return 0;
     return ValidateV48Tail(b) && RunPerformanceValid(b->protocolRunSave.used) &&
       (RoleRuntimeValid(&b->candidateRun.role,b->protocolRunSave.role,b->level,b->roomSeed) ||
        (migrated && !memcmp(&b->candidateRun.role,&emptyRole,sizeof emptyRole))) &&
@@ -1635,7 +1731,7 @@ static void ApplyLoadedSettings(const LoadedSaveInfo* info) {
         size_t bindNeed = bindOff + sizeof(g_save.bindings);
         if (info->fileSize < bindNeed) {
             static const int defBindings[ACT_COUNT] = BINDINGS_DEFAULT;
-            for (int a = 0; a < ACT_COUNT; a++) g_save.bindings[a] = defBindings[a];
+            for (int a = 0; a <= ACT_PAWN; a++) g_save.bindings[a] = defBindings[a];
             g_save.upgEco = 0;
             g_save.upgRest = 0;
         }
@@ -1706,20 +1802,22 @@ static void ApplyLoadedSettings(const LoadedSaveInfo* info) {
     /* 键位：逐项夹取。非 0 的值必须能在 optKeyVKs 里找到，否则还原成默认 ——
        防止损坏的存档把「移动」绑成一个不存在的键，玩家被锁死。 */
     {
-        static const int defBindings[BINDING_SLOTS] = BINDINGS_DEFAULT;
+        static const int defBindings[ACT_COUNT] = BINDINGS_DEFAULT;
         /* 存档里有 32 个槽，但运行时数组只有 ACT_COUNT 个 —— 只能拷前 ACT_COUNT 个 */
         /* 2026-11-06：**先看这份存档认不认识新动作**
            旧存档没有这个标记（那一槽是 0）→ 0 必须补成默认值，
            否则新加的动作永远是"没绑定"，功能做了也按不出来。 */
         int saveSchema = g_save.bindings[BINDING_SLOTS - 1];
+        wheelToggleMode=saveSchema>=4 && (g_save.bindings[29]&1);
+        wheelFlatLayout=saveSchema>=4 && (g_save.bindings[29]&2);
         int needDefaults = saveSchema<2; /* Schema 2 already allowed explicit unbinding. */
 
-        for (int a = 0; a < ACT_COUNT; a++) {
+        for (int a = 0; a <= ACT_PAWN; a++) {
             int vk = g_save.bindings[a];
-            if(a==ACT_WRIST && saveSchema<3){
+            if((a==ACT_WRIST && saveSchema<3) || ((a==ACT_WHEEL || a==ACT_PAWN) && saveSchema<4)){
                 /* Append only. Never steal an existing gameplay/menu binding. */
-                int candidate=defBindings[ACT_WRIST];
-                for(int k=0;k<ACT_WRIST;k++)if(g_bindings[k]==candidate){candidate=0;break;}
+                int candidate=a==ACT_WRIST?'L':a==ACT_WHEEL?'H':'P';
+                for(int k=0;k<a;k++)if(g_bindings[k]==candidate){candidate=0;break;}
                 for(int j=0;candidate && j<s_carry.count;j++){
                     const SaveCarryChunk *chunk=&s_carry.chunks[j];
                     if(chunk->id!=SC_TACTICAL_ITEMS_V1 || chunk->schema!=1)continue;
@@ -1738,6 +1836,7 @@ static void ApplyLoadedSettings(const LoadedSaveInfo* info) {
             }
             g_bindings[a]=strcmp(VkName(vk),"?")?vk:defBindings[a];
         }
+        P6RestoreBindings();
     }
 
     /* v2.7：resolutions[] 有 RES_COUNT=8 档，原来夹 0..4，
@@ -1752,7 +1851,7 @@ static void ApplyLoadedSettings(const LoadedSaveInfo* info) {
 
 static void RestoreLoadedProgress(const LoadedSaveInfo* info) {
     if(g_save.hasRun && g_save.protocolRunSave.story &&
-       (!(g_save.protocolRunSave.flags&PROTOCOL_MISSIONS) || (unsigned)(g_save.protocolRunSave.story-1)>=3)){
+       (!STORY_ENABLED_P6 || !(g_save.protocolRunSave.flags&PROTOCOL_MISSIONS) || (unsigned)(g_save.protocolRunSave.story-1)>=3)){
         int error=SaveBackendPreserveRetiredStory(info->usedPath, retiredStoryArchive, sizeof retiredStoryArchive);
         if(error){g_saveState=2;g_saveError=s_saveReadOnly=SAVE_ERR_RETIRED_STORY;}
         else retiredStoryPending=1;
@@ -1844,6 +1943,7 @@ static void RestoreLoadedProgress(const LoadedSaveInfo* info) {
 }
 
 int LoadSettings(void) {
+    SkillRestoreLegacyCredit(1);
     /* The lobby belongs to the installed version. ContinueSavedRun restores
        the saved simulation rules before any in-run objects are created. */
     CanitySetRuleVersion(CANITY_RULES_256_RC1);
@@ -1895,7 +1995,7 @@ int SaveSelectSlot(int slot){
     if(!found){
         memset(&g_save,0,sizeof(g_save));g_save.magic=SAVE_MAGIC;g_save.version=SAVE_VERSION;g_save.gameVersion=CANITY_VERSION_NUM;
         CopyDisplaySettings(&g_save);g_save.difficultyPlus1=difficulty+1;
-        g_save.bankRiskPlanPlus1=2;g_save.bankCarryPctSave=10;
+        g_save.bankRiskPlanPlus1=2;g_save.bankCarryPctSave=0;
         info.fileSize=sizeof(g_save);s_saveReadOnly=0;SaveCarryDirectoryClear(&s_carry);
     }
     if(!found) g_save.protocolProfileSave.briefSeen=0;
@@ -2149,7 +2249,8 @@ static void ResumeRestoredRun(void) {
     #undef CLAMP_ITEM
 }
 
-static void RestoreSectorSystems(void){
+static int RestoreSectorSystems(int fromCheckpoint){
+    const SaveCarryChunk *p1=fromCheckpoint?NULL:FindP1Carry();
     AirResume();
     SpatialAnchorRebuildForFloor(g_c256.floorSeed256, currentLevel);
     if(CanityRules256Active() && !protocolRun.story && !trainingMode){
@@ -2161,15 +2262,21 @@ static void RestoreSectorSystems(void){
             if(c->id!=SC_ENVIRONMENT_256 || c->schema!=1 ||
                (c->size!=sizeof words && c->size!=ENV256_BASE_WORDS*sizeof(unsigned)))continue;
             memcpy(words,c->data,c->size);
-            Env256Restore(words);
+            if(p1)EnvP1RestoreLegacyHeader(words);else Env256Restore(words);
             break;
         }
     }
-    CircuitRestore(g_save.circuit257);
+    if(!p1)EnvP5RestoreOldGeneration();
+    if(p1 && !EnvP1RestoreInstances(p1->data,p1->size))return 0;
+    /* Legacy floors with no grid legitimately use fuses. A non-empty
+       malformed grid must not silently become an unlocked fuse objective. */
+    if(!CircuitRestore(g_save.circuit257) && CircuitSavedPaths(&g_save.circuit257))return 0;
+    if(p1)RestoreFieldOrder();else FieldP4Load(NULL,0);
     if(dailyMode && dailySeed>0 && !g_save.candidateRun.daily.rules){
         DailyCandidateBegin((uint32_t)dailySeed);
         DailyCandidateSeedFloor(currentLevel,0);
     }
+    return 1;
 }
 
 static void ContinueSavedRun(int fromCheckpoint) {
@@ -2212,7 +2319,9 @@ static void ContinueSavedRun(int fromCheckpoint) {
     ResetRunModeFlags();
     RestoreV48Tail(&g_save);
     air=g_save.v49;
-    VerticalRestore(g_save.v50.spatial);
+    VerticalRestoreOnFloor(g_save.v50.spatial,g_save.level);
+    AirResumeLayout(g_save.serviceFloor257==(unsigned)g_save.level &&
+                    (g_save.serviceFlags257&AIR_NATIVE_SAVE));
     airServices=air.enabled && g_save.serviceFloor257==(unsigned)g_save.level ? g_save.serviceFlags257&3u : 0;
     Sys256ResetRun(g_c256.runUidLo);
     Env256ResetRun();
@@ -2230,6 +2339,7 @@ static void ContinueSavedRun(int fromCheckpoint) {
       contractKind=g_save.contractKindSave; shopContractUsed=g_save.contractLockedSave;
       /* Restore threat after the skill ranks below: saved totals include GREEDY HAND. */ }
     currentLevel = g_save.level;
+    if(!P6RestoreStation(fromCheckpoint)){CandidateRefuse(SAVE_ERR_CANDIDATE);return;}
     /* v3.0：**读档必须夹取** ——
        外部改过的档可能带 NaN：sanity=NaN 时 `sanity <= 0` 永不成立（死不掉），
        pos=NaN 时 Blocked() 失效（可以穿墙）。 */
@@ -2285,10 +2395,14 @@ static void ContinueSavedRun(int fromCheckpoint) {
     Sys256DossierApplyKnown();
     ShopRestoreCooldowns(g_save.restCooldownSave,g_save.refreshCooldownSave);
     HushRestoreRuntime(g_save.commonRuntimeFloor,g_save.commonRuntimeMask);
+    RelicSteelRestore(currentLevel,!!(g_save.commonRuntimeMask&32u));
+    SkillRestoreMetabolism(!!(g_save.commonRuntimeMask&64u));
+    if(g_save.commonRuntimeMask&512u)GrowthRestoreFuseBenefits((g_save.commonRuntimeMask>>7)&3u);
     RestoreBankFromSave();
     if (hiddenIn >= hideSpotCount) hiddenIn = -1;
     RunUpgLoadFromSave(g_save.runUpgSave);
     RunUpgSetLevel(RUN_UPG_ROLE,(int)((g_save.protocolRunSave.used>>PROTOCOL_ROLE_RANK_SHIFT)&3u));
+    restoreStationLedger7(fromCheckpoint);
     { 
       RunUpgLoadExtra(g_save.runUpgMinimapSave); }   /* v2.3：老存档没有这个字段（读出 0）→ 下面补满 */
     energy=isfinite(energy)?fmaxf(0,fminf((float)EnergyMax(),energy)):(float)EnergyMax();
@@ -2297,6 +2411,7 @@ static void ContinueSavedRun(int fromCheckpoint) {
     Env256ResetFloor();
     RestoreRunGeometry();
     WardenReset();
+    AirLayoutRestore();
     RestoreUsableHideSpots();
     /* Capacity bonuses must be restored before inventory and vitals are clamped. */
     if(CanityRules256Active() && g_save.isEndlessRunSaved==1){
@@ -2339,6 +2454,7 @@ static void ContinueSavedRun(int fromCheckpoint) {
     ClearFx();
     memset(shot,0,sizeof shot);
     int adjustedKeys=RestoreEvolutionChunks(0);
+    Tact256WheelRestore(g_save.bindings[BINDING_SLOTS-1]>=4?g_save.bindings[30]:0);
     if (g_save.protocolRunSave.threatRaw > 0) ThreatSet(protocolRun.threatRaw);
     sanity=isfinite(sanity)?fminf(SanityMax(),fmaxf(0,sanity)):SanityMax();
     battery=isfinite(battery)?fminf((float)BatteryMax(),fmaxf(0,battery)):(float)BatteryMax();
@@ -2350,9 +2466,14 @@ static void ContinueSavedRun(int fromCheckpoint) {
     PrototypeRestore(&g_save.candidateRun.trial);
     EconomyStateImport(&g_save.candidateRun.ledger);
     (void)BalanceGhostRestore(g_save.candidateRun.ghost);
-    DailyCandidateRestore(&g_save.candidateRun.daily);
-    RestoreSectorSystems();
+    DailyCandidateWire daily=g_save.candidateRun.daily;
+    /* Retire only the unfinished offer. Do not touch daily seeds or acquired ranks. */
+    if(!DRAFT_ENABLED_P6)daily.open=0;
+    DailyCandidateRestore(&daily);
+    if(!RestoreSectorSystems(fromCheckpoint)){runInProgress=0;CandidateRefuse(SAVE_ERR_CANDIDATE);return;}
     if(!fromCheckpoint)RestoreStationFollowers();
+    P6RestoreRun(fromCheckpoint);
+    if(!P6RestoreStationLocal(fromCheckpoint)){runInProgress=0;CandidateRefuse(SAVE_ERR_CANDIDATE);return;}
     if (adjustedKeys) {
         UiShowActionError(Tr("Conflicting item shortcuts cleared. Rebind in inventory.",
                              "已清除冲突的道具快捷键，可在背包重新绑定。"));
@@ -2360,12 +2481,15 @@ static void ContinueSavedRun(int fromCheckpoint) {
     }
 }
 
-void ContinueRun(void) { ContinueSavedRun(0); }
+void ContinueRun(void) { if(STORY_ENABLED_P6 || !SavePendingStory())ContinueSavedRun(0); }
 
 void DeleteSave(void) {
     int error = SaveBackendDeleteSlot(g_saveSlot);
     if (error) { g_saveState = 2; g_saveError = error; return; }
     s_recoveredFromBackup=0;
+    /* The slot no longer owns any extension records. A stale station chunk
+       would invalidate the next settings-only save with no active run. */
+    SaveCarryDirectoryClear(&s_carry);
     g_save.hasRun = 0;
     hasSave = 0;
     runInProgress = 0;

@@ -3,6 +3,8 @@
  * 头部注释见 include/neutral.h。
  */
 #include "daily_candidate.h"
+#include "vertical258.h"
+#include "airlock.h"
 #include "common.h"
 #include "entity.h"
 #include "neutral.h"
@@ -45,7 +47,7 @@ int NeutralTrySpawn(int level) {
     for (int t = 0; t < 200; t++) {
         int x = 2 + DailyCandidateSimRandom() % (MAP_WIDTH - 4);
         int y = 2 + DailyCandidateSimRandom() % (MAP_HEIGHT - 4);
-        if (worldMap[y][x]) continue;
+        if (worldMap[y][x] || (VHCompactLayout() && AirReserved(x,y))) continue;
         float d2 = Dist2((float)x + 0.5f, (float)y + 0.5f, posX, posY);
         if (d2 < 25.0f) continue;      /* 别一生成就贴脸 */
         NeutralDebugPlace((float)x + 0.5f, (float)y + 0.5f);
@@ -133,4 +135,19 @@ void NeutralTick(float dt) {
     /* ==================================================================
      * 刻意没有任何 sanity / 金币 / 道具写入 —— 它不伤害也不产出。
      * ================================================================== */
+}
+
+/* A collapsed floor is a proposal until its map and actor anchors pass. */
+void CollapseNeutralState(int restore){
+    static struct {Mote s_mote;} snap;
+    if(!restore){snap.s_mote=s_mote;return;}
+    s_mote=snap.s_mote;
+}
+
+extern int CollapseCandidatePosition(float *x,float *y);
+int CollapseNeutralRelocate(void){
+    if(!s_mote.active)return 1;
+    if(!CollapseCandidatePosition(&s_mote.x,&s_mote.y))return 0;
+    if(Blocked(s_mote.tx,s_mote.ty)){s_mote.tx=s_mote.x;s_mote.ty=s_mote.y;s_mote.wanderT=0;}
+    return 1;
 }

@@ -74,6 +74,7 @@ static int lockWireLink[LOCK_WIRES] = {-1, -1, -1};
 static int lockEqVal[LOCK_EQ_BANDS] = {0, 0, 0};
 static int lockTuneVal[LOCK_TUNE_KNOBS] = {0, 0, 0};
 int lockIgnoreVK = 0;
+static int tunerFocus=0;
 
 /* ==================================================================
  * 2026-11-05：**两种新锁的状态**
@@ -112,6 +113,7 @@ void LockOpenFor(int idx, int type) {
        等它松开之后才允许它再次关闭锁盘。 */
     lockIgnoreVK = g_bindings[ACT_INTERACT];
     lockCursor = 0;
+    tunerFocus=0;
     lockWireSel = -1;
     for (int i = 0; i < LOCK_DIALS; i++) lockDigits[i] = 0;   /* v3.0：开新锁必须清空拨盘 */
     for (int i = 0; i < LOCK_WIRES; i++) lockWireLink[i] = -1;
@@ -211,22 +213,18 @@ static void LockUnlock(void) {
     box->lockCode = 0;
     locksOpened++;              /* LOCKSMITH 成就 */
     /* Vault receipts already include the puzzle: no extra gold outside its pool. */
+    static char receipt[96];
     if(!RoomThemeVaultChest(idx)) {
-
-        int gld = (int)((GOLD_LOCK_BASE + GOLD_LOCK_STEP * (float)currentLevel) *
-                        (CanityRules256Active() ? Env256CovenantRewardMul() : 1.0f) + 0.5f);
-        WalletAddRun(gld);
-        totalGoldEarned += gld;
-
-
-        pickupMsg = "LOCK +GOLD";
-        pickupMsgTimer = 1.4f;
-    }
-    /* The latch and reward have separate transients from the recharge cue. */
-    PlaySfx(SFX_CRANK,.30f);
-    PlaySfx(SFX_ECHO,.49f);
-    pickupMsg = "UNLOCKED";
-    pickupMsgTimer = 2.0f;
+        int nominal=(int)((GOLD_LOCK_BASE+GOLD_LOCK_STEP*(float)currentLevel)*
+                          (CanityRules256Active()?Env256CovenantRewardMul():1.0f)+0.5f);
+        int before=WalletRun(); WalletAddRun(nominal);
+        int credited=WalletRun()-before;
+        totalGoldEarned=credited>INT_MAX-totalGoldEarned?INT_MAX:totalGoldEarned+credited;
+        snprintf(receipt,sizeof receipt,Tr("UNLOCKED | +%d GOLD","已开锁 ｜ +%d 金币"),credited);
+        pickupMsg=receipt;
+    }else pickupMsg=Tr("UNLOCKED","已开锁");
+    PlaySfx(SFX_CRANK,.30f);PlaySfx(SFX_ECHO,.49f);
+    pickupMsgTimer=2.f;
     CloseLockOverlay();
 }
 
@@ -374,6 +372,19 @@ static void LockTuneAdjust(int knob, int delta) {
     uiDirty = 1;
 }
 
+int LockTuneInput(int vk,int wheel) {
+    /* Unrelated keys are consumed by the modal router, never a request to
+     * retire it, and other lock types own their own liveness policy. */
+    if(!wheel && vk!='A' && vk!='D' && vk!='W' && vk!='S' &&
+       vk!=VK_LEFT && vk!=VK_RIGHT && vk!=VK_UP && vk!=VK_DOWN)return 0;
+    if(lockType!=LOCK_TYPE_TUNE || !LockKeepLive())return 0;
+    if(vk=='A'||vk==VK_LEFT)tunerFocus=(tunerFocus+LOCK_TUNE_KNOBS-1)%LOCK_TUNE_KNOBS;
+    else if(vk=='D'||vk==VK_RIGHT)tunerFocus=(tunerFocus+1)%LOCK_TUNE_KNOBS;
+    else if(vk=='W'||vk==VK_UP||wheel>0)LockTuneAdjust(tunerFocus,1);
+    else if(vk=='S'||vk==VK_DOWN||wheel<0)LockTuneAdjust(tunerFocus,-1);
+    else return 0;
+    uiDirty=1;return 1;
+}
 /* 鼠标点击锁盘：按锁型分派到各自的控件。
    布局由 ui.c 的 LockHitTest 提供，和绘制共用同一套几何。 */
 /* ==================================================================
@@ -404,7 +415,7 @@ static void OverloadBlow(void) {
     if(sanity>0)floorTookDamage=tookDamage=1;
     sanity -= 3.0f;
     if (sanity < 0.0f) sanity = 0.0f;
-    MakeActionNoise(posX,posY,15.0f,NOISE_SEARCH);
+    MakeActionNoise(posX,posY,15.0f,NOISE_LOCK);
     PlaySfx(SFX_GLASS, 0.75f);
     uiDirty = 1;
 }
@@ -429,7 +440,7 @@ static void SawStall(void) {
     lockSawStall    = 0.0f;
     lockSawProgress -= 0.06f;
     if (lockSawProgress < 0.0f) lockSawProgress = 0.0f;
-    MakeActionNoise(posX,posY,18.0f,NOISE_SEARCH);      /* 锯卡住 = 一声刺耳巨响 */
+    MakeActionNoise(posX,posY,18.0f,NOISE_LOCK);      /* 锯卡住 = 一声刺耳巨响 */
     PlaySfx(SFX_GLASS, 0.7f);
     uiDirty = 1;
 }
@@ -536,6 +547,7 @@ void LockClick(int mx, int my) {
         if (hit == LOCK_HIT_BAR_UP) LockEqAdjust(a, +1);
         else if (hit == LOCK_HIT_BAR_DOWN) LockEqAdjust(a, -1);
     } else if (lockType == LOCK_TYPE_TUNE) {
+        if(a>=0 && a<LOCK_TUNE_KNOBS)tunerFocus=a;
         if (hit == LOCK_HIT_KNOB_INC) LockTuneAdjust(a, +1);
         else if (hit == LOCK_HIT_KNOB_DEC) LockTuneAdjust(a, -1);
     } else if (lockType == LOCK_TYPE_OVERLOAD || lockType == LOCK_TYPE_SAW) {
@@ -780,8 +792,12 @@ static void LockDrawDialBody(int hit, int ha) {
         }
         char dbuf[8];
         sprintf(dbuf, "%d", lockDigits[d] % LOCK_DIGITS);
-        DrawTextCenterWin((dg.x0 + dg.x1) / 2, (dg.y0 + dg.y1) / 2 - TextHeightWin() / 2,
-                          dbuf, seated ? 0xe6ffffu : sel ? 0x00FFE080u : 0x00D0D8E0u);
+        int ss=1;
+        while(ss<2&&(FONT_H*(ss+1)*winH/renderH)<=dg.y1-dg.y0-2*LUIS(6)
+              &&(TextSmallLiteralWidth(dbuf)*(ss+1)*winW/renderW)<=dg.x1-dg.x0-2*LUIS(5))++ss;
+        int dw=TextSmallLiteralWidth(dbuf)*ss*winW/renderW,dh=FONT_H*ss*winH/renderH;
+        UiDrawLiteralAtScale((dg.x0+dg.x1-dw)/2,(dg.y0+dg.y1-dh)/2,dbuf,
+                             seated?0xe6ffffu:sel?0xffe080u:0xd0d8e0u,ss);
     }
 
     /* 解谜提示：声音是主反馈，亮青框和白色刻线是视觉兜底。
@@ -970,7 +986,12 @@ static void LockDrawTuneBody(int hit, int ha) {
         LockDrawLine(cx, cy, cx + (int)(cosf(ang) * r), cy + (int)(sinf(ang) * r),
                      onTarget ? 0x0038FAFFu : 0x00E0C060u);
 
-        if(onTarget)BlendRectWin(kn.x0,kn.y0,kn.x1,kn.y0+LUIS(5),0x38faff,1);
+        if(k==tunerFocus)FrameRectWin(kn.x0-1,kn.y0-1,kn.x1+1,kn.y1+1,0xcba160,1,2);
+        if(onTarget){ /* closed brass clasp and aligned white witness marks */
+            int mid=(kn.x0+kn.x1)/2,yy=kn.y0+LUIS(3);
+            BlendRectWin(mid-LUIS(8),yy,mid+LUIS(8),yy+LUIS(5),0xba904d,1);
+            BlendRectWin(mid-1,yy-2,mid+1,yy+LUIS(7),0xfcf6db,1);
+        }
         LockTuneReadout(kn, lockTuneVal[k], onTarget);
 
         UiFitSettingLine((RECT){dec.x0+3,kn.y1+LUIS(6),inc.x1-3,kn.y1+LUIS(6)+TextHeightWin()},
@@ -1167,7 +1188,8 @@ void DrawLockOverlay(void) {
     } else if (lockType == LOCK_TYPE_SAW) {
         LockHintFit(p.y0 + LUIS(52), Tr("SAW WITH THE BEAT","跟随节拍来回锯动"), 0x0090A0A8u);
         LockDrawSawBody(hit, ha);
-    } else {        LockHintFit(p.y0 + LUIS(52), Tr("MATCH THE BRIGHT WAVE TO THE DIM","将亮色波形与暗色波形重合"), 0x0090A0A8u);
+    } else {
+        LockHintFit(p.y0 + LUIS(52), Tr("A/D: SELECT   W/S OR WHEEL: TUNE","左右选盘 上下或滚轮调节"), 0x0090A0A8u);
         LockDrawTuneBody(hit, ha);
     }
 

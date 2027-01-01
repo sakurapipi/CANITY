@@ -95,6 +95,15 @@ int CollectSpriteScenery(SpriteDrawEntry* list, int n) {
             n++;
         }
     }
+    if(AirHasAnnex() || (AirNative() && AirArriving())){
+        static const float center[5][2]={{5.55f,1.5f},{3.5f,1.15f},{3.5f,3.7f},{1,2.5f},{6,2.5f}};
+        int ox,oy;AirDockOrigin(&ox,&oy);
+        for(int i=0;i<5 && n<MAX_SPRITES;i++){
+            float d=Dist2(posX,posY,ox+center[i][0],oy+center[i][1]);
+            if(d>225)continue;
+            list[n].d2=d;list[n].kind=26;list[n++].idx=i;
+        }
+    }
     return n;
 }
 
@@ -122,6 +131,11 @@ int CollectSpriteActorsAndMarkers(SpriteDrawEntry* list, int n) {
         for(int i=0;i<grid257.count && n<MAX_SPRITES;i++){
             list[n].d2=Dist2(grid257.panel[i].x,grid257.panel[i].y,posX,posY);
             list[n].kind=1;list[n].idx=i+1;n++;
+            int cell=CircuitPost(i);
+            if(cell>=0 && n<MAX_SPRITES){
+                list[n].d2=Dist2(cell%MAP_WIDTH+.5f,cell/MAP_WIDTH+.5f,posX,posY);
+                list[n].kind=1;list[n].idx=i+4;n++;
+            }
         }
     }
     if (breaker.active) {

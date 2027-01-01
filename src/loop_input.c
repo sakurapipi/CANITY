@@ -108,7 +108,7 @@ const char* actionNames[ACT_COUNT] = {
     /* v2.7：这两项以前漏了，数组声明长度是 ACT_COUNT，缺的自动补 NULL，
        而 DrawRebindOverlay 会拿 actionNames[...] 去 strlen → 崩。
        今天它们还没进设置表所以摸不到，谁加一行改绑就立刻炸。 */
-    "Run Ultimate", "Character Ability", "Drop Gold", "Phase: Teleport", "Wrist Meter"
+    "Run Ultimate", "Character Ability", "Drop Gold", "Phase: Teleport", "Wrist Meter", "Tactical Wheel", "Pawn", "Tactical Backpack", "Run Workbench", "Toggle Minimap", "Arm Placed Decoy", "Room Details"
 };
 /* 编译期守卫：表项数量必须与动作数一致，漏一个改绑框就会画到 NULL */
 /* 注意：sizeof(array)/sizeof(elem) 拿到的是**声明长度**（缺省元素补 0），
@@ -133,6 +133,14 @@ static int PhysicalKeyDown(int vk) {
 int LoopStoryInputBlocked(int vk) {
     vk=StoryKeyCode(vk);
     return vk>0 && vk<256 && storyHeld[vk];
+}
+
+/* UI-owned physical edges must not be synthesized again by PollInput. */
+void LoopConsumeKeyUntilUp(int vk) {
+    vk=StoryKeyCode(vk);
+    if(vk<=0 || vk>=256)return;
+    keys[vk]=keyPressed[vk]=0;
+    storyHeld[vk]=1;
 }
 
 void LoopReleaseStoryInput(int vk) {
@@ -177,8 +185,7 @@ void LoopClearInputEdges(void) {
 }
 
 static void SuspendInput(void) {
-    LoopClearInputEdges();
-    LoopCancelTransientInput();
+    LoopFenceStoryInput(); /* Keys held across focus loss require a physical release. */
     if (currentState == STATE_PLAYING) {
         autoPaused = 1;
         PauseGame();
@@ -268,6 +275,9 @@ const char* VkName(int vk) {
     static const char *functionKeys[]={"F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12"};
     /* Zero is a status, not a physical keycap. Keep bound keys and saved VKs unchanged. */
     if(!vk)return Transl("None");
+    if(vk==VK_LBUTTON)return Tr("LMB","左键");
+    if(vk==VK_RBUTTON)return Tr("RMB","右键");
+    if(vk==VK_MBUTTON)return Tr("MMB","中键");
     if(vk>=VK_F1 && vk<=VK_F12)return functionKeys[vk-VK_F1];
     for (int k = 0; k < OPT_KEY_COUNT; k++)
         if (optKeyVKs[k] == vk) return optKeys[k];

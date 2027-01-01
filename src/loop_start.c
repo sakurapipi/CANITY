@@ -7,6 +7,7 @@
 #include "tactical_tools.h"
 /* Orchestration ownership split; stage ordering remains in the entry point. */
 #include "common.h"
+#include "achievement_p6_wire.h"
 #include "run_economy.h"
 #include "room_theme.h"
 #include "environment_256.h"
@@ -102,7 +103,7 @@ void LoopResolveRunReplacement(int approve){
     if(!replaceRunPending)return;
     replaceRunPending=0;uiDirty=1;LoopClearInputEdges();resetInputState=1;
     if(approve){replaceRunApproved=1;StartGame();}
-    else {pendingStartMode=START_NORMAL;pendingCampaignStage=0;}
+    else {pendingStartMode=START_NORMAL;pendingCampaignStage=0;LoopBankAbort();currentState=STATE_MAIN_MENU;}
 }
 
 static void ResetModeFlags(void) {
@@ -151,14 +152,7 @@ static void InitializeRunEconomy(void) {
     }
     /* v3.4 银行：按选择的档位从存款里取出本金 */
     {
-        int p = dailyMode && CanityRules256Active()?0:bankCarryPct;
-        if (p < 0) p = 0;
-        if (p >= BANK_CARRY_STEPS) p = BANK_CARRY_STEPS - 1;
-        double withdrawal=(double)WalletBank()*(p*BANK_STEP_PCT)/100.0+.5;
-        int take=withdrawal>=INT_MAX?INT_MAX:(int)withdrawal;
-        {   /* v6：取款走 Wallet（银行 → 携带） */
-            take = WalletWithdraw(take);
-        }
+        int take=dailyMode?0:BankCarryAmount(); /* only a projection until a valid scene exists */
         carryGold = Sys256DailyActive(DAILY_TPL_GOLD_HUNT)?1200:take;          /* 局内花的就是这笔 */
         carryAtRunStart = take;    /* v6：记录基线，用于算净赚 */
         /* v6：开局把今天的每日任务打出来 */
@@ -312,11 +306,26 @@ static void InitializeRunScene(void) {
     uiDirty = 1;
 }
 
+/* Multiplayer entry cannot inspect a pending solo run, accept a solo bank quote,
+ * or derive expedition anomalies/room assets from a client clock. */
+static unsigned int networkBootSeed;
+void LoopStartNetworkWorld(unsigned int expeditionSeed) {
+    networkBootSeed=expeditionSeed ? expeditionSeed : 0x260C01u;
+    RunRngSeed(networkBootSeed^0x434f4f50u);
+    StartGame();
+    networkBootSeed=0;
+}
 void StartGame(void) {
-    int replacing=SaveHasPendingRun() || (runInProgress && !trainingMode);
+    if(!STORY_ENABLED_P6 && pendingStartMode==START_STORY){
+        pendingStartMode=START_NORMAL;pendingCampaignStage=0;replaceRunApproved=replaceRunPending=0;
+        currentState=STATE_MAIN_MENU;MainMenuRefocus(MENU_CLASSIC);uiDirty=1;return;
+    }
+    int replacing=!networkBootSeed && (SaveHasPendingRun() || (runInProgress && !trainingMode));
     if(pendingStartMode!=START_TRAINING && pendingStartMode!=START_GUIDE && replacing && !replaceRunApproved){
         replaceRunPending=1;replaceRunChoice=0;ForceCursor(1);uiDirty=1;return;
     }
+    int oldLaunchRole=(int)protocolProfile.selected,oldLaunchDifficulty=difficulty;
+    if(!networkBootSeed && !LoopBankAcceptRun(pendingStartMode,pendingCampaignStage)){replaceRunApproved=0;return;}
     replaceRunApproved=0;
     /* HUD notifications belong to the accepted run, not its predecessor. */
     pickupMsg=NULL;pickupMsgTimer=0.0f;
@@ -372,6 +381,7 @@ void StartGame(void) {
         }
     }
     Plan20PrototypeNewRun();
+    SkillRestoreMetabolism(0);
     if (startMode==START_TRAINING && startStage>=1 && startStage<=4)
         protocolRun.role=startStage-1;
     currentState = STATE_PLAYING;
@@ -435,8 +445,13 @@ void StartGame(void) {
     firePots = 0; mirrors = 0;
     CanitySetRuleVersion(CANITY_RULES_256_RC1);
     {
-        unsigned int lo = RunRngNext() ^ (unsigned int)time(NULL) ^ 0x2561C0DEu;
-        unsigned int hi = RunRngNext() ^ ((unsigned int)clock() * 2654435761u) ^ 0x51A7F00Du;
+        unsigned int lo,hi;
+        if(networkBootSeed){lo=networkBootSeed;hi=(lo^0x51A7F00Du)*2654435761u;}
+        else {
+            lo=RunRngNext() ^ (unsigned int)time(NULL) ^ 0x2561C0DEu;
+            hi=RunRngNext() ^ ((unsigned int)clock() * 2654435761u) ^ 0x51A7F00Du;
+            lo=LoopBankRunSeed(lo);
+        }
         if (!lo && !hi) lo = 1u;
         Config256ResetRun(lo, hi);
         AirNewRun(startMode==START_NORMAL || startMode==START_ENDLESS);
@@ -452,6 +467,7 @@ void StartGame(void) {
             Sys256ClassicRememberSetup(protocolRun.role, difficulty, bankRiskPlan);
     }
     InitializeRunEconomy();
+    AchievementP6BeginRun();
     if(Sys256DailyActive(DAILY_TPL_NO_LIGHT))flares=3;
     if(Sys256DailyActive(DAILY_TPL_SILENT_OPS))tactical.inventory[TOOL_ACOUSTIC]=1;
     if(Sys256DailyActive(DAILY_TPL_MECH_FAULT)){
@@ -459,7 +475,32 @@ void StartGame(void) {
         tactical.inventory[TOOL_SOLVENT]=1;tactical.inventory[TOOL_JAMMER]=1;
     }
     if(Sys256DailyActive(DAILY_TPL_SPIDER_WEEK))tactical.inventory[TOOL_SOLVENT]=1;
+    roomPropCount=0; /* no virtual mission assets from the discarded prior map */
     InitializeRunScene();
+    if(networkBootSeed){carryGold=carryAtRunStart=0;}
+    else if(!trainingMode && !protocolRun.story && !dailyMode){
+        int amount=carryAtRunStart;
+        int ok=isfinite(posX)&&isfinite(posY)&&posX>=0&&posY>=0&&posX<MAP_WIDTH&&posY<MAP_HEIGHT
+            && worldMap[(int)posY][(int)posX]==0 && LoopBankOpeningMatches(CurrentRunThreatTier());
+        carryGold=0;
+        if(!ok || (amount && WalletWithdraw(amount)!=amount)){
+            carryGold=carryAtRunStart=0;runInProgress=0;
+            LoopBankFinishRun(0);LoopPrepareBankStart(startMode,startStage);
+            UiShowActionError(Tr("Run not started; no bank charge.","出发失败，存款未扣。"));return;
+        }
+        int authorized=LoopBankAuthorized(),oldPct,oldRisk;
+        LoopBankSavedPreferences(&oldPct,&oldRisk);
+        LoopBankFinishRun(1);
+        if(authorized){
+            SaveGame(); /* Atomic checkpoint: new run principal + new bank balance in one file. */
+            if(g_saveState!=1){
+                WalletAddBank(amount);carryGold=carryAtRunStart=0;runInProgress=0;
+                ProtocolSelectRole(oldLaunchRole);difficulty=oldLaunchDifficulty;
+                LoopBankRestoreReference(oldPct,oldRisk);LoopPrepareBankStart(startMode,startStage);
+                UiShowActionError(Tr("Save failed; your deposit is unchanged.","存档失败，原存款已保留。"));return;
+            }
+        }
+    }else LoopBankFinishRun(0);
     if (protocolRun.story) {
         ProtocolCinematicStart();
         SaveStoryEntry();

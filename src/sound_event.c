@@ -144,7 +144,8 @@ int SoundEmit(const SoundEvent* ev) {
     if (st <= 0.0f) return 0;
 
     /* ④ 写可疑点表 —— **类别来自 kind，不来自半径** */
-    SuspicionAdd(ev->x, ev->y, st, dec, ttl, def->susSource);
+    if(ev->boundedFixture==1) SuspicionAddBounded(ev->x,ev->y,st,dec,ttl,def->susSource,ev->maxRadius,ev->sourceEntityId);
+    else SuspicionAdd(ev->x, ev->y, st, dec, ttl, def->susSource);
 
     if (ev->eventId != 0u) Remember(ev->eventId);
 
@@ -154,3 +155,14 @@ int SoundEmit(const SoundEvent* ev) {
     s_lastTtl      = ttl;
     return 1;
 }
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_sound_event(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(s_lastKind); FIELD(s_lastStrength); FIELD(s_lastTtl); FIELD(s_seen);
+    FIELD(s_seenCount); FIELD(s_totalDeduped); FIELD(s_totalEmitted);
+#undef FIELD
+}
+#endif

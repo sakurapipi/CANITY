@@ -16,6 +16,8 @@
 #include "world_api.h"
 #include "present_api.h"
 #include "hints.h"
+#include "shop.h"
+#include "airlock.h"
 #include "calibration.h"
 #include "lockbox.h"
 #include "state.h"
@@ -38,7 +40,17 @@ static void actionHint(int id,const char *en,const char *zh,int action){
     pickupMsg=actionText;pickupMsgTimer=2.f;
 }
 void HintCoverRequired(void){
-    actionHint(HINT_HIDE_SHOP,"Use %s to hide, then T for supplies.","按 %s 藏身，再按 T 打开补给。",ACT_INTERACT);
+    actionId=HINT_HIDE_SHOP;
+    if(!g_bindings[ACT_UPGRADE])
+        snprintf(actionText,sizeof actionText,"%s",Tr("Bind Workbench in Settings.","请在设置中绑定改造台按键。"));
+    else if(ShopUsesCover())
+        snprintf(actionText,sizeof actionText,Tr("Use %s to hide, then %s for supplies.","按 %s 藏身，再按 %s 打开补给。"),
+                 VkName(g_bindings[ACT_INTERACT]),VkName(g_bindings[ACT_UPGRADE]));
+    else if(AirP6External() && !AirP6HasOutgoing())
+        snprintf(actionText,sizeof actionText,"%s",Tr("No workbench on this floor.","本层没有改造台。"));
+    else
+        snprintf(actionText,sizeof actionText,Tr("Seal the station, then press %s for the workbench.","进入中转站并封舱，再按 %s 使用改造台。"),VkName(g_bindings[ACT_UPGRADE]));
+    pickupMsg=actionText;pickupMsgTimer=2.f;
 }
 void HintUpdateAction(void){
     if(actionId<0)return;

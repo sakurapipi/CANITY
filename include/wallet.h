@@ -48,6 +48,7 @@ void WalletApplySettlement(int survived, int gain);
 int BankSettlementStaging(void);
 int BankSettlementPending(void);
 int BankRetrySettlement(void);
+int WalletDeathRefund(int amount,int percent);
 int WalletPreviewSettle(int survived, int profit);
 
 

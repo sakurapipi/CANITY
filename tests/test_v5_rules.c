@@ -20,7 +20,7 @@ float ThreatEffective(void){return 0;}
 
 #define EXPECT(condition) do { if(!(condition)){fprintf(stderr,"FAIL %s:%d: %s\n",__FILE__,__LINE__,#condition);return 1;} } while(0)
 int main(void) {
-    const float expected[]={1.248f,1.300f,1.326f,1.352f};
+    const float expected[]={1.248f,1.3195f,1.3715f,1.4235f};
     for(tier=0;tier<4;tier++){
         EXPECT(fabsf(HunterMoveSpeed(0,1,1,0)-expected[tier])<.0001f);
         EXPECT(HunterMoveSpeed(2,100,2,18)<MOVE_SPEED);

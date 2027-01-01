@@ -14,6 +14,25 @@ static int telemetryPath(char *out, size_t cap, const char *base) {
     return n>=0 && (size_t)n<cap;
 }
 
+/* Count comparable decisions only, retaining the rarities and anonymous run/floor
+   identity for deduplication during analysis. No offer or telemetry leaves the device. */
+void TelemetryBootChoice(unsigned uidLo,unsigned uidHi,int floor,const int *offered,int count,int chosen){
+    int light=0,scout=0,selected=0;
+    if(!offered || count<=0 || count>3 || floor<=0)return;
+    for(int k=0;k<count;k++){
+        light|=offered[k]==1;scout|=offered[k]==9;selected|=offered[k]==chosen;
+    }
+    if(!light || !scout || !selected || chosen<0)return;
+    char path[MAX_PATH+64];
+    if(!telemetryPath(path,sizeof path,"canity_p5_boot_choices.csv"))return;
+    FILE *f=fopen(path,"ab+");if(!f)return;
+    if(fseek(f,0,SEEK_END)){fclose(f);return;}
+    long size=ftell(f);if(size<0 || size>512*1024){fclose(f);return;}
+    if(!size)fputs("run_lo,run_hi,floor,light_rarity,scout_rarity,selected_id\n",f);
+    fprintf(f,"%u,%u,%d,0,1,%d\n",uidLo,uidHi,floor,chosen);
+    fclose(f);
+}
+
 void TelemetryRunEnd(int level, int banked, int carried,
                      int survived, float seconds, int caught) {
     char path[MAX_PATH+64];

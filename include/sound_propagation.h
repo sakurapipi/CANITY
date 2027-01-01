@@ -50,6 +50,10 @@ float SoundReach(float sx, float sy, float tx, float ty, float maxRadius);
 
 /* Reuse the just-built field while evaluating multiple clues for one listener. */
 float SoundReachBuilt(float sx, float sy, float tx, float ty, float maxRadius);
+/* For cross-deck sounds without a direct shaft/slab route, project the
+   virtual source toward the first actual stair-path step at its travelled
+   distance. Return zero when no physical path exists within audible radius. */
+int SoundPropRouteWorld(float sx,float sy,float *tx,float *ty,float maxRadius);
 
 /* 测试用：清掉缓存 */
 void SoundPropReset(void);

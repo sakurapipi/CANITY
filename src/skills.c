@@ -26,6 +26,9 @@
 #include "wallet.h"
 #include "plan20_prototypes.h"
 #include "daily_candidate.h"
+#include "system_256.h"
+#include "airlock.h"
+#include "environment_256.h"
 
 /* ------------------------------------------------------------------ */
 /* 局外表                                                            */
@@ -43,7 +46,7 @@ const SkillDef skillDefs[] = {
     {"SIPHON",       "Light off: refill to 25% at 2/3/4 per second, with 20% extra sanity drain and +25 maximum battery per rank",                          1, 3, {400,2600,3900},       0, 25, 0},
     {"CRANK WALK",   "Crank while walking; movement penalty drops to 20/12/6%", 1, 3, {1300,2600,3900}, 0, 4, 0},
     {"CATCH YOUR BREATH", "After 3s in cover recover 6/9/12 sanity once per floor; passive drain falls 10% per rank",                          1, 3, {1300,2600,3900},       0, 5, 0},
-    {"METABOLISM",   "Battery covers half of passive sanity loss (3 charge per point); at zero charge, passive loss is 2.5x.",    1, 1, {4500,0,0}, 0, 6, 0},
+    {"METABOLISM",   "Backpack toggle: enable above 30% charge. Spend 3 battery per sanity, covering half of passive drain; stops at 20%.",    1, 1, {4500,0,0}, 0, 6, 0},
     /* ---- 列 2：隐（藏匿与脱身） ----
        v3.0：整列重做。原来 4 个节点全是伤害（HEAVY HAND / STAGGER /
        TYPE WORK / RELOAD RHYTHM），无战斗后完全无效。
@@ -55,7 +58,7 @@ const SkillDef skillDefs[] = {
     /* ---- 列 3：途（整局形状） ---- */
     {"CARTO", "Reveal the breaker and nearest hiding spot; rank 2 senses hunter direction while hidden", 3, 2, {2000,3900,0}, 0, 0, 0},
     {"POLARIZED GUIDE", "After prism blindness, a light beast investigates the hit point for 0.6s per rank",                        3, 3, {1300,2600,3900},       0, 12, 0},
-    {"FUSE SMITH",   "Classic / authored campaign: fuse need -1 (min 2); no Endless discount", 3, 1, {1300,0,0}, 0, 13, 0},
+    {"FUSE SMITH",   "Fuse floors: need -1 (min 2); circuit: master warm-up 0.65s; eligible timed controls 15% faster when no count discount.", 3, 1, {1300,0,0}, 0, 13, 0},
     {"SHORTCUT",     "Skip one non-boss level per run",    3, 1, {4500,0,0}, 0, 14, 0},
     /* ---- 第 5 行：跨支 keystone（全局只持有一个） ---- */
     {"SILENT RUN",   "Sprinting makes no noise; maximum stamina is 30% lower", 0, 1, {3900,0,0},  2, 32, 1},
@@ -94,7 +97,7 @@ const SkillDef skillDefs[] = {
     {"FORMLESS", "Retired outside the isolated Silent Shift trial. No purchase needed for Silent Run. Respec refunds legacy owners.", 0, 1,
      {4500,0,0}, 0, 32, 1},
     /* ---- 2026-11-08（第 8 轮）：掠夺者流派 RAIDER ---- */
-    {"PAWN", "Below 30 sanity: F8 twice, 200 carried gold per floor number for up to 20 sanity. 30s cooldown; never spends bank gold.", 1, 1,
+    {"PAWN", "Below 30 sanity: hold Pawn for 0.6s or double-tap F8. Once per floor spend 75 carried gold to recover up to 20 sanity.", 1, 1,
      {2600,0,0}, 0, 29, 0},
     {"GAMBLER II", "Crate gold is 50% doubled, 50% nothing", 1, 1,
      {3200,0,0}, 0, 34, 0},
@@ -114,7 +117,7 @@ const SkillDef skillDefs[] = {
     {"READ THE OPENING", "Wrench cooldown recovers 50% faster near a stunned hunter", 2,1,{3200,0,0},0, 42,0},
     {"FALSE OPENING", "A shattered decoy distracts its hunter for four extra seconds", 2,1,{3900,0,0},0, 43,0},
 
-    {"LIGHT RESERVE","Emergency supply also recovers a light orb",3,1,{1800,0,0},0, 3,0},
+    {"LIGHT RESERVE","Emergency supply also recovers a Glow Stick",3,1,{1800,0,0},0, 3,0},
     {"BACKUP SPARK","Once per floor, an empty battery gains twelve charge",3,1,{1600,0,0},0, 4,0},
     {"EXIT MEMORY","Powering the breaker reveals the exit sector",3,1,{1900,0,0},0, 15,0},
     {"HIDDEN RECOVERY","Once per floor, hide still for three seconds to recover twenty stamina",3,1,{1800,0,0},0, 8,0},
@@ -145,24 +148,24 @@ typedef char SKILL_DEF_COUNT_CHECK[(
      id 18    → LAST RES，  列 1 第 5 行
      id 19    → SALVAGE，   列 2 第 5 行
    原来 16..19 一律当成「第 5 行列 0..3」，导致方向键导航跳错节点。 */
-static const unsigned char kNodeCol[SKILL_COUNT] = {
+static const unsigned char kNodeCol[] = {
     0,0,0,0,  1,1,1,1,  2,2,2,2,  3,3,3,3,  4, 0,1,2,  4,4,4,4,4,  4, 4,4,4,4,
  5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
     6,6,6,6,
 };
-static const unsigned char kNodeRow[SKILL_COUNT] = {
+static const unsigned char kNodeRow[] = {
     0,1,2,3,  0,1,2,3,  0,1,2,3,  0,1,2,3,  0, 4,4,4,  1,2,3,4,0,  4, 0,1,2,3,
  0, 1, 2, 3, 0, 1, 3, 0, 1, 2,
     0,1,2,3,
 };
 
 int SkillNodeCol(int id) {
-    if (id < 0 || id >= SKILL_COUNT) return -1;
+    if ((unsigned)id >= sizeof(kNodeCol)/sizeof(kNodeCol[0])) return -1;
     return (int)kNodeCol[id];
 }
 
 int SkillNodeRow(int id) {
-    if (id < 0 || id >= SKILL_COUNT) return -1;
+    if ((unsigned)id >= sizeof(kNodeRow)/sizeof(kNodeRow[0])) return -1;
     return (int)kNodeRow[id];
 }
 
@@ -190,11 +193,11 @@ int activeKeystone = -1;
 /* ------------------------------------------------------------------ */
 typedef char player_skill_range_check[(SK_GEN_SELFTEST == 40 && SKILL_PLAYER_COUNT == SKILL_COUNT-1) ? 1 : -1];
 
-int SkillIsPlayerFacing(int id) { return id>=0 && id<SKILL_COUNT && id!=SK_GEN_SELFTEST; }
+int SkillIsPlayerFacing(int id) { return id>=0 && id<SKILL_COUNT && id!=SK_GEN_SELFTEST && SkillCanEquipInProfile(id); }
 
 
 int SkillClampRank(int id, int rank) {
-    if (!SkillIsPlayerFacing(id) || rank < 0) return 0;
+    if (id<0 || id>=SKILL_COUNT || id==SK_GEN_SELFTEST || rank < 0) return 0;
     return rank > skillDefs[id].maxRank ? skillDefs[id].maxRank : rank;
 }
 
@@ -207,12 +210,37 @@ int SkillLegacyFuseRefund(int rawRank) {
 int SkillCanEquipInProfile(int id) {
     return id!=SK_GHOST_FORM || Plan20TrialProfile(P20_GHOST_STEP);
 }
+/* Never rewrite old prices: they are the basis for verified pre-preview entitlements. */
+static int legacyRefundDelta;
+int SkillRankPercent(int id,int rank){
+    if(id<0||id>=SKILL_COUNT||rank<0||rank>=skillDefs[id].maxRank)return 0;
+    int base=skillDefs[id].cost[rank];
+    return (base>=3900||skillDefs[id].isKeystone)?90:
+           (base>=2400 || (rank>0 && base>=1600))?75:60;
+}
+int SkillRankPrice(int id,int rank){
+    int percent=SkillRankPercent(id,rank);if(!percent)return 0;
+    return ((skillDefs[id].cost[rank]*percent+2500)/5000)*50;
+}
+static int maximumLegacyDelta(void){
+    int n=0;
+    for(int id=0;id<SKILL_COUNT;++id)for(int r=0;r<SkillClampRank(id,skillRank[id]);++r)
+        n+=skillDefs[id].cost[r]-SkillRankPrice(id,r);
+    return n;
+}
+/* Reserved archetypeRanks[11] is outside the stable ID map. One aggregate is sufficient:
+   the only refund operation resets every rank in a single wallet/save transaction. */
+void SkillRestoreLegacyCredit(int encoded){
+    int limit=maximumLegacyDelta();
+    legacyRefundDelta=encoded==0?limit:encoded>0&&encoded-1<=limit?encoded-1:0;
+}
+int SkillCaptureLegacyCredit(void){return 1+legacyRefundDelta;}
 int SkillCost(int id) {
     if (!SkillIsPlayerFacing(id) || !SkillCanEquipInProfile(id)) return -1;
     const SkillDef* d = &skillDefs[id];
     int r = SkillClampRank(id, skillRank[id]);
     if (r >= d->maxRank) return -1;
-    int c = d->cost[r];
+    int c = SkillRankPrice(id,r);
     return c > 0 ? c : -1;
 }
 
@@ -319,6 +347,25 @@ int SkillCounterFreeOwned(void) { return skillRank[SK_COUNTER_FREE] > 0; }
 int SkillCounterBackOwned(void) { return skillRank[SK_COUNTER_BACK] > 0; }
 int SkillCounterKillOwned(void) { return HasKeystone(SK_COUNTER_KILL); }
 
+static int metabOn;
+int SkillMetabolismEnabled(void){
+    if(metabOn && (!SkillOwned(SK_METAB) || battery<=BatteryMax()*.20f))metabOn=0;
+    return metabOn;
+}
+void SkillRestoreMetabolism(int enabled){metabOn=enabled && SkillOwned(SK_METAB);}
+int SkillMetabolismToggle(void){
+    if(metabOn){metabOn=0;return 0;}
+    if(SkillOwned(SK_METAB) && battery>BatteryMax()*.30f)metabOn=1;
+    return metabOn;
+}
+float SkillMetabolismLoss(float loss){
+    float reserve=BatteryMax()*.20f;
+    if(!SkillMetabolismEnabled() || battery<=reserve){metabOn=0;return loss;}
+    float paid=fminf(fmaxf(0,loss)*.5f,(battery-reserve)/3.f);
+    battery=fmaxf(reserve,battery-paid*3.f);
+    if(battery<=reserve+.00001f)metabOn=0;
+    return loss-paid;
+}
 int SkillGhostStepOwned(void)   { return skillRank[SK_GHOST_STEP] > 0; }
 int SkillGhostLandOwned(void)   { return skillRank[SK_GHOST_LAND] > 0; }
 int SkillGhostFormOwned(void) { return HasKeystone(SK_GHOST_FORM); }
@@ -425,12 +472,6 @@ int SkillGhostSilent(void) {
 }
 
 /* CARTO 制图：满级开局直接标出安全屋 + 配电箱 */
-float SkillEcoMul(void) {
-    /* 2026-11-06：省电 -10%/级 -> -12%/级。
-       手电上限涨到 150 之后，每 1% 的绝对值也变大了，
-       这里只补一点点，避免夜行者那条 -25% 叠加后过于强势。 */
-    return fmaxf(.40f,1.0f-0.12f*(float)SkillClampRank(SK_GHOSTSTEP,skillRank[SK_GHOSTSTEP]));
-}
 float SkillCalmMul(void) {                  /* REST       -10%/级 */
     return fmaxf(.50f,1.0f - 0.10f * (float)SkillClampRank(SK_REST,skillRank[SK_REST]));
 }
@@ -473,9 +514,6 @@ float SkillGhostStepNoiseMul(void) {
     if (r <= 0) return 1.0f;
     return r>=3?0:r==2?.30f:.65f;              /* 1 级减半，2 级完全无声 */
 }
-float SkillGhostStepDrainMul(void) {
-    return skillRank[SK_GHOSTSTEP] > 0 ? 1.15f : 1.0f;
-}
 
 /* HEAVY HAND：满蓄力（>=0.85）额外伤害，代价是蓄力更慢 */
 
@@ -498,8 +536,8 @@ float SkillScavengerShardMul(void) {
 const InRunDef inRunDefs[INRUN_COUNT] = {
     /* 即时（5） */
     {"SPARE CELL", "+45 battery now", IRK_INSTANT, 0, "备用电池", "立即 +45 电量"},
-    {"GLASS SUPPLY", "+1 bottle", IRK_INSTANT, 0, "玻璃补给", "立即 +1 瓶子"},
-    {"FLARE SUPPLY", "+1 flare", IRK_INSTANT, 0, "照明补给", "立即 +1 照明弹"},
+    {"STONE SUPPLY", "+1 stone", IRK_INSTANT, 0, "投石补给", "立即 +1 投石"},
+    {"GLOW STICK SUPPLY", "+1 glow stick", IRK_INSTANT, 0, "照明补给", "立即 +1 荧光棒"},
     {"MED KIT", "+25 sanity now", IRK_INSTANT, 0, "急救包", "立即 +25 理智"},
     {"GOLD BAG", "+40 carried gold", IRK_INSTANT, 0, "金币袋", "+40 携带金币"},
     /* 被动（7，均带轻代价） */
@@ -512,7 +550,7 @@ const InRunDef inRunDefs[INRUN_COUNT] = {
     /* 规则（3，稀有） */
     {"WIDE PULSE", "Jammer radius +0.5 cells", IRK_RULE, 1, "广域脉冲", "断路脉冲半径 +0.5格"},
     {"DARK WALK", "Off-light +12%, drain +10%", IRK_RULE, 1, "暗行", "关灯移速 +12%，流失 +10%"},
-    {"LIGHT FUSES", "Fuse need -1, gold -10%", IRK_RULE, 1, "省保险丝", "所需保险丝 -1，金币 -10%"},
+    {"LIGHT FUSES", "This and later non-grid floors: -1 fuse if above 2; crate gold -10% only on discounted floors.", IRK_RULE, 1, "省保险丝", "本层及后续非电网层需求大于2时减少1枚；仅实际减需层的箱内金币少10%。"},
     /* 大招（2，一局一个，第 5 层后进池） */
     {"SIGNAL JAM", "Stop hunters for 6 seconds; costs 8 sanity", IRK_ULTIMATE, 1, "讯号干扰", "追捕者停止6秒，消耗8理智"},
     {"RELOCATION", "Move the primary hunter to a distant free tile", IRK_ULTIMATE, 1, "空间挪移", "将首只听声鬼移至远处可通行位置"},
@@ -520,15 +558,15 @@ const InRunDef inRunDefs[INRUN_COUNT] = {
     /* ---- v2.0 新增 8 张（16 -> 24） ---- */
     {"FIELD REPAIR", "+35 battery, -5 sanity", IRK_INSTANT, 0, "现场维修", "+35 电量，-5 理智"},
     {"NERVE SHOT", "+15 sanity, -10 battery", IRK_INSTANT, 0, "镇定剂", "+15 理智，-10 电量"},
-    {"PACK RAT", "+2 bottles, +30 carried gold", IRK_INSTANT, 0, "囤积者", "+2 瓶子，+30 携带金币"},
+    {"PACK RAT", "+2 stones, +30 carried gold", IRK_INSTANT, 0, "囤积者", "+2 投石，+30 携带金币"},
     {"OIL CAN", "+25 battery, +20 stamina", IRK_INSTANT, 0, "油壶", "+25 电量，+20 体力"},
     {"LUCKY FUSE", "+1 fuse held", IRK_INSTANT, 0, "幸运保险丝", "+1 持有保险丝"},
     {"DUST COATING", "Reveal dust lasts 4 seconds longer", IRK_PASSIVE, 0, "长效显尘", "显形附尘持续时间 +4秒"},
     {"COOLING RIG", "Wrench cooldown -15%, minimum 5 seconds", IRK_PASSIVE, 0, "散热支架", "扳手冷却 -15%，最终不少于5秒"},
     {"STATIC SHOCK", "Stun hunters for 8 seconds", IRK_ULTIMATE, 1, "静电冲击", "追捕者硬直8秒"},
     /* v2.4.1 第 10 轮 */
-    {"BIOLUMINESCENCE", "Landed flares heal sanity nearby", IRK_PASSIVE, 0,
-     "生物荧光", "落到地上的照明棒会缓慢恢复附近理智"},
+    {"BIOLUMINESCENCE", "Landed glow sticks heal sanity nearby", IRK_PASSIVE, 0,
+     "生物荧光", "落到地上的荧光棒会缓慢恢复附近理智"},
 };
 
 unsigned int runSkillMask = 0u;
@@ -622,6 +660,25 @@ float RunSanityGainMul(void) {
 float RunDarkSpeedAdd(void) {
     return RunSkillOwned(IR_DARKWALK) ? 0.12f : 0.0f;
 }
+static int fuseBenefits;
+void GrowthRestoreFuseBenefits(int flags){fuseBenefits=flags&3;}
+int GrowthFuseBenefits(void){return fuseBenefits;}
+int GrowthFuseRequirement(int base,int smithMayReduce){
+    fuseBenefits=0;
+    if(smithMayReduce && SkillOwned(SK_FUSE_LESS) && base>2){--base;fuseBenefits|=1;}
+    if(RunFuseLess() && base>2){--base;fuseBenefits|=2;}
+    return base<2?2:base;
+}
+float GrowthFuseCrateScale(void){return !grid257.count && (fuseBenefits&2)?.9f:1.f;}
+void GrowthClaimLightFuse(void){
+    if(!grid257.count && !breakerOpen && fusesNeeded>2){--fusesNeeded;fuseBenefits|=2;}
+}
+const char *GrowthCardDescription(int id){
+    if(id==IR_LUCKYFUSE && CircuitIsolated())
+        return Tr("Spare fuse: Sprint + Interact at the master to damp noise; safe window 76-90% to 73-93%.",
+                  "备用丝：总闸按冲刺键加交互装入，噪声降低，安全区间76–90%扩大到73–93%。");
+    return id>=0 && id<INRUN_COUNT?Tr(inRunDefs[id].desc,inRunDefs[id].descZh):"";
+}
 int RunFuseLess(void) {
     return RunSkillOwned(IR_LIGHTFUSE) ? 1 : 0;
 }
@@ -646,6 +703,12 @@ int SkillCartoUnlock(void) {
 }
 
 /* SHORTCUT：每局可以跳过一个非 Boss 层 */
+int GrowthCanSkipFloor(int floor){
+    if(!SkillShortcutAvailable()||shortcutUsed||campaignMode||!runInProgress||floor<1||floor>=INT_MAX-1)return 0;
+    if(floor==currentLevel && bossLevel)return 0;
+    if(!isEndlessRun && (floor>=Sys256RunLastFloor() || Env256IsFinalContainmentFloor(floor)))return 0;
+    return !isEndlessRun || floor%5!=0;
+}
 int SkillShortcutAvailable(void) {
     return SkillOwned(SK_SHORTCUT) && !protocolRun.story && !dailyMode && !trainingMode;
 }
@@ -667,9 +730,9 @@ int SkillsSelfTest(void) {
     for (int i = 0; i < SKILL_COUNT; i++) {
         if (!SkillIsPlayerFacing(i)) continue;
         coreTotal += skillDefs[i].coreCost;
-        for (int r = 0; r < skillDefs[i].maxRank; r++) total += skillDefs[i].cost[r];
+        for (int r = 0; r < skillDefs[i].maxRank; r++) total += SkillRankPrice(i,r);
     }
-    if (total != SKILL_TOTAL_COST) fail |= 1;
+    if (total != SKILL_TOTAL_COST + (SkillIsPlayerFacing(SK_GHOST_FORM)?SkillRankPrice(SK_GHOST_FORM,0):0)) fail |= 1;
     if (coreTotal != SKILL_TOTAL_CORES) fail |= 2;
 
     /* 2) 前置 id 必须合法且成环检测（简单：不能自己依赖自己） */
@@ -977,11 +1040,14 @@ int SkillResetAll(void) {
     SkillRegister();  /* Keep the shared skill catalog populated. */
     int refund = 0;
     for (int i = 0; i < SKILL_COUNT; i++) {
-        if (!SkillIsPlayerFacing(i) || i == SK_ORIGIN) continue;
-        for (int r = 0; r < skillRank[i] && r < 3; r++) refund += skillDefs[i].cost[r];
+        if(i==SK_GEN_SELFTEST || i==SK_ORIGIN)continue;
+        for (int r = 0; r < skillRank[i] && r < 3; r++) refund += SkillRankPrice(i,r);
         if (skillRank[i] > 0) refund += skillDefs[i].coreCost * GOLD_PER_CORE * skillRank[i];
     }
+    int oldDelta=legacyRefundDelta;
+    refund+=oldDelta;
     if(refund<=0)return 0;
+    legacyRefundDelta=0;
     int previousRanks[SKILL_COUNT];
     memcpy(previousRanks,skillRank,sizeof previousRanks);
     int previousKeystone=activeKeystone;
@@ -992,6 +1058,7 @@ int SkillResetAll(void) {
     SaveGame();
     if(g_saveState!=1 && g_saveError){
         WalletRollbackBankCredit(credit);
+        legacyRefundDelta=oldDelta;
         memcpy(skillRank,previousRanks,sizeof previousRanks);
         activeKeystone=previousKeystone;
         return -1;
@@ -1069,14 +1136,14 @@ static const char* kSkillDescZh[SKILL_COUNT]={
     "每级增加25电量上限；低电时涓流回电，但增加理智消耗。",
     "允许边走边摇电，以移动和噪音代价换取续航。",
     "在藏身点停留3秒后恢复6/9/12点理智，每层限一次；同时降低被动理智流失。",
-    "一半自然理智损失改为耗电（每点3电量）；电量耗尽时，自然理智损失变为2.5倍。",
+    "背包内开启（电量须高于30%），每3电抵消1点自然理智损失，最多抵消一半；电量到20%时自动关闭。",
     "在小地图上标出4/6/8格内的藏身点，即使还没有走到那里。",
     "扳手命中听声鬼后打断其新增复查和声源分享，抑制4/6/8秒；不取消原有感知。",
     "搜查带补给的箱子时多获得一件投掷物。箱子金币为原来的75%/90%/100%。",
     "每局一次，从抓捕中脱身。",
     "开层标出配电箱和最近的藏身点。二级时藏身可感知首位听声鬼的方向。",
     "棱镜致盲结束后，追光怪先调查命中点，每级0.6秒；不直接追踪你的新位置。",
-    "经典和有固定需求的战役层少需1枚保险丝，最低2枚；不影响无尽。",
+    "普通层少需1枚，最低2枚；电路层总闸预热0.65秒；无减需时，适用的总闸操作加快15%。",
     "每局一次，跳过非首领层。",
     "冲刺无声，但降低体力上限。",
     "金币收入提高50%，金币压力增加两档。",
@@ -1096,7 +1163,7 @@ static const char* kSkillDescZh[SKILL_COUNT]={
     "在烟雾中冲刺不发出脚步声。",
     "静止蓄势后，接下来的短暂移动无声。",
     "仅无声换位隔离实验可购买。平常可直接从静默落地解锁无声冲刺；旧持有人可洗点退款。",
-    "理智低于30时，按两次F8，花200×当前层数的携带金币，最多恢复20理智。冷却30秒，不扣银行。",
+    "理智低于30，每层一次：按住典当键0.6秒或双击F8，以75携带金币恢复最多20点理智。",
     "箱子金币有一半概率翻倍，一半概率落空。",
     "金币档位提供移动加成，最高20%。",
     "每次有效蛛网挣脱额外减少0.25秒，未操作的束缚时长不变。",

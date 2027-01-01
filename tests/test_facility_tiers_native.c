@@ -92,7 +92,7 @@ int main(int argc,char **argv){
     REQUIRE(currentState==STATE_MAIN_MENU && SaveHasPendingRun() && SavePendingThreatTier()==3);
     bankGold=carryGold=bankRiskPlan=0;
     printf("pending %d visible %d entered %d selection %d actual %d\n",SaveHasPendingRun(),hasSave,protocolProfile.briefSeen,menuSelection,SavePendingThreatTier());
-    REQUIRE(MainMenuContinueFocused() && UiThemeTier()==3);
+    REQUIRE(MainMenuContinueFocused() && UiThemeTier()==0 && SavePendingThreatTier()==3);
     menuSelection=1;REQUIRE(!MainMenuContinueFocused() && UiThemeTier()==0);
     REQUIRE(!g_hwnd);ShutdownWorkers();
     printf("PASS historical palette, live escalation and saved Continue: %s %s\n",zh?"ZH":"EN",gpu?"combine":"cpu");

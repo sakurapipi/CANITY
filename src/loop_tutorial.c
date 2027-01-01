@@ -60,6 +60,17 @@ void TutorialBegin(void) {
 }
 
 
+/* Course shutters only open. The north range and south cover bay have
+   their own thresholds so the player cannot bypass the next exercise. */
+static void courseDoors7(int stage){
+    static const int gates[][2]={{8,TUT_SPRINT},{14,TUT_SELECT},{24,TUT_KNOCK},{28,TUT_BREAKER},{31,TUT_EXIT}};
+    for(int i=0;i<5;i++)
+        for(int y=17;y<=19;y++)worldMap[y][gates[i][0]]=stage<gates[i][1];
+    for(int x=5;x<=31;x++)worldMap[16][x]=stage<TUT_LOCKS;
+    for(int x=18;x<=21;x++)worldMap[20][x]=stage<TUT_HIDE;
+    /* Prevent going around the final two shutters via the lock range. */
+    for(int y=12;y<=16;y++)worldMap[y][28]=1;
+}
 static void GuidedBuildFloor(void) {
     /* A dedicated 36x36 practice floor: central spine, north puzzle bays,
        south cover bay. No campaign enemies, loot transfers, or automatic narration. */
@@ -72,6 +83,7 @@ static void GuidedBuildFloor(void) {
         if(y>=21 && y<=25 && x>=16 && x<=23 &&
            (x!=20 || y==21 || y==25))worldMap[y][x]=0;
     }
+    courseDoors7(TUT_MOVE);
     posX=3.5f;posY=18.5f;dirX=1;dirY=0;planeX=0;planeY=.66f;
     roomPropCount=0;hatchCount=0;safeRoom.active=0;
     memset(containers,0,sizeof(containers));containerCount=1+LOCK_TYPE_COUNT;
@@ -87,7 +99,7 @@ static void GuidedBuildFloor(void) {
     for(int i=0;i<LEECH_MAX;i++)leeches[i].active=0;
     parasite.active=0;
     breaker.x=29.5f;breaker.y=18.5f;breaker.active=1;breakerOpen=0;fusesHeld=0;fusesNeeded=1;
-    exitX=32.5f;exitY=18.5f;carryGold=1200;carryAtRunStart=0;
+    exitX=32.5f;exitY=18.5f;carryGold=999999;carryAtRunStart=0;
     bottles=flares=smokeBombs=gluePots=echoBolts=decoys=phaseBeacons=3;
     battery=BatteryMax()*.65f;stamina=StaminaMax();sanity=SanityMax();
     pickupMsgTimer=0;pickupMsg=NULL;tutorialGuideOn=1;
@@ -136,15 +148,28 @@ void TrainingBuildArena(void) {
         containers[i+1] = (Container){.x=6.5f+(i%3)*3, .y=7.5f+(i/3)*3,
             .active=1, .locked=1, .lockType=i, .lockCode=0x2A5};
 
+    /* Leave one host slot for the mimic drill. */
+    for(int i=0;i<4 && containerCount<MAX_CONTAINERS-1;i++)
+        containers[containerCount++]=(Container){.x=5.5f+i*3,.y=12.5f,.active=1,
+            .content=i%3,.locked=i!=0,.lockType=(i*2+1)%LOCK_TYPE_COUNT,.lockCode=0x135+i*17};
+    for(int k=0;k<3;k++){
+        worldMap[24+k][5]=1;worldMap[30][10+k]=1;
+        worldMap[5+k][24]=1;worldMap[11][28+k]=1;
+    }
     memset(hideSpots, 0, sizeof(hideSpots));
     hideSpotCount = 2; hideRepairCount = 0; hiddenIn = hideSpotNear = -1;
     hideSpots[0].x = 7.5f; hideSpots[0].y = 26.5f; hideSpots[0].active = 1;
     hideSpots[1].x = 12.5f; hideSpots[1].y = 27.5f;
     hideSpots[1].kind = 1; hideSpots[1].active = 1;
+    for(int i=0;i<3;i++){
+        hideSpots[hideSpotCount].x=5.5f+i*4;hideSpots[hideSpotCount].y=29.5f;
+        hideSpots[hideSpotCount].kind=i%2;hideSpots[hideSpotCount++].active=1;
+    }
     breaker.x = 25.5f; breaker.y = 26.5f; breaker.active = 1;
     fusesHeld = breakerOpen = 0; fusesNeeded = 1;
     exitX = 30.5f; exitY = 29.5f;
-    carryGold = 1200; carryAtRunStart = 0;
+    carryGold = 999999; carryAtRunStart = 0;
+    bottles=flares=smokeBombs=gluePots=echoBolts=decoys=phaseBeacons=1;
     battery = BatteryMax() * .55f;
     ApplyFov();
 }
@@ -173,13 +198,16 @@ const char* TutorialHint(void) {
     case TUT_LOOK:return LangTr("Turn until the marker is centered in your crosshair.","转动视角，将菱形路标对准屏幕中央。");
     case TUT_SPRINT:snprintf(hint,sizeof(hint),LangTr("Hold %s and sprint to the next marker.","按住 %s 冲刺到下一处路标，观察体力消耗。"),VkName(g_bindings[ACT_SPRINT]));return hint;
     case TUT_LIGHT:snprintf(hint,sizeof(hint),LangTr("Use %s to turn the flashlight off, then on.","按 %s 关闭手电，再打开。关灯能避开追光鬼。"),VkName(g_bindings[ACT_FLASHLIGHT]));return hint;
-    case TUT_MAP:snprintf(hint,sizeof(hint),LangTr("Open the map with %s, then close it to continue.","使用 %s 打开地图，再关闭。锁箱在北侧，藏身点在南侧。"),VkName(g_bindings[ACT_MAP]));return hint;
+    case TUT_MAP:snprintf(hint,sizeof(hint),LangTr("Hold %s to check the minimap, then release.","按住 %s 查看小地图，松开后继续。"),VkName(g_bindings[ACT_MINIMAP]));return hint;
     case TUT_SEARCH:snprintf(hint,sizeof(hint),LangTr("Hold %s at the marked supply box to collect its fuse.","到标记的补给箱前，按住 %s 取走保险丝。"),VkName(g_bindings[ACT_INTERACT]));return hint;
     case TUT_CRANK:snprintf(hint,sizeof(hint),LangTr("Hold %s until the battery bar rises. Cranking makes noise.","按住 %s 直到电量上升。手摇会制造声音。"),VkName(g_bindings[ACT_CRANK]));return hint;
     case TUT_SELECT:snprintf(hint,sizeof hint,LangTr("Select a different item with %s, %s, %s, or the wheel.","按 %s、%s、%s 或滚动滚轮，切换为另一种道具。"),VkName(g_bindings[ACT_SELECT_1]),VkName(g_bindings[ACT_SELECT_2]),VkName(g_bindings[ACT_SELECT_3]));return hint;
     case TUT_THROW:snprintf(hint,sizeof(hint),LangTr("Select a stone. Hold %s, aim down the corridor, then release.","选择投石，按住 %s 蓄力，朝走廊瞄准后松开。"),VkName(g_bindings[ACT_THROW]));return hint;
     case TUT_BEACON:snprintf(hint,sizeof hint,LangTr("Throw a phase beacon, walk away, then press %s to return.","投出相位信标，离开锚点，再按 %s 返回。"),VkName(g_bindings[ACT_PHASE_TELE]));return hint;
-    case TUT_DECOY:return LangTr("Place a DECOY, then press C to arm it.","滚轮选择诱饵玩偶，放下后按 C 激活，引开听声鬼。");
+    case TUT_DECOY:
+        if(!g_bindings[ACT_ARM_DECOY])return LangTr("Bind Arm Decoy in Settings.","请在设置中绑定激活诱饵按键。");
+        snprintf(hint,sizeof hint,LangTr("Place a decoy, then press %s to arm it.","滚轮选择诱饵玩偶，放下后按 %s 激活，引开听声鬼。"),VkName(g_bindings[ACT_ARM_DECOY]));
+        return hint;
     case TUT_KNOCK:{
         WrenchActionSpec spec;
         Tact256WrenchSpec(WRENCH_ACT_HEAVY,RunUpgWrenchLevel(),&spec);
@@ -197,9 +225,18 @@ const char* TutorialHint(void) {
         snprintf(hint,sizeof(hint),LangTr("Leave cover, then use %s to activate your character ability.","离开藏身点后，按 %s 使用角色能力。"),VkName(g_bindings[ACT_DECOY]));return hint;
     case TUT_LOCKS:return LangTr("Open any marked lockbox. The other locks are available for free practice.",
         "打开任意一个上锁的练习箱。其余锁具可留到自由训练场练习。");
-    case TUT_SHOP:return LangTr("Enter a hiding place, then T opens supplies. Buy one item, Esc returns. Practice gold: 1200.","先进入南侧藏身点，再按T开商店。买一件商品后ESC返回。练习金币1200，不带出。");
-    case TUT_UPGRADE:return LangTr("While hidden, T opens the shop. Switch to UPGRADES and buy one rank.","留在藏身点中，按T进入属性强化，买一级后返回。");
-    case TUT_RHYTHM:return LangTr("T > RECOVERY > RHYTHM CONSOLE. Play QWER to the end. Esc or double Space exits.","藏身后按 T，进入休整服务的节律校准台。用 QWER 完成谱面。Esc 或双击空格退出。");
+    case TUT_SHOP:
+        if(!g_bindings[ACT_UPGRADE])return LangTr("Bind Workbench in Settings.","请在设置中绑定改造台按键。");
+        snprintf(hint,sizeof hint,LangTr("Enter cover, then press %s for supplies. Buy one item, Esc returns. Unlimited practice gold.","进入南侧藏身点，按 %s 打开补给。买一件商品后按 Esc 返回。练习金币无限，不带出。"),VkName(g_bindings[ACT_UPGRADE]));
+        return hint;
+    case TUT_UPGRADE:
+        if(!g_bindings[ACT_UPGRADE])return LangTr("Bind Workbench in Settings.","请在设置中绑定改造台按键。");
+        snprintf(hint,sizeof hint,LangTr("While hidden, press %s. Switch to UPGRADES and buy one rank.","留在藏身点中，按 %s 进入属性强化，买一级后返回。"),VkName(g_bindings[ACT_UPGRADE]));
+        return hint;
+    case TUT_RHYTHM:
+        if(!g_bindings[ACT_UPGRADE])return LangTr("Bind Workbench in Settings.","请在设置中绑定改造台按键。");
+        snprintf(hint,sizeof hint,LangTr("%s > RECOVERY > RHYTHM CONSOLE. Play QWER to the end. Esc or double Space exits.","藏身后按 %s，进入休整服务的节律校准台。用 QWER 完成谱面。Esc 或双击空格退出。"),VkName(g_bindings[ACT_UPGRADE]));
+        return hint;
     case TUT_BREAKER:snprintf(hint,sizeof(hint),LangTr("Take the fuse to (29,18), hold %s to restore exit power.","带保险丝到（29,18）的配电箱前，按住 %s 接通出口。"),VkName(g_bindings[ACT_INTERACT]));return hint;
     case TUT_EXIT:return LangTr("Reach the powered exit to enter the practice arena.","走到已通电的出口，完成后进入自由训练场。");
     default:return rewardResult==1?LangTr("1500 STARTER GOLD DEPOSITED. Entering the arena.","1500启动金币已存入银行，即将进入训练场。"):rewardResult==2?LangTr("Course complete. Starter gold was already claimed on this profile.","课程完成。本存档已领取过启动资金，不重复发放。"):LangTr("Reward save failed. Keep this window open to retry; no reward has been confirmed.","奖励保存失败，将重试；尚未确认发放，请暂时保留此窗口。");
@@ -210,7 +247,7 @@ const char* TutorialHint(void) {
 static void TutorialAdvance(void) {
     if(tutorialStep>=TUT_DONE)return;
     HintCancelAction();
-    tutorialStep++;tutorialTimer=tutorialActionTimer=stepElapsed=0;
+    tutorialStep++;courseDoors7(tutorialStep);tutorialTimer=tutorialActionTimer=stepElapsed=0;
     lessonX=posX;lessonY=posY;lessonBattery=battery;
     tutorialLightOff=tutorialThrown=tutorialMapOpened=0;lessonSlot=throwSelected;
     completedActions=0;
@@ -256,7 +293,7 @@ void TutorialUpdate(float dt) {
     switch(tutorialStep) {
     case TUT_MOVE:done=Dist2(posX,posY,5.5f,18.5f)<.55f*.55f;break;
     case TUT_LOOK: {
-        float dx=5.5f-posX, dy=15.5f-posY;
+        float dx=5.5f-posX, dy=17.36f-posY;
         float length=sqrtf(dx*dx+dy*dy);
         done=length>.25f && (dx*dirX+dy*dirY)/length>.98f;
         break;
@@ -308,7 +345,7 @@ int TutorialGraduationReward(void) {return rewardResult;}
 void TutorialTarget(float* x,float* y) {
     *x=posX;*y=posY;
     if(tutorialStep==TUT_MOVE){*x=5.5f;*y=18.5f;}
-    else if(tutorialStep==TUT_LOOK){*x=5.5f;*y=15.5f;}
+    else if(tutorialStep==TUT_LOOK){*x=5.5f;*y=17.36f;}
     else if(tutorialStep==TUT_SPRINT){*x=10.5f;*y=18.5f;}
     else if(tutorialStep==TUT_KNOCK){*x=Hunter0()->x;*y=Hunter0()->y;}
     else if((tutorialStep==TUT_SHOP || tutorialStep==TUT_UPGRADE || tutorialStep==TUT_RHYTHM) && hiddenIn<0){*x=hideSpots[0].x;*y=hideSpots[0].y;}

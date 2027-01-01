@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#05070a">
-<title>CANITY — 浏览器版</title>
+<title>CANITY 2.6.0 Connection | Offline</title>
 <style>
   html, body {
     margin: 0; padding: 0; height: 100%;
@@ -276,7 +276,7 @@ body.touchControls #achCategories,body.touchControls #touchSearch {bottom:calc(v
     <button data-act="FLASHLIGHT">手电</button>
     <button data-act="CRANK">摇电</button>
     <button data-act="PAUSE">菜单</button>
-    <button id="roomGuideToggle" data-vk="88" style="display:none">房间引导</button><button data-vk="74">背包</button><button data-vk="84">补给</button><button data-act="PHASE_TELE">相位</button><button data-act="ABILITY">角色能力</button><button data-act="ULTIMATE">终极技能</button><button data-vk="67">激活诱饵</button><button data-act="SPRINT">冲刺</button><button id="practiceShortcut" data-vk="66" style="display:none">自由训练场</button>
+    <button id="roomGuideToggle" data-act="ROOM_DETAILS" style="display:none">房间引导</button><button data-act="BACKPACK">背包</button><button data-act="WORKBENCH">补给</button><button id="therapySwap" data-act="MOVE_RIGHT" style="display:none">切换治疗</button><button data-act="PHASE_TELE">相位</button><button data-act="ABILITY">角色能力</button><button data-act="ULTIMATE">终极技能</button><button data-act="ARM_DECOY">激活诱饵</button><button data-act="SPRINT">冲刺</button><button id="practiceNext" data-vk="120" style="display:none">下一演练</button><button id="practiceReset" data-vk="120" data-mod="16" style="display:none">重置演练</button><button id="practiceShortcut" data-vk="66" style="display:none">自由训练场</button>
   </div>
 </div>
 
@@ -291,7 +291,7 @@ body.touchControls #achCategories,body.touchControls #touchSearch {bottom:calc(v
 <button id="saveToggle" type="button" aria-controls="entry" aria-expanded="false">存档</button>
 <div id="entry">
 <select id="saveSlotChoice" aria-label="存档槽" data-aria-en="Save slot"><option value="-1">当前槽</option><option value="0">槽0</option><option value="1">槽1</option><option value="2">槽2</option></select>
-  <a class="primary" href="https://github.com/sakurapipi/CANITY/releases/latest" target="_blank" rel="noopener noreferrer">下载完整版 (Windows)</a>
+  <a class="primary" href="./CANITY_2.6.0_Connection.exe" download="CANITY_2.6.0_Connection.exe">下载完整版 (Windows)</a>
   <a href="javascript:void(0)" id="savExport">导出存档</a>
   <a href="javascript:void(0)" id="savImport">导入存档</a>
   <input type="file" id="savFile" accept=".sav,application/octet-stream"
@@ -338,13 +338,13 @@ body.touchControls #achCategories,body.touchControls #touchSearch {bottom:calc(v
     var sessionSaves=Object.create(null);
     try {
       for(var slot=0;slot<3;slot++){
-        var key='canity:canity'+slot+'.sav';
+        var key='canity-connection:canity'+slot+'.sav';
         sessionSaves[key]=localStorage.getItem(key);
       }
     }catch(ignored){}
     Module._saveMayWrite=function(key){
       if(Module._saveImportPending)return false;
-      var match=/^(canity:canity[0-2]\.sav)(?:$|\.)/.exec(key);
+      var match=/^(canity-connection:canity[0-2]\.sav)(?:$|\.)/.exec(key);
       if(!match)return true;
       if(localStorage.getItem(match[1])===sessionSaves[match[1]])return true;
       showExportFeedback('其他页面已更新此存档，请重新载入','Save changed in another tab. Reload before saving.');
@@ -356,7 +356,7 @@ body.touchControls #achCategories,body.touchControls #touchSearch {bottom:calc(v
     function saveKeys(){
       var select=document.getElementById('saveSlotChoice'),chosen=select?Number(select.value):-1;
       var slot=chosen>=0?chosen:(Module._CanityWebSaveSlot?Module._CanityWebSaveSlot():0);
-      if(slot<0 || slot>2)slot=0;var key='canity:canity'+slot+'.sav';
+      if(slot<0 || slot>2)slot=0;var key='canity-connection:canity'+slot+'.sav';
       return {slot:slot,key:key,time:key+'#ts',backup:key+'.bak',backupTime:key+'.bak#ts'};
     }
 
@@ -1032,7 +1032,7 @@ body.touchControls #achCategories,body.touchControls #touchSearch {bottom:calc(v
     '确认':'Confirm','投掷':'Throw','取消投掷':'Cancel throw','地图':'Map','手电':'Light',
     '摇电':'Crank','菜单':'Pause','房间引导':'Room guide','背包':'Inventory','补给':'Supplies',
     '相位':'Phase','角色能力':'Ability','终极技能':'Ultimate','激活诱饵':'Arm decoy',
-    '冲刺':'Sprint','自由训练场':'Practice arena','退出':'Exit','返回':'Back','收起地图':'Close map',
+    '冲刺':'Sprint','自由训练场':'Practice arena','下一演练':'Next drill','重置演练':'Reset drill','退出':'Exit','返回':'Back','收起地图':'Close map',
     '存档':'Saves','导出存档':'Export save','导入存档':'Import save',
     '下载完整版 (Windows)':'Download for Windows','上一类':'Previous category','下一类':'Next category'
   };
@@ -1065,7 +1065,7 @@ body.touchControls #achCategories,body.touchControls #touchSearch {bottom:calc(v
   // Install on hybrid devices too; the overlay is enabled by the actual pointer type.
   document.querySelectorAll('[data-vk]').forEach(function(button){
     var code=Number(button.dataset.vk);
-    function send(down){if(down && button.closest('#rhythmTouch') && !(Module._CanityUiFlags && Module._CanityUiFlags()&2))return;if(Module._key)Module._key(code,down);else if(Module._keys)Module._keys[code]=down?1:0;}
+    function send(down){if(down && button.closest('#rhythmTouch') && !(Module._CanityUiFlags && Module._CanityUiFlags()&2))return;function emit(k,d){if(Module._key)Module._key(k,d);else if(Module._keys)Module._keys[k]=d?1:0;}var mod=Number(button.dataset.mod||0);if(mod && down)emit(mod,1);emit(code,down);if(mod && !down)emit(mod,0);}
     button.addEventListener('pointerdown',function(e){e.preventDefault();button.setPointerCapture(e.pointerId);send(1);});
     ['pointerup','pointercancel','lostpointercapture'].forEach(function(type){button.addEventListener(type,function(e){e.preventDefault();send(0);});});
   });
@@ -1076,6 +1076,8 @@ body.touchControls #achCategories,body.touchControls #touchSearch {bottom:calc(v
     document.body.classList.toggle('trainingTouch',!!(flags&256));
     document.body.classList.toggle('treeTouch',!!(flags&8));
     document.body.classList.toggle('packOpen',!!(flags&512));
+    document.getElementById('practiceNext').style.display=flags&1024?'inline-block':'none';
+    document.getElementById('practiceReset').style.display=flags&1024?'inline-block':'none';
     document.getElementById('practiceShortcut').style.display=flags&256?'inline-block':'none';
     document.body.classList.toggle('helpSearch',!!(flags&64));
     document.body.classList.toggle('achievements',!!(flags&128));
@@ -1097,7 +1099,10 @@ body.touchControls #achCategories,body.touchControls #touchSearch {bottom:calc(v
     }
     if(Module._CanityWebAnnounceMenu)Module._CanityWebAnnounceMenu();
     if(Module._CanityUiAccent)document.documentElement.style.setProperty('--canity-accent','#'+(Module._CanityUiAccent()>>>0).toString(16).padStart(6,'0'));
-    var shop=document.querySelector('[data-vk="84"]');if(shop){shop.disabled=!(flags&4);shop.style.opacity=flags&4?'1':'.3';}
+    var shop=document.querySelector('[data-act="WORKBENCH"]');
+    if(shop){shop.disabled=!(flags&(2048|4));shop.style.opacity=shop.disabled?'.3':'1';}
+    var therapy=document.getElementById('therapySwap');
+    if(therapy){therapy.style.display=flags&4096?'':'none';therapy.textContent=zh?'切换治疗':'Treatment';}
   },200);
 })();
 </script>

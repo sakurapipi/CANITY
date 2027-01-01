@@ -29,6 +29,7 @@ typedef struct {
 extern SuspicionPoint susp[SUSP_MAX];
 
 void SuspicionReset(void);
+void SuspicionAddBounded(float x,float y,float strength,float decay,float ttl,int source,float radius,int emitter);
 void SuspicionAdd(float x, float y, float strength, float decay, float ttl, int source);
 void SuspicionTick(float dt);
 int  SuspicionBest(float fromX, float fromY, float distPenalty);

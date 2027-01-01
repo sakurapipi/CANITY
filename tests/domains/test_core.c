@@ -118,7 +118,7 @@ static void test_tick_marks_hold_in_a_real_frame(void) {
     Update(0.016f);
     CHECK(TickFrameComplete(), "real play frame must reach every checkpoint in order");
 
-    CHECK(TacticalInputKey('J', 0) && TacticalPanelOpen(), "open the actual tactical panel");
+    CHECK(TacticalInputKey(g_bindings[ACT_BACKPACK], 0) && TacticalPanelOpen(), "open the actual tactical panel");
     Update(0.016f);
     CHECK(!TickFrameComplete() && TickOrderViolations() == 0,
           "modal frame must not expose the preceding completed frame");

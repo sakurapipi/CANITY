@@ -76,9 +76,9 @@ static void TestMainMenuAndFreshAccount(void) {
     RC5_CHECK(MainMenuCount() >= 6, "Fresh account lands directly on full Main Menu");
     RC5_CHECK(!MainMenuContinueFocused(), "Continue is hidden when no valid save exists");
 
-    menuSelection=6;
+    menuSelection=6+!!hasSave;
     RC5_CHECK(MainMenuResolve()==MENU_NONE,"More opens the secondary menu");
-    menuSelection=1+!!EndlessUnlocked();
+    menuSelection=2; /* locked Endless remains visible */
     RC5_CHECK(MainMenuResolve()==MENU_CAMPAIGN,"Campaign reachable regardless of endless unlock");
     MainMenuBack();
     menuSelection=0;
@@ -185,24 +185,16 @@ static void TestEndlessAbyssalDescent(void) {
     currentState=STATE_PLAYING;
     currentLevel=10;
     isEndlessRun=1;
-    RC5_CHECK(!Sys256EndlessOffer(9,offer,NULL) && Sys256EndlessOffer(10,offer,&preview)==3 &&
-              preview>=0,"Only five-floor gates display new offers with preview");
+    RC5_CHECK(!Sys256EndlessOffer(9,offer,NULL) && !Sys256EndlessOffer(10,offer,&preview),
+              "Retired offers stay hidden at five-floor milestones");
     RunExitChoiceOpen();exitChoiceT=.2f;RunExitChoiceKey('1');
-    RC5_CHECK(RunExitBoonChoice()==0,"Continue leads to an actual upgrade picker");
-    exitChoiceT=.2f;RunExitChoiceKey('2');
-    RC5_CHECK(RunExitBoonChoice()==1,"Second exit button cycles boons");
-    RunExitChoiceKey(VK_ESCAPE);
-    RC5_CHECK(RunExitBoonChoice()<0 && exitChoiceOpen,"Cancel returns to extraction, no award");
-    exitChoiceT=.2f;RunExitChoiceKey('1');exitChoiceT=.2f;RunExitChoiceKey('2');
-    int previous=Sys256EndlessBoonRank(offer[1]);
-    RunExitChoiceKey(VK_SPACE);
-    RC5_CHECK(!exitChoiceOpen && Sys256EndlessBoonRank(offer[1])==previous+1,"Selected boon actually applied");
+    RC5_CHECK(RunExitBoonChoice()<0 && !exitChoiceOpen,"Continue bypasses retired picker");
     Env256Capture(receipt);Sys256ResetRun(0x256E1D1Eu);Env256Restore(receipt);
-    RC5_CHECK(Sys256EndlessBoonRank(offer[1])==previous+1 && !Sys256EndlessOffer(10,offer,NULL),
-              "Saved choice survives restore and cannot be claimed twice");
+    RC5_CHECK(Sys256EndlessBoonRank(c1[0])==1 && !Sys256EndlessPickBoon(1,0),
+              "Existing boon survives restore and cannot be claimed twice");
     receipt[ENV256_BASE_WORDS+4]=999;
     RC5_CHECK(!Sys256ImportBoons(receipt+ENV256_BASE_WORDS,10),"Reject corrupt rank without applying");
-    RC5_CHECK(Sys256EndlessOffer(40,offer,NULL)==3,"Rewards continue after capped anomaly bands");
+    RC5_CHECK(!Sys256EndlessOffer(40,offer,NULL),"No offers after capped anomaly bands");
     currentState=STATE_MAIN_MENU;currentLevel=1;
     isEndlessRun = 0;
     g_secPass[1] = (g_fails == failsBefore);
@@ -413,17 +405,18 @@ static void TestSkillTreeRefundAndKeyRebind(void) {
     Sys256ResetAll();
     CanitySetRuleVersion(CANITY_RULES_256_RC1);
 
-    /* 13.2 Verify 50 player-facing nodes & exact 213,000 gold total (SK_GEN_SELFTEST excluded) */
-    int playerNodes = 0, totalCost = 0;
+    /* Validate both archived P4 pricing and actual P5 purchase prices. */
+    int playerNodes = 0, totalCost = 0, historical = 0;
     for (int i = 0; i < SKILL_COUNT; i++) {
+        if(i!=SK_GEN_SELFTEST)for(int r=0;r<skillDefs[i].maxRank;r++)historical+=skillDefs[i].cost[r];
         if (!SkillIsPlayerFacing(i)) continue;
         playerNodes++;
         for (int r = 0; r < skillDefs[i].maxRank && r < 3; r++)
-            totalCost += skillDefs[i].cost[r];
+            totalCost += SkillRankPrice(i,r);
     }
     RC5_CHECK(!SkillIsPlayerFacing(SK_GEN_SELFTEST), "Internal SK_GEN_SELFTEST is hidden from player tree");
-    RC5_CHECK(playerNodes == 50, "Skill tree exposes exact 50 player-facing nodes");
-    RC5_CHECK(totalCost == 213000, "Skill tree total cost matches 213,000 baseline after 3 starter discounts");
+    RC5_CHECK(playerNodes == 49 && !SkillIsPlayerFacing(SK_GHOST_FORM), "P5 regular tree exposes 49 nodes after form retirement");
+    RC5_CHECK(historical == 213000 && totalCost == SKILL_TOTAL_COST, "P4 refund basis retained, P5 purchasable rank total exact");
 
     /* Synthesis preview responds accurately to difficulty windows */
     SysBuildPreview pe, pn, ph;
@@ -494,16 +487,16 @@ static void TestRoundTrips(void){
         ReachPoweredExit();
     }
     int ids[3]={0};
-    RC5_CHECK(exitChoiceOpen && Sys256EndlessOffer(5,ids,NULL)==3,"F5 presents three real offers");
+    RC5_CHECK(exitChoiceOpen && !Sys256EndlessOffer(5,ids,NULL),"F5 still offers extraction without draft");
     exitChoiceT=.3f;RunExitChoiceKey('1');exitChoiceT=.3f;RunExitChoiceKey('1');
     Update(.008f);
-    RC5_CHECK(currentLevel==6 && Sys256EndlessBoonRank(ids[0])==1 && g_saveState==1,
-              "Accepting the F5 upgrade advances and saves F6");
+    RC5_CHECK(currentLevel==6 && Sys256EndlessBoonRank(ids[0])==0 && g_saveState==1,
+              "Continuing without an F5 upgrade advances and saves F6");
     Sys256ResetRun(123);ResetRunModeFlags();currentState=STATE_MAIN_MENU;runInProgress=0;
     RC5_CHECK(LoadSettings() && SaveHasPendingRun(),"Cold load finds F6 autosave");
     ContinueRun();
-    RC5_CHECK(isEndlessRun && currentLevel==6 && Sys256EndlessBoonRank(ids[0])==1 &&
-              !Sys256EndlessOffer(5,ids,NULL),"Real save restores boon, mode and receipt");
+    RC5_CHECK(isEndlessRun && currentLevel==6 && Sys256EndlessBoonRank(ids[0])==0 &&
+              !Sys256EndlessOffer(5,ids,NULL),"Real save preserves mode without granting a boon");
     if(before!=g_fails)g_secPass[1]=0;
     before=g_fails;
     runInProgress=0;currentState=STATE_MAIN_MENU;

@@ -1,3 +1,20 @@
+# CANITY 2.6 · Connection
+
+[简体中文](README.zh-CN.md) · [English](README.en.md) · [双语 / Bilingual](README.md)
+
+## 下载与开局
+
+- [Windows x64 正式包](https://github.com/sakurapipi/CANITY/releases/download/v2.6.0/CANITY_v2.6.0_win64.zip)：完整解压，运行 **CANITY.exe**。正式版的游戏内名称是 **2.6.0 Connection**。
+- [离线网页版（单文件）](https://github.com/sakurapipi/CANITY/releases/download/v2.6.0/CANITY_v2.6.0_web_single.html)：用桌面浏览器打开即可单人游玩，无需安装。[网页 ZIP](https://github.com/sakurapipi/CANITY/releases/download/v2.6.0/CANITY_v2.6.0_web.zip) 包含相同的 HTML 和许可证。
+- [发布说明、全部下载与 SHA-256 校验清单](https://github.com/sakurapipi/CANITY/releases/tag/v2.6.0) · [本版源码](https://github.com/sakurapipi/CANITY/tree/v2.6.0)
+
+这一版把分层探索、嵌墙设施与气闸中转站连成完整路线，并在 Windows 增加合作房间。**单人正式发布，原生联机仍属测试功能。** 同版本可从局域网大厅建房、加入；没有默认上线的公网匹配服务器，不支持 Steam 邀请。跨路由器联机需要另行配置 HTTPS 信令目录及 STUN/TURN，尚未完成真实异地双机验收。
+
+升级前备份旧存档。本版沿用独立的 `%LOCALAPPDATA%\CANITY-2.60-Final5`，不要拿新版存档覆盖旧档。
+
+<details>
+<summary>历史画面与玩法手册 / Archived illustrated guide (v2.5.5)</summary>
+
 <div align="center">
 
 <a id="readme-top"></a>
@@ -18,7 +35,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/sakurapipi/CANITY/releases/latest"><img src="https://img.shields.io/badge/release-v2.5.5%20%E6%AD%A3%E5%BC%8F%E7%89%88-8dc9ed?style=flat-square&logo=github&labelColor=0f172a" alt="Release v2.5.5"></a>
+  <a href="https://github.com/sakurapipi/CANITY/releases/tag/v2.5.5"><img src="https://img.shields.io/badge/release-v2.5.5%20%E6%AD%A3%E5%BC%8F%E7%89%88-8dc9ed?style=flat-square&logo=github&labelColor=0f172a" alt="Release v2.5.5"></a>
   <a href="https://github.com/sakurapipi/CANITY/actions"><img src="https://img.shields.io/badge/CI-272%20%E9%A1%B9%E9%97%A8%E7%A6%81%E9%80%9A%E8%BF%87-10b981?style=flat-square&logo=githubactions&logoColor=white" alt="CI 272 Passing"></a>
   <img src="https://img.shields.io/badge/C99-165%20%E6%BA%90%E6%96%87%E4%BB%B6-3b82f6?style=flat-square&logo=c&logoColor=white" alt="Pure C99">
   <img src="https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Win64%20%2B%20WebAssembly-6366f1?style=flat-square" alt="Win64 and WebAssembly">
@@ -111,3 +128,5 @@
 </p>
 
 </div>
+
+</details>

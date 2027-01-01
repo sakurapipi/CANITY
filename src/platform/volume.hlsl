@@ -1,7 +1,7 @@
 // Single opaque pass, standard D3D clipping with a finite near plane.
 cbuffer Camera : register(b0) {
     float4 eye,lens,tone,haze;
-    float4 lights[4], smoke[4];
+    float4 lights[4], smoke[4], torch;
 };
 struct Vertex { float3 p; float2 uv; uint rgb; uint mat; };
 StructuredBuffer<Vertex> vertices : register(t0);
@@ -79,7 +79,9 @@ float4 ps(Out i):SV_Target {
     float diffuse=saturate(abs(dot(n,normalize(hand?q:D))));
     float3 key=float3(.41,-.34,.84);
     float rim=1-diffuse;
-    float noise=hash(floor(i.world*160));
+    float3 surfacePoint=i.world;
+    if(i.mat<21)surfacePoint.xy+=torch.zw;
+    float noise=hash(floor(surfacePoint*160));
     if(i.mat<21){
         float2 tc=(frac(i.uv)*127+0.5)/128;
         tc.y=(i.mat+tc.y)/21;
@@ -88,32 +90,46 @@ float4 ps(Out i):SV_Target {
         if(i.mat%3==0)color*=.56+.44*smoothstep(0,.135,edge);
         else color*=.86+.14*smoothstep(0,.025,edge);
     }
-    float grime=fleck(i.world*float3(6,6,4));
-    float detail=fleck(i.world*float3(35,35,9));
-    float grain=.90+noise*.15;
-    if(i.mat<21){
-        float damp=saturate(.8-i.world.z*1.9+grime*.56);
-        float stain=smoothstep(.51,.81,grime*.72+.28*detail);
-        // Large stains now live in the common CPU/GPU albedo. Add fine variation only.
-        color*=lerp(float3(1,.99,.98),float3(.84,.88,.86),saturate(.55*stain+damp*.35));
-        if(i.mat%3==0)color*=.78+.34*detail;
-    }else color*=.60+grime*.30+detail*.28;
-    if(i.mat==27)color*=float3(.73,.68,.63)*(.47+grime*.49+detail*.41);
+    float grime=0,detail=0,grain;
+    [branch] if(i.mat==28){
+        // Station steel has a planar, cabin-anchored finish. Keep the broad
+        // roll marks plus a faint tapered brush, without evaluating four
+        // separate 3D lattice-noise fields over the same opaque panel.
+        float broad=2*abs(frac(i.uv.y*1.5+.075*i.uv.x)-.5);
+        float brush=2*abs(frac(i.uv.y*6+.13*i.uv.x)-.5);
+        grain=.965+.065*broad+.018*(brush-.5)*(1-smoothstep(1.5,4.5,r));
+        color*=.93+.10*broad;
+    }else{
+        grime=fleck(surfacePoint*float3(6,6,4));
+        detail=fleck(surfacePoint*float3(35,35,9));
+        grain=.90+noise*.15;
+        if(i.mat<21){
+            float damp=saturate(.8-i.world.z*1.9+grime*.56);
+            float stain=smoothstep(.51,.81,grime*.72+.28*detail);
+            color*=lerp(float3(1,.99,.98),float3(.84,.88,.86),saturate(.55*stain+damp*.35));
+            if(i.mat%3==0)color*=.78+.34*detail;
+        }else color*=.60+grime*.30+detail*.28;
+        if(i.mat==27)color*=float3(.73,.68,.63)*(.47+grime*.49+detail*.41);
+    }
     if(i.mat==26)discard;
     if(hand){
         float3 lit=color*(i.mat==25?1.30:(.44+.38*diffuse+.43*abs(dot(n,key)))*(tone.z>0?.95:.42))*grain;
         return float4(lit,1);
     }
-    float cone=smoothstep(.63,.99,q.z/r);
-    float visible=visibility(q,diffuse);
-    float beam=tone.z*(.095+cone*1.64)*(.08+.92*visible)/(1+.135*r+.060*r*r);
+    float cone=smoothstep(.63+torch.y,.99,q.z/r);
+    float visible=i.mat==28?1:visibility(q,diffuse);
+    float br=r*(torch.x>0?torch.x:1);
+    float beam=tone.z*(.095+cone*1.64)*(.08+.92*visible)/(1+.135*br+.060*br*br);
     float shafts=.012*cone*visible*tone.z;
     float3 light=(.058+.075*exp(-r*.52)+beam*(.25+.91*diffuse))*float3(1,.97,.91);
     light+=float3(.11,.18,.24)*(.29+rim*rim)*exp(-.18*r);
     float fog=1-exp(-r*haze.w);
     [unroll] for(int k=0;k<4;k++){
-        float3 l=lights[k].xyz-i.world;
-        light+=float3(1,.47,.21)*lights[k].w/(.24+dot(l,l));
+        float3 lamp=lights[k].xyz;
+        bool cabinOnly=lamp.z < -100;
+        if(cabinOnly)lamp.z=-lamp.z-100;
+        float3 l=lamp-i.world;
+        if(!cabinOnly||i.mat==28)light+=float3(1,.47,.21)*lights[k].w/(.24+dot(l,l));
         float opacity=0;
         if(smoke[k].w>0){
             if(smoke[k].z<0){
@@ -133,6 +149,9 @@ float4 ps(Out i):SV_Target {
         }
         fog=lerp(fog,1,opacity);
     }
+    // The shadow pass sees the cut from an offset torch, not the eye.
+    // Station steel receives the fixed cabin wash, never a false jamb silhouette.
+    if(i.mat==28)light=max(light,float3(.44,.4,.36));
     float3 result=color*light*grain;
     if(i.mat==22) result=color*(1.32+grain*.15);
     if(i.mat==23)result+=float3(.035,.13,.18)*(.25+rim*rim*beam);

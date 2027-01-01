@@ -1,10 +1,12 @@
 /* The native and browser backends map physical buttons to this one policy. */
 #include "vertical258.h"
 #include "airlock.h"
+#include "station7.h"
+#include "tactical_256.h"
 #include "lockbox.h"
 static int gpConnected = 0;
 static int prevBtn = 0;
-static unsigned motion;
+static unsigned char motion[ACT_COUNT];
 static int wristButton;
 static int PadPolicyWristDown(void){return wristButton;}
 static int wasAvailable;
@@ -12,7 +14,7 @@ static double previousPoll;
 
 static int PadPolicyActionDown(int act) {
     if(currentState!=STATE_PLAYING)return 0;
-    return act>=0 && act<ACT_COUNT && (motion&(1u<<(unsigned)act))!=0;
+    return act>=0 && act<ACT_COUNT && motion[act]!=0;
 }
 
 /* Menu code consumes key-down dispatches, not gameplay's keyPressed[] buffer. */
@@ -47,7 +49,7 @@ static void PadPolicyPoll(void) {
     double now=PlatNow();
     float dt=(float)fmax(0,fmin(.05,now-previousPoll));
     previousPoll=now;
-    motion=0;wristButton=0;
+    memset(motion,0,sizeof motion);wristButton=0;
     XGSTATE st;
     if (!readPad(&st)) {gpConnected=0;prevBtn=0;wasAvailable=0;return;}
     gpConnected = 1;
@@ -68,6 +70,11 @@ static void PadPolicyPoll(void) {
         prevBtn=packButtons;
         return;
     }
+    if(ShopStationDetail() && (packEdges&0x0300)){
+        if(packEdges&0x0200)ShopRefresh();
+        else StationService7(1);
+        prevBtn=packButtons;return;
+    }
     if(currentState==STATE_SAFEHOUSE && (packEdges&0x0300)){
         if(packEdges&0x0100)ShopPrevPage();
         else ShopNextPage();
@@ -79,7 +86,10 @@ static void PadPolicyPoll(void) {
         else if(packEdges&0x000c)VHMapSelect(packEdges&8?1:-1);
         prevBtn=packButtons;return;
     }
-    if((packEdges&0x0020) && currentState==STATE_PLAYING)TacticalInputKey('J',0);
+    if((packEdges&0x0020) && TacticalPadBackpack()){
+        prevBtn=packButtons;
+        return;
+    }
     if(TacticalPanelOpen()){
         if(packEdges&0x0001)TacticalInputKey(VK_UP,0);
         if(packEdges&0x0002)TacticalInputKey(VK_DOWN,0);
@@ -107,6 +117,15 @@ static void PadPolicyPoll(void) {
         prevBtn=packButtons;
         return;
     }
+    if(ShopStationActive() && !TacticalPanelOpen() && !lockActive && !Tact256WheelOpen()){
+        if((packEdges&0x2000) && (AirP6ChargeFocused() || ShopStationPending(CounterRow()))){
+            CounterReset();prevBtn=packButtons;return;
+        }
+        if(AirP6ChargeFocused() && (packEdges&0x000c)){
+            CounterStepCharge(packEdges&4?-1:1);prevBtn=packButtons;return;
+        }
+        if(packEdges&0x0040){AirRequestShop();prevBtn=packButtons;return;}
+    }
     if(!TacticalPanelOpen() && !lockActive && !air.phase && !shopOverlayOpen){
         if(packEdges&0x0040){
             CanityKeyDown(g_bindings[ACT_MAP],0);
@@ -117,15 +136,15 @@ static void PadPolicyPoll(void) {
     /* Query controller movement as actions; rebinding a keyboard or mouse key
        cannot disconnect the stick, or erase a physically held keyboard key. */
     float lx=deadzone(g->sThumbLX),ly=deadzone(g->sThumbLY);
-    if (ly>0.35f) motion |= 1u << ACT_MOVE_FWD;
-    if (ly< -0.35f) motion |= 1u << ACT_MOVE_BACK;
-    if (lx< -0.35f) motion |= 1u << ACT_MOVE_LEFT;
-    if (lx>0.35f) motion |= 1u << ACT_MOVE_RIGHT;
-    if(g->bLeftTrigger>100)motion|=1u<<ACT_SPRINT;
-    if(packButtons&0x0100)motion|=1u<<ACT_THROW;
-    if(packButtons&0x1000)motion|=1u<<ACT_INTERACT;
-    if(packButtons&0x8000)motion|=1u<<ACT_CRANK;
-    if(packButtons&0x4000)motion|=1u<<ACT_CANCEL_CHARGE;
+    if (ly>0.35f) motion[ACT_MOVE_FWD]=1;
+    if (ly< -0.35f) motion[ACT_MOVE_BACK]=1;
+    if (lx< -0.35f) motion[ACT_MOVE_LEFT]=1;
+    if (lx>0.35f) motion[ACT_MOVE_RIGHT]=1;
+    if(g->bLeftTrigger>100)motion[ACT_SPRINT]=1;
+    if(packButtons&0x0100)motion[ACT_THROW]=1;
+    if(packButtons&0x1000)motion[ACT_INTERACT]=1;
+    if(packButtons&0x8000)motion[ACT_CRANK]=1;
+    if(packButtons&0x4000)motion[ACT_CANCEL_CHARGE]=1;
 
     /* 转身：右摇杆直接改相机方向 */
     RenderAddPitchInput(deadzone(g->sThumbRY)*2.4f*dt/VOLUME_LOOK_RADIANS);

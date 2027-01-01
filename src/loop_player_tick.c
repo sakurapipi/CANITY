@@ -7,6 +7,7 @@
 #include "run_economy.h"
 #include "calibration.h"
 #include "player_tick.h"
+#include "airlock.h"
 #include "player_api.h"
 #include "world_api.h"
 #include "present_api.h"
@@ -99,13 +100,7 @@ int PlayerTickVitals(float dt,int inSafe){
         float ghostMul=breath>0 && ghostStillT>2 && ghostStillT<=6+8*breath?.5f:1;
         float siphonMul=SkillPwrSiphonActive() && !flashlightOn && battery<BatteryMax()*.25f?SkillPwrSiphonSanityMul():1;
         float loss=fmaxf(SanityDrainRate()*.05f,drain)*PositiveDrainFactor(siphonMul)*DiffSanityDrainMul()*ghostMul*dt;
-        if(HasKeystone(SK_METAB)){
-            /* Partial conversion, not permanent immunity while a generator is running. */
-            float converted=loss*.5f,available=fmaxf(0,battery)/META_COST;
-            float paid=fminf(converted,available);
-            battery=fmaxf(0,battery-paid*META_COST);
-            loss=loss-converted+(converted-paid)*META_STARVE_MUL;
-        }
+        loss=SkillMetabolismLoss(loss);
         CalibAccumulateDrain(loss);sanity-=loss;
     }
     /* PAWN is now an explicit local-wallet purchase; the vitals tick never debits the bank. */
@@ -129,11 +124,13 @@ int PlayerTickVitals(float dt,int inSafe){
     lowSanitySeconds+=(sanity<=1)?dt:0;
     if(exitChoiceOpen && sanity<1)sanity=1;
     battery=fmaxf(0,fminf((float)BatteryMax(),battery));
+    (void)SkillMetabolismEnabled(); /* Crossing reserve also disables it while natural drain is paused. */
     sanity=fminf(SanityMax(),sanity);
     return 1;
 }
 
 void PlayerTickBattery(float dt){
+    (void)SkillMetabolismEnabled(); /* Disable before siphon/charging can raise the reserve. */
     if(!(dt>0) || !isfinite(dt) || calibActive || trainingMode || ProtocolPeacefulStory())return;
     if(!isfinite(battery))battery=0;
     if(!flashlightOn && hiddenIn<0 && SkillPwrSiphonActive()){
@@ -142,7 +139,7 @@ void PlayerTickBattery(float dt){
     }
     if(flashlightOn && !CampaignFlashlightLocked() && hiddenIn<0){
         float rate=BatteryDrainRate()*PositiveDrainFactor(RunBatteryDrainMul())*
-                   PositiveDrainFactor(SkillGhostStepDrainMul())*Env256CovenantFlashDrainMul();
+                   Env256CovenantFlashDrainMul();
         if(DailyPowerLostAt(posX,posY))rate*=1.15f;
         if(campaignMode)rate*=CampaignBatteryMulAt(posX,posY);
         battery-=rate*dt;
@@ -242,6 +239,7 @@ PlayerFrameInput PlayerCabinMovement(float dt){return MovementIntent(dt,1,1);}
 PlayerFrameInput PlayerPrepareMovement(float dt){return MovementIntent(dt,1,0);}
 PlayerFrameInput PlayerModalIdle(float dt){return MovementIntent(dt,0,0);}
 
+#include "station7.h"
 float PlayerMoveDistance(float dt,int cabin) {
     /* 移速：基础值 + 永久升级 - 状态效果的减速（最多 -45%） */
     float slowMul = 1.0f - FxStrength(FX_SLOW) * 0.45f;
@@ -278,7 +276,8 @@ float PlayerMoveDistance(float dt,int cabin) {
      *
      * 接在这里：它只乘玩家的移动速度，不影响冲刺倍率本身。
      * ================================================================ */
-    float sp = (cabin?1.f:EvolutionWebSlow(posX,posY)) * MOVE_SPEED * (1.0f + SkillSpeedAdd() + darkAdd) * slowMul * RelicSpeedMul() * glueSelf * dt * BenchMoveMul()
+    if(StationPart7(P7_BOOTS)==2)glueSelf=1.f-(1.f-glueSelf)*.5f;
+    float sp = StationStride7(sprinting,dt)*(cabin?1.f:EvolutionWebSlow(posX,posY)) * MOVE_SPEED * (1.0f + SkillSpeedAdd() + darkAdd) * slowMul * RelicSpeedMul() * glueSelf * dt * BenchMoveMul()
              * RunSpeedMul()
              * (sprinting ? SPRINT_MULT : 1.0f) * crankMul * (hatchSpeedT > 0.0f ? 1.25f : 1.0f);
 
@@ -327,9 +326,11 @@ void PlayerApplyMovement(float dt, const PlayerFrameInput* input) {
     }
 
     float fromX=posX,fromY=posY;
-    if (dx != 0.0f && !Blocked(posX + dx, posY) &&
+    const int stationHandled=AirP6MazePlayerMove(dx,dy);
+    if(AirP6External()&&air.phase){playerMoveSpeedNow=dt>0?hypotf(dx,dy)/dt:0;return;}
+    if (!stationHandled && dx != 0.0f && !Blocked(posX + dx, posY) &&
         !Env256MovementSegmentBlocked(posX,posY,posX+dx,posY)) posX += dx;
-    if (dy != 0.0f && !Blocked(posX, posY + dy) &&
+    if (!stationHandled && dy != 0.0f && !Blocked(posX, posY + dy) &&
         !Env256MovementSegmentBlocked(posX,posY,posX,posY+dy)) posY += dy;
     float displacement=Dist2(fromX,fromY,posX,posY);
     playerMoveSpeedNow=dt>0 ? sqrtf(displacement)/dt : 0;

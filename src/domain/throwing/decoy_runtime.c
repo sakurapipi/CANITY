@@ -15,9 +15,14 @@
 #include "warden.h"
 #include "mimic.h"
 
+#include "environment_effects_p1.h"
+#include "environment_256.h"
+int EnvP1BroadcastStart(int index);
+static unsigned binding[MAX_DECOY];
+static float relayMute[MAX_DECOY];
 Decoy decoysArr[MAX_DECOY];
 
-void DecoyResetFloor(void) { memset(decoysArr,0,sizeof decoysArr); }
+void DecoyResetFloor(void) { memset(decoysArr,0,sizeof decoysArr);memset(binding,0,sizeof binding);memset(relayMute,0,sizeof relayMute); }
 
 void PlaceDecoy(float x, float y) {
     int slot = -1;
@@ -31,6 +36,8 @@ void PlaceDecoy(float x, float y) {
             if (decoysArr[i].life < oldest) { oldest = decoysArr[i].life; slot = i; }
     }
     if (slot < 0) return;
+    const EnvWorldObject *terminal=Env256WorldObjectAt(EnvP1RelayAt(x,y));
+    binding[slot]=terminal?terminal->p1.stableId:0;relayMute[slot]=0;
     decoysArr[slot].x = x;
     decoysArr[slot].y = y;
     decoysArr[slot].life = CanityRules256Active() ? 14.0f : DECOY_LIFE;
@@ -50,6 +57,11 @@ float ArmDecoy(void) {
         if (d < bd) { bd = d; best = i; }
     }
     if (best >= 0) {
+        int ix=EnvP1RelayAt(decoysArr[best].x,decoysArr[best].y);
+        const EnvWorldObject *terminal=Env256WorldObjectAt(ix);
+        if(binding[best] && terminal && binding[best]==terminal->p1.stableId &&
+           EnvP1BroadcastStart(ix))relayMute[best]=9.f;
+        binding[best]=0;
         decoysArr[best].armed = 1;
         decoysArr[best].shoutT = 0.0f;   /* 激活立刻叫第一声 */
         return decoysArr[best].life;
@@ -85,6 +97,7 @@ int DecoyHitNear(float x,float y) {
 }
 
 void DecoyTick(float dt) {
+    if(!(dt>0)||!isfinite(dt))return;
     if (SpiderActive()) DecoyHitNear(SpiderX(), SpiderY());
     if (CollectorActive()) DecoyHitNear(CollectorX(), CollectorY());
     if (ScavengerActive()) DecoyHitNear(ScavengerX(), ScavengerY());
@@ -98,6 +111,7 @@ void DecoyTick(float dt) {
         decoysArr[i].life -= dt;
         if (decoysArr[i].life <= 0.0f) { decoysArr[i].active = 0; continue; }
         if (!decoysArr[i].armed) continue;
+        if(relayMute[i]>0){relayMute[i]=fmaxf(0,relayMute[i]-dt);continue;}
         decoysArr[i].shoutT -= dt;
         if (decoysArr[i].shoutT <= 0.0f) {
             decoysArr[i].shoutT = DECOY_SHOUT_EVERY;

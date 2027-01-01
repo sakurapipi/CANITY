@@ -1,3 +1,5 @@
+#include "shop.h"
+#include "station7.h"
 /*
  * Canity — 当前 20 节点属性改造树；节点编号兼容既有存档。
  */
@@ -13,6 +15,7 @@
 #include "entity.h"   /* sanity 在这里声明 */
 #include "lang.h"
 #include "ui.h"
+#include "ui_text.h"
 #include "save.h"
 #include "wallet.h"
 #include "threat.h"
@@ -100,16 +103,19 @@ static int capstonePartner(int id) {
     return -1;
 }
 
+int BenchConflictingOwned(int id){
+    int other=capstonePartner(id);
+    return other>=0 && BenchHas(other)?other:-1;
+}
 /* v7：给 UI 用 —— 这个节点买下去会涨多少 THREAT。
    算法必须和 BenchTryBuy 里的一致（ThreatAddForTier(row+1, star)）。 */
 float BenchThreatCostOf(int id) {
-    if (id>=BENCH_COUNT && id<BENCH_GRAPH_COUNT) return ProtocolNodeThreat(id-BENCH_COUNT);
-    if (id < 0 || id >= BENCH_COUNT || BenchHas(id)) return 0.0f;
-    return ThreatCostForTier(benchNodes[id].row + 1, benchNodes[id].star);
+    return ThreatBenchDelta(id);
 }
 
 
 int BenchCanBuy(int id) {
+    if(ShopStationActive() && StationLegacyNode7(id))return 0;
     if (id>=BENCH_COUNT && id<BENCH_GRAPH_COUNT) return ProtocolNodeAvailable(id-BENCH_COUNT);
     if (id < 0 || id >= BENCH_COUNT) return 0;
     if (BenchHas(id)) return 0;
@@ -137,6 +143,7 @@ int BenchCanBuy(int id) {
  *   4 = 金币不够 / 5 = 已被对面的顶点锁死
  * ================================================================ */
 int BenchTryBuy(int id) {
+    if(ShopStationActive() && StationLegacyNode7(id))return 3;
     if(id>=BENCH_COUNT && id<BENCH_GRAPH_COUNT){
         int bought=ProtocolBuyNode(id-BENCH_COUNT);
         if(bought!=0)return bought>0?1:6;
@@ -159,7 +166,7 @@ int BenchTryBuy(int id) {
       ThreatAdd(addedThreat); }
     if(!trainingMode) {
         SaveGame();
-        if(g_saveState!=1 && g_saveError){
+        if(g_saveState!=1){
             benchOwned&=~(UINT64_C(1)<<id);
             ThreatSet(previousThreat);
             WalletRestoreRun(wallet);
@@ -173,7 +180,7 @@ int BenchTryBuy(int id) {
  * These three sensory queries intentionally read the separate persistent skill tree. */
 float BenchWalkNoiseMul(void) { return (BenchHas(BENCH_DESPERATE)&&sanity<30.0f?.8f:1.0f)*(BenchHas(BENCH_SOFT_SOLES)?.9f:1.0f); }
 float BenchFearDamageMul(void) { return (BenchHas(BENCH_THICK_SKIN) ? 0.80f : 1.0f) * (BenchHas(BENCH_IRON_MIND) ? 0.70f : 1.0f); }
-float BenchFlashDrainMul(void) { return (BenchHas(BENCH_SAVER) ? 0.80f : 1.0f) * (BenchHas(BENCH_EVERLIGHT) ? 0.65f : 1.0f) * (BenchHas(BENCH_SEARCHLIGHT) ? 1.20f : 1.0f); }
+float BenchFlashDrainMul(void) { return (StationPart7(P7_LAMP)==2?1.15f:1.f)*(BenchHas(BENCH_SAVER) ? 0.80f : 1.0f) * (BenchHas(BENCH_EVERLIGHT) ? 0.65f : 1.0f) * (BenchHas(BENCH_SEARCHLIGHT) ? 1.20f : 1.0f); }
 
 /* ==================== 画布视口（v2.9，照搬思维导图模型） ====================
  *   screen = world * k + (vx, vy)
@@ -188,6 +195,7 @@ float treeDragMouseX = 0.0f, treeDragMouseY = 0.0f;
 float treeDragVX = 0.0f, treeDragVY = 0.0f;
 
 #define TREE_K_MIN 0.18f
+static float BenchReadableZoom(void);
 #define TREE_K_MAX 2.60f
 
 static const float kBenchPosition[BENCH_COUNT][2]={
@@ -277,7 +285,7 @@ void BenchDragEnd(void) { treeDragging = 0; }
 
 void BenchZoomAt(float factor, int mx, int my) {
     float k0 = treeVK, k2 = k0 * factor;
-    if (k2 < TREE_K_MIN) k2 = TREE_K_MIN;
+    if (k2 < BenchReadableZoom()) k2 = BenchReadableZoom();
     if (k2 > TREE_K_MAX) k2 = TREE_K_MAX;
     if (k2 == k0) { uiDirty = 1; return; }
     treeVX = (float)mx - ((float)mx - treeVX) * (k2 / k0);
@@ -290,8 +298,15 @@ void BenchResetView(void) {
     float minX=0,maxX=0,minY=0,maxY=0;
     for(int i=0;i<BenchGraphCount();i++){float x=BenchNodeWorldX(i),y=BenchNodeWorldY(i);minX=fminf(minX,x);maxX=fmaxf(maxX,x);minY=fminf(minY,y);maxY=fmaxf(maxY,y);}
     treeVK=fminf(winW*.60f/(maxX-minX+200),(BenchGraphBottom()-UIS(70))/(maxY-minY+130));
-    if(treeVK<TREE_K_MIN)treeVK=TREE_K_MIN;
-    treeVX=winW*.64f-(minX+maxX)*.5f*treeVK;treeVY=(UIS(70)+BenchGraphBottom())*.5f-(minY+maxY)*.5f*treeVK;uiDirty=1;
+    float readable=BenchReadableZoom();
+    if(treeVK<readable){
+        int anchor=shopNodeSel>=0 && shopNodeSel<BenchGraphCount()?shopNodeSel:0;
+        float change=treeVK-readable;
+        treeVX+=BenchNodeWorldX(anchor)*change;
+        treeVY+=BenchNodeWorldY(anchor)*change;
+        treeVK=readable;
+    }
+    treeVX=winW*.64f-(minX+maxX)*.5f*treeVK;treeVY=(UIS(70)+BenchGraphBottom())*.5f-(minY+maxY)*.5f*treeVK;BenchFocusNode(shopNodeSel>=0?shopNodeSel:0);uiDirty=1;
 }
 
 
@@ -304,9 +319,9 @@ float BenchMoveMul(void) { return (BenchHas(BENCH_BALANCED_LOAD)?1.03f:1.0f)*(Be
 float BenchStaminaMul(void) { return (BenchHas(BENCH_ENDURANCE)?1.15f:1.0f)*(BenchHas(BENCH_BULL)?1.30f:1.0f)*(BenchHas(BENCH_SWIFT)?0.85f:1.0f); }
 float BenchSprintCostMul(void) { return (BenchHas(BENCH_ECONOMY)?0.75f:1.0f)*(BenchHas(BENCH_BULL)?0.85f:1.0f); }
 float BenchBatteryCapMul(void) { return (BenchHas(BENCH_BIG_CELL)?1.20f:1.0f); }
-float BenchLightRangeMul(void) { return (BenchHas(BENCH_BRIGHT)?1.25f:1.0f)*(BenchHas(BENCH_SEARCHLIGHT)?1.40f:1.0f); }
+float BenchLightRangeMul(void) { return (StationPart7(P7_LAMP)==1?1.30f:StationPart7(P7_LAMP)==2?.85f:1.f)*(BenchHas(BENCH_BRIGHT)?1.25f:1.0f)*(BenchHas(BENCH_SEARCHLIGHT)?1.40f:1.0f); }
 float BenchSanityAdd(void) { return (BenchHas(BENCH_COMPOSURE)?20.0f:0.0f); }
-float BenchHealMul(void) { return (BenchHas(BENCH_RECOVER)?1.50f:1.0f)*(BenchHas(BENCH_FIELD_REST)?1.20f:1.0f); }
+float BenchHealMul(void) { return (StationPart7(P7_MASK)==2?1.25f:1.f)*(BenchHas(BENCH_RECOVER)?1.50f:1.0f)*(BenchHas(BENCH_FIELD_REST)?1.20f:1.0f); }
 float BenchKnockExtra(void) { return (BenchHas(BENCH_LONG_HANDLE)?1.0f:0.0f)+(BenchHas(BENCH_HEAVY_HEAD)?1.5f:0.0f); }
 float BenchKnockStunMul(void) { return (BenchHas(BENCH_HEAVY_HEAD)?1.5f:1.0f)*(BenchHas(BENCH_TEMPERED)?2.0f:1.0f)*(BenchHas(BENCH_RETURN_SPRING)?1.2f:1.0f); }
 int BenchShock(void) { return BenchHas(BENCH_SHOCK); }
@@ -325,7 +340,7 @@ int BenchRefundRun(void) {
     stamina=fminf(stamina,StaminaMax());
     if(!trainingMode) {
         SaveGame();
-        if(g_saveState!=1 && g_saveError){
+        if(g_saveState!=1){
             benchOwned=previous;
             ThreatSet(previousThreat);
             WalletRestoreRun(wallet);
@@ -339,6 +354,15 @@ int BenchRefundRun(void) {
 }
 
 int BenchPrereqId(int id) {
+    if(ShopStationActive() && (unsigned)id<BENCH_COUNT){
+        /* Prerequisites stay inside the selected module. Retired parents
+           cannot make a still-usable component impossible to install. */
+        switch(id){
+        case 1:return 0; case 16:return 1; case 18:return 8;
+        case 26:return 24;case 32:return 4;case 36:return 4;
+        case 37:return 29;case 39:return 37;default:return -1;
+        }
+    }
     if (id>=BENCH_COUNT && id<BENCH_GRAPH_COUNT) {
         static const signed char parents[10]={-1,0,0,1,3,3,3,4,5,6};
         int parent=parents[id-BENCH_COUNT];
@@ -352,20 +376,41 @@ int BenchArchetype(int id) {
     static const unsigned char groups[BENCH_COUNT]={1,1,1,1,0,0,0,0,2,2,2,2,0,0,0,0,1,0,2,0,0,0,2,0,1,2,1,0,2,1,2,2,0,0,1,0,0,1,2,1};
     return id>=0 && id<BENCH_COUNT?groups[id]:-1;
 }
-void BenchNodeBoxSize(int* width, int* height) {
-    int w = (int)((BENCH_NODE_WX - 46.0f) * treeVK);
-    int h = (int)((BENCH_NODE_WY - 52.0f) * treeVK);
-    float separation=1e9f;
-    int nodes=BenchGraphCount();
-    for(int i=0;i<nodes;i++)for(int j=i+1;j<nodes;j++){
-        float dx=fabsf(BenchNodeWorldX(i)-BenchNodeWorldX(j))*treeVK;
-        float dy=fabsf(BenchNodeWorldY(i)-BenchNodeWorldY(j))*treeVK;
-        if(dx>w+4 || dy>h+4)continue;
-        float span=fmaxf(dx,dy);if(span<separation)separation=span;
+/* Keep glyph size stable while zooming the graph. If all fifty can't be
+   shown legibly at once, pan/branch focus is the correct fallback. */
+static void BenchReadableBox(int *w,int *h){
+    int width=0;
+    for(int i=0;i<BenchGraphCount();i++){
+        int n=UiRoleWidth(BenchShortName(i),UI_FONT_META);
+        char receipt[64];snprintf(receipt,sizeof receipt,"%d G %s",BenchNodeCost(i),Tr("OWNED","已购"));
+        int rw=UiRoleWidth(receipt,UI_FONT_META);if(rw>n)n=rw;
+        if(n>width)width=n;
     }
-    if(separation<1e8f){int cap=(int)(separation*.72f);if(w>cap)w=cap;if(h>cap)h=cap;}
-    if(w<8)w=8;
-    if(h<6)h=6;
+    *w=width+UIS(12);
+    *h=UiRoleHeight(UI_FONT_META)*2+UIS(10);
+}
+static float BenchReadableZoom(void){
+    int w,h;BenchReadableBox(&w,&h);float zoom=TREE_K_MIN;
+    for(int i=0;i<BenchGraphCount();i++)for(int j=i+1;j<BenchGraphCount();j++){
+        float dx=fabsf(BenchNodeWorldX(i)-BenchNodeWorldX(j));
+        float dy=fabsf(BenchNodeWorldY(i)-BenchNodeWorldY(j));
+        float need=fminf(dx>.1f?(w+UIS(6))/dx:1e9f,dy>.1f?(h+UIS(6))/dy:1e9f);
+        if(need<1e8f && need>zoom)zoom=need;
+    }
+    return zoom;
+}
+void BenchNodeBoxSize(int* width, int* height) {
+    int w,h;BenchReadableBox(&w,&h);
+    /* At overview scale the logical layout may still be loaded before its
+       first menu frame, so keep a coherent minimum and recenter on entry. */
+    float readable=BenchReadableZoom();
+    if(treeVK<readable){
+        int anchor=shopNodeSel>=0 && shopNodeSel<BenchGraphCount()?shopNodeSel:0;
+        float change=treeVK-readable;
+        treeVX+=BenchNodeWorldX(anchor)*change;
+        treeVY+=BenchNodeWorldY(anchor)*change;
+        treeVK=readable;
+    }
     if (width) *width = w;
     if (height) *height = h;
 }

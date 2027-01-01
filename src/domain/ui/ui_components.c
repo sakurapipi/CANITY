@@ -1,3 +1,4 @@
+#include "loop_api.h"
 /* Shared menu and HUD primitives. No frame state or input dispatch. */
 #include "common.h"
 #include "state.h"
@@ -46,12 +47,7 @@ static void UiSelectedRail(int x0,int y0,int x1,int y1,unsigned accent,float alp
 }
 
 void UiPanel9(int x0,int y0,int x1,int y1,int hot) {
-    if(UiFieldCombine()){UiFieldPlate(x0,y0,x1,y1,hot);UiCorrodeRect(x0,y0,x1,y1);UiPanelSignature(x0,y0,x1,y1,hot);return;}
-    if(x1<=x0 || y1<=y0)return;
-    BlendRectWin(x0,y0,x1,y1,UI_BG_PANEL,1.0f);
-    FrameRectWin(x0,y0,x1,y1,hot?UI_EDGE_HOT:UI_EDGE,.98f,UIS(1));
-    BlendRectWin(x0+1,y0+1,x1-1,y0+UIS(3),UI_BG_SEL,.95f);
-    UiCorrodeRect(x0,y0,x1,y1);
+    UiFieldPlate(x0,y0,x1,y1,hot);
     UiPanelSignature(x0,y0,x1,y1,hot);
 }
 
@@ -68,9 +64,8 @@ void UiCursor(int x,int y,int size,float alpha) {
 
 
 void UiRowSel(int x0,int y0,int x1,int y1,float alpha) {
-    if(UiFieldCombine()){BlendRectWin(x0,y0,x1,y1,UI_BG_SEL,alpha);UiSelectedRail(x0,y0,x1,y1,UI_FIELD_ACCENT,alpha);return;}
     BlendRectWin(x0,y0,x1,y1,UI_BG_SEL,alpha);
-    UiSelectedRail(x0,y0,x1,y1,UI_ACCENT,alpha);
+    UiSelectedRail(x0,y0,x1,y1,UiFieldAccent(),alpha);
 }
 
 
@@ -83,7 +78,7 @@ void UiRowSel(int x0,int y0,int x1,int y1,float alpha) {
 
 void UiPanel(int x0, int y0, int x1, int y1, int kind) {
     if (kind == UI_PANEL_BARE) return;
-    if(UiFieldCombine() && kind!=UI_PANEL_DANGER){UiFieldPlate(x0,y0,x1,y1,kind==UI_PANEL_HOT);UiCorrodeRect(x0,y0,x1,y1);UiPanelSignature(x0,y0,x1,y1,kind==UI_PANEL_HOT);return;}
+    if(kind!=UI_PANEL_DANGER){UiFieldPlate(x0,y0,x1,y1,kind==UI_PANEL_HOT);UiPanelSignature(x0,y0,x1,y1,kind==UI_PANEL_HOT);return;}
     unsigned int edge, fill;
     switch (kind) {
     case UI_PANEL_HOT:    edge = UI_EDGE_HOT;  fill = UI_BG_PANEL; break;
@@ -92,7 +87,7 @@ void UiPanel(int x0, int y0, int x1, int y1, int kind) {
     }
     BlendRectWin(x0, y0, x1, y1, fill, 0.97f);
     FrameRectWin(x0, y0, x1, y1, edge, 0.95f, 1);
-    if(kind!=UI_PANEL_DANGER){UiCorrodeRect(x0,y0,x1,y1);UiPanelSignature(x0,y0,x1,y1,kind==UI_PANEL_HOT);}
+    if(kind!=UI_PANEL_DANGER){UiPanelSignature(x0,y0,x1,y1,kind==UI_PANEL_HOT);}
 }
 
 void UiRow(int x0, int y0, int x1, int y1, int state, float alpha) {
@@ -199,7 +194,8 @@ void UiHint(int cx, int y, const char* s) {
 int UiWalletAt(int right,int top,int scale,int amount,int labelled){
     char text[64];
     if(!pixels || renderW<=0 || renderH<=0 || winW<=0 || winH<=0)return right;
-    if(labelled)snprintf(text,sizeof text,Tr("RUN GOLD %d","局内金币 %d"),amount);
+    if(trainingMode)snprintf(text,sizeof text,"%s",Tr("Unlimited","无限金币"));
+    else if(labelled)snprintf(text,sizeof text,Tr("RUN GOLD %d","局内金币 %d"),amount);
     else snprintf(text,sizeof text,"%d",amount);
     const int h=(FONT_H*scale*winH+renderH-1)/renderH;
     int w=((TextSmallLiteralWidth(text)-2)*scale*winW+renderW-1)/renderW;

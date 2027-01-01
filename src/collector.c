@@ -1,3 +1,5 @@
+#include "airlock.h"
+#include "cart260.h"
 #include "vertical258.h"
 #include "system_256.h"
 #include "daily_candidate.h"
@@ -31,6 +33,7 @@
 #include "state.h"
 #include "economy.h"
 #include "common.h"
+#include "station_combat_p6.h"
 #include "ai_steering.h"
 #include "ai_common.h"
 #include "domain/rooms/barrier_view.h"
@@ -79,6 +82,7 @@ typedef struct {
 } Collector;
 
 Collector collector;
+static float cadence;
 static int runEncounters=0,stealsThisRun=0,attemptedFloor=0,lastRecoveredEncounter=0;
 void CollectorResetRun(void) {
     runEncounters=stealsThisRun=attemptedFloor=lastRecoveredEncounter=bountyRecovered=0;
@@ -105,6 +109,12 @@ void CollectorLoadRun(const int data[3]){
 
 
 /* Live state queries; only SpeedNow below is an intentional tuning constant. */
+void CollectorSetRemotePose(int visible, float x, float y) {
+    collector.active = visible != 0;
+    collector.x = x;
+    collector.y = y;
+}
+
 int   CollectorActive(void)   { return collector.active; }
 float CollectorX(void)        { return collector.x; }
 float CollectorY(void)        { return collector.y; }
@@ -218,7 +228,7 @@ static int findSpotFar(float* ox, float* oy) {
         float x = posX + cosf(ang) * d;
         float y = posY + sinf(ang) * d;
         if (x < 1.5f || y < 1.5f || x > MAP_WIDTH - 1.5f || y > MAP_HEIGHT - 1.5f) continue;
-        if (Blocked(x, y)) continue;
+        if (Blocked(x, y)||AirP6SpawnReserved(x,y)) continue;
         *ox = x; *oy = y;
         return 1;
     }
@@ -354,6 +364,57 @@ void CollectorHitByWrench(float hx, float hy) {
     }
 }
 
+#ifndef CANITY_WEB
+#include "coop/coop_session.h"
+#include "coop/coop_sim.h"
+#include "coop/coop_closure.h"
+void CoopCollectorWrench(float hx,float hy,float push,float stun,int heavy){
+    if(!collector.active)return;
+    float dx=collector.x-hx,dy=collector.y-hy,d=hypotf(dx,dy);
+    if(d>.001f)for(float left=push;left>.001f;left-=.1f){
+        float step=fminf(.1f,left),x=collector.x+dx*step/d,y=collector.y+dy*step/d;
+        if(!AiMoveAllowed(collector.x,collector.y,x,y))break;
+        collector.x=x;collector.y=y;
+    }
+    collector.stunT=fmaxf(collector.stunT,stun);
+    if(collector.hitTimer>COLLECTOR_HIT_WINDOW)collector.hits=0;
+    collector.hitTimer=0;collector.hits++;
+    if(collector.bounty>0 && (heavy||collector.hits>=CollectorHitsToDrop()) &&
+       CoopDropStolenAt(collector.x,collector.y,collector.bounty)){
+        collector.bounty=collector.hits=0;collector.fleeTimer=COLLECTOR_FLEE_TIME;
+    }
+}
+/* The Collector, not the cabinet-clearing Scavenger, is the gold thief. */
+void CoopCollectorTick(int target,float dt) {
+    if(!collector.active || dt<=0)return;
+    collector.hitTimer+=dt;
+    collector.stunT=fmaxf(0,collector.stunT-dt);
+    if(collector.stunT>0)return;
+    const int flee=collector.fleeTimer>0;
+    if(flee){
+        collector.fleeTimer-=dt;
+        if(collector.fleeTimer<=0){collector.active=0;return;}
+    }
+    if(target<0 || target>=COOP_MAX_PLAYERS)return;
+    CoopPlayerState *p=&CoopWorld()->players[target];
+    float dx=p->posX-collector.x,dy=p->posY-collector.y,d=hypotf(dx,dy);
+    if(d>.001f){
+        float speed=(flee?-CollectorFleeSpeed():CollectorSpeedNow())*CoopFieldPace(COOP_REGION_MAZE,3,collector.x,collector.y);
+        float x=collector.x+dx*speed*dt/d,y=collector.y+dy*speed*dt/d;
+        if(AiMoveAllowed(collector.x,collector.y,x,collector.y))collector.x=x;
+        if(AiMoveAllowed(collector.x,collector.y,collector.x,y))collector.y=y;
+    }
+    if(!flee && d<COLLECTOR_TOUCH && p->carryGold>0 && p->hiddenIn<0 &&
+       HasLOS(collector.x,collector.y,p->posX,p->posY)){
+        int idx=runEncounters>0?runEncounters-1:0;if(idx>2)idx=2;
+        int stolen=(int)((int64_t)p->carryGold*(15+idx*5)/100);
+        if(stolen<1)stolen=1;
+        if(stolen>2000)stolen=2000;
+        collector.bounty+=stolen;p->carryGold-=stolen;collector.fleeTimer=COLLECTOR_FLEE_TIME;
+    }
+}
+
+#endif
 static int CollectorProtectedPlayer(void) {
     /* Collector advances in preflight, before this frame updates playerInSafe. */
     return exitChoiceOpen || PlayerInsidePoweredExitSafety() ||
@@ -578,7 +639,7 @@ static void UpdateCollectorMotion(float dt) {
 }
 
 void UpdateCollector(float dt) {
-    static float cadence;
+    /* per-room legacy breathing clock */
     float x = collector.x, y = collector.y;
     int active = collector.active;
     UpdateCollectorMotion(dt);
@@ -594,27 +655,63 @@ void UpdateCollector(float dt) {
     }
 }
 
-int CollectorMagneticPull(int apply) {
-    EvoActor *a = &evolution.actors[EVO_COLLECTOR];
-    if (!collector.active || collector.fleeTimer <= 0 || collector.bounty <= 0 || (a->flags & 2u) ||
-        Dist2(posX, posY, collector.x, collector.y) > ProgressionToolValue(PG_TETHER_RANGE)*ProgressionToolValue(PG_TETHER_RANGE) ||
-        !VerticalContact(posX,posY,collector.x,collector.y) || !HasLOS(posX, posY, collector.x, collector.y))
-        return 0;
-    int amount = CanityRules256Active() ? ((collector.bounty + 1) / 2) : (collector.bounty / 4);
-    if (amount < 1)
-        return 0;
-    if (!apply)
-        return MoneyBagCanDrop(amount);
-    float bagX=collector.x,bagY=collector.y;
-    ProgressionTetherLanding(&bagX,&bagY);
-    if (!MoneyBagCanDrop(amount) || !isfinite(bagX) || !isfinite(bagY) ||
-        bagX<1 || bagY<1 || bagX>=MAP_WIDTH-1 || bagY>=MAP_HEIGHT-1 || Blocked(bagX,bagY))
-        return 0;
-    MoneyBagDropBountyAt(bagX,bagY,amount);
-    collector.bounty -= amount;
-    collector.stunT = fmaxf(collector.stunT, CanityRules256Active() ? 1.2f : 0.75f);
-    if (CanityRules256Active()) Pred256SetAction(EVO_COLLECTOR, PRED_ACT_STAGGER, collector.stunT);
-    a->flags |= 2;
-    a->signal = CanityRules256Active() ? 1.2f : 0.75f;
+/* The amount/ownership and one-use stagger are shared; the local cabin
+   validates local target and creates its region-bound bag separately. */
+static int CollectorMagneticAmount(void){
+    EvoActor *a=&evolution.actors[EVO_COLLECTOR];
+    if(!collector.active||collector.fleeTimer<=0||collector.bounty<=0||(a->flags&2u))return 0;
+    return CanityRules256Active()?collector.bounty/2+collector.bounty%2:collector.bounty/4;
+}
+static void CollectorMagneticCommit(int amount){
+    EvoActor *a=&evolution.actors[EVO_COLLECTOR];collector.bounty-=amount;
+    collector.stunT=fmaxf(collector.stunT,CanityRules256Active()?1.2f:.75f);
+    if(CanityRules256Active())Pred256SetAction(EVO_COLLECTOR,PRED_ACT_STAGGER,collector.stunT);
+    a->flags|=2;a->signal=CanityRules256Active()?1.2f:.75f;
+}
+int CollectorMagneticLocal(int apply){
+    int amount=CollectorMagneticAmount();if(amount<1)return 0;
+    if(apply)CollectorMagneticCommit(amount);
+    return amount;
+}
+int CollectorMagneticPull(int apply){
+    if(AirP6LocalActor(8,NULL,NULL))return 0;
+    int amount=CollectorMagneticAmount();
+    if(amount<1||Dist2(posX,posY,collector.x,collector.y)>ProgressionToolValue(PG_TETHER_RANGE)*ProgressionToolValue(PG_TETHER_RANGE)||
+       !VerticalContact(posX,posY,collector.x,collector.y)||!HasLOS(posX,posY,collector.x,collector.y))return 0;
+    if(!apply)return MoneyBagCanDrop(amount);
+    float bagX=collector.x,bagY=collector.y;ProgressionTetherLanding(&bagX,&bagY);
+    if(!MoneyBagCanDrop(amount)||!isfinite(bagX)||!isfinite(bagY)||bagX<1||bagY<1||bagX>=MAP_WIDTH-1||bagY>=MAP_HEIGHT-1||Blocked(bagX,bagY))return 0;
+    MoneyBagDropBountyAt(bagX,bagY,amount);CollectorMagneticCommit(amount);return 1;
+}
+
+void CollectorCart260(float x,float y,float duration){
+    if(!collector.active)return;
+    collector.x=x;collector.y=y;collector.stunT=fmaxf(collector.stunT,duration);
+    if(duration>0)Pred256SetAction(EVO_COLLECTOR,PRED_ACT_STAGGER,collector.stunT);
+}
+
+/* A collapsed floor is a proposal until its map and actor anchors pass. */
+void CollapseCollectorState(int restore){
+    static struct {Collector collector;int runEncounters;int stealsThisRun;int attemptedFloor;int lastRecoveredEncounter;} snap;
+    if(!restore){snap.collector=collector;snap.runEncounters=runEncounters;snap.stealsThisRun=stealsThisRun;snap.attemptedFloor=attemptedFloor;snap.lastRecoveredEncounter=lastRecoveredEncounter;return;}
+    collector=snap.collector;runEncounters=snap.runEncounters;stealsThisRun=snap.stealsThisRun;attemptedFloor=snap.attemptedFloor;lastRecoveredEncounter=snap.lastRecoveredEncounter;
+}
+
+extern int CollapseCandidatePosition(float *x,float *y);
+int CollapseCollectorRelocate(void){
+    if(!collector.active)return 1;
+    if(!CollapseCandidatePosition(&collector.x,&collector.y))return 0;
+    collector.bfsT=0;
     return 1;
 }
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_collector(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(collector); FIELD(cadence); FIELD(colB); FIELD(runEncounters); FIELD(stealsThisRun); FIELD(attemptedFloor);
+    FIELD(lastRecoveredEncounter);
+#undef FIELD
+}
+#endif

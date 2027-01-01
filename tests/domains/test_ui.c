@@ -211,29 +211,41 @@ static void test_pause_has_no_dream_overflow(void){
 }
 
 #include "../../src/domain/render/map_markers.h"
+#include "airlock.h"
+#include "vertical258.h"
+#include "field_p4.h"
 #include "protocol.h"
 #include "difficulty.h"
 #include "room_theme.h"
 #include "lang.h"
 
 static void test_map_legend_modes(void) {
-    const int savedStory=protocolRun.story,savedFlags=protocolRun.flags;
+    const int savedStory=protocolRun.story,savedFlags=protocolRun.flags,savedStation=air.enabled;
     const int objective[]={-1,MAP_ICON_COIL,MAP_ICON_RECEIVER,MAP_ICON_SHUTTER};
-    /* Normal play, chapter previews and all three active missions. */
-    for(int story=0;story<=3;story++) for(int active=0;active<=1;active++) {
-        protocolRun.story=story;
+    /* Legacy shelter and P6 native station, chapter previews and all three
+     * active missions. New vertical/circuit/patrol icons follow actual state. */
+    for(int station=0;station<=1;station++)for(int story=0;story<=3;story++)for(int active=0;active<=1;active++){
+        air.enabled=station;protocolRun.story=story;
         protocolRun.flags=PROTOCOL_EVAC_LAYOUT|(active?PROTOCOL_MISSIONS:0);
+        float mx,my;const int patrol=FieldP4Marker(&mx,&my)!=0;
         unsigned mask=MapLegendIconMask();
-        for(int kind=0;kind<MAP_ICON_COUNT;kind++) {
+        for(int kind=0;kind<MAP_ICON_COUNT;kind++){
             int visible=1;
-            if(kind==MAP_ICON_COIL || kind==MAP_ICON_RECEIVER || kind==MAP_ICON_SHUTTER)
-                visible=active && kind==objective[story];
-            else if(kind==MAP_ICON_TERMINAL) visible=story!=0;
-            else if(kind==MAP_ICON_RECORD) visible=active && story!=0;
-            CHECK(((mask>>kind)&1u)==(unsigned)visible,"map legend only shows the current mode's icons");
+            if(kind==MAP_ICON_COIL||kind==MAP_ICON_RECEIVER||kind==MAP_ICON_SHUTTER)
+                visible=active&&kind==objective[story];
+            else if(kind==MAP_ICON_TERMINAL)visible=station||story!=0;
+            else if(kind==MAP_ICON_RECORD)visible=active&&story!=0;
+            else if(kind==MAP_ICON_SAFE)visible=!station;
+            else if(kind==MAP_ICON_UP||kind==MAP_ICON_DOWN)visible=VerticalActive()!=0;
+            else if(kind==MAP_ICON_WIRE)visible=CircuitIsolated()!=0;
+            else if(kind==MAP_ICON_PATROL)visible=patrol;
+            unsigned actual=(mask>>kind)&1u;
+            if(actual!=(unsigned)visible)
+                fprintf(stderr,"MAP ICON station=%d story=%d active=%d kind=%d expected=%d actual=%u\n",station,story,active,kind,visible,actual);
+            CHECK(actual==(unsigned)visible,"map legend only shows the current mode's icons");
         }
     }
-    protocolRun.story=savedStory;protocolRun.flags=savedFlags;
+    protocolRun.story=savedStory;protocolRun.flags=savedFlags;air.enabled=savedStation;
 }
 
 static void test_spider_timer_view(void) {
@@ -281,9 +293,12 @@ static void test_spider_timer_view(void) {
     difficulty = savedDifficulty;
 }
 
+#include "config_256.h"
 static void test_map_status_text(void) {
+    int rule=CanityRuleVersion();CanitySetRuleVersion(CANITY_RULES_256_RC1);
     const int savedKey=g_bindings[ACT_MAP],savedStory=protocolRun.story,savedFlags=protocolRun.flags;
     const int savedLevel=RunUpgMapDrainLevel();
+    const int savedMinimap=g_bindings[ACT_MINIMAP];g_bindings[ACT_MINIMAP]=VK_TAB;
     const float savedAmbient=roomTheme.ambientClock,savedElapsed=roomTheme.elapsed;
     int savedEvent;
     float savedTime;
@@ -298,44 +313,45 @@ static void test_map_status_text(void) {
     MapStatusText(hint,sizeof hint,1);
     CHECK(!strcmp(hint,"MAP FREE  M: CLOSE"),"default full-map title retains its standard binding");
     MapStatusText(hint,sizeof hint,0);
-    CHECK(!strcmp(hint,"MAP  -10/S   HOLD TAB   M: FULL"),"default minimap displays the active drain");
+    CHECK(!strcmp(hint,"Tab MAP / -2/s / M FULL"),"held map advertises starting drain");
 
     g_bindings[ACT_MAP]='K';
     RunUpgSetLevel(RUN_UPG_MINIMAP,3);
     MapStatusText(hint,sizeof hint,1);
     CHECK(!strcmp(hint,"MAP FREE  K: CLOSE"),"full map shows the rebound close key");
     MapStatusText(hint,sizeof hint,0);
-    CHECK(!strcmp(hint,"MAP  -4/S   HOLD TAB   K: FULL"),"minimap shows the rebound key and current upgrade");
+    CHECK(!strcmp(hint,"Tab MAP / -2/s / K FULL"),"minimap shows the rebound full-map key");
 
     RoomThemeLoadEvent(HATCH_POWER,35.0f);
     MapStatusText(hint,sizeof hint,0);
-    CHECK(!strcmp(hint,"MAP FREE 15.0s / GRID LINK"),"temporary grid free time keeps the existing countdown");
+    CHECK(!strcmp(hint,"FREE 10s / K FULL"),"power grants a timed free map");
     RoomThemeLoadEvent(HATCH_POWER,19.0f);
     MapStatusText(hint,sizeof hint,0);
-    CHECK(!strcmp(hint,"MAP  -4/S   HOLD TAB   K: FULL"),"map reveal alone does not waive drain");
+    CHECK(!strcmp(hint,"Tab MAP / -2/s / K FULL"),"drain resumes when grace ends");
 
     protocolRun.story=2;
     protocolRun.flags=PROTOCOL_MISSIONS;
     MapStatusText(hint,sizeof hint,0);
-    CHECK(!strcmp(hint,"MAP FREE   HOLD TAB   K: FULL"),"peaceful story minimap reports no drain");
+    CHECK(!strcmp(hint,"Tab MAP / -2/s / K FULL"),"retired story flags do not override drain");
     RoomThemeLoadEvent(HATCH_POWER,35.0f);
     MapStatusText(hint,sizeof hint,0);
-    CHECK(!strcmp(hint,"MAP FREE   HOLD TAB   K: FULL"),"peaceful minimap does not imply charging after a grid timer");
+    CHECK(!strcmp(hint,"FREE 10s / K FULL"),"peaceful minimap does not imply charging after a grid timer");
 
     /* A 160px buffer must fit the status and the rebound key together. */
     g_bindings[ACT_MAP]=VK_RSHIFT;
     MapStatusTextMode(hint,sizeof hint,0,1);
-    CHECK(!strcmp(hint,"FREE RShift: FULL") && TextWidthRaw(hint)<=156,"compact free map keeps full-map key");
+    CHECK(!strcmp(hint,"FREE 10s RShift +") && TextWidthRaw(hint)<=156,"compact free map keeps full-map key");
     MapStatusTextMode(hint,sizeof hint,1,1);
     CHECK(!strcmp(hint,"FREE RShift: CLOSE") && TextWidthRaw(hint)<=156,"compact active map keeps close key");
     protocolRun.story=protocolRun.flags=0;
     MapStatusTextMode(hint,sizeof hint,0,1);
-    CHECK(!strcmp(hint,"MAP FREE 15.0s") && TextWidthRaw(hint)<=156,"compact map keeps grid timer");
+    CHECK(!strcmp(hint,"FREE 10s RShift +") && TextWidthRaw(hint)<=156,"compact route timer never implies payment");
     RoomThemeLoadEvent(-1,0); MapStatusTextMode(hint,sizeof hint,0,1);
-    CHECK(!strcmp(hint,"-4/S  RShift: FULL") && TextWidthRaw(hint)<=156,"compact paid map keeps drain and key");
+    CHECK(!strcmp(hint,"-2/s  RShift FULL") && TextWidthRaw(hint)<=156,"compact map shows cost after scan");
     MapStatusTextMode(hint,sizeof hint,0,0);
-    CHECK(!strcmp(hint,"MAP  -4/S   HOLD TAB   RShift: FULL"),"wide mode retains long text");
-    g_bindings[ACT_MAP]=savedKey;
+    CHECK(!strcmp(hint,"Tab MAP / -2/s / RShift FULL"),"wide mode retains long text");
+    CanitySetRuleVersion(rule);
+    g_bindings[ACT_MAP]=savedKey;g_bindings[ACT_MINIMAP]=savedMinimap;
     protocolRun.story=savedStory;protocolRun.flags=savedFlags;
     RunUpgSetLevel(RUN_UPG_MINIMAP,savedLevel);
     RoomThemeLoadEvent(savedEvent,savedTime);
@@ -374,12 +390,17 @@ static void test_medium_map_legend_fits(void) {
         memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);
         UiLayoutBegin();RenderMap();
         int ink=0,atEdge=0;
-        for (int y=0;y<renderH;y++) for (int x=0;x<renderW;x++) {
-            if (pixels[(size_t)y*renderW+x]!=0x00C5D7E8u) continue;
+        /* P6 labels use semantic neutral ink, not the retired blue-grey
+         * constant. The legend is entirely inside the right third, so the
+         * map title and player markers cannot satisfy this check. */
+        for(int y=0;y<renderH;y++)for(int x=renderW*2/3;x<renderW;x++){
+            unsigned p=pixels[(size_t)y*renderW+x];
+            if(p!=UI_INK&&p!=UI_INK_DIM)continue;
             ink++;
-            if (x>=renderW-5) atEdge++;
+            if(x>=renderW-5)atEdge++;
         }
-        CHECK(ink>100 && !atEdge,"English and Chinese map legends draw without reaching the right gutter");
+        if(ink<=100||atEdge)fprintf(stderr,"MAP LEGEND lang=%d ink=%d gutter=%d\n",g_lang,ink,atEdge);
+        CHECK(ink>100&&!atEdge,"English and Chinese map legends draw without reaching the right gutter");
     }
     resIndex=oldRes;pixelBudget=oldBudget;
     winW=savedW;winH=savedH;renderScaleIndex=savedScale;mapFullScreen=savedFull;

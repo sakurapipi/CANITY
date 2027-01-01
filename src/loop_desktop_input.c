@@ -1,3 +1,8 @@
+#include "environment_facility_p1.h"
+#include "vertical258.h"
+#include "airlock.h"
+#include "airlock.h"
+#include "cart260.h"
 #include "training_drills_256.h"
 #include "system_256.h"
 #include "plan20_prototypes.h"
@@ -10,6 +15,7 @@
 #include "common.h"
 #include "help_book.h"
 #include "ui_menu.h"
+#include "domain/ui/ui_multiplayer.h"
 #include "echo_marks.h"
 #include "run_stats.h"
 #include "run_rewards.h"
@@ -51,6 +57,7 @@
 #include "suspicion.h"
 #include "weapons.h"
 #include "shop.h"
+#include "station7.h"
 #include "bench.h"
 #include "events.h"
 #include "achievements.h"
@@ -79,20 +86,9 @@
 #include "score.h"
 #include "loop_private.h"
 
-static int mapHeld = 0;
-
-void LoopResetMapHold(void) { mapHeld = 0; }
-
-/* Tab release and transient input cleanup may only close the map Tab owns. */
-static void ReleaseHeldMap(void) {
-    if (!mapHeld) return;
-    mapHeld = 0;
-    if (!mapFullScreen) {
-        isMapOpen = 0;
-        uiDirty = 1;
-    }
-}
-
+/* M is a modal overlay, independent of the user's latched corner atlas. */
+static int mapBeforeFull;
+void LoopResetMapHold(void) { mapBeforeFull=0; }
 static void CancelPointerDrag(void) {
     if (SkillIsDragging()) SkillDragEnd();
     if (treeDragging) BenchDragEnd();
@@ -110,10 +106,16 @@ void LoopClearPurchaseConfirmations(void){
 }
 
 void LoopCancelTransientInput(void) {
+    StationClear7();
+    if(AirP6External() && air.phase)CounterReset();
+    MoneyCancelDrop();Plan20PawnFence();
+    TacticalCancelInputP6();
+    Tact256WheelSetOpen(0);
+    CircuitCancelInput();
+    EnvCart260Interrupt();
     LoopClearPurchaseConfirmations();
     Plan20CancelRescueQuote();
     CancelPointerDrag();
-    ReleaseHeldMap();
     crankTimer=0;
     isCharging = 0;
     mouseCharge = 0.0f;
@@ -128,38 +130,139 @@ void LoopCancelTransientInput(void) {
 
 static int bankPointerSlider=-1;
 static int bankSelectedSlider=0;
-static int savedBankCarry,savedBankRisk,bankEditing;
-
-void LoopBeginBankEdit(void) {
-    savedBankCarry=bankCarryPct;
+/* A saved preference is a reference, never a spending credential. */
+static int savedBankCarry,savedBankRisk=1,bankEditing,bankMode,bankStage;
+static int bankWarn,bankChoice,bankArmed,bankExpired,quoteBalance,quoteCarry,quoteRisk,quoteRefund,quoteAmount,quoteTier;
+static unsigned endlessDraftSeed;
+static int bankRole,bankDifficulty,quoteRole,quoteDifficulty;
+static int priorBankRole,priorBankDifficulty,bankLaunchApplied;
+int BankLaunchChoices(void){return bankMode==START_NORMAL;}
+int BankDraftRole(void){return bankRole;}
+int BankDraftDifficulty(void){return bankDifficulty;}
+/* Remember the contract, never the authority to take gold into a new run. */
+static void SaveBankRiskChoice(void){
+    if(currentState!=STATE_BANK || !bankEditing || bankWarn || (unsigned)bankRiskPlan>=4 ||
+       bankRiskPlan==savedBankRisk)return;
+    int old=savedBankRisk;
     savedBankRisk=bankRiskPlan;
-    bankEditing=1;
-    bankSelectedSlider=0;
+    if(!SaveRiskPreference()){
+        savedBankRisk=old;
+        UiShowActionError(Tr("Risk not saved","风险偏好未保存"));
+    }
 }
-
-void LoopBankSavedPreferences(int *carry,int *risk) {
-    *carry=bankEditing?savedBankCarry:bankCarryPct;
-    *risk=bankEditing?savedBankRisk:bankRiskPlan;
+static void BankAdjustControl(int control,int delta){
+    if(control<2){BankAdjustSlider(control,delta);if(control==1)SaveBankRiskChoice();return;}
+    if(control==2){
+        for(int i=1;i<=4;i++){
+            int role=(bankRole+4+delta*i)%4;
+            if(ProtocolRoleUnlocked(role)){bankRole=role;break;}
+        }
+    }else bankDifficulty=(bankDifficulty+DIFF_COUNT+delta)%DIFF_COUNT;
+    uiDirty=1;
 }
-
-int LoopBankEditDirty(void) {
-    return bankEditing && (bankCarryPct!=savedBankCarry || bankRiskPlan!=savedBankRisk);
+void LoopBankAbort(void){
+    bankWarn=bankChoice=bankArmed=bankEditing=bankExpired=bankLaunchApplied=0;bankPointerSlider=-1;
+    bankCarryPct=0;bankRiskPlan=savedBankRisk;
 }
-void LoopConfirmBankEdit(void) {
-    if(currentState!=STATE_BANK || !LoopBankEditDirty())return;
-    bankPointerSlider=-1;
-    bankEditing=0;
-    SaveGame();
-    if(g_saveState==1) {
-        savedBankCarry=bankCarryPct;
-        savedBankRisk=bankRiskPlan;
-    } else UiShowActionError(Tr("Save failed. Confirm again to retry.","保存失败。再次确认可重试。"));
-    bankEditing=1;
+void LoopBankRestoreReference(int carry,int risk){
+    savedBankCarry=carry<0?0:carry>=BANK_CARRY_STEPS?BANK_CARRY_STEPS-1:carry;
+    savedBankRisk=risk>=0 && risk<4?risk:1;
+    LoopBankAbort();
+}
+void LoopPrepareBankStart(int mode,int stage){
+    LoopBankAbort();bankMode=mode;bankStage=stage;bankEditing=1;bankSelectedSlider=0;
+    bankRole=ProtocolRoleUnlocked((int)protocolProfile.selected)?(int)protocolProfile.selected:0;
+    bankDifficulty=(unsigned)difficulty<DIFF_COUNT?difficulty:DIFF_NORMAL;
+    if(mode==START_ENDLESS && !endlessDraftSeed){
+        static unsigned serial;
+        endlessDraftSeed=(unsigned)time(NULL)^((unsigned)clock()*2654435761u)^(++serial*2246822519u);
+        if(!endlessDraftSeed)endlessDraftSeed=1;
+    }
+    currentState=STATE_BANK;uiDirty=1;ForceCursor(1);
+}
+void LoopBeginBankEdit(void){LoopPrepareBankStart(START_NORMAL,0);}
+void LoopBankSavedPreferences(int *carry,int *risk){*carry=savedBankCarry;*risk=savedBankRisk;}
+int LoopBankEditDirty(void){return bankEditing && (bankCarryPct!=0 || bankRiskPlan!=savedBankRisk ||
+    (BankLaunchChoices()&&(bankRole!=(int)protocolProfile.selected||bankDifficulty!=difficulty)));}
+/* The first endless anomaly is deterministic from this local candidate seed. Going
+ * back and reopening the bank neither rerolls it nor advances a live run's RNG. */
+unsigned LoopBankRunSeed(unsigned fallback){return bankArmed&&bankMode==START_ENDLESS?endlessDraftSeed:fallback;}
+int LoopBankOpeningBand(void){
+    double gold=BankCarryAmount();
+    if(bankMode==START_CAMPAIGN && (unsigned)bankStage<CAMPAIGN_STAGE_COUNT)gold*=kCampaign[bankStage].tierMul;
+    return BankPreviewTierForGold(gold>=INT_MAX?INT_MAX:(int)(gold+.5));
+}
+int LoopBankOpeningTier(void){
+    if(!SaveEvolutionCanPersist())return 0;
+    int band=LoopBankOpeningBand();
+    if(bankMode==START_ENDLESS){
+        int a[3],n=Sys256EndlessRollAnomalies(endlessDraftSeed,Sys256EndlessStageFor(1),a);
+        for(int i=0;i<n;i++)if(a[i]==END_ANOM_GOLD_CURSE)band+=2;
+    }
+    int actual=ThreatTierFromPressure(PressurePreview7(band,bankRiskPlan)),minimum=PreviewThreatTier();
+    return actual>minimum?actual:minimum;
+}
+int LoopBankOpeningMatches(int tier){return !bankArmed || quoteTier==tier;}
+int LoopBankQuoteRefund(void){return WalletDeathRefund(BankCarryAmount(),Config256RefundPercent(LoopBankOpeningTier()));}
+static int BankQuoteMatches(void){
+    return WalletBank()==quoteBalance && bankCarryPct==quoteCarry && bankRiskPlan==quoteRisk &&
+           BankCarryAmount()==quoteAmount && LoopBankOpeningTier()==quoteTier && LoopBankQuoteRefund()==quoteRefund &&
+           (!BankLaunchChoices()||(bankRole==quoteRole&&ProtocolRoleUnlocked(bankRole)&&bankDifficulty==quoteDifficulty));
+}
+int LoopBankWarn(void){
+    if(bankWarn && !BankQuoteMatches()){bankWarn=bankChoice=0;bankExpired=1;}
+    return bankWarn;
+}
+int LoopBankWarnChoice(void){return bankChoice;}
+static void BankCaptureQuote(void){
+    quoteBalance=WalletBank();quoteCarry=bankCarryPct;quoteRisk=bankRiskPlan;
+    quoteAmount=BankCarryAmount();quoteTier=LoopBankOpeningTier();quoteRefund=LoopBankQuoteRefund();
+    quoteRole=bankRole;quoteDifficulty=bankDifficulty;
+}
+int LoopBankAuthorized(void){return bankArmed;}
+int LoopBankAcceptRun(int mode,int stage){
+    if(!bankArmed){
+        /* The training palette may preview any tier, but never debit a wallet. */
+        int preview=bankRiskPlan;
+        LoopBankAbort();
+        if((mode==START_TRAINING || mode==START_GUIDE) && (unsigned)preview<4)bankRiskPlan=preview;
+        return 1;
+    } /* An unprepared (e.g. training) entry cannot spend. */
+    if(mode!=bankMode || stage!=bankStage || !BankQuoteMatches()){
+        LoopPrepareBankStart(mode,stage);return 0;
+    }
+    if(BankLaunchChoices()){
+        priorBankRole=(int)protocolProfile.selected;priorBankDifficulty=difficulty;
+        if(!ProtocolSelectRole(quoteRole)){LoopPrepareBankStart(mode,stage);return 0;}
+        difficulty=quoteDifficulty;bankLaunchApplied=1;
+    }
+    return 1;
+}
+void LoopBankFinishRun(int success){
+    if(!success&&bankLaunchApplied){ProtocolSelectRole(priorBankRole);difficulty=priorBankDifficulty;}
+    bankLaunchApplied=0;
+    if(success && bankArmed){savedBankCarry=quoteCarry;savedBankRisk=quoteRisk;if(bankMode==START_ENDLESS)endlessDraftSeed=0;}
+    bankArmed=bankWarn=bankEditing=bankChoice=0;
+}
+static void BankDepart(void){
+    bankWarn=bankChoice=0;bankArmed=1;bankEditing=0;bankPointerSlider=-1;
+    LoopQueueStart(bankMode,bankStage);StartGame();
+}
+void LoopConfirmBankEdit(void){
+    if(currentState!=STATE_BANK || !bankEditing)return;
+    if(bankExpired || (bankWarn && !BankQuoteMatches())){bankExpired=bankWarn=bankChoice=0;uiDirty=1;return;}
+    if(LoopBankWarn()){
+        if(bankChoice)BankDepart();else bankWarn=bankChoice=0;
+    }else{
+        BankCaptureQuote();
+        if(quoteCarry*BANK_STEP_PCT>=25 || quoteAmount-quoteRefund>=500){bankWarn=1;bankChoice=0;}
+        else BankDepart();
+    }
     uiDirty=1;
 }
 int BankSelectedControl(void) { return bankSelectedSlider; }
 void CanityMouseRelease(void) {
-    /* Pointer motion edits the same draft as keyboard input. */
+    if(bankPointerSlider==1)SaveBankRiskChoice();
     bankPointerSlider=-1;
     UiArchivePreviewRelease();
 }
@@ -168,6 +271,9 @@ static void ClickMenu(int mx, int my) {
     MouseToLogical(&mx, &my);
 #endif /* Web events already carry canvas/logical coordinates. */
     if(ProtocolCinematicActive() || LoopRunReplacementPending() || currentState==STATE_SKILL_PICK){CanityMouseClick(mx,my);return;}
+#ifndef CANITY_WEB
+    if (currentState == STATE_MULTIPLAYER) { UiMultiplayerMouseClick(mx, my); return; }
+#endif
     if (currentState == STATE_HELP) { HelpBookClick(mx,my); return; }
 
     /* v1.8：主菜单 / 暂停菜单鼠标点击直接执行。
@@ -324,16 +430,18 @@ void CanityMenuAction(void) {
         uiDirty = 1;
         break;
     case STATE_BANK:
-        if(bankEditing){
-            bankCarryPct=savedBankCarry;
-            bankRiskPlan=savedBankRisk;
-            bankEditing=0;
-        }
+        if(LoopBankWarn()){bankWarn=bankChoice=0;uiDirty=1;break;}
+        SaveBankRiskChoice();LoopBankAbort();
         currentState=STATE_MAIN_MENU;
         MainMenuRefocus(MENU_BANK);
         ForceCursor(1);
         uiDirty=1;
         break;
+#ifndef CANITY_WEB
+    case STATE_MULTIPLAYER:
+        UiMultiplayerKeyDown(VK_ESCAPE, 0);
+        break;
+#endif
     case STATE_HUB:
         LoopClearPurchaseConfirmations();
         SaveGame();
@@ -377,6 +485,10 @@ void CanityToggleFlashlight(void) {
 void CanityMouseWheel(int delta, int mx, int my) {
     Plan20CancelRescueQuote();
     if (delta == 0) return;
+    if(lockActive && currentState==STATE_PLAYING){LockTuneInput(0,delta);return;}
+#ifndef CANITY_WEB
+    if (currentState == STATE_MULTIPLAYER) { UiMultiplayerMouseWheel(delta); return; }
+#endif
     if (currentState == STATE_HELP) { HelpBookWheel(delta>0?-1:1,mx,my); return; }
     if(currentState==STATE_SETTINGS){
         int n=SettingsRowCount();
@@ -413,11 +525,26 @@ void CanityMouseWheel(int delta, int mx, int my) {
         uiDirty = 1;
         return;
     }
+    if(ShopStationDetail() || StationWorkshop7()){
+        if(delta)ShopMoveSel(delta>0?-1:1);
+        return;
+    }
     if (currentState == STATE_SAFEHOUSE && shopPage == SHP_TREE) {
         float f = (delta > 0) ? 1.12f : (1.0f / 1.12f);
         BenchZoomAt(f, mx, my);
         uiDirty = 1;
         return;
+    }
+    if(currentState==STATE_PLAYING && !lockActive && !calibActive){
+        if(isMapOpen && mapFullScreen){
+            /* This atlas has no zoom binding; wheel browses explored decks. */
+            if(VerticalActive())VHMapSelect(delta>0?-1:1);
+            uiDirty=1;return;
+        }
+        if(!exitChoiceOpen && CounterStepCharge(delta>0?-1:1))return;
+        if(EnvP1FloorActive() && !air.phase && hiddenIn<0 && !hoverKind && hideSpotNear<0 &&
+           !exitChoiceOpen && !TacticalPanelOpen() && !Tact256WheelOpen() &&
+           EnvP1FacilityChoice(Env256FindNearestObject(posX,posY,1.8f),delta>0?-1:1)){uiDirty=1;return;}
     }
     if (currentState==STATE_PLAYING) {
         static int remainder;
@@ -430,7 +557,7 @@ void CanityMouseWheel(int delta, int mx, int my) {
         remainder=(remainder+delta)%120;
         if (turns && TacticalPanelOpen()) TacticalInputWheel(-turns);
         else if(turns && CanityRules256Active() && Tact256WheelOpen()){
-            Tact256WheelSetCategory((Tact256WheelCategory()-turns%WHEEL_CAT_COUNT+WHEEL_CAT_COUNT)%WHEEL_CAT_COUNT);
+            Tact256WheelCycle(turns);
             uiDirty=1;
         }
         else if (turns && !isCharging) {
@@ -453,8 +580,13 @@ void CanityMouseWheel(int delta, int mx, int my) {
  * ================================================================== */
 /* Shared release path: browser keyup must not depend on Win32 messages. */
 void CanityKeyUp(int vk) {
+    if(vk==g_bindings[ACT_MINIMAP]){
+        mapBeforeFull=0;
+        if(!mapFullScreen && isMapOpen){isMapOpen=0;uiDirty=1;}
+    }
+    WrenchCancelEdgeP6(vk,0);
+    TacticalWheelRelease(vk);
     LoopReleaseStoryInput(vk);
-    if(vk==VK_TAB)ReleaseHeldMap();
     if(vk==lockIgnoreVK)lockIgnoreVK=0;
     if(vk>=0 && vk<256)keys[vk]=0;
 }
@@ -488,7 +620,7 @@ void CanityPointerDown(int x,int y) {
             return;
         }
     }
-    if(currentState==STATE_BANK) {
+    if(currentState==STATE_BANK && !LoopBankWarn()) {
         pointerBank=BankSliderAt(x,y);
         if(pointerBank>=0){bankSelectedSlider=pointerBank;BankSetSliderFromPointer(pointerBank,x);}
     }
@@ -532,6 +664,7 @@ void CanityPointerMove(int x,int y) {
 void CanityPointerUp(int x,int y) {
     if(!pointerActive)return;
     CanityPointerMove(x,y);
+    if(pointerBank==1)SaveBankRiskChoice();
     int click=pointerActive && !pointerDragged && pointerBank<0 && pointerSetting<0 && !pointerLockHold;
     if(pointerLockHold){pointerLockHold=0;LockHoldEnd();}
     CanityPointerCancel();if(click)CanityMouseClick(x,y);
@@ -543,7 +676,14 @@ void CanityTreeZoom(int direction) {
     else if(currentState==STATE_SAFEHOUSE && shopPage==SHP_TREE)BenchZoomAt(factor,winW*2/3,winH*2/5);
 }
 
+/* An explicit click pins the card so crossing neighbouring nodes on
+   the way to the confirmation button cannot change the purchase. */
+static int pinnedGroup7=-1,pinnedRow7=-1;
 void CanityMouseMove(int mx, int my) {
+    if(Tact256WheelOpen()){TacticalWheelPointer(mx,my,0);return;}
+#ifndef CANITY_WEB
+    if(currentState==STATE_MULTIPLAYER){g_mousePos.x=mx;g_mousePos.y=my;UiMultiplayerMouseMove(mx,my);return;}
+#endif
     if(currentState==STATE_HELP){HelpBookMouseMove(mx,my);return;}
     if(LoopRunReplacementPending())return;
     /* 入参已是渲染(=逻辑)空间，见 HitTestMenu 的契约 */
@@ -566,6 +706,13 @@ void CanityMouseMove(int mx, int my) {
         return;
     }
     if(currentState==STATE_SAFEHOUSE) {
+        if(StationWorkshop7()){
+            int hit=SafehouseCardAt(mx,my);
+            if(pinnedGroup7!=StationGroup7() || pinnedRow7!=shopRow)pinnedGroup7=-1;
+            if(pinnedGroup7<0 && hit>=0 && hit!=shopRow){shopRow=hit;pickupMsgTimer=0;uiDirty=1;}
+            safehouseHoverTab=-1;safehouseHoverRow=hit;
+            return;
+        }
         const int tab=SafehouseTabAt(mx,my);
         const int row=shopPage==SHP_TREE?-1:SafehouseCardAt(mx,my);
         if(tab!=safehouseHoverTab || row!=safehouseHoverRow){
@@ -595,6 +742,10 @@ static void BenchClick(int node, int button) {
 }
 
 void CanityMouseClick(int mx, int my) {
+    if(UiTrainingControlsClick(mx,my))return;
+#ifndef CANITY_WEB
+    if(currentState==STATE_MULTIPLAYER){UiMultiplayerMouseClick(mx,my);return;}
+#endif
     if(currentState==STATE_HELP){HelpBookClick(mx,my);return;}
     if(calibActive)return;
     if(currentState==STATE_SAFEHOUSE && shopPage!=SHP_TREE)LoopClearPurchaseConfirmations();
@@ -614,7 +765,7 @@ void CanityMouseClick(int mx, int my) {
         int row=UiArchiveRowAt(mx,my);
         if(row>=0){
             UiArchiveSelect(row);
-            if(row==UiArchiveEntryCount()){UiArchiveClose();currentState=STATE_MAIN_MENU;MainMenuRefocus(MENU_BESTIARY);}
+            if(row==UiArchiveEntryCount()){UiArchiveClose();currentState=STATE_MAIN_MENU;MainMenuRefocus(UiArchiveOriginAction());}
         }
         return;
     }
@@ -630,6 +781,10 @@ void CanityMouseClick(int mx, int my) {
         return;
     }
     if(currentState==STATE_SKILL_PICK){int i=SkillPickAt(mx,my);if(i>=0){skillPickSel=i;CloseSkillPick();}return;}
+    if(ShopStationDetail()){
+        int option=CounterActionAt7(mx,my);
+        if(option){StationService7(option);return;}
+    }
     if(currentState==STATE_SAFEHOUSE && shopPage==SHP_SHOP){RECT r;ShopRefreshButtonRect(&r);
         if(mx>=r.left && mx<r.right && my>=r.top && my<r.bottom){ShopRefresh();return;}}
 
@@ -657,9 +812,6 @@ void CanityMouseClick(int mx, int my) {
     }
 
     if(MainMenuUnlockRole(mx,my))return;
-    int trial=MainMenuTrialRole(mx,my);
-    if (trial>=0) {LoopQueueStart(START_TRAINING,trial+1);StartGame();return;}
-
     if (currentState == STATE_MAIN_MENU || currentState == STATE_PAUSED) {
         int row=MenuPointerRowAt(GetMenuGeo(),mx,my);
         if(row>=0){menuSelection=row;ActivateMenuItem();}
@@ -667,31 +819,70 @@ void CanityMouseClick(int mx, int my) {
         return;
     }
     if(currentState==STATE_BANK) {
-        RECT back,save;BankBackRect(&back);BankSaveRect(&save);
-        if(mx>=back.left && mx<back.right && my>=back.top && my<back.bottom) { CanityMouseRelease();CanityMenuAction();return; }
-        if(mx>=save.left && mx<save.right && my>=save.top && my<save.bottom) {
-            LoopConfirmBankEdit();
-            if(!LoopBankEditDirty())CanityMenuAction();
+        RECT back,save,reuse;BankBackRect(&back);BankSaveRect(&save);BankReuseRect(&reuse);
+        int backHit=mx>=back.left&&mx<back.right&&my>=back.top&&my<back.bottom;
+        int saveHit=mx>=save.left&&mx<save.right&&my>=save.top&&my<save.bottom;
+        if(LoopBankWarn()){
+            if(backHit){bankWarn=bankChoice=0;uiDirty=1;}
+            else if(saveHit){bankChoice=1;LoopConfirmBankEdit();}
             return;
+        }
+        if(backHit){CanityMouseRelease();CanityMenuAction();return;}
+        if(saveHit){LoopConfirmBankEdit();return;}
+        if(mx>=reuse.left&&mx<reuse.right&&my>=reuse.top&&my<reuse.bottom){
+            bankCarryPct=savedBankCarry;bankRiskPlan=savedBankRisk;uiDirty=1;return;
         }
         int tier=BankTierAt(mx,my);
         if(tier>=0) {
             CanityMouseRelease();
             bankSelectedSlider=1;
-            bankRiskPlan=tier;
+            bankRiskPlan=tier;SaveBankRiskChoice();
             uiDirty=1;
             return;
+        }
+        int choice=BankLaunchChoiceAt(mx,my);
+        if(choice>=0){
+            RECT r;BankLaunchChoiceRect(choice,&r);
+            bankSelectedSlider=choice;BankAdjustControl(choice,mx>=(r.left+r.right)/2?1:-1);return;
         }
         int slider=BankSliderAt(mx,my);
         if(slider>=0) { bankSelectedSlider=slider;bankPointerSlider=slider;BankSetSliderFromPointer(slider,mx); }
         return;
     }
     if(currentState==STATE_SAFEHOUSE && shopPage!=SHP_TREE) {
-        if(ShopBackButtonAt(mx,my)) {ShopLeave();return;}
+        if(ShopBackButtonAt(mx,my)){
+            if(StationWorkshop7() && StationGroup7()>=0)StationInspect7(-1);
+            else ShopLeave();
+            return;
+        }
+        if(StationWorkshop7()){
+            int pick=SafehouseCardAt(mx,my);
+            if(pick>=0){
+                int open=StationGroup7()<0;
+                shopRow=pick;pickupMsgTimer=0;
+                if(open){pinnedGroup7=-1;StationWorkshopBuy7(pick);}
+                else{
+                    int release=pinnedGroup7==StationGroup7() && pinnedRow7==pick;
+                    pinnedGroup7=release?-1:StationGroup7();pinnedRow7=pick;
+                    pickupMsg=release?Tr("Preview","自由预览"):Tr("Pinned   /   Click again to release","已选定   /   再次点击取消固定");
+                    pickupMsgTimer=1.45f;
+                }
+                uiDirty=1;
+            }else if(mx>=winW*56/100 && mx<winW*92/100 && my>=winH*73/100 && my<winH*84/100){
+                pinnedGroup7=-1;StationWorkshopBuy7(shopRow);uiDirty=1;
+            }
+            return;
+        }
         int tab=SafehouseTabAt(mx,my);
         if(tab>=0) {shopPage=ShopPageAtTab(tab);shopRow=0;CanityMouseMove(mx,my);uiDirty=1;return;}
         int row=SafehouseCardAt(mx,my);
-        if(row>=0) {shopRow=row;ShopActivate();uiDirty=1;}
+        if(row>=0){
+            int inspect=row!=shopRow || StationOption7();
+            if(inspect){StationClear7();pickupMsgTimer=0;}
+            shopRow=row;
+            if(!inspect || (!ShopStationDetail() && (!StationWorkshop7() || StationGroup7()<0)))ShopActivate();
+            uiDirty=1;
+        }
         return;
     }
     /* 技能树「返回」按钮：点它就回主菜单（用户报告退不出去） */
@@ -815,22 +1006,6 @@ static void KeyHandleMainMenu(const MenuKeyInput* key) {
     if (!key->repeat && key->cancel && MainMenuBack()) return;
     if (!key->repeat && vk=='H' && MainMenuGuideShortcut()){HelpBookOpen();return;}
     if (!key->repeat && vk=='U' && MainMenuUnlockRole(-1,-1))return;
-    if (!key->repeat && vk=='T') {
-        int role=MainMenuTrialRole(-1,-1);
-        if (role>=0) {LoopQueueStart(START_TRAINING,role+1);StartGame();return;}
-    }
-
-            /* v3.3 **数字键直接选中并确认** ——
-               左边那列 1 2 3 … 本来就是快捷键暗示，但从来没接。
-               试玩实测：「按 1 想选 New Run，完全没反应，
-               必须方向键+回车」。现在按数字 = 选中该行 + 立刻执行。 */
-            /* 2026-11-08（用户要求）：按 B 进引导模式 */
-            if (vk == 'B') {
-                LoopQueueStart(START_TRAINING, 0);
-                StartGame();
-                uiDirty = 1;
-                return;
-            }
             {
                 int nk = -1;
                 if (vk >= '1' && vk <= '9')      nk = (int)vk - '1';
@@ -963,6 +1138,27 @@ static void KeyHandleSafehouse(const MenuKeyInput* key) {
     const int menuRight = key->right;
     const int menuConfirm = key->confirm;
     const int menuCancel = key->cancel;
+    if(StationWorkshop7()){
+        pinnedGroup7=-1;
+        if(menuCancel && !repeat){
+            if(StationGroup7()>=0)StationInspect7(-1);else ShopLeave();
+        }else if(menuUp||menuLeft)ShopMoveSel(-1);
+        else if(menuDown||menuRight)ShopMoveSel(1);
+        else if(menuConfirm&&!repeat)ShopActivate();
+        return;
+    }
+    if(ShopStationDetail()){
+        if(menuCancel && !repeat){
+            if(ShopStationPending(shopRow)||StationOption7()){StationClear7();pickupMsgTimer=0;uiDirty=1;}
+            else ShopLeave();
+        }else if(menuUp||menuDown)ShopMoveSel(menuUp?-1:1);
+        else if(menuLeft||menuRight){
+            static const int order[]={0,1,4,2,3};
+            int n=0;while(n<4 && order[n]!=StationOption7())n++;
+            StationFocus7(order[(n+(menuLeft?4:1))%5]);
+        }else if(menuConfirm && !repeat)ShopActivate();
+        return;
+    }
 
             /* ==================================================================
              * 2026-11-05 修三个「局内改造树」操作 bug
@@ -1095,17 +1291,24 @@ static void KeyHandleBank(const MenuKeyInput* key) {
         CanityMenuAction();
         return;
         }
-    if(key->up)bankSelectedSlider=0;
-    if(key->down)bankSelectedSlider=1;
-    if(key->left)BankAdjustSlider(bankSelectedSlider,-1);
-    if(key->right)BankAdjustSlider(bankSelectedSlider,1);
-    if(key->confirm)LoopConfirmBankEdit();
+    if(LoopBankWarn()){
+        if(!key->repeat && (key->left||key->right||key->vk==VK_TAB))bankChoice=!bankChoice;
+        if(!key->repeat && key->confirm)LoopConfirmBankEdit();
+        uiDirty=1;return;
+    }
+    if(!key->repeat && key->vk=='R'){bankCarryPct=savedBankCarry;bankRiskPlan=savedBankRisk;}
+    int controls=BankLaunchChoices()?4:2;
+    if(key->up)bankSelectedSlider=(bankSelectedSlider+controls-1)%controls;
+    if(key->down||(!key->repeat&&key->vk==VK_TAB))bankSelectedSlider=(bankSelectedSlider+1)%controls;
+    if(key->left)BankAdjustControl(bankSelectedSlider,-1);
+    if(key->right)BankAdjustControl(bankSelectedSlider,1);
+    if(!key->repeat && key->confirm)LoopConfirmBankEdit();
     uiDirty=1;
 }
 
 
 static void KeyHandleBestiary(const MenuKeyInput* key) {
-    if(key->cancel){UiArchiveClose();currentState=STATE_MAIN_MENU;MainMenuRefocus(MENU_BESTIARY);uiDirty=1;return;}
+    if(key->cancel){UiArchiveClose();currentState=STATE_MAIN_MENU;MainMenuRefocus(UiArchiveOriginAction());uiDirty=1;return;}
     if(!key->repeat && key->vk==VK_TAB){UiArchiveSetTab((UiArchiveTab()+1)%ARCHIVE_TAB_COUNT);return;}
     if(key->left){UiArchiveSetTab((UiArchiveTab()+ARCHIVE_TAB_COUNT-1)%ARCHIVE_TAB_COUNT);return;}
     if(key->right){UiArchiveSetTab((UiArchiveTab()+1)%ARCHIVE_TAB_COUNT);return;}
@@ -1115,7 +1318,7 @@ static void KeyHandleBestiary(const MenuKeyInput* key) {
     if(key->up)UiArchiveSelect((selected+count-1)%count);
     if(key->down)UiArchiveSelect((selected+1)%count);
     if(key->confirm && UiArchiveSelection()==UiArchiveEntryCount()){
-        UiArchiveClose();currentState=STATE_MAIN_MENU;MainMenuRefocus(MENU_BESTIARY);uiDirty=1;
+        UiArchiveClose();currentState=STATE_MAIN_MENU;MainMenuRefocus(UiArchiveOriginAction());uiDirty=1;
     }
 }
 
@@ -1144,15 +1347,43 @@ static void KeyHandleAchievements(const MenuKeyInput* key) {
 }
 
 #include "airlock.h"
-#include "vertical258.h"
+
 static void KeyHandlePlaying(const MenuKeyInput* key) {
-    if(VerticalActive() && isMapOpen && mapFullScreen &&
-       (key->vk==VK_LEFT || key->vk==VK_RIGHT) &&
-       key->vk!=g_bindings[ACT_MAP] && key->vk!=g_bindings[ACT_PAUSE]){
-        if(!key->repeat)VHMapSelect(key->vk==VK_RIGHT?1:-1);
+    if(isMapOpen && mapFullScreen){
+        if(!key->repeat){
+            if(key->vk==g_bindings[ACT_MAP] || key->vk==g_bindings[ACT_PAUSE] || key->vk==VK_ESCAPE){
+                mapFullScreen=0;isMapOpen=mapBeforeFull;mapBeforeFull=0;
+                LoopClearInputEdges();resetInputState=1;
+#ifndef CANITY_WEB
+                MapCursorRefresh();
+#endif
+            }else if(VerticalActive()){
+                if(key->vk==VK_LEFT || key->vk=='A')VHMapSelect(-1);
+                if(key->vk==VK_RIGHT || key->vk=='D')VHMapSelect(1);
+            }
+        }
         uiDirty=1;return;
     }
     if(air.phase){
+        if(AirP6External() && !AirLocker7() && (air.phase==AIR_ENTRY || air.phase==AIR_SEAL)
+           && !key->repeat && key->vk==g_bindings[ACT_FLASHLIGHT]){
+            if(battery>0 && !DailyPowerLostAt(posX,posY))flashlightOn=!flashlightOn;
+            uiDirty=1;return;
+        }
+        if(AirP6External() && ShopStationPending(CounterRow()) &&
+           (key->vk==g_bindings[ACT_MENU_CANCEL] || key->vk==g_bindings[ACT_PAUSE])){
+            ShopStationCancel();pickupMsgTimer=0;return;
+        }
+        if(AirP6External() && air.phase==AIR_READY){
+            if(AirP6ChargeFocused() && !key->repeat &&
+               (key->vk==g_bindings[ACT_MENU_CANCEL]||key->vk==g_bindings[ACT_PAUSE])){
+                CounterReset();return;
+            }
+            int pack=g_bindings[ACT_BACKPACK];
+            if(TacticalPanelOpen()||Tact256WheelOpen()||key->vk==pack||key->vk==g_bindings[ACT_WHEEL]){
+                (void)TacticalInputKey(key->vk,key->repeat);return;
+            }
+        }
         if(key->vk==g_bindings[ACT_PAUSE] && !key->repeat){autoPaused=0;PauseGame();}
         return;
     }
@@ -1201,35 +1432,23 @@ static void KeyHandlePlaying(const MenuKeyInput* key) {
         }
 
             if (vk == (int)g_bindings[ACT_PAUSE]) { autoPaused = 0; PauseGame(); }
-            if (vk == (int)g_bindings[ACT_MAP]) {
-                if (key->repeat) return;
-                mapHeld = 0; /* The full-map toggle takes ownership from Tab. */
-                /* v2.4：M = 放大地图（全屏）。再按一次 M 关掉。
-                   原来是 M 三态循环（小->全->关），一个键要按三次才回到游戏，不直观。 */
-                if (isMapOpen && mapFullScreen) {
-                    isMapOpen = 0;
-                    mapFullScreen = 0;
-                } else {
-                    isMapOpen = 1;
-                    VHMapSelect(0);
-                    mapFullScreen = 1;
-                    TutorialRecordMapOpened();
-                }
+            if(vk==g_bindings[ACT_MAP] || vk==g_bindings[ACT_MINIMAP]){
+                if(!key->repeat){
+                    if(vk==g_bindings[ACT_MAP]){
+                        mapBeforeFull=isMapOpen;isMapOpen=1;mapFullScreen=1;VHMapSelect(0);
+                    }else{
+                        if(!isMapOpen && battery<=0.f && RoomThemeFreeMapRemaining()<=0.f){
+                            pickupMsg=Tr("Map offline / No power","电量不足，小地图不可用");pickupMsgTimer=1.4f;uiDirty=1;return;
+                        }
+                        isMapOpen=1;
+                    }
+                    if(isMapOpen)TutorialRecordMapOpened();
+                    LoopClearInputEdges();uiDirty=1;
 #ifndef CANITY_WEB
-                MapCursorRefresh();
+                    MapCursorRefresh();
 #endif
-            } else if (vk == VK_TAB && !key->repeat && !mapFullScreen) {
-                /* v2.5：TAB 改成按住看、松开关。
-                   原来按一下开再按一下关，玩家很容易一直开着跑图，
-                   而地图每秒 -10 电，一趟下来电就空了。
-                   按住之后，"看一眼"的成本天然就是看了多久。 */
-                isMapOpen = 1;
-                mapFullScreen = 0;
-                mapHeld = 1;
-                TutorialRecordMapOpened();
-                #ifndef CANITY_WEB
-                MapCursorRefresh();
-                #endif
+                }
+                return;
             }
             if (!key->repeat && vk == (int)g_bindings[ACT_FLASHLIGHT]) {
                 /* ==========================================================
@@ -1317,7 +1536,7 @@ static int KeyHandleGlobalShortcut(int vk, int repeat) {
             else {shopRefundAt=now;shopRefundNode=shopNodeSel;pickupMsg=Tr("PRESS R AGAIN TO RESET MODS","再按 R 重置本局改造");}
             pickupMsgTimer=2.0f;uiDirty=1;return 1;
         }
-        if(currentState==STATE_SAFEHOUSE && shopPage==SHP_SHOP && vk=='R') { if(!(repeat)) ShopRefresh(); return 1; }
+        if(currentState==STATE_SAFEHOUSE && shopPage==SHP_SHOP && !ShopStationActive() && vk=='R') { if(!(repeat)) ShopRefresh(); return 1; }
         if (currentState == STATE_HUB && vk == 'R') {
             if (repeat) return 1;
             DWORD now = PlatTicksMs();
@@ -1368,12 +1587,13 @@ static int KeyHandleLock(int vk) {
                这个键位必然误触。
                现在白名单关闭：Esc / M / 打开锁盘的那个键（防止自动重复）。 */
             if ((int)vk == lockIgnoreVK) return 1;      /* 打开它的那一下 */
-            if ((int)vk != VK_ESCAPE && (int)vk != 'M') {
+            if(vk!=g_bindings[ACT_INTERACT] && LockTuneInput(vk,0))return 1;
+            if ((int)vk != VK_ESCAPE && (int)vk != 'M' && vk!=g_bindings[ACT_INTERACT]) {
                 /* 其它键全部吞掉，不关面板、也不透传到游戏里 */
                 return 1;
             }
             CloseLockOverlay();
-            return 1;
+            LoopFenceStoryInput();return 1;
         }
 
     return 0;
@@ -1413,8 +1633,12 @@ static int KeyPrepareInput(int* code, int repeat) {
          * 这里和「切投掷槽位」一样，在消息里立即处理，
          * 不依赖 Update 走到哪一行。
          * ================================================================ */
-        if (!air.phase && currentState == STATE_PLAYING && vk == 'T' && !LoopGameplayKeyBound(vk) && !repeat) {
-            if(!ShopCanOpen()){HintCoverRequired();return 1;}
+        if (!air.phase && currentState == STATE_PLAYING && vk == g_bindings[ACT_UPGRADE] && !repeat) {
+            /* A copied pre-P6 floor retains its original cover service until
+               legal floor regeneration. External P6 chambers never grant a
+               maze-side remote purchase, even inside a hide alcove. */
+            const int legacyCover=hiddenIn>=0 && ShopUsesCover();
+            if(!AirCounterAccess()&&!legacyCover){HintCoverRequired();return 1;}
             /* v7 第 ㊿ 轮：**改回切状态**
                崩溃的真正原因是 ShopPriceAt() 无限递归（已修），
                不是这条状态路径。而这条路径是进改造树 / 局内强化 /
@@ -1424,7 +1648,7 @@ static int KeyPrepareInput(int* code, int repeat) {
             currentState = STATE_SAFEHOUSE;
             shopPage = 0;
             shopRow = 0;
-            keyPressed['T'] = 0;   /* 否则 Update 里那条还会再开一次 */
+            keyPressed[g_bindings[ACT_UPGRADE]] = 0;   /* 否则 Update 里那条还会再开一次 */
             ForceCursor(1);
             uiDirty = 1;
             return 1;
@@ -1481,6 +1705,12 @@ static int DispatchKey(int vk, int repeat, int menuAction) {
      * second chord, not an unrelated key that dismisses the quote. */
     if((vk!=P20_RESCUE_KEY && (vk!=VK_SHIFT || !RescueShortcutNeedsShift())) ||
        currentState!=STATE_PLAYING || ProtocolCinematicActive())Plan20CancelRescueQuote();
+#ifndef CANITY_WEB
+    if(currentState==STATE_MULTIPLAYER) {
+        UiMultiplayerKeyDown(vk, repeat);
+        return 0;
+    }
+#endif
     if(currentState==STATE_HELP) {
         if(!repeat) {
             if(menuAction>=0 || HelpBookSearching()) { HelpBookKey(vk); return 0; }
@@ -1502,6 +1732,10 @@ static int DispatchKey(int vk, int repeat, int menuAction) {
     }
     /* Reject invalid public/platform input before locks, rebinding or indexing. */
     if (vk <= 0 || vk >= 256) return 0;
+    if(currentState==STATE_PLAYING && isMapOpen && mapFullScreen){
+        MenuKeyInput key=MenuKeyRead(vk,repeat);
+        KeyHandlePlaying(&key);return 0;
+    }
     if(exitChoiceOpen && currentState==STATE_PLAYING){
         if(repeat)return 0;
         if(vk>=VK_NUMPAD0 && vk<=VK_NUMPAD9)vk='0'+vk-VK_NUMPAD0;
@@ -1542,12 +1776,21 @@ static int DispatchKey(int vk, int repeat, int menuAction) {
        藏身点内（空格/交互）与安全屋"休整服务"能进小游戏。 */
     if (currentState == STATE_PLAYING && hiddenIn >= 0 && CalibOutroActive() &&
         (strchr("QWER", vk) || vk == g_bindings[ACT_INTERACT])) return 0;
-    if (vk=='X' && currentState==STATE_PLAYING && RoomThemeGuideVisible() &&
+    if (KeyHandleLock(vk)) return 0;
+    /* Station hotkeys own this edge before quick slots, old settings and room UI.
+       An open modal retains priority. Never grant remote access from the maze. */
+    if(currentState==STATE_PLAYING && air.phase && !lockActive && !calibActive &&
+       !TacticalPanelOpen() && !Tact256WheelOpen() && vk==g_bindings[ACT_UPGRADE]){
+        if(!repeat)AirRequestShop();
+        return 0;
+    }
+    if (vk==g_bindings[ACT_ROOM_DETAILS] && currentState==STATE_PLAYING && RoomThemeGuideVisible() &&
         !lockActive && !TacticalPanelOpen() &&
         !(isMapOpen && mapFullScreen)) {
         if (!repeat) { roomTheme.guideExpanded=!roomTheme.guideExpanded;uiDirty=1; }
         return 0;
     }
+    if(UiTrainingControlsKey(vk,repeat))return 0;
     if(TacticalInputKey(vk,repeat) || UiArchiveTierKey(vk) || PracticeDrillInput256(vk,repeat))return 0;
     if(currentState==STATE_PLAYING && trainingMode && !guideMode && CanityRules256Active() &&
        (vk==0x75 || vk==0x76) && !repeat && !LoopGameplayKeyBound(vk) && !lockActive && !calibActive && !exitChoiceOpen){
@@ -1557,17 +1800,17 @@ static int DispatchKey(int vk, int repeat, int menuAction) {
         uiDirty=1;
         return 0;
     }
-    if(currentState==STATE_PLAYING && vk=='B'  && !LoopGameplayKeyBound(vk) && !repeat && (!trainingMode || guideMode) && !lockActive && !calibActive) {
-        if(!trainingMode){SaveGame();if(g_saveState==2){
-            pickupMsg=Tr("COULD NOT SAVE: GUIDE NOT OPENED. CHECK SAVE LOCATION.","无法保存：未进入引导层，请检查存档位置。");
-            pickupMsgTimer=4;UiShowActionError(pickupMsg);PlaySfx(SFX_CRANK,.45f);uiDirty=1;return 0;
-        }}
-        LoopClearInputEdges();LoopCancelTransientInput();
-        LoopQueueStart(START_TRAINING,0);StartGame();return 0;
+    /* Guide-to-practice is a training-only shortcut, never a live-run path. */
+    if(currentState==STATE_PLAYING && trainingMode && guideMode && vk=='B' && !LoopGameplayKeyBound(vk) && !repeat && !calibActive){
+        LoopFenceStoryInput();LoopQueueStart(START_TRAINING,0);StartGame();return 0;
     }
-    if(currentState==STATE_SAFEHOUSE && vk==VK_F5) {if(!repeat)ShopRefresh();return 0;}
+    if(currentState==STATE_SAFEHOUSE && air.phase==AIR_READY && !calibActive && vk==g_bindings[ACT_UPGRADE]){
+        if(!repeat)ShopLeave();
+        return 0;
+    }
+    if(ShopStationActive() && currentState==STATE_SAFEHOUSE && !ShopStationDetail() && vk==VK_F5)return 0;
+    if(currentState==STATE_SAFEHOUSE && shopPage==SHP_SHOP && vk==VK_F5) {if(!repeat)ShopRefresh();return 0;}
     if (menuAction<0 && rebindingAct<0 && KeyHandleGlobalShortcut(vk, repeat)) return 0;
-    if (KeyHandleLock(vk)) return 0;
     if (vk==P20_RESCUE_KEY && currentState==STATE_PLAYING) {
         if((!RescueShortcutNeedsShift() || keys[VK_SHIFT]) && Plan20RescuePress(PlatTicksMs(),repeat))return 0;
     }
@@ -1595,7 +1838,7 @@ static int DispatchKey(int vk, int repeat, int menuAction) {
     return 0;
 }
 
-int CanityKeyDown(int vk, int repeat) { return DispatchKey(vk,repeat,-1); }
+int CanityKeyDown(int vk, int repeat) { if(!repeat)WrenchCancelEdgeP6(vk,1);return DispatchKey(vk,repeat,-1); }
 
 void CanityGamepadMenuAction(ActionId action) {
     /* Use canonical modal keys; never run a rebound number/letter's shortcut. */
@@ -1641,7 +1884,7 @@ static LRESULT WindowMouseMove(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lPara
         firstMouseMove=1;
         return 0;
     }
-    if(currentState!=STATE_PLAYING || lockActive || TacticalPanelOpen() ||
+    if(currentState!=STATE_PLAYING || lockActive || TacticalPanelOpen() || UiTrainingControlsActive() ||
        (isMapOpen && mapFullScreen)){
         int x=(short)LOWORD(lParam),y=(short)HIWORD(lParam);
         MouseToLogical(&x,&y); /* lParam is client pixels; convert once. */
@@ -1649,7 +1892,7 @@ static LRESULT WindowMouseMove(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lPara
             TRACKMOUSEEVENT tracking={sizeof(tracking),TME_LEAVE,hwnd,0};
             TrackMouseEvent(&tracking);
         }
-        if(lockActive || TacticalPanelOpen()){
+        if(lockActive || TacticalPanelOpen() || UiTrainingControlsActive()){
             g_mousePos.x=x;g_mousePos.y=y;uiDirty=1;return 0;
         }
         if(currentState==STATE_HUB && SkillIsDragging()){
@@ -1725,7 +1968,7 @@ static LRESULT WindowMouseWheel(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lPar
 
 static LRESULT WindowLeftDown(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
     (void)hwnd; (void)uMsg; (void)wParam; (void)lParam;
-    if(currentState==STATE_HELP){ClickMenu((short)LOWORD(lParam),(short)HIWORD(lParam));return 0;}
+    if(currentState==STATE_MULTIPLAYER || currentState==STATE_HELP){ClickMenu((short)LOWORD(lParam),(short)HIWORD(lParam));return 0;}
     if (currentState == STATE_PLAYING && exitChoiceOpen) {
         int x = (short)LOWORD(lParam), y = (short)HIWORD(lParam);
         MouseToLogical(&x, &y);
@@ -1776,6 +2019,10 @@ static LRESULT WindowLeftDown(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam
                 }
                 SkillDragStart(dx, dy);
                 return 0;
+            }
+            if(currentState==STATE_PLAYING && trainingMode && !guideMode){
+                int x=(short)LOWORD(lParam),y=(short)HIWORD(lParam);MouseToLogical(&x,&y);
+                if(UiTrainingControlsClick(x,y))return 0;
             }
             if(TacticalPanelOpen()){int x=(short)LOWORD(lParam),y=(short)HIWORD(lParam);MouseToLogical(&x,&y);TacticalInputClick(x,y);return 0;}
             /* v3.0：锁盘打开时，鼠标全部归锁盘 */
@@ -1866,7 +2113,7 @@ static int NativeMouseBindingDown(int vk) {
     if (currentState==STATE_PLAYING) {
         if (lockActive || calibActive || TacticalPanelOpen() || ProtocolCinematicActive()) return 0;
         if (exitChoiceOpen && vk==VK_LBUTTON) return 0;
-        if (!exitChoiceOpen && vk!=g_bindings[ACT_PAUSE] &&
+        if (!exitChoiceOpen && vk!=g_bindings[ACT_WHEEL] && vk!=g_bindings[ACT_PAUSE] &&
             vk!=g_bindings[ACT_MAP] && vk!=g_bindings[ACT_FLASHLIGHT]) return 0;
     } else if (vk==VK_LBUTTON) return 0;
     CanityKeyDown(vk,0);
@@ -1875,7 +2122,10 @@ static int NativeMouseBindingDown(int vk) {
 
 LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
     switch (uMsg) {
-        case WM_CHAR: if(currentState==STATE_HELP){HelpBookText((unsigned)wParam);return 0;}break;
+        case WM_CHAR:
+            if(currentState==STATE_HELP){HelpBookText((unsigned)wParam);return 0;}
+            if(currentState==STATE_MULTIPLAYER){UiMultiplayerChar((unsigned)wParam);return 0;}
+            break;
         case WM_CLOSE:
             if(BankSettlementPending()) {
                 if(BankRetrySettlement()){DestroyWindow(hwnd);return 0;}
@@ -1949,7 +2199,9 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
         case WM_KILLFOCUS:
             if(currentState==STATE_HELP)HelpBookMouseMove(-1,-1);
     Plan20CancelRescueQuote();
-            /* 按住 TAB 看图时切走窗口会收不到 KEYUP，这里兜底关掉 */
+            mapBeforeFull=0;
+            if(!mapFullScreen)isMapOpen=0;
+            /* Losing focus may swallow the key release. */
             LoopClearInputEdges();
             LoopCancelTransientInput();
             PlatSetCapture(0);
@@ -1964,7 +2216,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
                 /* 游戏中（含小窗地图）隐藏光标 —— 鼠标是锁定的。
                    只有全屏地图才显示箭头光标。 */
                 int mouseFree = (currentState != STATE_PLAYING) ||
-                                (isMapOpen && mapFullScreen) || lockActive || (exitChoiceOpen && exitPointerVisible) || calibActive || TacticalPanelOpen() || WindowCampaignPointer();
+                                (isMapOpen && mapFullScreen) || lockActive || (exitChoiceOpen && exitPointerVisible) || calibActive || TacticalPanelOpen() || UiTrainingControlsActive() || WindowCampaignPointer();
                 SetCursor(mouseFree ? LoadCursor(NULL, IDC_ARROW) : NULL);
                 return TRUE;
             }
@@ -1979,15 +2231,18 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
         case WM_MOUSEWHEEL: return WindowMouseWheel(hwnd, uMsg, wParam, lParam);
 
         case WM_LBUTTONDOWN:
+            WrenchCancelEdgeP6(VK_LBUTTON,1);
             if(currentState==STATE_HELP)return WindowLeftDown(hwnd,uMsg,wParam,lParam);
             if(ProtocolCinematicSkip() || NativeMouseBindingDown(VK_LBUTTON))return 0;
             return WindowLeftDown(hwnd, uMsg, wParam, lParam);
 
         case WM_RBUTTONDOWN:
+            WrenchCancelEdgeP6(VK_RBUTTON,1);
             NativeMouseBindingDown(VK_RBUTTON);
             return 0;
 
         case WM_MBUTTONDOWN:
+            WrenchCancelEdgeP6(VK_MBUTTON,1);
             NativeMouseBindingDown(VK_MBUTTON);
             return 0;
 
@@ -2050,9 +2305,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
             if (wParam >= VK_NUMPAD0 && wParam <= VK_NUMPAD9)
                 wParam = (WPARAM)('0' + (wParam - VK_NUMPAD0));
             /* v2.5：松开 TAB 立刻关掉小地图（按住才看） */
-            const int releaseMap=wParam==VK_TAB && mapHeld && currentState==STATE_PLAYING;
             CanityKeyUp((int)wParam);
-            if(releaseMap)MapCursorRefresh();
             return 0;
         }
     }

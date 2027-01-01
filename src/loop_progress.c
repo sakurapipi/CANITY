@@ -1,5 +1,6 @@
 /* Orchestration ownership split; stage ordering remains in the entry point. */
 #include "common.h"
+#include "achievement_p6_wire.h"
 #include "echo_marks.h"
 #include "run_stats.h"
 #include "threat.h"
@@ -97,13 +98,13 @@ void LoopCheckAchievements(void) {
     if (gameWon) s.flags[ACH_FLAG_FIRST_EXIT] = 1;
     s.flags[ACH_FLAG_PERFECT_ESCAPE]=gameWon && sanity>=SanityMax()-0.01f;
     s.flags[ACH_FLAG_WARDEN_CLEAN]=wardenCleanFloors>=3;
-    s.flags[ACH_FLAG_UNDER_WARDEN]=gameWon && WardenActive() && WardenWatching();
+    s.flags[ACH_FLAG_UNDER_WARDEN]=AchievementP6UnderWarden();
     s.flags[ACH_FLAG_DOUBLE_HUNT]=doubleHuntSeconds>=30.0f;
     s.flags[ACH_FLAG_GOLD_ON_FLOOR_12]=currentLevel>=12 && WalletRun()>=ACH_GOLD_FLOOR_12;
     s.flags[ACH_FLAG_FULL_HIDE]=fullHideDone;
     /* 无光撤离 / 空手撤离 / 完美撤离 */
     if (gameWon && !runLightUse)        s.flags[ACH_FLAG_LIGHTLESS] = 1;
-    if (gameWon && runSearched == 0)     s.flags[ACH_FLAG_NO_CONTAINER] = 1;
+    if (AchievementP6EmptyHanded()) s.flags[ACH_FLAG_NO_CONTAINER] = 1;
     /* v7 第 56 轮：最后两个没有置位点的 flag */
     { 
       if (bountyRecovered >= 3) s.flags[ACH_FLAG_CLAWBACK] = 1; }              /* CLAWBACK */

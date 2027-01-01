@@ -2,12 +2,12 @@
 # 英文<TAB>中文<TAB>来源；修改后生成词条表与字形。
   CAMPAIGN %d/5 %s	  战役 %d/5 %s	tr
   DAILY %d	  每日 %d	tr
-+1 DECOY	+1 诱饵	tr
-+1 ECHO	+1 回声	tr
-+1 FLARE	+1 光球	tr
-+1 GLUE	+1 胶水	tr
++1 DECOY	+1 诱饵玩偶	tr
++1 ECHO	+1 回声叉	tr
++1 FLARE	+1 荧光棒	tr
++1 GLUE	+1 黏胶罐	tr
 +1 SLING	+1 投石	tr
-+1 SMOKE	+1 烟雾	tr
++1 SMOKE	+1 烟雾弹	tr
 +25 SANITY	+25 理智	tr
 +35 BATTERY	+35 电量	tr
 +40 SANITY (-25)	+40 理智 (-25)	tr
@@ -31,7 +31,7 @@ Achievements	成就	table
 B  STAMINA	B  续航	table
 BACK TO MENU	返回主菜单	table
 BALANCE          %d GOLD	存款          %d 金币	tr
-BANK	行动风险中枢	table
+BANK	威胁银行	table
 BATTERY	电量	table
 BATTERY  %d%%  +%.0f/s	电量  %d%%  +%.0f/秒	tr
 BATTERY  100%%  FULL	电量  100%%  满	tr
@@ -44,12 +44,12 @@ BLOOD PRICE	血的代价	table
 BOOST  +%d%%	强度  +%d%%	tr
 BOSS	首领	table
 BOSS BREAKER	屠魔者	table
-BOTTLE	瓶子	table
+BOTTLE	投石	table
 BOTTLE BACK	回瓶	table
-BOTTLE MASTER	瓶子大师	table
+BOTTLE MASTER	投石大师	table
 BOTTLE RAIN	瓶雨	table
-BOTTLE: THROW IT AT A MONSTER TO HIT IT.	瓶子：砸向怪物造成伤害。	table
-BOTTLES %d  FLARES %d  OTHERS %d	瓶子 %d  照明弹 %d  其它 %d	tr
+BOTTLE: THROW IT AT A MONSTER TO HIT IT.	投石：砸向怪物造成伤害。	table
+BOTTLES %d  FLARES %d  OTHERS %d	投石 %d  荧光棒 %d  其它 %d	tr
 BREAKER HAND	配电手	table
 BRICK	砖头	table
 BROKEN  -  TOO DAMAGED TO REPAIR	柜子坏了  -  破得太狠，修不了	tr
@@ -62,7 +62,7 @@ Beat the game (reach level 24 exit)	通关（走到第 24 层的出口）	table
 Beat the game on level 10 with all upgrades maxed	满级满强化通关	table
 Beat the game without taking damage	无伤通关	table
 Bestiary	图鉴	table
-Bottle stun +0.2s per rank	瓶子硬直 +0.2 秒/级	table
+Bottle stun +0.2s per rank	投石硬直 +0.2 秒/级	table
 C  COMBAT	C  反击	table
 CALIB %ds	校准冷却 %d 秒	tr
 CALIB - HIDE TO USE	校准 - 需躲进藏身点	tr
@@ -126,7 +126,7 @@ DAILY	每日	table
 DAILY RUN	每日挑战	table
 DARK	黑暗	table
 DEAD	没电	tr
-DECOY	诱饵	table
+DECOY	诱饵玩偶	table
 DECOY RAIN	诱饵如雨	table
 DEEP DELVER	深渊行者	table
 DEEP DIVER	深潜者	table
@@ -187,10 +187,10 @@ GAMEPLAY	玩法	table
 GENERATOR GURU	发电专家	table
 GHOST RUN	幽灵之旅	table
 GHOST STEP	幽步	table
-GLUE	胶瓶	table
+GLUE	黏胶罐	table
 GO DEEPER	继续深入	tr
 GOLD	金币	table
-GOLD %d	黄金 %d	tr
+GOLD %d	金币 %d	tr
 GOLD RESONANCE	黄金回响	event-title
 GOLD HUNTER	金币猎手	table
 GOLD TYCOON	金币大亨	table
@@ -230,9 +230,9 @@ KILL THE LIGHT. IT LOSES YOU AND WANDERS OFF.	关灯它就跟丢了，会自己�
 KNIFE ONLY	只用扳手	table
 KNOCK	敲击	tr
 Keep 50% carried gold on death	死亡时保留 50% 待上缴金币	table
-Kill 10 monsters with bottles	用瓶子击杀 10 只怪	table
+Kill 10 monsters with bottles	用投石击杀 10 只怪	table
 Kill 100 monsters total	累计击杀 100 只怪	table
-Kill 25 monsters with bottles	用瓶子击杀 25 只怪	table
+Kill 25 monsters with bottles	用投石击杀 25 只怪	table
 Kill 25 monsters with the wrench	用扳手击杀 25 只怪	table
 Kill a boss	击杀一只首领	table
 LARGE	大	table
@@ -444,8 +444,8 @@ Search 120 containers in a single run	一局内搜索 120 个箱子	table
 Search 60 containers in a single run	一局内搜索 60 个箱子	table
 Search also drops loot, gold -25%	翻箱额外掉道具，金币 -25%	table
 Search noise -30%, noise -15%	翻箱噪声 -30%，全局噪声 -15%	table
-Select Bottle	选瓶子	table
-Select Flare	选荧光棒	table
+Select Bottle	选投石	table
+Select Flare	选择荧光棒	table
 Select Slot 3	选择第3个道具	table
 Settings	设置	table
 Skip one non-boss level per run	每局可跳过一层（首领层除外）	table
@@ -492,7 +492,7 @@ WARD	病栋	table
 WARDEN BLOCKS EXIT	守门人堵住了出口	tr
 WEATHERMAN	观测者	table
 WINDOWED	窗口	table
-WORKBENCH TREE	改造树	tr
+WORKBENCH TREE	局内改造树	tr
 WRENCH  %.1fs	扳手  %.1f秒	tr
 WRENCH  %d/%d	扳手  %d/%d	tr
 WRENCH  READY	扳手  就绪	tr
@@ -590,10 +590,10 @@ DESPERATE	绝境	table
 Below 30 sanity: move +4% per rank	理智低于 30：每级移速 +4%	table
 SPARE CELL	备用电池	table
 +45 battery now	立即 +45 电量	table
-GLASS SUPPLY	玻璃补给	table
-+1 bottle	+1 瓶子	table
+GLASS SUPPLY	投石补给	table
++1 bottle	+1 投石	table
 FLARE SUPPLY	照明补给	table
-+1 flare	+1 照明弹	table
++1 flare	+1 荧光棒	table
 MED KIT	急救包	table
 +25 sanity now	立即 +25 理智	table
 GOLD BAG	金币袋	table
@@ -611,7 +611,7 @@ Stamina +25, heal -10%	体力 +25，治疗 -10%	table
 THICK HIDE	厚皮	table
 -35% sanity loss on Sound Hunter/Scavenger grabs	被听声鬼或清道夫抓到时，理智损失 -35%	table
 SILENT BOTTLE	静音瓶	table
-Silent breaks, dmg -10%	瓶子不发声，伤害 -10%	table
+Silent breaks, dmg -10%	投石不发声，伤害 -10%	table
 DARK WALK	暗行	table
 Off-light +12%, drain +10%	关灯移速 +12%，流失 +10%	table
 LIGHT FUSES	省保险丝	table
@@ -625,7 +625,7 @@ FIELD REPAIR	现场维修	table
 NERVE SHOT	镇定剂	table
 +15 sanity, -10 battery	+15 理智，-10 电量	table
 PACK RAT	囤积者	table
-+2 bottles, +30 carried gold	+2 瓶子，+30 携带金币	table
++2 bottles, +30 carried gold	+2 投石，+30 携带金币	table
 OIL CAN	油壶	table
 +25 battery, +20 stamina	+25 电量，+20 体力	table
 LUCKY FUSE	幸运保险丝	table
@@ -760,7 +760,7 @@ Course complete. Starter gold was already claimed on this profile.	课程完成�
 Reward save failed. Keep this window open to retry; no reward has been confirmed.	奖励保存失败，将重试；尚未确认发放，请暂时保留此窗口。	inline-loop_tutorial.c
 RECOVER A BAG FIRST	请先回收钱袋	inline-money.c
 REST +%.0f SAN  %d GOLD  CD %ds	修整 +%.0f理智  %d金币  冷却%d秒	inline-shop.c
-SET THE NEXT CONTRACT IN EXPEDITION CONTROL	下一局契约请在行动风险中枢设置	inline-shop.c
+SET THE NEXT CONTRACT IN EXPEDITION CONTROL	下一局契约请在威胁银行设置	table
 ALREADY FULL	状态已满，无需补给	inline-shop.c
 BAG FULL	背包已满	inline-shop.c
 +1 PHASE BEACON	+1 相位信标	inline-shop.c
@@ -848,7 +848,7 @@ LV %d/%d / %d GOLD	等级 %d/%d / %d 金币	inline-ui_menu.c
 RESTOCK IN %ds  [F5]	刷新剩余 %d秒 [F5]	inline-ui_menu.c
 REFRESH STOCK [F5]	刷新补给 [F5]	inline-ui_menu.c
 LEAVE SAFE HOUSE	离开安全屋	inline-ui_menu.c
-EXPEDITION CONTROL	行动风险中枢	inline-ui_menu.c
+EXPEDITION CONTROL	威胁银行	table
 BANK: %d GOLD	银行存款：%d 金币	inline-ui_menu.c
 CARRY %d%% / %d GOLD	带入 %d%% / %d 金币	inline-ui_menu.c
 CONTRACT: %s	风险契约：%s	inline-ui_menu.c
@@ -910,7 +910,7 @@ Hush Pulse reveals nearby map cells within three tiles	释放静息脉冲时，�
 SILENT CRANK	静音摇电	localization-247
 Cranking below 25% battery makes no sound	电量低于25%时，手摇充电不产生噪声	localization-247
 BIOLUMINESCENCE	微光滋养	localization-247
-Landed flares heal sanity nearby	落地的光球可恢复附近玩家的理智	localization-247
+Landed flares heal sanity nearby	落地的荧光棒可恢复附近玩家的理智	localization-247
 Collect %d gold	收集%d金币	localization-247
 Escape %d time(s)	成功撤离%d次	localization-247
 TAB BRANCH / P PREREQUISITE / HOME RESET / WHEEL ZOOM / ENTER BUY	TAB切流派  P看前置  HOME复位  滚轮缩放  回车购买	localization-247
@@ -952,6 +952,11 @@ Movement	移动	settings-250
 Actions	局内操作	settings-250
 Menu Keys	菜单按键	settings-250
 Difficulty	难度	settings-250
+Tactical Wheel	战术轮盘	table
+Pawn	典当	table
+Toggle Wheel	点按开关轮盘	table
+Separate Wheel Items	轮盘物品独立显示	table
+Wrist Meter	抬腕查看	table
 Phase: Teleport	相位传送	settings-250
 Wrench / Cancel Throw	扳手 / 取消投掷	settings-250
 Run Ultimate	本局终极技能	settings-250
@@ -990,3 +995,27 @@ FEWER CONTAINERS	容器减少	hud modifier
 SANITY DRAINS FASTER	理智值消耗加快	hud modifier
 MORE CONTAINERS	容器增加	hud modifier
 SANITY DRAINS SLOWER	理智值消耗减缓	hud modifier
+Binding Preset	按键预设	table
+Custom / current	当前自定义	table
+P6 (Q / B / C / Z)	P6 新版（Q / B / C / Z）	table
+Classic (H / J / L / Q)	经典（H / J / L / Q）	table
+Tactical Backpack	战术背包	table
+Run Workbench	局内改造	table
+Toggle Minimap	小地图切换	table
+Arm Placed Decoy	激活已放置诱饵	table
+Room Details	机关详情	table
+LMB	左键	table
+RMB	右键	table
+MMB	中键	table
+SET THE NEXT CONTRACT IN THREAT BANK	下一局契约请在威胁银行设置	inline-shop.c
+THREAT BANK	威胁银行	inline-ui_menu.c
+FIELD UPGRADES	局内改造树	p6-terminology
+ADHESIVE	黏胶罐	p6-terminology
+Glue Pot	黏胶罐	p6-terminology
+ECHO FORK	回声叉	p6-terminology
+Echo Fork	回声叉	p6-terminology
+Dampener	吸声胶囊	p6-terminology
+HIDE SPOT	藏身点	p6-terminology
+HIDING SPOT	藏身点	p6-terminology
+SUPPLY CRATE	补给箱	p6-terminology
+Skill Network	局外技能网	p6-terminology

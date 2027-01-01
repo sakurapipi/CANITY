@@ -105,10 +105,10 @@ void TestSuite_delivery(void){
 static void test_training_supplies_do_not_leak_into_normal_run(void){
     LoopQueueStart(START_TRAINING,0);StartFreshTestRun();
     Update(.02f);
-    CHECK(trainingMode && flares==99,"free training intentionally provides practice supplies");
+    CHECK(trainingMode && flares==1 && bottles==1 && carryGold==999999,"free training intentionally provides practice supplies");
     LoopQueueStart(START_NORMAL,0);StartFreshTestRun();
     CHECK(!trainingMode && !guideMode && !dailyMode && !campaignMode,"normal new run clears every practice/mode flag");
-    CHECK(flares<99 && bottles<99 && smokeBombs<99,"practice supplies do not become normal-run inventory");
+    CHECK(flares<99 && bottles<99 && smokeBombs<99 && carryGold!=999999,"practice supplies do not become normal-run inventory");
 }
 
 void TestSuite_existing_save(void){

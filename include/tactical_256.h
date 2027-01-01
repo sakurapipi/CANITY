@@ -127,6 +127,8 @@ void  Tact256PhaseCancelCast(void);
 int   Tact256PhaseRecordTeleport(void);
 int   Tact256PhaseTeleportsRemaining(void);
 void Tact256RestorePhaseCooldown(unsigned ms);
+int Tact256RestorePhaseCast(float seconds);
+float Tact256PhaseCastRemaining(void);
 
 /* ---- 8.2 Specialist 7 rules ---- */
 void  Tact256AddWebBanZone(float x, float y, float radius, float seconds); /* 6.0s */
@@ -140,6 +142,7 @@ int   Tact256TetherDisruptFakeCoins(float x, float y, float radius);
 
 /* ---- 13.3 Four-tier wrench 3-branch & 10 environmental interactions ---- */
 int  Tact256WrenchUpgradeCost(int currentLevel); /* 100 / 220 / 400 (sum 720) */
+void Tact256WrenchBaseSpec(WrenchActionKind kind,int level,WrenchActionSpec *out);
 void Tact256WrenchSpec(WrenchActionKind kind, int level, WrenchActionSpec *out);
 float Tact256PerfectCounterWindow(int difficulty); /* 0.35 / 0.22 / 0.15s */
 int  Tact256ActorTelegraphTimeLeft(int evoId, float *outTimeLeft);
@@ -157,12 +160,28 @@ int  Tact256ServiceTargetStart(WrenchEnvKind kind,int index);
 int  Tact256EnvStart(WrenchEnvKind kind, float x, float y);
 int  Tact256EnvActive(void);
 WrenchEnvKind Tact256EnvCurrentKind(void);
+int Tact256ActiveFixture(void);
+float Tact256EnvSeconds(void);
 float Tact256EnvProgress(void);
 void Tact256EnvInterruptByHit(void); /* interrupted on damage; no invulnerability */
 int  Tact256EnvTick(float dt); /* returns 1 on completion frame */
 
 /* ---- 8.5 Tactical wheel (5 categories, 40% slow-mo <= 2.0s real time) ---- */
-int   Tact256WheelOpen(void);
+int TacticalTetherTarget(void); /* -3 collector, -2 false gold, -1 none, nonnegative fixture index */
+int Tact256TetherDetectFakeCoins(float x,float y,float radius);
+extern int wheelToggleMode,wheelFlatLayout;
+int Tact256WheelExpired(void);
+void Tact256WheelConfirm(void);
+void Tact256WheelRestore(int budgetMs);
+void Tact256WheelPick(int row,int side);
+void Tact256WheelCycle(int steps);
+int Tact256WheelPending(void);
+int Tact256WheelRowCount(int category);
+int Tact256WheelCell(int category,int row,int side);
+void TacticalWheelCursor(int *x,int *y);
+void TacticalWheelRelease(int vk);
+void TacticalWheelPointer(int x,int y,int relative);
+int Tact256WheelOpen(void);
 void  Tact256WheelSetOpen(int open);
 int   Tact256WheelCategory(void);
 void  Tact256WheelSetCategory(int cat);
@@ -171,5 +190,6 @@ int   Tact256WheelItemAt(int cat, int index);
 float Tact256WheelTimeScale(int difficulty); /* 0.40 while open & within 2s (1.0 in Hardcore) */
 void  Tact256WheelTickReal(float realDt);
 float Tact256WheelSlowLeft(void);
+float Tact256WheelReadyIn(void);
 
 #endif /* CANITY_TACTICAL_256_H */

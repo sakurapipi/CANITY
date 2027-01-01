@@ -1,3 +1,4 @@
+#include "protocol.h"
 /* Entry points into the ordinary production actors/collision/tools. Only practice state
    is initialized; this module does not award gold, advance a real run or alter unlocks. */
 #include "training_drills_256.h"
@@ -32,6 +33,9 @@
 #include "spatial_anchor.h"
 #include "wrench.h"
 
+int EnvP1PracticeFixture(int kind,float x,float y,float ax,float ay);
+int EnvP1ShelfPracticePrepare(int index);
+
 int PracticeDrillActive256(void){return trainingMode && !guideMode && CanityRules256Active() && Sys256TrainingCfg()->activeDrill>=0;}
 /* Progress belongs to this visit to the range, never the save file. */
 static int drillStep;
@@ -43,9 +47,12 @@ static int currentDrill(int d){
 }
 int PracticeAtrium259(void){return currentDrill(TRAIN_DRILL_ATRIUM);}
 static const char *cue(int d){
+ if(d==TRAIN_DRILL_CART)return Tr("Push from the handle, then try glue on the rail. Shift+F9 resets.","在把手处推车，再向车轨投黏胶。Shift+F9 重置。");
+ if(d==TRAIN_DRILL_SHELF)return Tr("Face the shelf, hold interact to move it, then look behind. Shift+F9 resets.","面向货架，按住交互移开货架，查看架后。Shift+F9 重置。");
+ if(d==TRAIN_DRILL_FAN)return Tr("Try smoke before and after starting the fan. Shift+F9 resets.","在启动风扇前后投烟对比。Shift+F9 重置。");
  if(d==TRAIN_DRILL_SEAL)
     return drillStep?Tr("Sealed. Pressure stabilized.","封门完成，舱内气压已恢复。"):
-        Tr("Face the west lever and seal the shutter.","面向西门边的拉杆，关门并撑到均压结束。");
+        Tr("Run east into the station. Turn back and hold the west lever.","向东跑进中转站，转身长按西门拉杆，撑到均压结束。");
  if(d==TRAIN_DRILL_ATRIUM){
     if(drillStep==2)return Tr("Stone landed on 1F. Try another angle.","投石落在一层，可换角度再试。");
     if(drillStep==1)return Tr("Blocked. Face the opening and tap throw.","落点未到一层。平视中庭，轻按投掷。");
@@ -90,22 +97,13 @@ static void placeHunter(float x,float y){
  m->stun=0;
 }
 static void sealArena(void){
- AirNewRun(1);
- exitX=32.5f;exitY=18.5f;
- AirPlanDoors();
- posX=exitX;posY=exitY;
- placeHunter(28.5f,18.5f);
- Hunter0()->state=1;
- AirEnter();
- /* Step back far enough to see the lever and the lip of the doorway
-    together. The interaction still uses the real range and facing test. */
- air.x=2.04f;
- dirX=-.8f;dirY=.6f;ApplyFov();
+ AirTrainingDock7();posX=30.5f;posY=18.5f;dirX=1;dirY=0;ApplyFov();
+ placeHunter(26.5f,18.5f);Hunter0()->state=1;
 }
 void PracticeSealComplete259(void){
  if(!currentDrill(TRAIN_DRILL_SEAL))return;
  AirNewRun(0);LoopCancelTransientInput();
- TrainingBuildArena();flashlightOn=1;Hunter0()->active=0;
+ TrainingBuildArena();AirTrainingDock7();flashlightOn=1;Hunter0()->active=0;
  drillStep=1;uiDirty=1;
 }
 static void atriumArena(void){
@@ -164,16 +162,35 @@ void PracticeFieldTick259(void){
  if(!active && !tactical.inventory[TOOL_ACOUSTIC])
      tactical.inventory[TOOL_ACOUSTIC]=ToolCapacity(TOOL_ACOUSTIC);
 }
+static void fixturesArena(int d){
+ const int k=d==TRAIN_DRILL_CART?ENV_OBJ_MINE_CART:(d==TRAIN_DRILL_SHELF?ENV_OBJ_MOVABLE_SHELF:ENV_OBJ_VENT_FAN);
+ const float x=22.5f,y=18.5f;
+ int index=EnvP1PracticeFixture(k,x,y,1,0);
+ EnvWorldObject *o=EnvP1WorldObjectMutable(index);
+ if(!o)return;
+ if(k==ENV_OBJ_MINE_CART){
+   o->cart=(EnvCart260State){.ax=x,.ay=y,.length=3,.mode=CART260_PARKED,.sign=1,.cargoSlot=-1};
+   gluePots=3;throwSelected=3;
+ }else if(k==ENV_OBJ_MOVABLE_SHELF){
+   if(!EnvP1ShelfPracticePrepare(index))return;
+ }else{
+   smokeBombs=3;throwSelected=2;SpawnSmoke(x+2,y);
+ }
+ posX=x-1;posY=y;dirX=1;dirY=0;ApplyFov();
+}
 static void start(int d){
  SysTrainingConfig *cfg=Sys256TrainingCfg();
  drillReset();
+ ProtocolFloorReset();protocolRun.cooldown=0;
  TrainingBuildArena();flashlightOn=1;
+ bottles=flares=smokeBombs=gluePots=echoBolts=decoys=phaseBeacons=1;
  Pred256ResetFloor();EvolutionResetFloor();MimicReset();SpiderReset();WardenReset();TacticalResetFloor();
  for(int k=0;k<MON_HUNTER_MAX;k++)monHunters[k].active=0;
  for(int k=0;k<LIGHTBEAST_MAX;k++)lightBeasts[k].active=0;
- for(int k=0;k<TOOL_COUNT;k++)tactical.inventory[k]=ToolCapacity(k);
+ for(int k=0;k<TOOL_COUNT;k++)tactical.inventory[k]=d<0?0:ToolCapacity(k);
  cfg->activeDrill=d;cfg->aiPaused=0;
  switch(d){
+ case -1:AirTrainingDock7();Hunter0()->active=1;break;
  case TRAIN_DRILL_LURE_SOUND:hunter();if(bottles<1)bottles=1;throwSelected=1;break;
  case TRAIN_DRILL_DIVERT_LIGHT:light();throwSelected=0;break;
  case TRAIN_DRILL_CLEAR_WEB:Pred256PlaceWebPatch(21.5f,18.5f,1.1f,35,0);throwSelected=TOOL_FIRST_ITEM+TOOL_SOLVENT;break;
@@ -187,6 +204,7 @@ static void start(int d){
    int idx=containerCount++;Container *box=containers+idx;*box=(Container){.active=1,.x=22.5f,.y=18.5f,.mimicHost=1};
    mimics[0]=(Mimic){.state=MIM_DISGUISED,.x=box->x,.y=box->y,.containerIdx=idx};mimicCount=1;throwSelected=TOOL_FIRST_ITEM+TOOL_REVEAL;break;}
  case TRAIN_DRILL_MULTI_ESCAPE:hunter();light();throwSelected=2;break;
+ case TRAIN_DRILL_CART:case TRAIN_DRILL_SHELF:case TRAIN_DRILL_FAN:fixturesArena(d);break;
  case TRAIN_DRILL_SEAL:sealArena();break;
  case TRAIN_DRILL_ATRIUM:atriumArena();break;
  case TRAIN_DRILL_SOUND_FIELD:hunter();bottles=99;throwSelected=1;break;
@@ -198,12 +216,12 @@ int PracticeDrillInput256(int vk,int repeat){
     (vk!=VK_F9&&vk!=VK_F10)||LoopGameplayKeyBound(vk)||lockActive||calibActive||exitChoiceOpen)return 0;
  if(!repeat){
   SysTrainingConfig *cfg=Sys256TrainingCfg();
-  if(vk==VK_F9)start((cfg->activeDrill+1)%TRAIN_DRILL_COUNT);
-  else {protocolRun.role=(protocolRun.role+1)%4;cfg->roleId=protocolRun.role;protocolRun.cooldown=0;uiDirty=1;}
+  if(vk==VK_F9)start(cfg->activeDrill>=0 && keys[VK_SHIFT]?cfg->activeDrill:(cfg->activeDrill+1)%TRAIN_DRILL_COUNT);
+  else {protocolRun.role=(protocolRun.role+1)%4;cfg->roleId=protocolRun.role;ProtocolFloorReset();protocolRun.cooldown=0;uiDirty=1;}
  }
  return 1;
 }
 
 void PracticeDrillStart256(int index){
- if(trainingMode&&!guideMode&&currentState==STATE_PLAYING&&CanityRules256Active()&&index>=0&&index<TRAIN_DRILL_COUNT)start(index);
+ if(trainingMode&&!guideMode&&currentState==STATE_PLAYING&&CanityRules256Active()&&index>=-1&&index<TRAIN_DRILL_COUNT)start(index);
 }

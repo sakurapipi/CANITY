@@ -20,6 +20,9 @@ extern float phaseX, phaseY; /* 锚点坐标 */
 void PhaseGive(void);
 void PhaseReset(void);
 void PhaseResetPlacement(void);                        /* 换层：清锚点，留背包 */
+void PhaseFlightBegin(int slot,float x,float y);
+int PhaseFlightAdvance(int slot,float x,float y);
+void PhaseFlightLand(int slot,int kind);
 void PhaseOnThrowLanded(int kind, float lx, float ly); /* 投掷物落地 kind 12/13 */
 int  PhaseTryPlace(void);                              /* 原地放置（测试用） */
 int  PhaseTryTeleport(void);                           /* 按 Q；1 = 成功 */

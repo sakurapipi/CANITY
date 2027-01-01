@@ -62,7 +62,7 @@
 #define SST_WANT10 80
 #define SK_WX      210.0f    /* 世界网格：列间距 */
 #define SK_WY      120.0f    /* 世界网格：行间距 */
-#define SK_K_MIN   0.18f
+#define SK_K_MIN   0.08f
 #define SK_K_MAX   2.60f
 #define SK_NODE_K 0.78f
 static const int kSkillList[] = {
@@ -105,7 +105,7 @@ typedef struct {
 
 static int SkillListIndex(int id) {
     for (int k = 0; k < SKILL_LIST_COUNT; k++)
-        if (kSkillList[k] == id) return k;
+        if (kSkillList[k] == id && SkillIsPlayerFacing(id)) return k;
     return -1;
 }
 
@@ -188,7 +188,7 @@ void SkillTreeCompute(SkillTreeLayout* L) {
 
     for (int k = 0; k < SKILL_LIST_COUNT; k++) {
         int id = kSkillList[k];
-        if (id < 0 || id >= SKILL_COUNT) continue;
+        if (!SkillIsPlayerFacing(id)) continue;
         if (id == SKILL_CROSS_ID) continue;          /* 跨支行单独处理 */
         int c = SkillNodeCol(id);
         int r = SkillNodeRow(id);
@@ -223,8 +223,9 @@ static void SkillNodeSize(int* width, int* height) {
     float scale = skillView.zoom <= SK_NODE_K ? skillView.zoom :
                   SK_NODE_K + (skillView.zoom-SK_NODE_K)*.36f;
     int w = (int)(SK_WX * .55f * scale), h = (int)(SK_WY * .62f * scale);
-    if (w < 26) w = 26;
-    if (h < 18) h = 18;
+    /* At overview zoom the marker must still fit its actual cell. */
+    if (w < 9) w = 9;
+    if (h < 5) h = 5;
     *width=w; *height=h;
 }
 
@@ -242,12 +243,18 @@ static void SkillWorldPos(int id, float* wx, float* wy) {
 
 int  SkillViewZoom(void)  { return (int)(skillView.zoom * 100.0f); }
 
+static RECT SkillGraphArea(SkillTreeLayout layout,int th);
+static RECT SkillCameraBounds(void) {
+    SkillTreeLayout layout; SkillTreeCompute(&layout);
+    return SkillGraphArea(layout,TextHeightWin());
+}
 void SkillCenterOn(int id) {
+    RECT a=SkillCameraBounds();
     float wx, wy;
     SkillWorldPos(id, &wx, &wy);
     int nodeW, nodeH; SkillNodeSize(&nodeW,&nodeH);
-    skillView.x = (float)winW * 0.50f - (wx * skillView.zoom + (float)nodeW * 0.5f);
-    skillView.y = (float)winH * 0.42f - (wy * skillView.zoom + (float)nodeH * 0.5f);
+    skillView.x = (a.left+a.right)*.5f - (wx * skillView.zoom + (float)nodeW * 0.5f);
+    skillView.y = (a.top+a.bottom)*.5f - (wy * skillView.zoom + (float)nodeH * 0.5f);
     uiDirty = 1;
 }
 
@@ -261,16 +268,20 @@ void SkillResetView(void) {
         if(y<minY)minY=y;
         if(y>maxY)maxY=y;
     }
-    SkillTreeLayout layout; SkillTreeCompute(&layout);
-    int th=TextHeightWin();
-    float top=layout.curY+th*2.0f, bottom=layout.panel.bottom-th*5.0f;
-    skillView.zoom=(layout.panel.right-layout.panel.left-100.0f)/(maxX-minX+120.0f);
-    float ky=(bottom-top)/(maxY-minY+100.0f);
-    if(ky<skillView.zoom)skillView.zoom=ky;
-    if(skillView.zoom<SK_K_MIN)skillView.zoom=SK_K_MIN;
-    if(skillView.zoom>SK_NODE_K)skillView.zoom=SK_NODE_K;
-    skillView.x=winW*.5f-(minX+maxX)*.5f*skillView.zoom;
-    skillView.y=(top+bottom)*.5f-(minY+maxY)*.5f*skillView.zoom;
+    RECT a=SkillCameraBounds();
+    /* The world anchor is the top-left corner, not the centre.  Measure the
+       same non-linear card dimensions as painting and hit testing use. */
+    int w,h,pad=UIS(7)+3;
+    float lo=SK_K_MIN,hi=SK_NODE_K;
+    for(int i=0;i<20;++i){
+        float z=(lo+hi)*.5f; skillView.zoom=z;SkillNodeSize(&w,&h);
+        if((maxX-minX)*z+w+2*pad<=a.right-a.left &&
+           (maxY-minY)*z+h+2*pad<=a.bottom-a.top)lo=z;
+        else hi=z;
+    }
+    skillView.zoom=lo;SkillNodeSize(&w,&h);
+    skillView.x=(a.left+a.right-w-(minX+maxX)*lo)*.5f;
+    skillView.y=(a.top+a.bottom-h-(minY+maxY)*lo)*.5f;
     uiDirty=1;
 }
 
@@ -327,9 +338,14 @@ static int SkillRouteParent(int id) {
 }
 static const unsigned rankInk[4]={0x83909E,0xF2C36B,0x76CAF0,0xE1D4FB};
 static const unsigned rankFill[4]={0x202A33,0x382F23,0x203746,0x342F43};
-static void SkillCardRank(RECT r,int id,int rank,int canBuy,int selected,const char* name) {
+static void SkillCardRank(RECT r,int rank,int canBuy,int selected,const char* name) {
     int w=r.right-r.left,h=r.bottom-r.top;
     unsigned ink=rank?rankInk[rank]:(canBuy?UI_INK:UI_INK_DIM);
+    if(w<16 || h<11){
+        BlendRectWin(r.left,r.top,r.right,r.bottom,selected?UI_ACCENT:ink,1);
+        if(selected)FrameRectWin(r.left-1,r.top-1,r.right+1,r.bottom+1,UI_INK,1,1);
+        return;
+    }
     if(UiFieldCombine())UiFieldPlate(r.left,r.top,r.right,r.bottom,selected);
     else BlendRectWin(r.left,r.top,r.right,r.bottom,rank?rankFill[rank]:UI_BG_ROW,1);
     FrameRectWin(r.left,r.top,r.right,r.bottom,ink,rank?.85f:canBuy?.8f:.55f,1);
@@ -353,8 +369,8 @@ static void SkillCardRank(RECT r,int id,int rank,int canBuy,int selected,const c
     if(rank && rank*(glyphW+unit)>w-4){unit=stem=1;glyphW=3;}
     int total=rank?rank*glyphW+(rank-1)*unit:0, pad=w/19+2;
     char label[40];snprintf(label,sizeof label,"%s",name);
-    if(TextSmallLiteralWidth(label)-2>(w-pad*2)*renderW/winW)snprintf(label,sizeof label,"%02d",id+1);
-    int textH=(FONT_H*winH+renderH-1)/renderH;
+    if(UiRoleWidth(label,UI_FONT_META)>w-pad*2)label[0]=0;
+    int textH=UiRoleHeight(UI_FONT_META);
     int show=*label && h-4>=(rank?glyphH+textH+6:textH);
     if(rank) {
         int x=(r.left+r.right-total)/2;
@@ -364,10 +380,9 @@ static void SkillCardRank(RECT r,int id,int rank,int canBuy,int selected,const c
             BlendRectWin(x+unit,y,x+unit+stem,y+glyphH,ink,1);
             BlendRectWin(x,y+glyphH-stem,x+glyphW,y+glyphH,ink,1);
         }
-        if(show)UiFitSettingLine((RECT){r.left+pad,y+glyphH+2,r.right-pad,r.bottom-2},label,0xF1EEE7,0);
+        if(show)UiRoleText((r.left+r.right-UiRoleWidth(label,UI_FONT_META))/2,y+glyphH+2,label,UI_INK,UI_FONT_META);
     }else if(show){
-        UiFitSettingLine((RECT){r.left+pad,r.top+2,r.right-pad,r.bottom-1},label,
-                         canBuy?0xD4E1E6:0x9BA7B1,0);
+        UiRoleText((r.left+r.right-UiRoleWidth(label,UI_FONT_META))/2,(r.top+r.bottom-textH)/2,label,canBuy?UI_INK:UI_INK_DIM,UI_FONT_META);
     }
 }
 static void DrawSkillTreeCanvas(const SkillTreeDrawContext* context) {
@@ -379,7 +394,7 @@ static void DrawSkillTreeCanvas(const SkillTreeDrawContext* context) {
         if(!SkillIsPlayerFacing(id))continue;
         RECT target=boxes[id];
         for(int e=0;e<SkillEdgeCount(id);++e){
-            int pre=SkillEdgeNeighbor(id,e);RECT source=boxes[pre];
+            int pre=SkillEdgeNeighbor(id,e);if(!SkillIsPlayerFacing(pre))continue; RECT source=boxes[pre];
             int x0=(source.left+source.right)/2,y0=(source.top+source.bottom)/2;
             int dx=(target.left+target.right)/2-x0,dy=(target.top+target.bottom)/2-y0;
             int steps=abs(dx)>abs(dy)?abs(dx):abs(dy);
@@ -397,11 +412,11 @@ static void DrawSkillTreeCanvas(const SkillTreeDrawContext* context) {
     /* Selected card on top in an extremely tight overview; input mirrors it. */
     for(int k=0;k<=SKILL_LIST_COUNT;++k) {
         int id=k==SKILL_LIST_COUNT?sel:kSkillList[k];
-        if(k<SKILL_LIST_COUNT && id==sel)continue;
+        if(!SkillIsPlayerFacing(id) || (k<SKILL_LIST_COUNT && id==sel))continue;
         RECT r=boxes[id];
         if(!TreeContains(area,r))continue;
         if(g_mousePos.x>=r.left && g_mousePos.x<r.right && g_mousePos.y>=r.top && g_mousePos.y<r.bottom)hovered=id;
-        SkillCardRank(r,id,SkillClampRank(id,skillRank[id]),SkillNodeBuyable(id),id==sel,SkillShortName(id));
+        SkillCardRank(r,SkillClampRank(id,skillRank[id]),SkillNodeBuyable(id),id==sel,SkillShortName(id));
     }
     if(sel!=SK_ORIGIN) {
         int tip=TreeRouteTip(sel,SKILL_COUNT,SkillRouteParent,SkillArchetype);
@@ -428,18 +443,18 @@ static void DrawBuildPreview(RECT room){
               "一层明区 / %s / %s | 理智 %.0f / 电量 %.0f / 体力 %.0f"),
              ProtocolRoleName(role),g_lang==LANG_ZH?DiffNameZh(difficulty):DiffNameEn(difficulty),
              (double)p.sanityCap,(double)p.batteryCap,(double)p.staminaCap);
-    if(TextSmallLiteralWidth(line)>((room.right-room.left)*renderW/winW))
+    if(UiRoleWidth(line,UI_FONT_BODY)>room.right-room.left)
         snprintf(line,sizeof line,Tr("F1 / SAN%.0f BAT%.0f STA%.0f","一层 理%.0f 电%.0f 耐%.0f"),
                  (double)p.sanityCap,(double)p.batteryCap,(double)p.staminaCap);
-    UiFitSettingLine((RECT){room.left,room.top,room.right,mid},line,UI_INFO,-1);
+    UiRoleText(room.left,room.top,line,UI_INFO,UI_FONT_BODY);
     snprintf(line,sizeof line,Tr("MOVE %.2f | NOISE x%.2f | LIGHT %.2f/s | SAN -%.3f/s | PARRY %.2fs",
               "移动 %.2f | 噪声 ×%.2f | 照明 %.2f/s | 理智 -%.3f/s | 反制 %.2fs"),
              (double)p.moveSpeed,(double)p.noiseMul,(double)p.flashDrainMul,
              (double)p.sanityDrainPerSec,(double)p.perfectWindowSec);
-    if(TextSmallLiteralWidth(line)>((room.right-room.left)*renderW/winW))
-        snprintf(line,sizeof line,Tr("N%.2f L%.2f S%.3f P%.2f","噪%.2f 灯%.2f 理%.3f 反%.2f"),
-                 (double)p.noiseMul,(double)p.flashDrainMul,(double)p.sanityDrainPerSec,(double)p.perfectWindowSec);
-    UiFitSettingLine((RECT){room.left,mid,room.right,room.bottom},line,UI_INFO,-1);
+    if(UiRoleWidth(line,UI_FONT_BODY)>room.right-room.left)
+        snprintf(line,sizeof line,Tr("M%.2f N%.2f L%.2f/s S%.3f/s P%.2fs","速%.2f 噪%.2f 灯%.2f/s 理%.3f/s 反%.2fs"),
+                 (double)p.moveSpeed,(double)p.noiseMul,(double)p.flashDrainMul,(double)p.sanityDrainPerSec,(double)p.perfectWindowSec);
+    UiRoleText(room.left,mid,line,UI_INFO,UI_FONT_BODY);
 }
 
 static void DrawSkillTreeDetails(const SkillTreeDrawContext* context) {
@@ -609,13 +624,12 @@ void DrawSkillTree(void) {
        节点压上去把 "SKILL TREE" 盖成 "SK*LL T**EE"。
        这里只留一个占位的绘制标记，真正的标题挪到节点循环之后。 */
     {
-        int owned = 0;
-        for (int k = 0; k < SKILL_LIST_COUNT; k++)
-            if (skillRank[kSkillList[k]] > 0) owned++;
+        int owned=0,visible=0;
+        for(int id=0;id<SKILL_COUNT;id++)if(SkillIsPlayerFacing(id)){++visible;if(skillRank[id]>0)++owned;}
         char b[80];
         int l,t,r,end;HubBackButtonRect(&l,&t,&r,&end);
         int rowH=TH*winH/renderH;
-        snprintf(b,sizeof b,Tr("%d / %d NODES","%d / %d 节点"),owned,SKILL_LIST_COUNT);
+        snprintf(b,sizeof b,Tr("%d / %d NODES","%d / %d 节点"),owned,visible);
         int left=L.curY<end?r+UIS(8):innerL;
         UiFitSettingLine((RECT){left,L.curY,(innerL+innerR)/2,L.curY+rowH},b,UI_INFO,-1);
         snprintf(b,sizeof b,Tr("GOLD %d","金币 %d"),bankGold);
@@ -639,11 +653,11 @@ void SkillFocusNode(int id) {
     int nodeW, nodeH; SkillNodeSize(&nodeW,&nodeH);
     float cx = wx * skillView.zoom + skillView.x + (float)nodeW * 0.5f;
     float cy = wy * skillView.zoom + skillView.y + (float)nodeH * 0.5f;
-    float tx = (float)winW * 0.50f;
-    float ty = (float)winH * 0.42f;
-    int moved = 0;
-    if (cx < (float)winW * 0.30f || cx > (float)winW * 0.70f) { skillView.x += tx - cx; moved = 1; }
-    if (cy < (float)winH * 0.24f || cy > (float)winH * 0.60f) { skillView.y += ty - cy; moved = 1; }
+    RECT a=SkillCameraBounds();
+    float tx=(a.left+a.right)*.5f,ty=(a.top+a.bottom)*.5f;
+    int moved=0;
+    if(cx-nodeW*.5f<a.left+4 || cx+nodeW*.5f>a.right-4){skillView.x+=tx-cx;moved=1;}
+    if(cy-nodeH*.5f<a.top+4 || cy+nodeH*.5f>a.bottom-4){skillView.y+=ty-cy;moved=1;}
     if (moved) uiDirty = 1;
 }
 

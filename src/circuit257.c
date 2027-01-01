@@ -1,5 +1,7 @@
-/* Three independent radial feeders on fresh circuit floors. A v2.57 saved
-   chain keeps its original topology/order. Cable geometry is derived, not saved. */
+#include "skills.h"
+/* P2 saves persist three independent cable paths. Older radial and serial
+   runs keep their own original interaction and geometry rules. */
+#include "field_p4.h"
 #include "vertical258.h"
 #include "airlock.h"
 #include "common.h"
@@ -19,6 +21,12 @@ static const int dx[]={1,0,-1,0},dy[]={0,1,0,-1};
 static int parent[CELLS],steps[CELLS];
 static unsigned char cable[CELLS][4];
 static unsigned short deck[CELLS];
+/* One plus the heading of the next half edge leading back to the relay. */
+static unsigned char relayDir[CELLS];
+int CircuitArrow(int x,int y){
+    if(!CircuitIsolated() || (unsigned)x>=MAP_WIDTH || (unsigned)y>=MAP_HEIGHT)return -1;
+    return (int)relayDir[y*MAP_WIDTH+x]-1;
+}
 Circuit257 grid257;
 
 int CircuitPlan(int level){
@@ -27,21 +35,35 @@ int CircuitPlan(int level){
 }
 /* Slot 3 is unused by a three-feeder grid. Preserve the exact SaveBlob size
    and every older panel coordinate; old 3/4-panel grids have no such tag. */
-enum { RADIAL=258 };
-int CircuitIndependent(void){return grid257.count==3 && grid257.panel[3].face==RADIAL;}
+enum { RADIAL=258, ISOLATED=260, SAVED_PATHS=261, FUSE_LINK=8, PLAN_SHIFT=4 };
+static int posts[3];
+static void resetDrive(void);
+int CircuitIsolated(void){return grid257.count==3 && grid257.panel[3].face==ISOLATED;}
+int CircuitMasterReady(void){return CircuitIsolated() && grid257.done==3 && !breakerOpen;}
+int CircuitPost(int i){return CircuitIsolated() && (unsigned)i<3?posts[i]:-1;}
+int CircuitIndependent(void){return CircuitIsolated() || (grid257.count==3 && grid257.panel[3].face==RADIAL);}
 int CircuitPanelDone(int i){
     if((unsigned)i>=(unsigned)grid257.count)return 0;
     return CircuitIndependent()?!!(grid257.panel[3].recess&(1<<i)):i<grid257.done;
 }
 int CircuitPanelReady(int i){
+    if(i==CIRCUIT_MASTER && CircuitIsolated())return CircuitMasterReady();
     return (unsigned)i<(unsigned)grid257.count && !CircuitPanelDone(i) &&
            (CircuitIndependent() || i==grid257.done);
 }
-int CircuitPanelIsBreaker(int i){return !CircuitIndependent() && i==grid257.count-1;}
+int CircuitPanelIsBreaker(int i){return CircuitIsolated()?i==CIRCUIT_MASTER:(!CircuitIndependent() && i==grid257.count-1);}
+int CircuitDiscovered(int i){
+    if(!CircuitIsolated())return 1;
+    if(i==CIRCUIT_MASTER)return CircuitMasterReady();
+    if((unsigned)i>=3)return 0;
+    Relay257 r=grid257.panel[i];
+    return explored[(int)r.y][(int)r.x]!=0;
+}
 int CircuitNextPanel(void){
+    if(CircuitMasterReady())return CIRCUIT_MASTER;
     int id=-1;float best=1e20f;
-    for(int i=0;i<grid257.count;i++)if(CircuitPanelReady(i)){
-        float d=VHTriple()?VHWalkDistance(grid257.panel[i].x,grid257.panel[i].y):
+    for(int i=0;i<grid257.count;i++)if(CircuitPanelReady(i) && CircuitDiscovered(i)){
+        float d=(VHTriple() || CircuitIsolated())?VHWalkDistance(grid257.panel[i].x,grid257.panel[i].y):
             Dist2(posX,posY,grid257.panel[i].x,grid257.panel[i].y);
         if(d<0)continue;
         if(d<best){best=d;id=i;}
@@ -127,10 +149,23 @@ static int wireRoutes(void){
 unsigned CircuitDeckInk(float x,float y){
     if(x<0 || y<0 || x>=MAP_WIDTH || y>=MAP_HEIGHT)return 0;
     int ix=(int)x,iy=(int)y,mask=deck[iy*MAP_WIDTH+ix];
+    if(CircuitIsolated() && mask){
+        for(int w=0;w<3;w++)if(posts[w]==iy*MAP_WIDTH+ix){
+            float r=fmaxf(fabsf(x-ix-.5f),fabsf(y-iy-.5f));
+            if(r<.18f)return r<.102f?CircuitWireColor(w):0x34302c;
+        }
+    }
     if(!mask)return 0;
     for(int i=0;i<3;i++,mask>>=4){
         int arms=mask&15;if(!arms)continue;
-        float c=.5f+(i-1)*.065f,ox=x-ix-c,oy=y-iy-c;
+        float c=CircuitIsolated()?.5f:.5f+(i-1)*.065f,ox=x-ix-c,oy=y-iy-c;
+        int heading=(int)relayDir[iy*MAP_WIDTH+ix]-1;
+        if(heading>=0 && CircuitIsolated() && !CircuitPanelDone(i)){
+            float along=ox*dx[heading]+oy*dy[heading];
+            float side=fabsf(ox*dy[heading]-oy*dx[heading]);
+            if(along>.085f && along<.336f && side<.144f &&
+               fabsf(along+1.45f*side-.31f)<.026f)return 0xffe6ae;
+        }
         if(((arms&(ox>=0?1:4)) && fabsf(oy)<.018f) ||
            ((arms&(oy>=0?2:8)) && fabsf(ox)<.018f))
             return CircuitPanelDone(i)?0x549b82:CircuitWireColor(i);
@@ -146,100 +181,66 @@ static int clearOfDevices(float x,float y,int placed){
     for(int i=0;i<placed;i++)if(Dist2(x,y,grid257.panel[i].x,grid257.panel[i].y)<12)return 0;
     return 1;
 }
-/* Max-min sampling against *all* prior terminals and the entry trunk.
-   The shortest walking distance prevents choosing adjacent bends in one
-   corridor. Euclidean distance also separates rooms across thin walls. */
-static int sharedDepth(int a,int b,const int *up,const int *depth){
-    while(depth[a]>depth[b])a=up[a];
-    while(depth[b]>depth[a])b=up[b];
-    while(a!=b){a=up[a];b=up[b];}
-    return depth[a];
-}
-static int place(int n){
-    int sep[CELLS],up[CELLS],depth[CELLS],tip[3],own[3],start=grid257.start;
-    flood(start,1);
-    memcpy(up,parent,sizeof up);memcpy(depth,steps,sizeof depth);
-    for(int i=0;i<CELLS;i++)sep[i]=parent[i]<0?-1:steps[i];
-    for(int r=0;r<n;r++){tip[r]=mouth(grid257.panel[r]);own[r]=depth[tip[r]];}
-    for(int r=0;r<n;r++)for(int t=0;t<n;t++)if(t!=r){
-        int v=depth[tip[r]]-sharedDepth(tip[r],tip[t],up,depth);
-        if(v<own[r])own[r]=v;
-    }
-    for(int r=0;r<n;r++){
-        flood(mouth(grid257.panel[r]),1);
-        for(int i=0;i<CELLS;i++)
-            if(parent[i]<0)sep[i]=-1;
-            else if(sep[i]>steps[i])sep[i]=steps[i];
-    }
-    Relay257 best={0};float score=-1;
-    for(int y=2;y<AirSpan()-2;y++)for(int x=2;x<AirSpan()-2;x++){
-        for(int k=0;k<4;k++){
-            int a=x+dx[k],b=y+dy[k],j=b*MAP_WIDTH+a;
-            if(sep[j]<3 || !clearOfDevices(a+.5f,b+.5f,n))continue;
-            float px,py;
-            int recess=SpatialLayoutDensePocket(x,y,k,0,&px,&py,NULL,NULL);
-            if(!recess){
-                if(!worldMap[y][x] || !SpotClear(a+.5f,b+.5f,1.15f,0,-1))continue;
-                px=a+.5f-.37f*dx[k];py=b+.5f-.37f*dy[k];
-            }
-            if(!clearOfDevices(px,py,n) || !SpotClear(px,py,1.15f,0,-1))continue;
-            float spread=Dist2(px,py,start%MAP_WIDTH+.5f,start/MAP_WIDTH+.5f);
-            for(int r=0;r<n;r++)spread=fminf(spread,Dist2(px,py,grid257.panel[r].x,grid257.panel[r].y));
-            /* Capping the path term avoids favoring very long hairpins near
-               another terminal; score derives only from the seeded layout. */
-            float rank=2.f*sqrtf(spread)+.52f*fminf(sep[j],50.f)+(recess?.5f:0);
-            /* A terminal on another wire's trunk is physically distant but
-               still a serial scavenger hunt. Prefer a substantial exclusive
-               spur on every chosen color, including already chosen terminals. */
-            int exclusive=depth[j],newSpur=depth[j];
-            for(int r=0;r<n;r++){
-                int shared=sharedDepth(j,tip[r],up,depth);
-                if(depth[j]-shared<newSpur)newSpur=depth[j]-shared;
-                if(depth[tip[r]]-shared<exclusive)exclusive=depth[tip[r]]-shared;
-                if(own[r]<exclusive)exclusive=own[r];
-            }
-            if(newSpur<exclusive)exclusive=newSpur;
-            rank+=fminf(exclusive,6.f)*14.f;
-            if(rank>score){score=rank;best=(Relay257){px,py,k,recess};}
-        }
-    }
-    if(score<0)return 0;
-    grid257.panel[n]=best;return 1;
-}
+#include "domain/rooms/circuit_layout_p2.inc"
+
 void CircuitBuild(void){
-    int count=CircuitPlan(currentLevel);
+    resetDrive();
     grid257=(Circuit257){0};
-    if(!count || !breaker.active || breakerOpen)return;
-    grid257=(Circuit257){.floor=currentLevel,.start=cell(posX,posY),.count=3};
-    if(grid257.start<0){grid257=(Circuit257){0};return;}
-    grid257.panel[3].face=RADIAL;
-    if(VHTriple()){
-        /* Physical faces of the three reserved terminal niches. */
-        grid257.panel[0]=(Relay257){3.5f,4.13f,1,0};
-        grid257.panel[1]=(Relay257){32.5f,3.13f,1,0};
-        grid257.panel[2]=(Relay257){32.5f,32.87f,3,0};
-    }else for(int i=0;i<count;i++)if(!place(i)){grid257=(Circuit257){0};return;}
-    if(!wireRoutes())grid257=(Circuit257){0};
+    if(!CircuitPlan(currentLevel) || !breaker.active || breakerOpen)return;
+    int origin=cell(posX,posY);
+    if(origin<0)return;
+    grid257=(Circuit257){.floor=currentLevel,.start=origin,.count=3};
+    grid257.panel[3]=(Relay257){breaker.x,breaker.y,ISOLATED,0};
+    if(!buildIslands())grid257=(Circuit257){0};
 }
-void CircuitRestore(Circuit257 saved){
+#include "domain/rooms/circuit_drive_p2.inc"
+#include "domain/rooms/circuit_save_p2.inc"
+
+int CircuitSavedPaths(const Circuit257 *saved){return saved->panel[3].face==SAVED_PATHS;}
+int CircuitRestore(Circuit257 saved){
     grid257=(Circuit257){0};
-    int radial=saved.count==3 && saved.panel[3].face==RADIAL;
+    resetDrive();clearWires();
+    FeederPath stored[3]={{0}};
+    float pressure[4]={0},lift=1.f;
+    int encoded=CircuitSavedPaths(&saved);
+    if(encoded && !decodeFeeders(&saved,stored,pressure,&lift))return 0;
+    int isolated=saved.count==3 && saved.panel[3].face==ISOLATED;
+    int radial=isolated || (saved.count==3 && saved.panel[3].face==RADIAL);
     int oldCount=currentLevel%8==6?4:3;
     if(!CircuitPlan(currentLevel) || saved.count!=(radial?3:oldCount) || saved.floor!=currentLevel ||
        (unsigned)saved.start>=CELLS || (unsigned)saved.done>(unsigned)saved.count ||
-       (saved.done==saved.count)!=!!breakerOpen || !breaker.active)return;
+       (isolated?(breakerOpen && saved.done!=3):((saved.done==saved.count)!=!!breakerOpen)) || !breaker.active)return 0;
+    if(isolated && (worldMap[saved.start/MAP_WIDTH][saved.start%MAP_WIDTH] ||
+       cell(breaker.x,breaker.y)<0 || cell(saved.panel[3].x,saved.panel[3].y)!=cell(breaker.x,breaker.y)))return 0;
     if(radial){
         unsigned m=(unsigned)saved.panel[3].recess;
-        if(m>7 || (int)((m&1)+((m>>1)&1)+((m>>2)&1))!=saved.done)return;
+        if(isolated){
+            if((m>>PLAN_SHIFT)>=P2_PLANS || ((m&FUSE_LINK) && saved.done<3))return 0;
+            saved.panel[3].x=breaker.x;saved.panel[3].y=breaker.y;
+            m&=7;
+        }
+        if(m>7 || (int)((m&1)+((m>>1)&1)+((m>>2)&1))!=saved.done)return 0;
     }
     for(int i=0;i<saved.count;i++){
         Relay257 r=saved.panel[i];
         if(cell(r.x,r.y)<0 || worldMap[(int)r.y][(int)r.x] ||
-           (unsigned)r.face>3 || (unsigned)r.recess>1)return;
-        if(!radial && i==saved.count-1 && Dist2(r.x,r.y,breaker.x,breaker.y)>.001f)return;
+           (unsigned)r.face>3 || (unsigned)r.recess>1)return 0;
+        if(isolated && r.recess)return 0;
+        if(!radial && i==saved.count-1 && Dist2(r.x,r.y,breaker.x,breaker.y)>.001f)return 0;
     }
     grid257=saved;
-    if(!wireRoutes())grid257=(Circuit257){0};
+    if(!(isolated?restoreIslands(encoded?stored:NULL):wireRoutes())){
+        grid257=(Circuit257){0};return 0;
+    }
+    if(isolated){
+        /* A physical key release in a menu can never latch a restored panel.
+           Restore resting pressure but require a new warmup on the main. */
+        for(int i=0;i<4;i++)
+            drive.pressure[i]=breakerOpen || CircuitPanelDone(i)?0:fminf(pressure[i],CircuitHigh(i));
+        drive.gate=lift;drive.guard=saved.done==3?1.f:0.f;
+        if(CircuitMasterReady())WristSelectMaster();
+    }
+    return 1;
 }
 unsigned CircuitWireMask(int x,int y,int side){
     if(!grid257.count || (unsigned)x>=MAP_WIDTH || (unsigned)y>=MAP_HEIGHT || (unsigned)side>=4)return 0;
@@ -252,6 +253,8 @@ int CircuitCable(int x,int y,int side){
     return (mask&((1u<<grid257.done)-1))?1:0;
 }
 int CircuitLight(float x,float y){
+    if(CircuitIsolated() && Dist2(x,y,breaker.x,breaker.y)<4.f)
+        return breakerOpen || CircuitMasterReady()?1:-1;
     for(int i=0;i<grid257.count;i++){
         Relay257 r=grid257.panel[i];
         if(Dist2(x,y,r.x,r.y)<12.f)return CircuitPanelDone(i)?1:-1;
@@ -264,7 +267,9 @@ int CircuitGuide(float *x,float *y){
     *x=r.x;*y=r.y;return 1;
 }
 float CircuitHold(void){return Tact256EnvSpec(ENV_WRENCH_TEMP_POWER)->duration;}
+
 int CircuitPull(int i){
+    if(CircuitIsolated())return commitLatch(i);
     if(!CircuitPanelReady(i) || breakerOpen)return 0;
     Relay257 r=grid257.panel[i];
     int buffered=fusesHeld>0;
@@ -279,3 +284,14 @@ int CircuitPull(int i){
     pickupMsgTimer=1.85f;
     return 1;
 }
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_circuit257(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(cable); FIELD(deck); FIELD(drive); FIELD(grid257);
+    FIELD(paths); FIELD(posts); FIELD(relayDir);
+#undef FIELD
+}
+#endif

@@ -33,11 +33,15 @@ extern const RelicDef relicDefs[];
 extern int relicOwned[RELIC_COUNT];
 extern int relicTotal;
 
+int RelicSteelSpent(int floor);
+void RelicSteelRestore(int floor,int spent);
+float RelicContactLoss(float loss,int floor);
+float RelicStepScale(int terrain);
 void  RelicResetRun(void);
+int RelicCanTake(int id);
 void  RelicTake(int id);
 
 /* 聚合效果（未持有任何遗物时全部为 1.0 / 0.0） */
-float RelicDamageMul(void);
 float RelicSpeedMul(void);
 float RelicSanityMul(void);
 float RelicBatteryMul(void);

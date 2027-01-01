@@ -13,6 +13,10 @@ int Plan20TrialProfile(Plan20Feature feature);
 float Plan20ScavSlowTime(float baseline);
 int Plan20WardenGap(float remaining);
 void Plan20CancelRescueQuote(void);
+void Plan20PawnFence(void);
+int Plan20PawnHint(int *cost,int *gain,float *progress);
+void Plan20PawnHold(int down,float dt);
+float Plan20PawnInterruptHit(float loss);
 typedef enum { P20_RESCUE_NONE, P20_RESCUE_CONFIRM, P20_RESCUE_USED,
     P20_RESCUE_FLOOR_USED, P20_RESCUE_COOLDOWN, P20_RESCUE_LOW_SANITY,
     P20_RESCUE_NEED_GOLD } Plan20RescueNotice;

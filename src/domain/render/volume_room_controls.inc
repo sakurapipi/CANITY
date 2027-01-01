@@ -55,6 +55,7 @@ static void themeControl3(RoomProp *p,int k){
         for(int i=0;i<3;i++)rb3(r,.062f,-.061f,.31f+i*.103f,.036f,.012f,.012f,edge);
         break;}
     case HATCH_BRICK:
+        FixtureP5Relay(EmitVolumeFixture,NULL,p,side,clock3);
         /* Calibrate these short rail travellers; red or green is not needed to read their stops. */
         for(int i=-1;i<=1;i+=2){rb3(r,i*.103f,0,.108f,.047f,.39f,.087f,0x747065);
             rb3(r,i*.103f,0,.177f,.031f,.38f,.063f,edge);}

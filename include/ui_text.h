@@ -15,4 +15,10 @@ void UiTrack(int x, int y, int w, int h, const char* label);
 void UiDrawFloatingText(int x,int y,const char *text,unsigned color,int scale);
 int UiFindFreeBand(int x,int top,int width,int height,int bottom,int* y);
 
+/* Semantic typography, measured in final screen pixels. */
+typedef enum { UI_FONT_DISPLAY,UI_FONT_HEADING,UI_FONT_BODY,UI_FONT_META } UiFontRole;
+int UiFontTargetPx(UiFontRole role,int screenHeight);
+int UiRoleHeight(UiFontRole role);
+int UiRoleWidth(const char *text,UiFontRole role);
+void UiRoleText(int x,int y,const char *text,unsigned color,UiFontRole role);
 #endif /* CANITY_UI_TEXT_H */

@@ -1,3 +1,5 @@
+#include "env_shelf260.h"
+#include "environment_effects_p1.h"
 /* Equivalent classic/Web fixture volumes. Each axis-aligned emitted box has
    true ray depth and is clipped against the production wall z-buffer. The
    enclosing fixture is ordered with actors in the existing sprite queue. */
@@ -70,6 +72,9 @@ static void DrawClassicContainer(const Container *c,int idx){
     const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_CONTAINER,idx);
     float range=levelEvent==EV_FOG?1.9f:levelEvent==EV_BLACKOUT?1.7f:3.6f;
     int lit=!c->searched&&Dist2(posX,posY,c->x,c->y)<range*range&&HasLOS(posX,posY,c->x,c->y);
+    const EnvWorldObject *cart=Fixture260CartForSlot(idx);
+    if(cart){Fixture260FreightBox(EmitClassicFixture,&g,cart,c->searched,Dist2(posX,posY,c->x,c->y)<30.25f);
+        DrawClassicFixtures(&g);return;}
     FixtureContainerGeometry(EmitClassicFixture,&g,c,a,Env256ContainerArchetypeFor(theme,c->content,idx),
         g_c256.mapGenVersion==CANITY_MAPGEN_256_DENSE?theme:-1,
         Dist2(posX,posY,c->x,c->y)<30.25f,lit,0xb3d0b6);
@@ -85,8 +90,23 @@ static void DrawClassicHide(const HideSpot *h,int idx){
 }
 #define FIXTURE_DRAW_ENTRY 25
 static void DrawClassicEnvironment(int idx){
-    const EnvWorldObject *o=Env256WorldObjectAt(idx);
-    FixtureClassicGroup g={0};if(!o||!o->active)return;
+    int mode=idx<0?-idx:0,slot=idx;
+    FixtureClassicGroup g={0};
+    if(mode>ENV_WORLD_OBJ_MAX){
+        float x,y,a;int k=mode-ENV_WORLD_OBJ_MAX-1;
+        if(EnvP1WetPrint(k,&x,&y,&a))Fixture260Print(EmitClassicFixture,&g,k,x,y,a);
+        DrawClassicFixtures(&g);return;
+    }
+    if(mode)slot=mode-1;
+    const EnvWorldObject *o=Env256WorldObjectAt(slot);
+    if(!o||!o->active)return;
+    if(mode){Fixture260Speaker(EmitClassicFixture,&g,(FixtureBasis){o->p1.pairX,o->p1.pairY,0,1},o->state==2);DrawClassicFixtures(&g);return;}
+    if(o->kind==ENV_OBJ_MOVABLE_SHELF&&o->p1.stableId){
+        float x,y;
+        if(Dist2(posX,posY,o->x,o->y)<3.24f&&EnvP1ShelfPreview(slot,posX,posY,&x,&y,NULL))
+            Fixture260ShelfArrow(EmitClassicFixture,&g,o,x,y);
+        if(o->state)Fixture260Scuff(EmitClassicFixture,&g,o);
+    }
     FixtureEnvGeometry(EmitClassicFixture,&g,o,Dist2(posX,posY,o->x,o->y)<30.25f,(float)g_timeSec,SceneMaterialAt((int)o->x,(int)o->y));
     DrawClassicFixtures(&g);
 }
@@ -97,10 +117,20 @@ static void DrawClassicFeeder(int i){
                          .mountLayer=MOUNT_WALL_INSET,.supportKind=SUPPORT_WALL_INSET};
     FixtureClassicGroup g={0};
     FixtureBreakerGeometry(EmitClassicFixture,&g,r.x,r.y,&mount,CircuitPanelDone(i),SceneMaterialAt((int)r.x,(int)r.y));
+    if(CircuitIsolated()){
+        FixtureBasis b=FixtureAnchorBasis(r.x,r.y,&mount);
+        for(int j=0;j<=i;j++)
+            FixtureLocal(EmitClassicFixture,&g,b,(j-.5f*i)*.08f,.175f,1.038f,.049f,.052f,.076f,relayBeacon(i),1);
+        float z=.4f+.26f*(CircuitPanelDone(i)?1:CircuitPressure(i));
+        FixtureLocal(EmitClassicFixture,&g,b,0,.196f,z,.195f,.057f,.04f,CircuitWireColor(i),1);
+    }
     DrawClassicFixtures(&g);
 }
 static int DrawClassicRecessBreaker(void){
     const SpatialAnchor *a=SpatialAnchorFind(ANCHOR_BREAKER,0);
+    if(CircuitIsolated()){
+        FixtureClassicGroup group={0};mainPanel(EmitClassicFixture,&group,a);DrawClassicFixtures(&group);return 1;
+    }
     if(!a||!a->recess)return 0;
     FixtureClassicGroup g={0};FixtureBreakerGeometry(EmitClassicFixture,&g,breaker.x,breaker.y,a,breakerOpen,SceneMaterialAt((int)breaker.x,(int)breaker.y));DrawClassicFixtures(&g);return 1;
 }

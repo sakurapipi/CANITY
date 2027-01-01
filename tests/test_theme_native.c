@@ -27,7 +27,10 @@ static const char *samples;
 static void prefer(int risk){carryGold=bankGold=0;bankRiskPlan=risk;}
 static void start(int mode){
     currentState=STATE_MAIN_MENU;
-    LoopQueueStart(mode,0);StartGame();
+    if(mode==START_NORMAL){
+        int tier=bankRiskPlan;
+        LoopPrepareBankStart(mode,0);bankRiskPlan=tier;LoopConfirmBankEdit();
+    }else{LoopQueueStart(mode,0);StartGame();}
     if(LoopRunReplacementPending())LoopResolveRunReplacement(1);
 }
 static void frame(void){memset(pixels,0,(size_t)renderW*renderH*sizeof *pixels);RenderFrame();}
@@ -136,10 +139,10 @@ static void regular(void){
     CHECK(currentState==STATE_PLAYING && dailyMode);
     int daily=CurrentRunThreatTier();PauseGame();check_palette(daily);
     currentState=STATE_MAIN_MENU;prefer(3);start(START_STORY);
-    CHECK(currentState==STATE_PLAYING && protocolRun.story);
+    CHECK(currentState==STATE_MAIN_MENU && !protocolRun.story);
     if(ProtocolCinematicActive())CanityKeyDown(VK_ESCAPE,0);
     CHECK(!ProtocolCinematicActive());
-    int b17=CurrentRunThreatTier();PauseGame();check_palette(b17);
+    check_palette(PreviewThreatTier());
 }
 static void visual_audit(void){
     static const struct {GameState state;const char* name;} sample[]={
@@ -176,6 +179,6 @@ int main(int argc,char **argv){
     }
     regular();
     if(samples)visual_audit();
-    printf("Native four-tier display: %d/%d (actual Training, Guide, Classic/Continue, Daily, B-17; both locales)\n",asserts-failures,asserts);
+    printf("Native four-tier display: %d/%d (actual Training, Guide, Classic/Continue, Daily, retired story gate; both locales)\n",asserts-failures,asserts);
     return failures!=0;
 }

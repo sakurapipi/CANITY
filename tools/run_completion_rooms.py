@@ -35,7 +35,7 @@ print('room renderer:', 'D3D11 WARP software' if warp else 'D3D11 hardware' if a
 for mode in (['dense','archive'] if a.mode=='both' else [a.mode]):
     name='dense-visual' if mode=='dense' else 'archive-ui';source='test_completion_dense_visual.c' if mode=='dense' else 'test_completion_archive_ui.c';extra=[] if mode=='dense' else ['ArchivePreviewDraw','AudioArchivePlay','AudioArchiveStop','CjkRows'];exe=out/f'{name}-{a.gpu}.exe'
     linked=[replacements.get(obj, obj) for obj in objects]
-    cmd=[gcc,*cfg['flags'],'-DCANITY_TEST_MIXER=1','-Itests',base/source,*linked,res,'-Wl,'+','.join('--wrap='+x for x in wrap+extra),'-lgdi32','-luser32','-lwinmm','-o',exe]
+    cmd=[gcc,*cfg['flags'],'-DCANITY_TEST_MIXER=1','-Itests',base/source,*linked,res,'-Wl,'+','.join('--wrap='+x for x in wrap+extra),*([root.parent/'builds/Final5/obj/assets.o',root.parent/'builds/Final5/peer.a',*'-liphlpapi -ldnsapi -lcrypt32 -lbcrypt -lsecur32 -luserenv -lntdll -lws2_32'.split()] if '-DCANITY_PEER3' in cfg['flags'] else ['-lws2_32']),'-lgdi32','-luser32','-lwinmm','-o',exe]
     subprocess.run(cmd,cwd=root,check=True)
     runs=[(a.gpu,1-int(bool(a.gpu)))] if mode=='dense' else [(z,a.gpu) for z in (1,0)]
     for args in runs:

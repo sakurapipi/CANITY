@@ -71,6 +71,7 @@ void  MoneyBagsRestoreBounty(const int in[MAX_MONEYBAG]);
 int MoneyBagCanDrop(int amount);
 int MoneyBagTryDropAt(float x,float y,int amount);
 void  MoneyBagsResetForNewFloor(void);
+void  MoneyCancelDrop(void);
 void  MoneyTick(float dt);     /* v8: 钱袋每帧逻辑（src/money.c） */
 int   ActionIsDown(int act);   /* v8: 按键查询公开包装 */
 

@@ -93,8 +93,11 @@ void UiArchiveSelect(int entry){
 }
 void UiArchiveSetTab(int tab){
     if(tab<ARCHIVE_MONSTERS||tab>=ARCHIVE_TAB_COUNT||tab==archiveTab)return;
-    saveScroll();stopPreview();clearPreviewHit();archiveTab=tab;restoreScroll();menuScrollOffsets[STATE_BESTIARY]=0;uiDirty=1;
+    saveScroll();if(tab==ARCHIVE_ROLES || archiveTab==ARCHIVE_ROLES)resetPreview();else stopPreview();clearPreviewHit();archiveTab=tab;restoreScroll();menuScrollOffsets[STATE_BESTIARY]=0;uiDirty=1;
 }
+static MainMenuAction archiveOrigin=MENU_BESTIARY;
+void UiArchiveOrigin(MainMenuAction action){archiveOrigin=action==MENU_ACHIEVEMENTS?action:MENU_BESTIARY;}
+MainMenuAction UiArchiveOriginAction(void){return archiveOrigin;}
 void UiArchiveOpen(void){
     if(!archiveVisited){archiveVisited=1;for(int i=0;i<BESTIARY_COUNT;i++)rememberedTier[i]=-1;resetPreview();}
     updateArchiveDiscovery();stopPreview();clearPreviewHit();restoreScroll();previewWasOpen=1;uiDirty=1;
@@ -104,7 +107,7 @@ void UiArchiveTick(float dt){
     int open=currentState==STATE_BESTIARY;
     if(!open){if(previewWasOpen)UiArchiveClose();return;}
     previewWasOpen=1;
-    if(archiveTab!=ARCHIVE_MONSTERS||bestiarySel<0||bestiarySel>=BESTIARY_COUNT||!dossierKnown(bestiarySel))return;
+    if(archiveTab!=ARCHIVE_ROLES && (archiveTab!=ARCHIVE_MONSTERS||bestiarySel<0||bestiarySel>=BESTIARY_COUNT||!dossierKnown(bestiarySel)))return;
     if(dt>0&&isfinite(dt))previewAge+=fminf(dt,.2f);
     if(Sys256ArchivePreviewState()->audioPlaying&&previewAge>3.f){AudioArchiveStop();Sys256ArchivePreviewState()->audioPlaying=0;}
     if(previewAge-previewRedraw>=.10f||previewAge<previewRedraw){previewRedraw=previewAge;uiDirty=1;}
@@ -276,16 +279,17 @@ static int archiveRelatedTool(int id){
     return archiveTools[id];
 }
 static void playArchiveSound(void){if(DisplayTier()<0)return;SysArchivePreview *v=Sys256ArchivePreviewState();if(v->audioPlaying){AudioArchiveStop();v->audioPlaying=0;}else{AudioArchivePlay(archiveSfx[bestiarySel]);v->audioPlaying=1;previewAge=0;}uiDirty=1;}
-static void practiceArchive(void){int id=bestiarySel,t=DisplayTier();if(t<0||id<0||id>=BESTIARY_COUNT)return;UiArchiveClose();LoopQueueStart(START_TRAINING,0);StartGame();if(currentState==STATE_PLAYING&&trainingMode){SysTrainingConfig *cfg=Sys256TrainingCfg();cfg->tierOverride=t;cfg->monsterId=id;PracticeDrillStart256(id);}}
-static int previewVisible(void){return currentState==STATE_BESTIARY&&archiveTab==ARCHIVE_MONSTERS&&bestiarySel>=0&&bestiarySel<BESTIARY_COUNT&&DisplayTier()>=0;}
+
+static int previewVisible(void){if(currentState==STATE_BESTIARY&&archiveTab==ARCHIVE_ROLES)return UiArchiveSelection()>=0 && UiArchiveSelection()<4;return currentState==STATE_BESTIARY&&archiveTab==ARCHIVE_MONSTERS&&bestiarySel>=0&&bestiarySel<BESTIARY_COUNT&&DisplayTier()>=0;}
 static void previewMode(int mode){int unlocked=CanityRules256Active()?dossierStage(bestiarySel):BestiaryStage(bestiarySel)+1;if(mode>=2&&unlocked<3)return;if(mode==3&&unlocked<4)return;Sys256ArchivePreviewState()->animState=mode;previewAge=0;uiDirty=1;}
 static void zoomArchive(int direction){SysArchivePreview *v=Sys256ArchivePreviewState();v->zoom=fminf(1.65f,fmaxf(.70f,(v->zoom>0?v->zoom:1)*(direction>0?1.12f:1.f/1.12f)));uiDirty=1;}
 static void rotateArchive(float delta){SysArchivePreview *v=Sys256ArchivePreviewState();v->yawDeg=fmodf(v->yawDeg+delta,360.f);uiDirty=1;}
 int UiArchiveTierKey(int key){if(currentState!=STATE_BESTIARY||archiveTab!=ARCHIVE_MONSTERS)return 0;if(key>='1'&&key<='4'){archiveChooseTier(key-'1');return 1;}if(key=='0'){archiveChooseTier(-1);return 1;}if(!previewVisible())return 0;
-    switch(key){case 'Z':rotateArchive(-15);break;case 'X':rotateArchive(15);break;case 0x6b:case 0xbb:zoomArchive(1);break;case 0x6d:case 0xbd:zoomArchive(-1);break;case 'V':if(bestiarySel==BST_ID_HUNTER)previewVariant=(previewVariant+1)%3;else return 0;break;case 'P':playArchiveSound();break;case 'G':practiceArchive();break;default:return 0;}uiDirty=1;return 1;}
+    switch(key){case 'Z':rotateArchive(-15);break;case 'X':rotateArchive(15);break;case 0x6b:case 0xbb:zoomArchive(1);break;case 0x6d:case 0xbd:zoomArchive(-1);break;case 'V':if(bestiarySel==BST_ID_HUNTER)previewVariant=(previewVariant+1)%3;else return 0;break;case 'P':playArchiveSound();break;default:return 0;}uiDirty=1;return 1;}
 int UiArchivePreviewClick(int x,int y){if(!previewVisible())return 0;
+    if(archiveTab==ARCHIVE_ROLES)return UiArchivePreviewDragBegin(x,y);
     for(int i=0;i<8;i++)if(rectHit(previewButtons[i],x,y)){
-        if(i<4)previewMode(i);else if(i==4)playArchiveSound();else if(i==5){if(bestiarySel==BST_ID_HUNTER)previewVariant=(previewVariant+1)%3;}else if(i==6){int tool=archiveRelatedTool(bestiarySel);if(tool>=0){UiArchiveSetTab(ARCHIVE_TOOLS);UiArchiveSelect(tool);}}else practiceArchive();uiDirty=1;return 1;}
+        if(i<4)previewMode(i);else if(i==4)playArchiveSound();else if(i==5){if(bestiarySel==BST_ID_HUNTER)previewVariant=(previewVariant+1)%3;}else if(i==6){int tool=archiveRelatedTool(bestiarySel);if(tool>=0){UiArchiveSetTab(ARCHIVE_TOOLS);UiArchiveSelect(tool);}}else resetPreview();uiDirty=1;return 1;}
     return UiArchivePreviewDragBegin(x,y);
 }
 int UiArchivePreviewDragBegin(int x,int y){if(previewVisible()&&rectHit(previewImage,x,y)){previewDragging=1;previewMouseX=x;return 1;}return 0;}
@@ -300,8 +304,17 @@ static void archiveButton(RECT r,const char *label,int hot,int usable){
 }
 static const char *const basicEn[7]={"Quiet movement and changing direction help you escape.","Break sight; extinguish the flashlight when necessary.","Keep distance and leave yourself an alternate path.","Do not chase stolen gold into an unknown dead end.","Keep moving between distinct hiding places.","Stop moving when the powered sentinel gives warning.","Be cautious around suspicious containers."};
 static const char *const basicZh[7]={"降低脚步声，改变方向脱离危险。","遮断视线，必要时熄灭手电。","保持距离，为自己留另一条退路。","不要为了追回金币贸然进入死路。","及时转移，不要反复进入同一藏身处。","警卫发出预警时停止位移。","警惕形迹可疑的物资箱。"};
-static const char *const methodEn[16]={"Natural escape","Wrench","Sling","Flare","Smoke","Glue","Echo","Decoy","Beacon","Dampener","Reveal dust","Trace eraser","Prism","Solvent","Magnet","Pulse"};
-static const char *const methodZh[16]={"自然脱离","扳手","投石","荧光棒","烟雾弹","黏胶","回声","诱饵","信标","吸声器","显影粉","清痕剂","棱镜","溶剂","磁力牵引","脉冲弹"};
+/* Dossier counter names share the portable catalog with shop and backpack.
+   The mask is historical data; keep all bit indices and monster names. */
+static const char *counterMethodName(int m){
+    static const int portable[]={1,0,2,3,4,5,6};
+    if(m>=2 && m<=8)return InventoryName(portable[m-2]);
+    if(m==9)return InventoryName(TOOL_FIRST_ITEM+TOOL_ACOUSTIC);
+    static const char *const en[]={"Reveal dust","Trace eraser","Prism","Solvent","Magnet","Pulse"};
+    static const char *const zh[]={"显影粉","清痕剂","棱镜","溶剂","磁力牵引","脉冲弹"};
+    if(m>=10 && m<16)return Tr(en[m-10],zh[m-10]);
+    return m==0?Tr("Natural escape","自然脱离"):Tr("Wrench","扳手");
+}
 /* Append a complete dossier fragment or leave the existing UTF-8 text
    untouched. The larger body fits every current biography and counter list;
    a future oversized fragment cannot leave a partial multibyte glyph. */
@@ -354,7 +367,7 @@ static void DrawMonsterArchive(MenuGeo g) {
     if(stage>=2&&seen){snprintf(text,sizeof text,Tr("RULE RISK %d / 5","当前规则危险 %d / 5"),BestiaryDanger(id));UiDossierText(text,sx,sy,sw,image.bottom,0xdb997du);}
     int by=image.bottom+UIS(5),bw=(right-x)/8;
     char variantLabel[32];snprintf(variantLabel,sizeof variantLabel,"%s %c",Tr("FORM","形态"),'A'+previewVariant);
-    const char *buttonNames[8]={Tr("IDLE","待机"),Tr("MOVE","移动"),Tr("WARNING","预警"),Tr("SPECIAL","特殊"),v->audioPlaying?Tr("STOP","停止"):Tr("LISTEN","试听"),variantLabel,Tr("TOOLS","工具"),Tr("PRACTICE","练习")};
+    const char *buttonNames[8]={Tr("IDLE","待机"),Tr("MOVE","移动"),Tr("WARNING","预警"),Tr("SPECIAL","特殊"),v->audioPlaying?Tr("STOP","停止"):Tr("LISTEN","试听"),variantLabel,Tr("TOOLS","工具"),Tr("RESET","复位")};
     for(int b=0;b<8;b++){RECT r={x+b*bw,by,x+(b+1)*bw-UIS(3),by+buttonH};previewButtons[b]=r;archiveButton(r,buttonNames[b],b<4&&v->animState==b,t>=0&&(b!=2||stage>=3)&&(b!=3||stage>=4)&&(b!=5||id==BST_ID_HUNTER)&&(b!=6||archiveRelatedTool(id)>=0));}
     y=by+buttonH+UIS(7);if(y>=bottom)return;
     char body[4096]={0};size_t used=0;
@@ -374,7 +387,7 @@ static void DrawMonsterArchive(MenuGeo g) {
                                    "楼上可以从开口看到灯光。先关灯退到墙后，再换层。"));
         if(stage>=4)ADD_ARCHIVE("%s\n%s\n",Tr("COUNTERMEASURE","完整反制"),Tr(entry->counterEn,entry->counterZh));
         else ADD_ARCHIVE("%s\n",Tr("Full countermeasures unlock after 5 effective encounters.","累计5次有效遭遇解锁完整反制。"));
-        if(modern&&d&&d->counterMask){ADD_ARCHIVE("%s",Tr("DISCOVERED COUNTERS: ","已验证反制："));for(int m=0,first=1;m<16;m++)if(d->counterMask&(1u<<m)){ADD_ARCHIVE("%s%s",first?"":" / ",Tr(methodEn[m],methodZh[m]));first=0;}ADD_ARCHIVE("\n");}
+        if(modern&&d&&d->counterMask){ADD_ARCHIVE("%s",Tr("DISCOVERED COUNTERS: ","已验证反制："));for(int m=0,first=1;m<16;m++)if(d->counterMask&(1u<<m)){ADD_ARCHIVE("%s%s",first?"":" / ",counterMethodName(m));first=0;}ADD_ARCHIVE("\n");}
     }
 #undef ADD_ARCHIVE
     int footer=bottom-UIS(8),width=right-x,step=TextMediumLiteralHeight()+UIS(4);int needed=UiDossierMeasure(body,width),slots=(footer-y)/step;if(slots<1)slots=1;detailScrollMax=(needed+step-1)/step-slots;if(detailScrollMax<0)detailScrollMax=0;if(detailScroll>detailScrollMax)detailScroll=detailScrollMax;if(detailScroll<0)detailScroll=0;
@@ -638,7 +651,7 @@ static void DrawEventArchive(MenuGeo g) {
 }
 static void DrawCatalogArchive(MenuGeo g) {
     int pad=UIS(10),split=ArchiveSplit(g),right=g.panel.right-pad;
-    int x=split+UIS(16),bottom=g.panel.bottom-pad,y=g.firstY,th=TextHeightWin();
+    int x=split+UIS(16),bottom=g.panel.bottom-pad,y=g.firstY;
     int sel=UiArchiveSelection(), count=UiArchiveEntryCount();
     UiPanel9(g.panel.left,g.panel.top,g.panel.right,g.panel.bottom,1);
     DrawTextWin(g.panel.left+pad,g.titleY,Tr("CONTAINMENT ARCHIVE","收容档案"),UI_ACCENT);
@@ -682,12 +695,14 @@ static void DrawCatalogArchive(MenuGeo g) {
         char label[128];
         if(i>=count) snprintf(label,sizeof label,"< %s",Tr("BACK","返回"));
         else if(archiveTab==ARCHIVE_TOOLS) snprintf(label,sizeof label,"%02d  %s",i+1,InventoryName(i));
-        else if(archiveTab==ARCHIVE_ROLES) snprintf(label,sizeof label,"%02d  %s",i+1,ProtocolRoleName(i));
+        else if(archiveTab==ARCHIVE_ROLES) snprintf(label,sizeof label,"%s",ProtocolRoleName(i));
         else if(archiveTab==ARCHIVE_SUPPLIES) snprintf(label,sizeof label,"%02d  %s",i+1,Tr(supplyEn[i],supplyZh[i]));
         else if(archiveTab==ARCHIVE_STORY) snprintf(label,sizeof label,"%02d  %s",i+1,Tr(storyTitleEn[i],storyTitleZh[i]));
-        else snprintf(label,sizeof label,"%02d  %s",i+1,g_achievements[i].unlocked?g_achievements[i].name:(kAchDefs[i].hidden?"???":g_achievements[i].name));
-        ClampRowText(label,row.right-row.left-UIS(12));
-        DrawTextWin(row.left+UIS(6),row.top+(row.bottom-row.top-th)/2,label,selected?UI_ACCENT:UI_INK_DIM);
+        else snprintf(label,sizeof label,"%02d  %s",i+1,!g_achievements[i].unlocked&&kAchDefs[i].hidden?"???":Tr(kAchDefs[i].nameEn,kAchDefs[i].nameZh));
+        int available=row.right-row.left-UIS(12);
+        int lineH=UiDossierMeasure(label,available);
+        UiDossierText(label,row.left+UIS(6),row.top+(row.bottom-row.top-lineH)/2,available,row.bottom,
+            selected?UI_INK_TITLE:UI_INK_DIM);
     }
     if(sel<0 || sel>=count) return;
     char body[1536]; body[0]=0;
@@ -753,11 +768,30 @@ static void DrawCatalogArchive(MenuGeo g) {
         else if(sel==5) snprintf(body,sizeof body,"%s",Sys256StoryEndingRoster());
         else snprintf(body,sizeof body,"%s",Sys256StoryKeyDialogue(sel/2+1));
     }else{
-        title=g_achievements[sel].unlocked?g_achievements[sel].name:(kAchDefs[sel].hidden?"???":g_achievements[sel].name);
-        snprintf(body,sizeof body,Tr("STATUS: %s\nPROGRESS: %d / %d\nREWARD: +%d GOLD",
-                                     "状态：%s\n进度：%d / %d\n奖励：+%d 金币"),
+        int hidden=kAchDefs[sel].hidden && !g_achievements[sel].unlocked;
+        title=hidden?"???":Tr(kAchDefs[sel].nameEn,kAchDefs[sel].nameZh);
+        const char *description=hidden?Tr("HIDDEN CHALLENGE","隐藏挑战"):Tr(kAchDefs[sel].descEn,kAchDefs[sel].descZh);
+        snprintf(body,sizeof body,Tr("STATUS: %s\nPROGRESS: %d / %d\nREWARD: +%d GOLD\n\n%s",
+                                     "状态：%s\n进度：%d / %d\n奖励：+%d 金币\n\n%s"),
                  g_achievements[sel].unlocked?Tr("UNLOCKED","已解锁"):Tr("LOCKED","未解锁"),
-                 g_achievements[sel].progress,g_achievements[sel].target,kAchDefs[sel].reward);
+                 g_achievements[sel].progress,g_achievements[sel].target,kAchDefs[sel].reward,description);
+
+    }
+    if(archiveTab==ARCHIVE_ROLES && sel>=0 && sel<4){
+        int width=(right-x)*40/100,foot=bottom-UiRoleHeight(UI_FONT_BODY)-UIS(9);
+        if(foot>y+UIS(48)&&width>UIS(48)){
+            SysArchivePreview *v=Sys256ArchivePreviewState();
+            previewImage=(RECT){x,y,x+width,foot};
+            BlendRectWin(x,y,x+width,foot,0x10181d,1);
+            FrameRectWin(x,y,x+width,foot,UI_EDGE,.9f,1);
+            for(int k=1;k<10;k++){
+                int a=y+(foot-y)*k/10;
+                BlendRectWin(x+2,a,x+width-2,a+1,UI_EDGE,.24f);
+            }
+            OperatorPreview7(sel,previewImage,v->yawDeg-22.f,v->zoom>0?v->zoom:1.f,0,previewAge);
+            UiFitSettingLine((RECT){x,foot,x+width,bottom},Tr("Drag to rotate","拖动旋转"),UI_INK_DIM,0);
+            x+=width+UIS(12);
+        }
     }
     int icon=archiveTab==ARCHIVE_TOOLS?UIS(44):0;
     int inset=icon?icon+UIS(12):0;
@@ -787,8 +821,12 @@ void UiDrawArchivePage(MenuGeo g){
             FrameRectWin(r.left,r.top,r.right,r.bottom,UI_EDGE_HOT,.95f,1);}
         char label[96];snprintf(label,sizeof(label),"%s",Sys256ArchiveTabName(tab));
         if(tab==archiveTab)BlendRectWin(r.left,r.bottom-UIS(2),r.right,r.bottom,UI_ACCENT,1);
-        UiFitSettingLine((RECT){r.left+3,r.top+1,r.right-3,r.bottom-UIS(2)},label,
-                         tab==archiveTab?UI_ACCENT:UI_INK_DIM,0);
+        UiFontRole role=UiRoleWidth(label,UI_FONT_HEADING)<=r.right-r.left-UIS(8)?UI_FONT_HEADING:UI_FONT_BODY;
+        int w=UiRoleWidth(label,role),h=UiRoleHeight(role);
+        if(w>r.right-r.left-UIS(6)){role=UI_FONT_META;w=UiRoleWidth(label,role);h=UiRoleHeight(role);}
+        if(w<=r.right-r.left-UIS(4))UiRoleText((r.left+r.right-w)/2,(r.top+r.bottom-h)/2,label,
+            tab==archiveTab?UI_INK_TITLE:UI_INK_DIM,role);
+        else UiFitReadingBlock((RECT){r.left+3,r.top+1,r.right-3,r.bottom-UIS(2)},label,UI_INK_DIM);
     }
 }
 

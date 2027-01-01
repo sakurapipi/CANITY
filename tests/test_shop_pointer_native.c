@@ -7,6 +7,8 @@
 #include "protocol.h"
 #include "render.h"
 #include "shop.h"
+#include "airlock_p6.h"
+#include "vertical258.h"
 #include "state.h"
 #include "ui.h"
 #include "ui_menu.h"
@@ -58,7 +60,8 @@ static void pause_checks(void){
 }
 static void shop_checks(void){
     currentState=STATE_PLAYING;hiddenIn=0;
-    CanityKeyDown('T',0);CanityKeyUp('T');
+    StorySave258 retained=VerticalCapture(1,posX,posY);retained.generation=3;VerticalRestore(retained);AirP6Restore(NULL);
+    CanityKeyDown(g_bindings[ACT_UPGRADE],0);CanityKeyUp(g_bindings[ACT_UPGRADE]);
     CHECK(currentState==STATE_SAFEHOUSE && cursorVisible==1 && shopPage==SHP_SHOP);
     PlatPresentRect p=PresentRectForClient(clientWidth,clientHeight);
     int before=cursorCalls;

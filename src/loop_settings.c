@@ -1,5 +1,7 @@
+#include "tactical_tools.h"
 /* Settings own their tables, category routing and configured values. */
 #include "common.h"
+#include "tactical_256.h"
 #include "protocol.h"
 #include "present_api.h"
 #include "player_api.h"
@@ -103,6 +105,8 @@ void SettingsRegister(void) {
     }
 }
 
+static int layoutPresetP6;
+static const char *presetNames[]={"Custom / current", "P6 (Q / B / C / Z)", "Classic (H / J / L / Q)"};
 SettingItem settings[] = {
     /* ========== 分类 1: DISPLAY ========== */
     {"Resolution",      SET_LIST,   optRes,      RES_COUNT, &resIndex,          NULL,      0,    0,    0, 1},
@@ -128,6 +132,16 @@ SettingItem settings[] = {
 
     /* ========== 分类: KEY BINDINGS / ACTIONS ========== */
     /* 2026-11-06：相位信标（用户要求 Q 传送 / C 放置） */
+    {"Binding Preset",SET_LIST,presetNames,3,&layoutPresetP6,NULL,0,0,0,4},
+    {"Tactical Backpack",SET_LIST,optKeys,OPT_KEY_COUNT,&g_bindings[ACT_BACKPACK],NULL,0,0,0,4},
+    {"Run Workbench",SET_LIST,optKeys,OPT_KEY_COUNT,&g_bindings[ACT_UPGRADE],NULL,0,0,0,4},
+    {"Hold Minimap",SET_LIST,optKeys,OPT_KEY_COUNT,&g_bindings[ACT_MINIMAP],NULL,0,0,0,4},
+    {"Arm Placed Decoy",SET_LIST,optKeys,OPT_KEY_COUNT,&g_bindings[ACT_ARM_DECOY],NULL,0,0,0,4},
+    {"Room Details",SET_LIST,optKeys,OPT_KEY_COUNT,&g_bindings[ACT_ROOM_DETAILS],NULL,0,0,0,4},
+    {"Tactical Wheel", SET_LIST, optKeys, OPT_KEY_COUNT, &g_bindings[ACT_WHEEL],NULL,0,0,0,4},
+    {"Pawn", SET_LIST, optKeys, OPT_KEY_COUNT, &g_bindings[ACT_PAWN],NULL,0,0,0,4},
+    {"Toggle Wheel", SET_LIST,optOnOff,2,&wheelToggleMode,NULL,0,0,0,6},
+    {"Separate Wheel Items", SET_LIST,optOnOff,2,&wheelFlatLayout,NULL,0,0,0,6},
     {"Wrist Meter", SET_LIST, optKeys, OPT_KEY_COUNT, &g_bindings[ACT_WRIST], NULL, 0, 0, 0, 3},
     {"Phase: Teleport", SET_LIST,   optKeys,  OPT_KEY_COUNT, &g_bindings[ACT_PHASE_TELE],    NULL, 0, 0, 0, 4},
     {"Interact",        SET_LIST,   optKeys,  OPT_KEY_COUNT, &g_bindings[ACT_INTERACT],      NULL, 0, 0, 0, 4},
@@ -226,6 +240,16 @@ void ApplySetting(int item, int value) {
         presentModeSetting=PlatPresentMode();uiDirty=1;return;
     }
 #endif
+    if(settings[item].value==&layoutPresetP6){
+        if(!value)return;
+        static const int modern[ACT_COUNT]=BINDINGS_DEFAULT;
+        memcpy(g_bindings,modern,sizeof modern);
+        if(value==2){g_bindings[ACT_WHEEL]='H';g_bindings[ACT_PAWN]='P';g_bindings[ACT_DROP_GOLD]='K';
+            g_bindings[ACT_PHASE_TELE]='Q';g_bindings[ACT_WRIST]='L';g_bindings[ACT_BACKPACK]='J';g_bindings[ACT_ARM_DECOY]='C';}
+        for(int slot=0;slot<4;slot++)for(int act=0;act<ACT_COUNT;act++)
+            if(tactical.key[slot] && tactical.key[slot]==g_bindings[act]){tactical.key[slot]=0;break;}
+        layoutPresetP6=0;SaveGame();uiDirty=1;return;
+    }
     if(settings[item].value==&pitchLookEnabled) {
         RenderSetLookMode(value);SaveGame();return;
     }
@@ -338,6 +362,7 @@ void ActivateSettingRow(void) {
         static const int defBindings[ACT_COUNT] = BINDINGS_DEFAULT;
         for (int a = 0; a < ACT_COUNT; a++) g_bindings[a] = defBindings[a];
         LangSetPreference(LANG_PREF_AUTO);
+        wheelToggleMode=wheelFlatLayout=0;
         difficulty=DIFF_NORMAL;
         protocolProfile.guide=0;
         vignetteOn = 1; showFps = 0; hudDetail = 1; qteHint = 1;

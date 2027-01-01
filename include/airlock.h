@@ -1,15 +1,20 @@
 #ifndef CANITY_AIRLOCK_H
 #define CANITY_AIRLOCK_H
 #include "common.h"
-enum { AIR_OUT, AIR_ENTRY, AIR_SEAL, AIR_PRESSURE, AIR_READY, AIR_DRAFT, AIR_OPEN, AIR_LEAVE };
+#include "airlock_p6.h"
+enum { AIR_OUT, AIR_ENTRY, AIR_SEAL, AIR_PRESSURE, AIR_READY, AIR_DRAFT, AIR_OPEN, AIR_LEAVE, AIR_TRANSFER };
 typedef struct {
     int enabled,phase,level,span;
     float x,y,time;
 } Airlock257;
 extern Airlock257 air;
 void AirNewRun(int enabled);
+void AirTrainingDock7(void);
 int AirSpan(void);
 void AirEnter(void);
+/* Narrow external-station player throat, never general atlas collision. */
+int AirP6MazePlayerMove(float dx,float dy);
+int AirP6PlayerPositionClear(float x,float y);
 int AirTick(float dt);
 void AirAfterSwap(void);
 void AirResume(void);
@@ -17,8 +22,42 @@ void AirResume(void);
 typedef struct { float x,y; int nx,ny; } AirDoor;
 int AirGetDoor(int previous,AirDoor *door);
 void AirPlanDoors(void);
+/* Preview 3. The chamber lives in ordinary sector tiles. Its only local
+   frame is the one used to author fittings, levers and the counter. */
+enum { AIR_NATIVE_SAVE=4u };
+void AirBeginLayout(void);
+void AirResumeLayout(int native);
+int AirNative(void);
+int AirHasAnnex(void);
+int AirReserved(int x,int y);
+int AirChamberCell(int x,int y);
+int AirInside(void);
+int AirOpenMarket(void);
+int AirArriving(void);
+int AirCounterAccess(void);
+void AirRequestShop(void);
+int AirShopPending(void);
+float CounterBankProgress(void);
+int CounterBankNet(void);
+int CounterRestoreCost(void);
+int CounterMedicalOptions(char *line,int size);
+int AirBooth(int index);
+int AirWitnessed(void);
+int AirAnnexBlocked(float x,float y);
+void AirDockOrigin(int *x,int *y);
+void AirCarveApron(void);
+void AirSetObjectives(void);
+void AirInstallAnnex(void);
+void AirSyncGate(float dt);
+int AirFreeInput(float dt);
+int AirSealingLive(void);
+int AirThreatCount(void);
+void AirTickSeal(float dt);
+void AirClearDock(void);
+void AirLayoutRestore(void);
 int AirAtThreshold(void);
 float AirEntryOpening(void);
+int AirLocker7(void);
 float AirPortalSide(AirDoor d,float x,float y);
 float AirPortalDepth(AirDoor d,float x,float y);
 #define AIR_THREAT_SLOTS 5
@@ -53,6 +92,7 @@ void CounterReady(void);
 int CounterTick(float dt,int press,int use);
 int CounterLabel(char *line,int size);
 int CounterRow(void);
+int CounterStepCharge(int step);
 int CounterItem(int row);
 float CounterDrawer(int row);
 int CounterMenu(void);
@@ -74,6 +114,31 @@ typedef enum { FLOOR_OBJ_FUSES, FLOOR_OBJ_CIRCUIT, FLOOR_OBJ_EXIT } FloorObjecti
 typedef struct { FloorObjectiveKind kind; int done,total,independent; } FloorObjective;
 FloorObjective CircuitObjective(void);
 int CircuitIndependent(void);
+/* P2: slots 0..2 are feeders, the existing map breaker is the master. */
+enum { CIRCUIT_MASTER=3 };
+int CircuitIsolated(void);
+int CircuitMasterReady(void);
+int CircuitPost(int wire);
+int CircuitReserved(int x,int y);
+int CircuitDiscovered(int wire);
+void CircuitCancelInput(void);
+int CircuitDrive(int target,int down,int useFuse,float dt);
+int CircuitNeedsRelease(void);
+float CircuitGuardTravel(void);
+int CircuitArrow(int x,int y);
+int WristTracingCircuit(void);
+int CircuitSavedPaths(const Circuit257 *saved);
+int CircuitStep7(int i);
+float CircuitCool7(int i);
+float CircuitPressure(int target);
+int CircuitBuffered(void);
+float CircuitLow(int target);
+float CircuitHigh(int target);
+float CircuitWarmup(void);
+float CircuitSurge(void);
+float CircuitGateLift(void);
+void CircuitTick(float dt);
+void WristSelectMaster(void);
 int CircuitNextPanel(void);
 int CircuitPanelDone(int index);
 int CircuitPanelReady(int index);
@@ -83,7 +148,8 @@ unsigned CircuitWireColor(int index);
 unsigned CircuitDeckInk(float x,float y);
 int CircuitPlan(int level);
 void CircuitBuild(void);
-void CircuitRestore(Circuit257 wire);
+Circuit257 CircuitCapture(void);
+int CircuitRestore(Circuit257 wire);
 int CircuitPull(int index);
 float CircuitHold(void);
 int CircuitLight(float x,float y);

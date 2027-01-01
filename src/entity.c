@@ -1,3 +1,5 @@
+#include "airlock.h"
+#include "plan20_prototypes.h"
 #include "vertical258.h"
 #include "system_256.h"
 #include "training_drills_256.h"
@@ -40,6 +42,7 @@
 #include "sound_event.h"
 #include "music.h"
 #include "entity.h"
+#include "environment_effects_p1.h"
 #include "control_effect.h"
 /* v6：威胁值接口 */
 float ThreatChaseBonus(void);
@@ -71,11 +74,24 @@ float planeX = 0.0f, planeY = 0.66f;
 float sanity = 100.0f;
 static StatusFx g_fx[FX_COUNT];
 static StatusFx hunterSlow;
+static float scavSlowSeconds;
+void ScavengerSlowClear(void){scavSlowSeconds=0;}
+void ScavengerSlowApply(float seconds){if(isfinite(seconds)&&seconds>0)scavSlowSeconds=fminf(40.f,seconds);}
+float ScavengerSlowRemaining(void){return scavSlowSeconds;}
+void ScavengerSlowMigrate(void){
+    /* Legacy saves used this shared channel exclusively for scavenger contact.
+       The distinct hunter source was already separately persisted. */
+    if(g_fx[FX_SLOW].remain>0 && fabsf(g_fx[FX_SLOW].strength-(.30f/.45f))<.001f){
+        ScavengerSlowApply(g_fx[FX_SLOW].remain);
+        g_fx[FX_SLOW]=(StatusFx){0};
+    }
+}
+
 
 /* 效果强度总览：给 HUD 用。返回 0 表示没有该效果。 */
 float FxStrength(int kind) {
     if (kind < 0 || kind >= FX_COUNT) return 0.0f;
-    return kind==FX_SLOW?fmaxf(g_fx[kind].strength,hunterSlow.strength):g_fx[kind].strength;
+    return kind==FX_SLOW?fmaxf(fmaxf(g_fx[kind].strength,hunterSlow.strength),scavSlowSeconds>0?.30f/.45f:0):g_fx[kind].strength;
 }
 
 StatusFx FxSnapshot(int kind,int hunterSource) {
@@ -122,12 +138,13 @@ int UpdateFx(float dt) {
         hunterSlow.remain-=dt;
         if(hunterSlow.remain<=.0001f){hunterSlow=(StatusFx){0};changed=1;}
     }
+    if(scavSlowSeconds>0){scavSlowSeconds=fmaxf(0,scavSlowSeconds-dt);if(scavSlowSeconds<=.0001f){scavSlowSeconds=0;changed=1;}}
     return changed;
 }
 
 /* 清除全部状态效果（换关、读档、死亡时调用） */
 void ClearFx(void) {
-    hunterSlow=(StatusFx){0};
+    hunterSlow=(StatusFx){0};ScavengerSlowClear();
     for (int i = 0; i < FX_COUNT; i++) {
         g_fx[i].strength = 0.0f;
         g_fx[i].remain = 0.0f;
@@ -346,7 +363,7 @@ void CatchCountRestore(int run,int floor) {
 }
 
 static int SpawnOccupied(const Monster *self,float x,float y) {
-    if(VerticalReserved((int)x,(int)y))return 1;
+    if(VerticalReserved((int)x,(int)y) || AirP6SpawnReserved(x,y))return 1;
     for(int i=0;i<MON_HUNTER_MAX;i++){
         const Monster *actor=&monHunters[i];
         if(actor!=self && actor->active && Dist2(x,y,actor->x,actor->y)<1)return 1;
@@ -481,17 +498,29 @@ void SoundFixturePulse(SoundKind kind,float x,float y) {
     (void)SoundEmit(&ev);
 }
 
+/* Fixture AI evidence is independent of PCM/audio output; scaled at emission. */
+float EnvP1FixtureSound(int kind,float x,float y,float radius,int emittingHunter){
+    float mul=TacticalNoiseMul(x,y)*EventNoiseScale(NOISE_WORLD,x,y);
+    if(!(mul>0)||!(radius>0))return 0;
+    float actual=radius*mul,st=SoundKindDefaultStrength(kind)*mul*WorldNoiseHearingScale();
+    if(st<=0)return 0;
+    RecordNoiseMeter(x,y,actual);
+    SoundEvent ev={.kind=kind,.x=x,.y=y,.strength=st,.maxRadius=actual,
+        .sourceEntityId=emittingHunter,.boundedFixture=1};
+    SoundEmit(&ev);return actual;
+}
 void MakeActionNoise(float x,float y,float radius,NoiseKind kind) {
     int footsteps=kind==NOISE_WALK || kind==NOISE_SPRINT;
     float sourceRadius = radius;
+    int lock=kind==NOISE_LOCK; if(lock)kind=NOISE_SEARCH;
 
     if (footsteps)
-        radius *= TacticalFootstepMul(x, y, 1) * RoomThemeNoiseMul()
+        radius *= RelicStepScale(0) * EnvP1FanNoise(x,y,TacticalFootstepMul(x, y, 1)) * RoomThemeNoiseMul()
                   * Sys256EndlessFootstepMul(kind==NOISE_WALK);
     else {
         if ((kind==NOISE_SEARCH || kind==NOISE_CRANK || sourceRadius<=14) && Dist2(x,y,posX,posY)<.16f)
             radius *= RoomThemeNoiseMul();
-        radius *= TacticalNoiseMul(x, y);
+        radius *= lock?EnvP1FanNoise(x,y,TacticalNoiseMul(x,y)):TacticalNoiseMul(x, y);
     }
     radius *= EventNoiseScale(kind,x,y);
     if (footsteps && radius > 0 && BalanceGhostSuppressFootstep()) return;
@@ -516,6 +545,7 @@ void MakeActionNoise(float x,float y,float radius,NoiseKind kind) {
         ev.x = x; ev.y = y;
         ev.strength = radius * 2.6f;          /* 半径 14 → 36；半径 20 → 52 */
         ev.maxRadius = radius;
+        ev.boundedFixture=(footsteps||lock) && EnvP1FanNoise(x,y,1.f)<1.f;
         ev.eventId = 0u;                      /* MakeNoise 不做同帧去重 */
         ev.sourceEntityId = -1;
         SoundEmit(&ev);
@@ -682,7 +712,7 @@ static void UpdateOneLightBeast(Monster* L, float dt) {
         }
     }
     if (!has && ProtocolOpticalTarget(&tx,&ty) && Dist2(tx,ty,L->x,L->y)<144 &&
-        HasLOS(L->x,L->y,tx,ty) && !SegmentInSmoke(L->x,L->y,tx,ty) &&
+        VerticalContact(L->x,L->y,tx,ty) && HasLOS(L->x,L->y,tx,ty) && !SegmentInSmoke(L->x,L->y,tx,ty) &&
         !(CanityRules256Active() && Env256SightBlockedBySteamOrCurtain(L->x,L->y,tx,ty))) has=1;
     if(CanityRules256Active() && has && L->state==1 &&
        Dist2(L->tx,L->ty,posX,posY)<4.0f) {
@@ -785,7 +815,7 @@ LightContact: ;
                L->hitCooldown <= 0.0f && pd2 < MONSTER_CATCH_R * MONSTER_CATCH_R &&
                HasLOS(L->x, L->y, posX, posY)) {
         float lightDmg = 14.0f * Pred256TierDamageMul(CurrentRunThreatTier());
-        sanity -= ProtocolContactLoss(lightDmg, lightDmg);
+        sanity -= Plan20PawnInterruptHit(RelicContactLoss(ProtocolContactLoss(lightDmg*BenchFearDamageMul(), lightDmg),currentLevel));
         if (CanityRules256Active()) Pred256NotePlayerCaught();
         Sys256DossierCaughtActor(EVO_LIGHT+(int)(L-lightBeasts));
         BestiaryMarkCaught(BST_ID_LIGHT);
@@ -1048,7 +1078,7 @@ void TickSecondSpawn(float dt) {
     }
     if (s_hunterSpawned >= MON_HUNTER_MAX || currentLevel==1) return;
     if (CanityRules256Active() && !Pred256HunterSpawnAllowed(s_hunterSpawned, currentLevel, CurrentRunThreatTier())) return;
-    int pressure=GoldTier()+(int)floorf(ThreatEffective());
+    int pressure=(int)floorf(ThreatEffective());
     if(s_hunterSpawned==1 && currentLevel<2 && pressure<2)return;
     if(s_hunterSpawned==2 && currentLevel<4 && pressure<6)return;
 
@@ -1072,6 +1102,10 @@ void TickSecondSpawn(float dt) {
     if (CanityRules256Active()) Pred256NoteHunterSpawn();
 }
 
+
+int CoopPlaceFloorHunter(int index) {
+    return index>=0 && index<MON_HUNTER_MAX && !monHunters[index].active && PlaceHunter(index);
+}
 
 /* Contacts by the two later hunters use an actual far-away replacement,
  * not knockback. Flood the player's traversable component only after a hit;
@@ -1287,14 +1321,12 @@ static int MonLeg(Monster *m,float x,float y,float *budget){
     float travel=fminf(d,*budget),done=0,ox=m->x,oy=m->y;
     while(done+.00001f<travel){
         float next=fminf(travel,done+.10f),nx=ox+dx*(next/d),ny=oy+dy*(next/d);
-        if(Blocked(nx,ny)||!AiLaneClear(m->x,m->y,nx,ny)){*budget-=done;return -1;}
+        if(Blocked(nx,ny)||!AiLaneClear(m->x,m->y,nx,ny)||Env256MovementSegmentBlocked(m->x,m->y,nx,ny)){*budget-=done;return -1;}
         m->x=nx;m->y=ny;done=next;
     }
     *budget-=done;return travel>=d-.005f;
 }
-static void HunterFollowPath(Monster *m,float dt){
-    float budget=m->speed*dt*GoldSpeedMul()*
-        fminf(ProtocolHunterMul(m,0), Tact256GlueSpeedMulFor(0, m->x, m->y));
+static void HunterFollowBudget(Monster *m,float budget){
     for(int hops=0;hops<=MON_MAXPATH && budget>.0001f && m->pathIdx<m->pathLen;hops++){
         AimAlongRoute(m);
         int x=m->path[m->pathIdx][0],y=m->path[m->pathIdx][1];
@@ -1314,6 +1346,32 @@ static void HunterFollowPath(Monster *m,float dt){
         (RoomBarrierNewLayout()&&Dist2(m->x,m->y,m->tx,m->ty)<2.25f&&AiLaneClear(m->x,m->y,m->tx,m->ty))))
         MonLeg(m,m->tx,m->ty,&budget);
 }
+
+static void HunterFollowPath(Monster *m,float dt){
+    float budget=m->speed*dt*GoldSpeedMul()*
+        fminf(ProtocolHunterMul(m,0), Tact256GlueSpeedMulFor(0, m->x, m->y));
+    HunterFollowBudget(m,budget);
+}
+#ifndef CANITY_WEB
+/* No single-player position, speed buffs or global aim in authoritative movement. */
+void CoopMonsterFollowCue(Monster *m,float budget,float dt){
+    if(!m || !(budget>0) || !(dt>0))return;
+    const float ox=m->x,oy=m->y; int tx=(int)m->tx,ty=(int)m->ty;
+    m->repath=fmaxf(0,m->repath-dt);
+    if(tx==(int)m->x && ty==(int)m->y){
+        MonLeg(m,m->tx,m->ty,&budget); m->pathLen=m->pathIdx=0;
+    }else{
+        int last=m->pathLen-1;
+        if(m->repath<=0 && (m->pathIdx>=m->pathLen || last<0 ||
+             m->path[last][0]!=tx || m->path[last][1]!=ty)){
+            MonPathFor(m,(int)m->x,(int)m->y,tx,ty); m->repath=.35f;
+        }
+        HunterFollowBudget(m,budget);
+    }
+    float dx=m->x-ox,dy=m->y-oy;
+    if(fabsf(dx)+fabsf(dy)>.00001f){m->facing=atan2f(dy,dx);m->walkPhase+=hypotf(dx,dy)*3.5f;}
+}
+#endif
 
 static int HunterResolveContact(Monster* M, float dt) {
     (void)dt;
@@ -1364,7 +1422,7 @@ static int HunterResolveContact(Monster* M, float dt) {
         if (hiddenIn < 0) {
             /* v3.0：厚皮三层叠加 —— 改造树 -15%、局内 THICK HIDE -35% */
             float scaledCatch = catchLoss * Pred256TierDamageMul(CurrentRunThreatTier());
-            sanity -= ProtocolContactLoss(scaledCatch * RunDamageTakenMul() * BenchFearDamageMul(), scaledCatch);
+            sanity -= Plan20PawnInterruptHit(RelicContactLoss(ProtocolContactLoss(scaledCatch * RunDamageTakenMul() * BenchFearDamageMul(), scaledCatch),currentLevel));
             if (CanityRules256Active()) {
                 Pred256NotePlayerCaught();
                 Sys256DossierCaughtActor(HunterIndex(M));
@@ -1429,7 +1487,42 @@ static void HunterUpdateFacing(Monster* M, float dt) {
     M->prevX=M->x;M->prevY=M->y;
 }
 
+/* A board can straddle the spawn centre or be restored after its actor.
+   Move only within the same walkable cell neighbourhood and preserve the
+   side of the board. Never relocate through a maze wall. */
+static int clearHunterBoard7(Monster *m){
+    if(!CanityRules256Active() || !m->active)return 0;
+    for(int j=0;j<Env256WorldObjectCount();j++){
+        const EnvWorldObject *o=Env256WorldObjectAt(j);
+        if(!o || o->kind!=ENV_OBJ_DECAYED_PLANK || !o->active || o->state ||
+            Dist2(m->x,m->y,o->x,o->y)>1.1f)continue;
+        RoomBarrierShape wall;
+        if(!RoomBarrierFromObject(o,&wall)||!RoomBarrierContains(&wall,m->x,m->y))continue;
+        float ax=wall.g.axisX,ay=wall.g.axisY;
+        float side=(m->x-o->x)*ay-(m->y-o->y)*ax;
+        float along=(m->x-o->x)*ax+(m->y-o->y)*ay;
+        for(int s=0;s<2;s++){
+            if(s && fabsf(side)>.01f)break;
+            float sign=(side<0?-1.f:1.f)*(s?-1.f:1.f);
+            for(int k=0;k<9;k++){
+                float offset=along+((k+1)/2)*(k%2?.14f:-.14f);
+                float x=o->x+ax*offset+ay*.37f*sign,y=o->y+ay*offset-ax*.37f*sign;
+                if(Blocked(x,y)||!VerticalContact(m->x,m->y,x,y) || Dist2(x,y,posX,posY)<.30f)continue;
+                int valid=1;
+                for(int t=1;t<=6;t++){
+                    float a=m->x+(x-m->x)*t/6.f,b=m->y+(y-m->y)*t/6.f;
+                    if(worldMap[(int)b][(int)a] || PropBlocksAt((int)a,(int)b)){valid=0;break;}
+                }
+                if(!valid)continue;
+                m->prevX=m->x=x;m->prevY=m->y=y;HunterClearPath(m);
+                m->hitCooldown=fmaxf(.35f,m->hitCooldown);m->stillTimer=0;return 1;
+            }
+        }
+    }
+    return 0;
+}
 static void UpdateOneHunter(Monster* M, float dt) {
+    if(clearHunterBoard7(M))return;
     if (trainingMode && !PracticeDrillActive256()) {
         M->speed = 0;
         M->stun = fmaxf(0, M->stun - dt);
@@ -1456,7 +1549,13 @@ static void UpdateOneHunter(Monster* M, float dt) {
         }
     }
     HunterPerceive(M, dt);
-    if(M->stun<=0 && EvolutionHunterOverride(M,dt))return;
+    float oldX7=M->x,oldY7=M->y;
+    if(M->stun<=0 && EvolutionHunterOverride(M,dt)){
+        if((oldX7!=M->x||oldY7!=M->y) && Env256MovementSegmentBlocked(oldX7,oldY7,M->x,M->y)){
+            M->x=oldX7;M->y=oldY7;HunterClearPath(M);
+        }
+        return;
+    }
     if (!HunterUpdateState(M, dt)) return;
     float previousX = M->x, previousY = M->y;
     HunterFollowPath(M, dt);
@@ -1653,3 +1752,28 @@ void RoleHunterClockCapture(int32_t *count,float *elapsed,float *breath) {
 void RoleHunterClockApply(int32_t count,float elapsed,float breath) {
     s_hunterSpawned=count; s_hunterSpawnT=elapsed; s_breathT=breath;
 }
+
+/* A collapsed floor is a proposal until its map and actor anchors pass. */
+void CollapseHunterState(int restore){
+    static struct {StatusFx fx[FX_COUNT],slow;int s_catchCountFloor;int s_catchCountRun;float s_hunterSpawnT;float s_breathT;int s_hunterSpawned;} snap;
+    if(!restore){memcpy(snap.fx,g_fx,sizeof g_fx);snap.slow=hunterSlow;snap.s_catchCountFloor=s_catchCountFloor;snap.s_catchCountRun=s_catchCountRun;snap.s_hunterSpawnT=s_hunterSpawnT;snap.s_breathT=s_breathT;snap.s_hunterSpawned=s_hunterSpawned;return;}
+    memcpy(g_fx,snap.fx,sizeof g_fx);hunterSlow=snap.slow;s_catchCountFloor=snap.s_catchCountFloor;s_catchCountRun=snap.s_catchCountRun;s_hunterSpawnT=snap.s_hunterSpawnT;s_breathT=snap.s_breathT;s_hunterSpawned=snap.s_hunterSpawned;
+}
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_entity(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(g_fx); FIELD(g_prev); FIELD(battery); FIELD(dirX); FIELD(dirY); FIELD(flashlightOn);
+    FIELD(hunterSlow); FIELD(jumperControlT); FIELD(jumperMashLeft); FIELD(jumperMashTimer);
+    FIELD(jumperPhase); FIELD(jumperQteKey); FIELD(jumperResolved); FIELD(jumperSpawnedRun);
+    FIELD(jumperTimer); FIELD(jumperTrigger); FIELD(leeches); FIELD(lightBeasts);
+    FIELD(monHunters); FIELD(noiseDisplay); FIELD(noiseDisplayTimer); FIELD(noiseSrcX);
+    FIELD(noiseSrcY); FIELD(parasite); FIELD(planeX); FIELD(planeY);
+    FIELD(posX); FIELD(posY); FIELD(s_breathT); FIELD(s_catchCountFloor);
+    FIELD(s_catchCountRun); FIELD(s_hunterSpawned); FIELD(s_hunterSpawnT); FIELD(sanity);
+    FIELD(scavSlowSeconds); FIELD(sprinting); FIELD(stamina); FIELD(staminaIdle);
+#undef FIELD
+}
+#endif

@@ -334,6 +334,11 @@ static int SavePathStatus(const char* path) {
     return valid;
 }
 static int WriteSaveWithBackup(const char* path,const void* data,size_t length) {
+    /* Validate the complete candidate (including cross-chunk P6 semantics)
+       before touching either primary or backup. A transient invalid runtime
+       snapshot is retryable, unlike a protected file placed on disk. */
+    int candidate=SaveValidateStatus(data,length);
+    if(candidate!=1)return candidate<0?candidate:SAVE_ERR_PAYLOAD;
     unsigned char* prior=malloc(SAVE_MAX_FILE_BYTES);
     if(!prior) return SAVE_ERR_CAPACITY;
     long n=ReadWholeFile(path,prior,SAVE_MAX_FILE_BYTES);
@@ -341,7 +346,7 @@ static int WriteSaveWithBackup(const char* path,const void* data,size_t length) 
     /* A file restored while the game is open also deserves the same
        protection as one discovered at startup. Never back it up over
        a healthy previous copy or use another candidate after observing it. */
-    if(status==SAVE_ERR_DUP_CHUNK) {
+    if(SaveStatusProtected(status)) {
         s_saveReadOnly=status;
         free(prior);return status;
     }

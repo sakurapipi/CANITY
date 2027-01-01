@@ -73,7 +73,8 @@ static void SetupFlatArena(int level, int tier) {
     protocolRun.story = 0;
     CanitySetRuleVersion(CANITY_RULES_256_RC1);
     currentLevel = level;
-    ThreatTierRestore(level, tier, 1);
+    carryAtRunStart=0;
+    ThreatTierRestore(level, tier, 0);
 
     memset(worldMap, 0, sizeof worldMap);
     for (int y = 0; y < MAP_HEIGHT; y++) {
@@ -288,12 +289,13 @@ static void VerifyLightBeast7x4(void) {
     /* I: eligibility & probability curve */
     SetupFlatArena(2, 0);
     WalletStealRun(WalletRun());
+    carryAtRunStart=0;
     int cF2Zero = MonsterFloorChance(SPAWN_LIGHT, 2);
     int cF3Zero = MonsterFloorChance(SPAWN_LIGHT, 3);
     int cF6Zero = MonsterFloorChance(SPAWN_LIGHT, 6);
-    WalletAddRun(1500);
+    carryAtRunStart=1500;WalletAddRun(1500);
     int cF2Gold = MonsterFloorChance(SPAWN_LIGHT, 2);
-    WalletAddRun(25000);
+    carryAtRunStart=26500;WalletAddRun(25000);
     int cF8Max = MonsterFloorChance(SPAWN_LIGHT, 8);
     int ok1 = (cF2Zero == 0) && (cF3Zero == 60) && (cF2Gold >= 60) && (cF6Zero == 70) && (cF8Max <= 95);
     RecordCell(1, 0, ok1, "零金F3+/携金F2+/基础60-70%封顶95%");
@@ -536,7 +538,7 @@ static void VerifyScavenger7x4(void) {
 static void VerifyWarden7x4(void) {
     /* I: spawns on power (eligible floor + carried gold); stationary & cover respected */
     SetupFlatArena(6, 0);
-    WalletAddRun(3000);
+    carryAtRunStart=3000;WalletAddRun(3000);
     breakerOpen = 1;
     WardenSpawnIfPowered();
     int active1 = WardenActive();
@@ -544,7 +546,7 @@ static void VerifyWarden7x4(void) {
 
     /* II: Patroller 6-cell exit patrol & 4s movement memory */
     SetupFlatArena(6, 1);
-    WalletAddRun(3000);
+    carryAtRunStart=3000;WalletAddRun(3000);
     breakerOpen = 1;
     WardenSpawnIfPowered();
     playerMoveSpeedNow = 0.0f;
@@ -554,7 +556,7 @@ static void VerifyWarden7x4(void) {
 
     /* III: Blocker 12s blockade has real 3s pass-through window [3..6s] */
     SetupFlatArena(6, 2);
-    WalletAddRun(3000);
+    carryAtRunStart=3000;WalletAddRun(3000);
     breakerOpen = 1;
     WardenSpawnIfPowered();
     int wIn = Pred256WardenInPassWindow(4.5f, 12.0f);
@@ -574,7 +576,7 @@ static void VerifyWarden7x4(void) {
 
     /* IV: Inquisitor 1.5s windup -> 2.5s scan (locks conflicts; moving punished; stationary safe; jammer cancels) */
     SetupFlatArena(7, 3);
-    WalletAddRun(3000);
+    carryAtRunStart=3000;WalletAddRun(3000);
     breakerOpen = 1;
     WardenSpawnIfPowered();
     WardenSnapshot ws4;
@@ -834,7 +836,7 @@ static void VerifyEncounterRoutes(void) {
                   "post-warning extraction leaves the last locker usable and scavenger disengaged");
 
         SetupFlatArena(6,t);playerInSafe=0;breakerOpen=breaker.active=1;
-        WalletStealRun(WalletRun());WalletAddRun(3000);WardenSpawnIfPowered();
+        WalletStealRun(WalletRun());carryAtRunStart=3000;WalletAddRun(3000);WardenSpawnIfPowered();
         float oldX=WardenX(),oldY=WardenY();
         posX=oldX+2;posY=oldY;playerMoveSpeedNow=2;
         for(int f=0;f<420 && !WardenChasing();f++){
@@ -880,7 +882,7 @@ static void VerifyEncounterRoutes(void) {
     /* Observe the playable exit modal itself, not only WardenBlocking(). */
     for(int pass=0; pass<=1; pass++) {
         SetupFlatArena(5,2); playerInSafe=0; exitChoiceOpen=0;
-        WalletStealRun(WalletRun());WalletAddRun(3000);
+        WalletStealRun(WalletRun());carryAtRunStart=3000;WalletAddRun(3000);
         breakerOpen=1;posX=exitX;posY=exitY;WardenSpawnIfPowered();
         WardenSnapshot wr;WardenCapture(&wr);
         wr.active=1;wr.state=2;wr.blockT=pass?4.5f:9.f;

@@ -173,6 +173,8 @@ static int RenderPortalColumn(int x, const WallRay* ray) {
             int lo=(int)fmaxf(0,top),hi=(int)fminf((float)renderH,bot);
             RecordOpaqueWall(x,lo,hi);
             int open=!prev && breakerOpen && ProtocolExitReady();
+            int p6portal=AirP6External()&&!prev&&(isEndlessRun||currentLevel<Sys256RunLastFloor());
+            float gap=open?(p6portal?AirEntryOpening():CircuitGateLift()):0.f;
             for(int y=lo;y<hi;y++){
                 float v=(y-top)/(bot-top);
                 unsigned col=u>.394f || v<.085f || v>.968f?0x635e54:open?0x172123:((int)(v*12)%2?0x484a48:0x383c3d);
@@ -185,6 +187,13 @@ static int RenderPortalColumn(int x, const WallRay* ray) {
                         if(u<.4f*r && fabsf(z-hi+.033f)<.012f)col=0xc9a477;
                     }
                 }
+                if(p6portal && open && u<.39f && v>.085f && v<.968f &&
+                   1.36f*(1-v)<gap*1.24f && ray->rayDirX>.001f){
+                    float z=1.36f*(1-v);
+                    col=CabinPreviewPixel6(ry,z,ray->rayDirY/ray->rayDirX,(z-.704f)/fmaxf(.1f,d.x-posX));
+                }
+                if(open && gap<1 && u<.354f && v>.086f && v<.96f-.874f*gap)
+                    col=(int)((v+gap*.874f)*8)%2?0x484a48:0x383c3d;
                 if(u>.36f && u<.382f && v>.32f && v<.66f)col=prev?0xc28752:open?0x61c6a4:0xbb5c49;
                 pixels[(size_t)y*renderW+x]=ArtScale(col,fminf(1.f,.35f+.82f/(1+.09f*ray->perpWallDist)));
             }

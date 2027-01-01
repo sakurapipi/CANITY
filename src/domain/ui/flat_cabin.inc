@@ -48,7 +48,7 @@ static void DrawFlatCabin(void){
         int a=x+(int)(dirX*i),b=y+(int)(dirY*i);
         BlendRectWin(a-1,b-1,a+2,b+2,0x87e5c7,1);
     }
-    for(int i=0;i<AIR_THREAT_SLOTS;i++){
+    for(int i=0;i<AirP6ThreatSlots();i++){
         float fx,fy;if(AirFollowerAt(i,&fx,&fy)){
             int x=ox+(int)(fx*unit),y=oy+(int)(fy*unit);
             int r=unit/11+2;

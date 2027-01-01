@@ -129,7 +129,7 @@ int main(int argc,char **argv) {
     CHECK(compact?size>=72 && size<=width/3:size==432);
     printf("MAP %dx%d fullscreen %s size=%d bounds=%ld/%ld/%ld/%ld\n",renderW,renderH,zh?"zh":"en",size,
            mapPanel.left,mapPanel.top,mapPanel.right,mapPanel.bottom);
-    Capture(out,"corner-map");CanityKeyUp(VK_TAB);CHECK(!isMapOpen);
+    Capture(out,"corner-map");CanityKeyUp(VK_TAB);CHECK(isMapOpen);CanityKeyDown(VK_TAB,0);CanityKeyUp(VK_TAB);CHECK(!isMapOpen);
     tap(g_bindings[ACT_MAP]);CHECK(isMapOpen && mapFullScreen);
     RenderFrame();tap(g_bindings[ACT_MAP]);CHECK(!isMapOpen && !mapFullScreen);
 

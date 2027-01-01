@@ -1,3 +1,4 @@
+#include "tactical_tools.h"
 /* tests/domains/test_update.c —— Update() 里抽出来的块
  *
  * 第 4 轮（2026-11-08）：Update() 2,074 行，抽出两块自洽代码
@@ -6,6 +7,7 @@
  */
 #include "../test_common.h"
 #include "event_runtime.h"
+#include "lang.h"
 #include "events.h"
 #include "loop_private.h"
 #include "loop_api.h"
@@ -42,9 +44,9 @@ static void test_training_pad_refills_items(void) {
 
     Update(0.016f);
 
-    CHECK(flares == 99, "training pad must refill flares every frame");
-    CHECK(bottles == 99, "training pad must refill sling stones");
-    CHECK(echoBolts == 99, "training pad must refill echo bolts");
+    CHECK(flares == 1, "training pad must refill flares every frame");
+    CHECK(bottles == 1, "training pad must refill sling stones");
+    CHECK(echoBolts == 1, "training pad must refill echo bolts");
     CHECK(sanity >= 99.0f, "training pad must keep sanity topped up");
     trainingMode = 0;
 }
@@ -243,32 +245,35 @@ static void test_shared_map_release_and_tree_drag(void){
     GameState state=currentState;int page=shopPage,oldOpen=isMapOpen,oldFull=mapFullScreen;
     int oldLock=lockActive;lockActive=0;
     currentState=STATE_PLAYING;isMapOpen=0;mapFullScreen=0;
-    CanityKeyDown(VK_TAB,0);
-    CHECK(isMapOpen && !mapFullScreen,"TAB down opens the hold map");
-    CanityKeyUp(VK_TAB);
-    CHECK(!isMapOpen && !mapFullScreen,"shared TAB release closes the hold map");
-    int oldMapKey=g_bindings[ACT_MAP];g_bindings[ACT_MAP]='M';
-    CanityKeyDown(VK_TAB,0);CanityKeyDown('M',0);
-    CHECK(isMapOpen && mapFullScreen,"full toggle takes ownership from held mini map");
-    CanityKeyUp(VK_TAB);
-    CHECK(isMapOpen && mapFullScreen,"releasing former mini key preserves full toggle");
-    CanityKeyDown(VK_TAB,0);
-    CHECK(isMapOpen && mapFullScreen,"Tab cannot replace an open full map");
-    CanityKeyUp(VK_TAB);CanityKeyDown('M',1);
-    CHECK(isMapOpen && mapFullScreen,"full map ignores key auto-repeat");
-    CanityKeyUp('M');CanityKeyDown('M',0);
-    CHECK(!isMapOpen && !mapFullScreen,"fresh full toggle closes full map");
-    CanityKeyDown(VK_TAB,0);CanityKeyDown('M',0);CanityKeyDown(VK_TAB,1);
-    CHECK(isMapOpen && mapFullScreen,"old mini key auto-repeat cannot steal ownership");
-    LoopCancelTransientInput();CanityKeyUp(VK_TAB);
-    CHECK(isMapOpen && mapFullScreen,"transient cleanup does not close full map");
+    int oldMapKey=g_bindings[ACT_MAP],oldMiniKey=g_bindings[ACT_MINIMAP];
+    g_bindings[ACT_MAP]='M';g_bindings[ACT_MINIMAP]=VK_TAB;
+    float savedBattery=battery;battery=0.f;
+    CanityKeyDown(VK_TAB,0);CanityKeyUp(VK_TAB);
+    CHECK(!isMapOpen,"zero battery cannot open the minimap");
+    battery=40.f;CanityKeyDown(VK_TAB,0);
+    CHECK(isMapOpen && !mapFullScreen,"charged Tab hold opens minimap");
+    CanityKeyUp(VK_TAB);CHECK(!isMapOpen,"release closes the minimap");
     CanityKeyDown('M',0);CanityKeyUp('M');
-    g_bindings[ACT_MAP]=VK_TAB;
+    CHECK(isMapOpen && mapFullScreen,"M opens independent atlas");
     CanityKeyDown(VK_TAB,0);CanityKeyUp(VK_TAB);
-    CHECK(isMapOpen && mapFullScreen,"rebinding full toggle to Tab does not run both handlers");
+    CHECK(isMapOpen && mapFullScreen,"Tab cannot replace active full map");
+    CanityKeyDown('M',1);CanityKeyUp('M');
+    CHECK(isMapOpen && mapFullScreen,"full map ignores repeats");
+    CanityKeyDown('M',0);CanityKeyUp('M');
+    CHECK(!isMapOpen && !mapFullScreen,"M cannot latch released Tab");
+    CanityKeyDown('M',0);CanityKeyUp('M');
+    LoopCancelTransientInput();
+    CHECK(isMapOpen && mapFullScreen,"transient cleanup preserves atlas");
+    CanityKeyDown(VK_ESCAPE,0);CanityKeyUp(VK_ESCAPE);
+    CHECK(currentState==STATE_PLAYING && !isMapOpen && !mapFullScreen,"Escape closes atlas before pause");
     CanityKeyDown(VK_TAB,0);CanityKeyUp(VK_TAB);
-    CHECK(!isMapOpen && !mapFullScreen,"rebound full toggle still closes on next press");
-    g_bindings[ACT_MAP]=oldMapKey;
+    CHECK(!isMapOpen && !mapFullScreen,"Tab toggles atlas off");
+    g_bindings[ACT_MAP]=VK_TAB;g_bindings[ACT_MINIMAP]='Z';
+    CanityKeyDown(VK_TAB,0);CanityKeyUp(VK_TAB);
+    CHECK(isMapOpen && mapFullScreen,"rebound map resolves independently");
+    CanityKeyDown(VK_TAB,0);CanityKeyUp(VK_TAB);
+    CHECK(!isMapOpen && !mapFullScreen,"rebound map closes on next tap");
+    g_bindings[ACT_MAP]=oldMapKey;g_bindings[ACT_MINIMAP]=oldMiniKey;battery=savedBattery;
     currentState=STATE_SAFEHOUSE;shopPage=SHP_TREE;
     float vx=treeVX,vy=treeVY,vk=treeVK;int wallet=carryGold;
     treeVK=.5f;
@@ -311,17 +316,32 @@ static void test_continue_drops_practice_receipt(void) {
     protocolProfile.briefSeen=1;
     enter_playing();
     const int originalFloor=currentLevel,originalFuses=fusesHeld,originalWallet=carryGold;
+    const int oldPack=g_bindings[ACT_BACKPACK];g_bindings[ACT_BACKPACK]='B';
     CanityKeyDown('B',0);CanityKeyUp('B');
+    CHECK(currentState==STATE_PLAYING && TacticalPanelOpen() && !trainingMode,
+          "active Classic B opens backpack, never practice");
+    CanityKeyDown('B',0);CanityKeyUp('B');
+    CHECK(!TacticalPanelOpen() && currentLevel==originalFloor,"backpack closes in place");
+    SaveGame();CHECK(g_saveState==1,"explicitly saved before leaving Classic");
+    CanityKeyDown(VK_ESCAPE,0);CanityKeyUp(VK_ESCAPE);
+    CanityKeyDown(VK_DOWN,0);CanityKeyDown(VK_DOWN,0);
+    CanityKeyDown(VK_RETURN,0);CanityKeyUp(VK_RETURN);
+    CHECK(currentState==STATE_MAIN_MENU && hasSave,"leave Classic through pause menu");
+    /* Practice is launched only through the training menu now. */
+    LoopQueueStart(START_TRAINING,0);StartGame();
     CHECK(currentState==STATE_PLAYING && trainingMode && SaveHasPendingRun(),
-          "practice shortcut preserves the active Classic run");
+          "explicit Main Menu practice preserves the active Classic run");
     posX=containers[0].x-.8f;posY=containers[0].y;dirX=1;dirY=0;flashTime=0;
     int interaction=g_bindings[ACT_INTERACT];
     CanityKeyDown(interaction,0);
     for(int i=0;i<300 && !containers[0].searched;i++)Update(.008f);
     CanityKeyUp(interaction);
-    CHECK(containers[0].searched && fusesHeld==1 && pickupMsg &&
-          !strcmp(pickupMsg,"+FUSE") && pickupMsgTimer>0,
-          "collecting the real practice fuse produces an active pickup notice");
+    /* Keep acquisition and receipt failures distinguishable on localized installs. */
+    CHECK(containers[0].searched,"practice search must finish on the real container");
+    CHECK(fusesHeld==1,"practice awards exactly one fuse");
+    CHECK(pickupMsg && pickupMsgTimer>0,"practice pickup notice remains active");
+    CHECK(!strcmp(pickupMsg,g_lang==LANG_ZH?"+保险丝":"+FUSE"),
+          "practice pickup notice identifies the fuse in the active language");
     const int pause=g_bindings[ACT_PAUSE];
     CanityKeyDown(pause,0);CanityKeyUp(pause);
     CanityKeyDown(VK_DOWN,0);CanityKeyDown(VK_DOWN,0);
@@ -334,7 +354,7 @@ static void test_continue_drops_practice_receipt(void) {
           fusesHeld==originalFuses && carryGold==originalWallet,
           "actual menu Continue restores original floor, fuses and wallet");
     CHECK(!pickupMsg && pickupMsgTimer==0,"successful Continue clears the unrelated practice pickup notice");
-    protocolProfile.briefSeen=oldBrief;
+    protocolProfile.briefSeen=oldBrief;g_bindings[ACT_BACKPACK]=oldPack;
 }
 
 static void probe_hide_spot_is_recognised(void) {
@@ -707,6 +727,8 @@ void TestSuite_update(void) {
         a.magic = SAVE_MAGIC;
         a.version = SAVE_VERSION;
         a.pitchLook = 1;
+        /* This synthetic save has no sidecar from the previous live run. */
+        SaveTestClearReadOnly();
         sn = SaveTestSerialize(&a, &sbuf);
         CHECK(sn > 0 && sbuf != NULL, "pitchLook blob must serialize");
         if (sn > 0 && sbuf) {

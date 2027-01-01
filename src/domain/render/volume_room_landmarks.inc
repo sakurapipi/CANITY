@@ -234,6 +234,7 @@ static void heartRig3(RoomRig3 r,RoomPose3 t){
 }
 static void themeLandmark3(RoomProp *p,int k){
     RoomRig3 r={p->x,p->y,fminf(1.14f,fmaxf(.78f,p->height*1.2f))};RoomPose3 t=actualRoomPose3(k);
+    if(FixtureP5Console(EmitVolumeFixture,NULL))return;
     switch(k){
     case HATCH_BOILER:wellRig3(r,t);break;case HATCH_STORAGE:vaultRig3(r,t);break;
     case HATCH_POWER:beaconRig3(r,t);break;case HATCH_WARD:podsRig3(r,t);break;

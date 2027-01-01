@@ -26,3 +26,13 @@ void RunRngSeed(unsigned int seed) {
 
 unsigned int RunRngState(void) { return s_runRng; }
 void RunRngSetState(unsigned int st) { s_runRng = st; }
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_loop_rng(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(s_runRng);
+#undef FIELD
+}
+#endif

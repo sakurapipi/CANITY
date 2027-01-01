@@ -22,7 +22,7 @@ static inline __m128i PostFabric4(__m128i c,__m128i k){
 static int PostFourRow(unsigned *row,const unsigned *mid,const unsigned *up,const unsigned *down,
                        const unsigned char *masks,const unsigned char *fabric,int radius,
                        int quality,float stress,float visibility,uint32_t *seed,int *vein,int *ink){
-    const float blur=stress*.68f;
+    const float blur=stress*sanityBlurWeight;
     const __m128 keep=_mm_set1_ps(1-blur),weight=_mm_set1_ps(blur*.25f);
     const __m128i byte=_mm_set1_epi32(255),word=_mm_set1_epi32(1023);
     const int stain=quality<2 && vignetteOn && stress>.12f?(int)(stress*14):0;

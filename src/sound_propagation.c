@@ -13,6 +13,7 @@
 
 static int s_cost[PROP_CELLS];
 static int s_topology[MAP_HEIGHT][MAP_WIDTH];
+static int s_storyCount;
 static int s_srcCell = -1;       /* The cached source cell; -1 means no field. */
 static int s_buildCount = 0;     /* 真正跑过几次 BFS */
 
@@ -66,6 +67,10 @@ static void BuildFrom(int scx, int scy) {
         for (int d = 0; d < 4; d++) {
             int nx = cx + kDx[d], ny = cy + kDy[d];
             if (!IsOpen(nx, ny)) continue;
+            /* A flattened-map neighbour across a slab is not a sound edge.
+               Adjacent legal stair treads differ by less than the physical
+               contact height, so authentic staircase routes stay connected. */
+            if(VerticalActive()&&!VerticalContact(cx+.5f,cy+.5f,nx+.5f,ny+.5f))continue;
             int ni = CellIndex(nx, ny);
             if (s_cost[ni] != PROP_UNREACHABLE) continue;
             s_cost[ni] = nd;
@@ -83,7 +88,8 @@ void SoundPropBuild(float sx, float sy) {
         s_srcCell = -1;
         return;
     }
-    if (s_srcCell == source && !memcmp(s_topology, worldMap, sizeof s_topology)) return;
+    if (s_srcCell == source && s_storyCount==VHDeckCount() && !memcmp(s_topology, worldMap, sizeof s_topology)) return;
+    s_storyCount=VHDeckCount();
     /* The grid is shared by map generation, collapse rollback and save loading. */
     memcpy(s_topology, worldMap, sizeof s_topology);
     BuildFrom(source % MAP_WIDTH, source / MAP_WIDTH);
@@ -125,6 +131,7 @@ float SoundReachBuilt(float sx, float sy, float tx, float ty, float maxRadius) {
     int steps = SoundPropCostAt(tx, ty);
     float effDist;
     if (steps == PROP_UNREACHABLE) {
+        if(VerticalActive()&&!VerticalContact(sx,sy,tx,ty))return 0;
         /* 走不过去（封闭房间 / 层外）：
            只有贴得非常近才给一点点（等同于"隔墙也听得见一点动静"）。 */
         effDist = straight * 3.0f + maxRadius * 0.5f;
@@ -137,3 +144,33 @@ float SoundReachBuilt(float sx, float sy, float tx, float ty, float maxRadius) {
     float k = 1.0f - effDist / maxRadius;
     return k * k;                                /* 平方：近处更突出 */
 }
+
+int SoundPropRouteWorld(float sx,float sy,float *tx,float *ty,float maxRadius){
+    if(!tx||!ty)return 0;
+    if(!VerticalActive()||VerticalContact(sx,sy,*tx,*ty))return 1;
+    if(CellAt(sx,sy)<0||CellAt(*tx,*ty)<0||!isfinite(maxRadius)||maxRadius<=0)return 0;
+    SoundPropBuild(*tx,*ty);
+    int steps=SoundPropCostAt(sx,sy);
+    if(steps==PROP_UNREACHABLE||steps<1||steps>=maxRadius)return 0;
+    int cx=(int)sx,cy=(int)sy;
+    static const int dx[4]={1,-1,0,0},dy[4]={0,0,1,-1};
+    for(int j=0;j<4;j++){
+        float x=cx+dx[j]+.5f,y=cy+dy[j]+.5f;
+        if(!VerticalContact(cx+.5f,cy+.5f,x,y)||SoundPropCostAt(x,y)!=steps-1)continue;
+        float vx=x-sx,vy=y-sy,d=hypotf(vx,vy);
+        if(d<.001f)continue;
+        *tx=sx+vx/d*steps;*ty=sy+vy/d*steps;
+        return 1;
+    }
+    return 0;
+}
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_sound_propagation(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(s_cost); FIELD(s_srcCell); FIELD(s_storyCount); FIELD(s_topology);
+#undef FIELD
+}
+#endif

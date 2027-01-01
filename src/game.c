@@ -1,5 +1,16 @@
+#if defined(CANITY_PEER3)
+#include "network/net_lan.h"
+#include "network/peer_bridge.h"
+#endif
+#include "field_p4.h"
+#ifndef CANITY_WEB
+#include "coop/coop_session.h"
+#endif
+#include "tactical_256.h"
+#include "cart260.h"
 #include "campaign_ops.h"
 #include "environment_256.h"
+#include "environment_facility_p1.h"
 #include "system_256.h"
 #include "protocol.h"
 #include "tactical_tools.h"
@@ -11,8 +22,10 @@
  * explicitly. Shared save-facing names retain their existing representation.
  */
 #include "common.h"
+#include "achievement_p6_wire.h"
 #include "help_book.h"
 #include "ui_menu.h"
+#include "domain/ui/ui_multiplayer.h"
 #include "loop_private.h"
 #include "echo_marks.h"
 #include "run_stats.h"
@@ -209,7 +222,7 @@ int bestMainScore = 0;        /* 主线最高分（固定分，记录展示用�
 /* ===== v3.4 银行博弈 ===== */
 int   bankGold      = 0;    /* 局外存款（不参与局内消费） */
 int   bankHistMax   = 1;    /* 历史最高存款，决定倍数分母 */
-int   bankCarryPct  = 10;   /* v6：档位 0..20 → 0% ~ 100%（每档 5%）。
+int   bankCarryPct  = 0;   /* v6：档位 0..20 → 0% ~ 100%（每档 5%）。
                                默认 50%，不是 100% —— 100% 时倍数恒为 ×2、
                                BANK_LOW_CARRY 惩罚分支永远走不到，
                                「带多少」这个风险决策形同不存在。 */
@@ -541,6 +554,14 @@ void ForceCursor(int visible) {
  * 现在 Win32 的 WndProc 与网页后端都调这一个函数，行为完全一致。
  * ================================================================== */
 void CanityMouseLook(int dx, int dyv) {
+    if(Tact256WheelOpen()){TacticalWheelPointer(dx,dyv,1);return;}
+#ifndef CANITY_WEB
+    if (CoopIsActive()) {
+        CoopInputRecordLook((float)dx*MOUSE_BASE_SENS*mouseSens,
+                            pitchLookEnabled?-(float)dyv*MOUSE_BASE_SENS*mouseSens/VOLUME_LOOK_RADIANS:0);
+        return;
+    }
+#endif
     if (dx != 0) {
         float rot = (float)(dx * MOUSE_BASE_SENS * mouseSens);
         if(hiddenIn>=0)rot=Env256HideYawDelta(hiddenIn,atan2f(dirY,dirX),rot);
@@ -666,6 +687,7 @@ void BankSettle(int survived) { BankSettleWithBonus(survived,0); }
 
 void BankSettleWithBonus(int survived,int endingBonus) {
     if (CanityRules256Active() && g_c256.settleCommitted) return;
+    FieldP4Finish(survived);
     lastRunGold=carryGold; lastRunCaught=CatchCountThisRun();
     int profit = EconomyRewardedProfit(survived,&lastPerfMul);
     int staged256 = 0;
@@ -690,6 +712,7 @@ void BankSettleWithBonus(int survived,int endingBonus) {
         P20ShadowResult shadow=EconomyPriceShadows(price);
         /* Price the run before end-of-run awards can change the historical peak. */
         settlementStaging=1;
+        AchievementP6Finish(survived);
         if(survived) {
             dailyEscapeCount++;
             DailyObserve(DQ_ESCAPE,dailyEscapeCount);
@@ -1047,22 +1070,27 @@ void StartCampaign(int stage) {
     /* 同上：战役不再按关卡号换武器 */
     curWeapon = WPN_MELEE;
     /* v29：不删旧存档 —— 见 ActivateMenuItem 里的说明。 */
-    LoopQueueStart(START_CAMPAIGN, stage);
-    StartGame();
+    LoopPrepareBankStart(START_CAMPAIGN, stage);
 }
 
 /* v2.0 SHORTCUT：跳过当前层，直接生成下一层。
    不给金币、不给遗物 —— 换的是时间，不是资源。 */
+/* The destination can be an authored circuit or a normal fuse floor.  Do not
+   spend the shared use until the generator produced a legal entry/objective. */
+int GrowthGeneratedLanding(void){
+    return currentLevel>0 && isfinite(posX) && isfinite(posY) && !Blocked(posX,posY) &&
+        breaker.active && (grid257.count || fusesNeeded>=2);
+}
 void SkipOneLevel(void) {
-    if (shortcutUsed || protocolRun.story || CampaignOpsPresent()) return;
-    if (bossLevel) return;                     /* Boss 层不能跳 */
-    shortcutUsed = 1;
-    currentLevel++;
-    GenerateLevel();
-    /* Drafted skills last until the run ends. */
-    pickupMsg = "SHORTCUT USED";
-    pickupMsgTimer = 1.6f;
-    uiDirty = 1;
+    if(!GrowthCanSkipFloor(currentLevel) || CampaignOpsPresent())return;
+    /* The generation API mutates the live map; keep a recoverable checkpoint first. */
+    SaveGame();if(g_saveState!=1)return;
+    int origin=currentLevel;
+    currentLevel++;GenerateLevel();
+    if(!GrowthGeneratedLanding()){currentLevel=origin;ContinueRun();return;}
+    shortcutUsed=1;floorStartTime=runTime;hiddenIn=-1;
+    pickupMsg=Tr("SHORTCUT USED / NO CLEAR REWARD","已跳过本层，不结算通关收益");
+    pickupMsgTimer=1.6f;uiDirty=1;SaveGame();
 }
 
 /* v2.2 架构修正：UI 直接在**渲染空间**排版。
@@ -1118,6 +1146,8 @@ extern int CatchCountThisFloor(void);
 
 /* ==================== 输入 ==================== */
 void PauseGame(void) {
+    EnvCart260Interrupt();
+    EnvP1CancelFacilityChoices();
     /* v6：**出口弹窗状态必须重置** —— 否则暂停→主菜单→新局会带着
        上一次的弹窗标志进来，开局即被冻结。 */
     exitChoiceOpen = 0;
@@ -1220,8 +1250,11 @@ void ActivateMenuItem(void) {
         case MENU_STORY_HARD_REPLAY_2: LoopQueueStart(START_STORY,7); StartGame(); break;
         case MENU_STORY_HARD_REPLAY_3: LoopQueueStart(START_STORY,8); StartGame(); break;
         case MENU_FIRST_STORY: LoopQueueStart(START_STORY,1); StartGame(); break;
-        case MENU_CLASSIC: LoopQueueStart(START_NORMAL,0); StartGame(); break;
-        case MENU_ENDLESS: LoopQueueStart(START_ENDLESS,0); StartGame(); break;
+        case MENU_CLASSIC: LoopPrepareBankStart(START_NORMAL,0); break;
+#ifndef CANITY_WEB
+        case MENU_MULTIPLAYER: UiMultiplayerOpen(); break;
+#endif
+        case MENU_ENDLESS: LoopPrepareBankStart(START_ENDLESS,0); break;
         case MENU_TRAINING: LoopQueueStart(START_GUIDE,0); StartGame(); break;
         case MENU_PRACTICE_ARENA: LoopQueueStart(START_TRAINING,0); StartGame(); break;
         case MENU_CAMPAIGN: StartCampaign(0); break;
@@ -1235,13 +1268,12 @@ void ActivateMenuItem(void) {
             currentState=STATE_BANK;uiDirty=1;
             break;
         case MENU_ACHIEVEMENTS:
-            currentState=STATE_ACHIEVEMENTS;achSelection=0;
-            menuScrollOffsets[STATE_ACHIEVEMENTS]=0;
-            InitAchievements();uiDirty=1;
+            InitAchievements();prevState=currentState;currentState=STATE_BESTIARY;
+            UiArchiveOrigin(MENU_ACHIEVEMENTS);UiArchiveSetTab(ARCHIVE_ACHIEVEMENTS);UiArchiveOpen();uiDirty=1;
             break;
         case MENU_BESTIARY:
             prevState=currentState;currentState=STATE_BESTIARY;
-            UiArchiveOpen();uiDirty=1;
+            UiArchiveOrigin(MENU_BESTIARY);UiArchiveOpen();uiDirty=1;
             break;
         case MENU_HELP:
             HelpBookOpen();
@@ -1284,6 +1316,11 @@ void ActivateMenuItem(void) {
             rebindConflict = -1;
             uiDirty = 1;
         } else if (menuSelection == 2) {
+#ifdef CANITY_PEER3
+            if(NetLanGetRole()!=NET_ROLE_NONE){
+                UiMultiplayerCloseToMainMenu();return;
+            }
+#endif
             /* v28：训练/教程不是正式进度。
                原来这里无条件 SaveGame() + hasSave=1：
                  · SaveGame() 只写了设置（正确）
@@ -1524,3 +1561,21 @@ void HitTestMenu(int mx, int my) {
     }
 }
 
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_game(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(exitChoiceOpen); FIELD(exitChoiceT); FIELD(exitGoDeeper); FIELD(bountyRecovered);
+    FIELD(decoySelfTimer); FIELD(energy); FIELD(knifeCd); FIELD(hideBlockTimer); FIELD(playerInSafe);
+    FIELD(floorTookDamage); FIELD(fusesCollectedRun); FIELD(g_dmgIgnoreArmor); FIELD(monsterMuted);
+    FIELD(currentState); FIELD(prevState); FIELD(runInProgress); FIELD(gameTime);
+    FIELD(gameWon); FIELD(runTime); FIELD(trainingMode);
+    FIELD(dailyMode); FIELD(campaignMode); FIELD(isEndlessRun); FIELD(guideMode);
+    FIELD(bossLevel); FIELD(bossDefeated); FIELD(carryGold); FIELD(isCharging);
+    FIELD(mouseCharge); FIELD(throwCd); FIELD(wrenchCd); FIELD(thrown);
+    FIELD(shot); FIELD(carryAtRunStart); FIELD(levelEvent); FIELD(eventBonus);
+    FIELD(floorSpotted); FIELD(runLightUse); FIELD(floorStartTime); FIELD(flashTime);
+#undef FIELD
+}
+#endif

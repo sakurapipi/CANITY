@@ -21,6 +21,8 @@
 #include "suspicion.h"
 #include "entity.h"
 #include "airlock.h"
+#include "airlock_p6.h"
+#include "vertical258.h"
 #include "save.h"
 #include "warden.h"
 #include <stdio.h>
@@ -67,7 +69,8 @@ static void lock(void){
 }
 static void shop(void){
     reset();hideSpotCount=1;hideSpots[0].active=1;hideSpots[0].x=posX;hideSpots[0].y=posY;hiddenIn=0;
-    keyPressed['T']=1;advance(1);CHECK(currentState==STATE_SAFEHOUSE);
+    StorySave258 retained=VerticalCapture(1,posX,posY);retained.generation=3;VerticalRestore(retained);AirP6Restore(NULL);
+    CanityKeyDown(g_bindings[ACT_UPGRADE],0);CanityKeyUp(g_bindings[ACT_UPGRADE]);advance(1);CHECK(currentState==STATE_SAFEHOUSE);
     hunter(12.5f,8.5f);MakeNoise(9.5f,8.5f,25);float a=runTime,b=floorTime;
     keys[g_bindings[ACT_MOVE_FWD]]=1;advance(40);
     CHECK(currentState==STATE_SAFEHOUSE && fabsf(runTime-a-.8f)<.003f && fabsf(floorTime-b-.8f)<.003f);

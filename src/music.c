@@ -3,6 +3,8 @@
    the built-in score; SIM plugs into the same v1 provider protocol. */
 #include "common.h"
 #include "music_mood.h"
+#include "coop/coop_immersion.h"
+#include "coop/coop_session.h"
 #include "music.h"
 #include "music_proc.h"
 #include "music_pcm.h"
@@ -174,7 +176,7 @@ void MusicTick(float dt) {
     MusicMixPlan plan=MusicRouteMix(worldInput,&moodLatch,currentScene,playable,calibrationMusic,paused,dt);
     moodTier=plan.tier;
     MusicMoodSetTheme(plan.room);
-    MusicMoodSetRing(plan.ring);
+    MusicMoodSetRing(CoopIsActive() && !plan.dry ? fmaxf(plan.ring,CoopHallucinationState()->tinnitusGain) : plan.ring);
     if(localOpen){float to=plan.backing,was=mciBacking;
         float d=fminf(1,dt*9);mciBacking+=(to-mciBacking)*d;
         if(fabsf(mciBacking-to)<.001f)mciBacking=to;
@@ -221,6 +223,13 @@ void MusicLoadGameTracks(void) {
                     located=GetFileAttributesW(path)!=INVALID_FILE_ATTRIBUTES;
             }
         }
+#ifdef FINAL1_LOCAL
+        if(!located && FindResourceW(NULL,MAKEINTRESOURCEW(501+i),MAKEINTRESOURCEW(10))){
+            snprintf(utf8,sizeof utf8,"embedded:%d.mp3",i);
+            if(MusicSetTrack((MusicScene)i,utf8))found++;
+            continue;
+        }
+#endif
         if(!located)continue;
         if(WideCharToMultiByte(CP_UTF8,0,path,-1,utf8,sizeof(utf8),NULL,NULL)) {
             if(MusicSetTrack((MusicScene)i,utf8))found++;

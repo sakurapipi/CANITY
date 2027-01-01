@@ -26,7 +26,7 @@ static short g_sndScavStep[2646];   /* 0.12s 清道夫脚步：高速摩擦 */
 
 /* 音效 id → 采样数据 */
 int AudioBankLookup(int id, const short** data, int* len) {
-    if(id>=SFX_IMPACT && id<SFX_COUNT){*data=atmosphere[id-SFX_IMPACT];*len=AUDIO_RATE;return 1;}
+    if(id>=SFX_IMPACT && id<SFX_COUNT){*data=atmosphere[id-SFX_IMPACT];*len=id>=SFX_RELAY_LOW?AUDIO_RATE/6:AUDIO_RATE;return 1;}
     switch (id) {
         case SFX_STEP:      *data = g_sndStep;      *len = (int)(sizeof(g_sndStep) / sizeof(short)); return 1;
         case SFX_HEART:     *data = g_sndHeart;     *len = (int)(sizeof(g_sndHeart) / sizeof(short)); return 1;

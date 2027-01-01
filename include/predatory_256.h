@@ -88,6 +88,7 @@ void  Pred256ControlRecord(int evoId, int ccKind, float duration);
 int   Pred256ControlResisted(int evoId, int ccKind);
 
 /* ---- 7.2 Hunter memory, bait decay & spawn throttling ---- */
+void Pred256HunterForgetSound(int hunterIdx);
 void  Pred256HunterRememberSound(int hunterIdx, float x, float y, int isFootstep, int isBait, unsigned eventId);
 int   Pred256HunterPopOldSound(int hunterIdx, float* outX, float* outY);
 float Pred256HunterBaitWeight(int hunterIdx, float x, float y); /* 1.0 / 0.75 / 0.45 / 0.35 */

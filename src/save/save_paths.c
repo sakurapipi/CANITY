@@ -97,7 +97,7 @@ const char* SavePathForSlot(int i, int slot, char* buf, size_t n) {
                 PlatMakeDir(lvl1);
             }
         }
-        char suffix[32]; snprintf(suffix,sizeof(suffix),"\\%s",filename);
+        char suffix[sizeof filename + 1]; snprintf(suffix,sizeof(suffix),"\\%s",filename);
         if(strlen(dir)+strlen(suffix)<n) { strcpy(buf,dir); strcat(buf,suffix); }
     } else {
         snprintf(buf, n, "%s\\%s", base, filename);

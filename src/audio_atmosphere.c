@@ -64,6 +64,16 @@ void AudioBuildAtmosphere(short* output,int frames,int kind,int rate) {
         low+=(noise-low)*.08f;
         float high=noise-previous;previous=noise;
         switch(kind) {
+        case SFX_RELAY_LOW-SFX_IMPACT:
+        case SFX_RELAY_RISE-SFX_IMPACT:
+        case SFX_RELAY_LOAD-SFX_IMPACT:
+        case SFX_RELAY_LIMIT-SFX_IMPACT:{
+            float hz=83.f+31.f*(kind+SFX_IMPACT-SFX_RELAY_LOW);
+            float phase=2*pi*t*(hz+27*t);
+            float gain=fminf(1,t*94.f)*fmaxf(0,1-t/.156f);
+            v=(.45f*sinf(phase)+.19f*sinf(phase*2.02f)+.12f*low)*gain;
+            break;
+        }
         case SFX_HUNTER_STEP_2 - SFX_IMPACT:
             v = (sinf(2*pi*94*t)*.52f + low*.48f) * expf(-t*24);
             break;

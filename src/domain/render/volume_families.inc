@@ -18,18 +18,47 @@ static void mould3(FamilyWall3 f,float u,float z,float U,float Z,float width,flo
 }
 /* Fixed to the fixture, not to draw order. Never touch simulation RNG.
    A damaged fitting can spit a short shower but cannot flash the screen. */
+#include "environment_facility_p1.h"
 static unsigned fittingSeed3(V3 p){
     unsigned n=(unsigned)(p.x*19)*73856093u^(unsigned)(p.y*19)*19349663u^
                (unsigned)(p.z*23)*83492791u^((unsigned)themeId+17u)*2654435761u;
     n^=n>>16;n*=0x7feb352du;return n^(n>>15);
+}
+/* Pick distinct pools, nearest first. Thrown lights have priority and
+   can replace these during effects3. Avoid leaking across closed walls. */
+static void poolLamp7(V3 p,float gain){
+    if(air.phase || portalPreview3 || gain<=.05f)return;
+    if(gallery3 && VHDeck((int)p.x,(int)p.y)!=VHDeck((int)posX,(int)posY))return;
+    float d=Dist2(posX,posY,p.x,p.y);
+    if(d>=49.f || fabsf(VerticalHeight(p.x,p.y)-VerticalHeight(posX,posY))>.45f)return;
+    float score=d+fmaxf(0.f,-((p.x-posX)*dirX+(p.y-posY)*dirY))*2.f;
+    int pick=-1;
+    for(int i=0;i<2;i++){
+        float *a=camera3.light[i];
+        if(a[3]<=0){pick=i;break;}
+        if(Dist2(a[0],a[1],p.x,p.y)<.64f)return;
+        float other=Dist2(a[0],a[1],posX,posY)+2.f*fmaxf(0.f,-((a[0]-posX)*dirX+(a[1]-posY)*dirY));
+        if(other>score){pick=i;score=other;}
+    }
+    if(pick<0||!HasLOS(posX,posY,p.x,p.y))return;
+    float *a=camera3.light[pick];a[0]=p.x;a[1]=p.y;
+    a[2]=VerticalHeight(p.x,p.y)+fminf(1.f,p.z*.72f);
+    a[3]=gain*fminf(1.f,(49.f-d)/16.f);
 }
 static unsigned fixture3(V3 p,unsigned ink,int *mat){
     unsigned id=fittingSeed3(p);
     int kind=(int)(id%8u);
     float d2=Dist2(posX,posY,p.x,p.y);
     float tick=clock3+(float)((id>>8)&1023)*.137f;
-    float eclipse=Pred256EclipseLampMul(p.x,p.y,id)*Env256PermanentNightLampMul(p.x,p.y,id);
+    float eclipse=Pred256EclipseLampMul(p.x,p.y,id);
+    if(EnvP1FloorActive())eclipse*=EnvLampFeed7(p.x,p.y);
+    else eclipse*=Env256PermanentNightLampMul(p.x,p.y,id);
     if(grid257.count && CircuitLight(p.x,p.y)<0)eclipse*=.12f;
+    if(EnvP1FloorActive() && eclipse<.07f){*mat=VOL_SOLID;return 0x292725;}
+    if(kind<6 && eclipse>.07f){
+        float dip=kind>=4 && vignetteOn?fmaxf(0,1-fabsf(fmodf(tick,3.6f+.23f*((id>>18)&15))-.44f)*2.4f):0;
+        poolLamp7(p,.63f*eclipse*(1.f-.81f*dip*dip));
+    }
     /* Scope is only ambient lenses: no interaction/status/material ID change
        outside the rendered fitting and no underlying power-switch mutation. */
     if(kind<6 && eclipse<.07f){*mat=VOL_SOLID;return 0x292725;}
@@ -152,6 +181,15 @@ static void familySpan3(int t,int x,int y,float r,unsigned seed,int walls,int we
     float X=x+.5f,Y=y+.5f;V3 sx=v3(1,0,0),sy=v3(0,1,0);
     if((t==1||t==3||t==4)&&seed%5u==2)
         archBand3(v3(x,y+.13f,r-.06f),v3(x+1,y+.13f,r-.06f),.044f,sy,0x545354);
+    if(!air.phase && EnvP1FloorActive() && seed%13u==1 && !wet){
+        /* Suspended diffuser. The fitting and its pool sample the same feed. */
+        float gain=EnvLampFeed7(X,Y)*Pred256EclipseLampMul(X,Y,seed);
+        block3(X,Y,r-.123f,.52f,.144f,.053f,0x302e2c);
+        quad3(v3(X-.218f,Y-.05f,r-.151f),v3(X-.218f,Y+.05f,r-.151f),
+            v3(X+.218f,Y+.05f,r-.151f),v3(X+.218f,Y-.05f,r-.151f),
+            gain>.12f?0xffdda3:0x322f2b,gain>.12f?VOL_LAMP:VOL_SOLID);
+        poolLamp7(v3(X,Y,r-.15f),.81f*gain);
+    }
     if(t==0){ /* paired vault ribs spring into the transverse course */
         if(!(x&1)){V3 l=v3(X,y,r-.105f),m=v3(X,Y,r-.025f),h=v3(X,y+1,r-.105f);
             archBand3(l,m,.067f,sx,0x8a806c);archBand3(m,h,.067f,sx,0x837a69);}

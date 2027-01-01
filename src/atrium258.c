@@ -24,8 +24,8 @@ static int inVoid(float x,float y,float edge){
 }
 /* Trace both faces of every 24 cm slab. The inner fixed step catches
    solid walls, window returns, smoke and curtains on the respective decks. */
-int VHVisible(float sx,float sy,float tx,float ty,float *distance){
-    if(!VHVolume() || VerticalStair((int)sx,(int)sy) || VerticalStair((int)tx,(int)ty))return 0;
+static int DeckSight(float sx,float sy,float tx,float ty,float *distance,int optical){
+    if(!VHOpen() || (optical&&!VHVolume()) || VerticalStair((int)sx,(int)sy) || VerticalStair((int)tx,(int)ty))return 0;
     float dx,dy;
     if(!project(sx,sy,tx,ty,&dx,&dy))return 0;
     int first=VHDeck((int)sx,(int)sy),last=VHDeck((int)tx,(int)ty),a,b;
@@ -46,18 +46,19 @@ int VHVisible(float sx,float sy,float tx,float ty,float *distance){
         VHOffset(deck,&a,&b);
         float u=lx+a,v=ly+b;
         if(ShotBlocked(u,v) || VHDeck((int)u,(int)v)!=deck)return 0;
-        if(prev==deck && (SegmentInSmoke(px,py,u,v)||Env256SightBlockedBySteamOrCurtain(px,py,u,v)))return 0;
+        if(optical && prev==deck && (SegmentInSmoke(px,py,u,v)||Env256SightBlockedBySteamOrCurtain(px,py,u,v)))return 0;
         prev=deck;px=u;py=v;
     }
     if(distance)*distance=dist;
     return 1;
 }
+int VHVisible(float sx,float sy,float tx,float ty,float *distance){return DeckSight(sx,sy,tx,ty,distance,1);}
 /* 1 = open shaft, 2 = a single muffled slab, 0 = use normal path. */
 int VHAudible(float sx,float sy,float tx,float ty,float *dx,float *dy){
     if(!VHOpen() || air.phase || VerticalStair((int)sx,(int)sy) || VerticalStair((int)tx,(int)ty))return 0;
     int apart=project(sx,sy,tx,ty,dx,dy);
     if(!apart)return 0;
-    if(VHVisible(sx,sy,tx,ty,NULL))return 1;
+    if(DeckSight(sx,sy,tx,ty,NULL,0))return 1;
     return apart==1 && (*dx)*(*dx)+(*dy)*(*dy)<25.f?2:0;
 }
 int VHFlightBlocked(float x,float y,float height){

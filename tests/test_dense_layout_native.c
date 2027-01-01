@@ -3,6 +3,7 @@
  * by the real entry, deterministic run seed and GenerateLevel(). */
 #include "vertical258.h"
 #include "game.h"
+#include "env_shelf260.h"
 #include "config_256.h"
 #include "system_256.h"
 #include "spatial_anchor.h"
@@ -128,6 +129,19 @@ static int CanApproachFixture(float tx,float ty,float range){
     }
     return 0;
 }
+/* The centre of a closed panel is opaque. Aim at the near face from
+   a reachable tile and require the real interaction picker to select it. */
+static int CanOperatePanel(int i,const EnvWorldObject *o){
+    float sx=dirX,sy=dirY; int ok=0;
+    for(int y=(int)o->y-2;y<=(int)o->y+2&&!ok;y++)for(int x=(int)o->x-2;x<=(int)o->x+2;x++){
+        if(x<1||y<1||x>=MAP_WIDTH-1||y>=MAP_HEIGHT-1||reach[y*MAP_WIDTH+x]<0)continue;
+        float dx=o->x-x-.5f,dy=o->y-y-.5f,d=hypotf(dx,dy);
+        if(d<.01f||d>1.8f)continue;
+        dirX=dx/d;dirY=dy/d;
+        if(EnvP1FixtureStillFocused(i,x+.5f,y+.5f)&&Env256FindNearestObject(x+.5f,y+.5f,1.8f)==i){ok=1;break;}
+    }
+    dirX=sx;dirY=sy;return ok;
+}
 static int point_reached(float x,float y){
     int a=(int)x,b=(int)y;
     return a>=1&&b>=1&&a<MAP_WIDTH-1&&b<MAP_HEIGHT-1&&reach[b*MAP_WIDTH+a]>=0;
@@ -200,7 +214,8 @@ static Counts inspect(int strict){
         float x,y;int recess=SpatialAlcoveGeometryAt(o->x,o->y,NULL,NULL,&x,&y);
         if(recess&&fixed_kind(o->kind))c.fixtureRecess++;
         if(strict){
-            CHECK(CanApproachFixture(o->x,o->y,1.8f),"actual fixture accessible from reachable corridor");
+            int panel=o->kind==ENV_OBJ_DECAYED_PLANK||o->kind==ENV_OBJ_ACCESS_DOOR;
+            CHECK(panel?CanOperatePanel(i,o):CanApproachFixture(o->x,o->y,1.8f),"actual fixture accessible from reachable corridor");
             if(recess)CHECK(point_reached(x,y)&&HasLOS(x,y,o->x,o->y),"fixture recess true walk/LOS");
         }
     }

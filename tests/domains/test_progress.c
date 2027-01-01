@@ -161,7 +161,7 @@ static void test_shop_full_bag_no_charge(void) {
     clear_meta(); bankGold = 0; dailyMode = 0; trainingMode = 0;
     StartFreshTestRun();
 
-    /* 直接把售价表改成"照明棒"，然后把它塞满 */
+    /* 直接把售价表改成"荧光棒"，然后把它塞满 */
     open_shop_from_test_cover(1);
     /* ==================================================================
      * 2026-11-06（审计补）：**测试也要自己消掉随机性**
@@ -384,7 +384,7 @@ static void test_trees_shop(void) {
     }
     CHECK(SkillBuy(0),"buy a permanent skill from bank");
     CHECK(bankGold==before-SkillCost(0)/2 || bankGold<before,"permanent purchase charges bank");
-    int cost=skillDefs[0].cost[0], archived=g_achievements[29].unlocked;
+    int cost=SkillRankPrice(0,0), archived=g_achievements[29].unlocked;
     before=bankGold;SkillResetAll();CHECK(bankGold==before+cost && skillRank[0]==0 && skillRank[SK_ORIGIN]==1 && g_achievements[29].unlocked==archived,"meta reset refunds cost and preserves archived achievement state");
     bankGold=1000000;
     for(int pass=0;pass<30;++pass)for(int id=0;id<SKILL_COUNT;++id)if(SkillCanBuy(id))SkillBuy(id);
@@ -405,6 +405,7 @@ static void test_trees_shop(void) {
         CHECK(BenchTryBuy(col*4+3)==5,"both capstones in a branch cannot be purchased");
     }
     BenchResetRun();ThreatReset();carryGold=0;
+    float beforeGear=ThreatValue();
     CHECK(BenchTryBuy(0)==4 && !BenchHas(0),"insufficient money never installs a mod");
     carryGold=50000;
     for(int pass=0;pass<BENCH_COUNT;pass++)for(int i=0;i<BENCH_COUNT;i++){
@@ -412,7 +413,7 @@ static void test_trees_shop(void) {
         if(BenchCanBuy(i))CHECK(BenchTryBuy(i)==1,"full attribute build buys eligible primary/common nodes");
     }
     for(int i=0;i<16;i++)CHECK(BenchHas(i),"all primary attribute nodes are reachable in a complete build");
-    CHECK(ThreatValue()==18.0f,"max build reaches capped threat 18");
+    CHECK(fabsf(ThreatValue()-fminf(THREAT_MAX,beforeGear+6.f))<.001f,"primary and common nodes reach the 6 point equipment cap");
     CHECK(BenchStaminaMul()>1 && BenchMoveMul()>1 && BenchBatteryCapMul()>1 && BenchLightRangeMul()>1,"body and light attributes affect runtime getters");
     CHECK(BenchSanityAdd()>=20 && BenchHealMul()>1 && BenchFearDamageMul()<1,"mind attributes affect real survival stats");
     CHECK(BenchWrenchCooldownMul()<1 && BenchKnockExtra()==2.5f && BenchShock(),"gear line upgrades cooldown, push and memory wipe");
@@ -423,7 +424,7 @@ static void test_trees_shop(void) {
     CHECK(carryGold==carry && BenchHas(0),"run respec is unavailable outside cover");
     open_shop_from_test_cover(1);
     BenchRefundRun();
-    CHECK(carryGold>carry && ThreatValue()<.0001f && !BenchHas(0),"run respec in cover refunds money and removes added threat");
+    CHECK(carryGold>carry && fabsf(ThreatValue()-beforeGear)<.001f && !BenchHas(0),"run respec in cover refunds money and removes added threat");
     SafeLevelReset();open_shop_from_test_cover(1);int offers[4],prices[4];
     for(int i=0;i<SHOP_OFFERS;++i) {offers[i]=shopOffer[i];prices[i]=ShopPriceAt(i);CHECK(prices[i]>0,"every offer has a positive effective price");for(int j=0;j<i;++j)CHECK(offers[i]!=offers[j],"four supplies are distinct");}
     CHECK(shopDiscountRow>=0 && shopDiscountRow<SHOP_OFFERS,"one supply is discounted every floor");
@@ -442,14 +443,18 @@ static void test_trees_shop(void) {
 
 static void test_runs_and_layout(void) {
     clear_meta();bankGold=0;bankCarryPct=0;StartFreshTestRun();
-    finish_floor();CHECK(currentLevel==2 && currentState==STATE_SKILL_PICK && pickMode==0,"skill selection reachable on floor two");CloseSkillPick();
-    finish_floor();CHECK(currentLevel==3 && currentState==STATE_SKILL_PICK && pickMode==1,"relic selection reachable on floor three");CloseSkillPick();
-    while(currentLevel<6) {finish_floor();while(currentState==STATE_SKILL_PICK)CloseSkillPick();}
-    /* A separate transition checks both selections before closing either. */
+    for(int next=2;next<=6;next++){
+        if(Sys256ClassicElevatorActive()){
+            keyPressed[VK_SPACE]=1;Update(.02f);
+            CHECK(!Sys256ClassicElevatorActive() && !keyPressed[VK_SPACE],"elevator consumes skip without opening a draft");
+        }
+        finish_floor();
+        CHECK(currentLevel==next && currentState==STATE_PLAYING,
+              "floor transition resumes without a skill, relic or chained draft");
+    }
     StartFreshTestRun();currentLevel=5;GenerateLevel();finish_floor();
-    CHECK(currentLevel==6 && pickMode==1,"floor six first offers a relic");CloseSkillPick();
-    CHECK(currentState==STATE_SKILL_PICK && pickMode==0,"floor six also offers the skill");CloseSkillPick();
-    StartCampaign(0);if(LoopRunReplacementPending())LoopResolveRunReplacement(1);int stages[8]={0,1,1,2,3,3,3,4};
+    CHECK(currentLevel==6 && currentState==STATE_PLAYING,"floor six does not launch either retired picker");
+    StartCampaign(0);CHECK(currentState==STATE_BANK,"campaign requires fresh consent");LoopConfirmBankEdit();if(LoopRunReplacementPending())LoopResolveRunReplacement(1);int stages[8]={0,1,1,2,3,3,3,4};
     for(int floor=1;floor<=8;++floor) {
         CHECK(currentLevel==floor && campaignStage==stages[floor-1],"campaign cumulative floor boundaries");
         CHECK(fusesNeeded==CampaignFusesNow(),"campaign preserves specified fuse counts including eight");
@@ -584,9 +589,10 @@ static void test_skill_nodes_are_all_placeable(void) {
         for (id = 0; id < SKILL_COUNT; id++) {
             int c = SkillNodeCol(id);
             int r = SkillNodeRow(id);
-            if (c < 0 && r < 0) bad++;      /* 两个都非法 = 完全没位置 */
+            if(id<44 ? (c<0 || r<0) : (c!=-1 || r!=-1)) bad++;
+            if(SkillIsPlayerFacing(id) && (!isfinite(SkillNodeX(id))||!isfinite(SkillNodeY(id))))bad++;      /* 两个都非法 = 完全没位置 */
         }
-        CHECK(bad == 0, "every skill node must have a grid slot (0 = all placed)");
+        CHECK(bad == 0, "retired grid skips unmapped tail; constellation positions finite");
     }
 }
 
@@ -714,8 +720,8 @@ static void test_three_archetypes_are_wired(void) {
     one = SkillGhostStepOwned() + SkillGhostLandOwned() + SkillGhostFormOwned()
         + SkillRaiderPawnOwned() + SkillRaiderGambleOwned() + SkillRaiderPowerOwned()
         + SkillCounterFreeOwned() + SkillCounterBackOwned() + SkillCounterKillOwned();
-    CHECK(one == 7, "six ordinary effects and exactly the equipped crown are active");
-    CHECK(SkillOwned(SK_GHOST_FORM) && SkillOwned(SK_RAIDER_POWER) && SkillOwned(SK_COUNTER_KILL),
+    CHECK(one == 6 && !SkillGhostFormOwned(), "retired crown cannot activate in the standard profile");
+    CHECK(skillRank[SK_GHOST_FORM]==1 && !SkillOwned(SK_GHOST_FORM) && SkillOwned(SK_RAIDER_POWER) && SkillOwned(SK_COUNTER_KILL),
           "inactive crowns retain their purchased ranks");
     activeKeystone=SK_RAIDER_POWER;
     CHECK(!SkillGhostFormOwned() && SkillRaiderPowerOwned() && !SkillCounterKillOwned(),
@@ -1153,10 +1159,10 @@ static void test_triangular_paths_and_run_wallet(void) {
         CHECK(id==SK_ORIGIN && steps<SKILL_COUNT,"counter branch has a complete path to the origin");
     }
     BenchResetRun(); ThreatReset(); bankGold=12345; carryGold=benchNodes[BENCH_ENDURANCE].cost;
-    float quoted=BenchThreatCostOf(BENCH_ENDURANCE);
+    float basePressure=ThreatValue(), quoted=BenchThreatCostOf(BENCH_ENDURANCE);
     CHECK(BenchTryBuy(BENCH_ENDURANCE)==1,"a first run node can be bought with run gold alone");
     CHECK(carryGold==0 && bankGold==12345,"run nodes never draw on the bank");
-    CHECK(fabsf(ThreatValue()-quoted)<0.0001f,"displayed threat quote equals applied build pressure");
+    CHECK(fabsf(ThreatValue()-basePressure-quoted)<0.0001f,"displayed threat quote equals applied build pressure");
     CHECK(fabsf(ThreatRatio()-ThreatValue()/THREAT_MAX)<0.0001f,"pressure ratio uses the same value as runtime effects");
     {
         int count=BenchGraphCount();
@@ -1179,8 +1185,8 @@ static void test_triangular_paths_and_run_wallet(void) {
  * description and one old Chinese translation promised a bank deposit. */
 static void test_coin_cards_match_their_wallet_copy(void) {
     const int ids[]={IR_SHARDBAG,IR_PACKRAT}, amount[]={40,30};
-    const char *const english[]={"+40 carried gold","+2 bottles, +30 carried gold"};
-    const char *const chinese[]={"+40 携带金币","+2 瓶子，+30 携带金币"};
+    const char *const english[]={"+40 carried gold","+2 stones, +30 carried gold"};
+    const char *const chinese[]={"+40 携带金币","+2 投石，+30 携带金币"};
     const int savedLang=g_lang;
     LoopQueueStart(START_NORMAL,0);StartFreshTestRun();
     for(int i=0;i<2;i++){

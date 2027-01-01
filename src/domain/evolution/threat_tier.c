@@ -18,7 +18,7 @@ int ThreatTierFromPressure(float p) {
         return 0;
     return p >= 13 ? 3 : p >= 8 ? 2 : p >= 4 ? 1 : 0;
 }
-static float GoldPressure(int tier) { return tier * 1.5f; }
+
 
 int ThreatTierRefundPercent(int tier) {
     if (CanityRules256Active()) return Config256RefundPercent(tier);
@@ -27,12 +27,19 @@ int ThreatTierRefundPercent(int tier) {
 }
 
 static float PlannedPressure(void) {
-    static const float floor[4] = {0, 4, 8, 13};
-    int plan = bankRiskPlan >= 0 && bankRiskPlan < 4 ? bankRiskPlan : 1;
-    return fmaxf(GoldPressure(BankPreviewTier()), floor[plan]);
+    return PressurePreview7(BankPreviewTier(),bankRiskPlan);
 }
 int PreviewThreatTier(void) { return ThreatTierFromPressure(PlannedPressure()); }
-int CurrentRunThreatTier(void) { return !trainingMode ? activeTier : (!guideMode && CanityRules256Active() ? Sys256TrainingTierOverride() : 0); }
+#ifndef CANITY_WEB
+#include "coop/coop_session.h"
+#endif
+int CurrentRunThreatTier(void) {
+#ifndef CANITY_WEB
+    /* Cooperative protocol locks tier at match start, including the generator's
+     * first query, rather than inheriting single-player bank/save settings. */
+    if(CoopIsActive())return (int)CoopWorld()->roster.tier;
+#endif
+    return !trainingMode ? activeTier : (!guideMode && CanityRules256Active() ? Sys256TrainingTierOverride() : 0); }
 int MonsterTierAtLeast(int required) { return CurrentRunThreatTier() >= required; }
 void ThreatTierConfirmPlan(void) {
     confirmedPlan = PlannedPressure();
@@ -41,10 +48,7 @@ void ThreatTierConfirmPlan(void) {
 }
 void CommitThreatTierForFloor(int floor) {
     activeFloor = floor;
-    activeTier =
-        trainingMode
-            ? 0
-            : ProtocolTier(ThreatTierFromPressure(fmaxf(GoldPressure(GoldTier()+(isEndlessRun && CanityRules256Active()?Sys256EndlessGoldTierBonus():0)) + ThreatValue() * .45f, protocolRun.story ? 0 : confirmedPlan)));
+    activeTier=trainingMode?0:ProtocolTier(ThreatTierFromPressure(ThreatValue()));
     if(Sys256DailyActive(DAILY_TPL_EXTREME_ESCAPE) && activeTier<2)activeTier=2;
 }
 void ThreatTierRestore(int floor, int tier, float plan) {
@@ -65,3 +69,13 @@ unsigned ThreatTierColor(int tier) {
     static const unsigned col[] = {0x79CDF2, 0xA99AFF, 0xF0C45A, 0xF12B1C};
     return col[tier >= 0 && tier < 4 ? tier : 0];
 }
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_threat_tier(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(activeFloor); FIELD(activeTier); FIELD(confirmedPlan);
+#undef FIELD
+}
+#endif

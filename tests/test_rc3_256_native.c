@@ -19,6 +19,7 @@
 #include "predatory_256.h"
 #include "tactical_256.h"
 #include "tactical_tools.h"
+#include "combat_p6_wire.h"
 #include "monster_evolution.h"
 #include "progression.h"
 #include "upgrade_run.h"
@@ -336,7 +337,7 @@ static void VerifySpecialist7AndCombos(void) {
     mimicCount = 1;
     mimics[0].state = MIM_DISGUISED; mimics[0].x = 13.8f; mimics[0].y = 12.5f; mimics[0].containerIdx = 0;
     TacticalImpact(TOOL_SHOT_FIRST + TOOL_REVEAL, 13.5f, 12.5f);
-    int bothDusted = (tactical.dust[0] >= 14.5f && tactical.dust[1] >= 14.5f && Tact256DustRevealsAt(13.8f, 12.5f));
+    int bothDusted = (CombatDustRemaining(containers[0].x,containers[0].y) >= 14.5f && CombatDustRemaining(containers[1].x,containers[1].y) >= 14.5f && Tact256DustRevealsAt(13.8f, 12.5f));
     float san0 = sanity;
     WrenchStartSwing(0.2f);
     for (int i = 0; i < 20; i++) WrenchTick(0.02f);
@@ -359,7 +360,7 @@ static void VerifySpecialist7AndCombos(void) {
 
     /* Combo 7: Final Extraction (Dampener masks Jammer burst + cancels Warden scan without removing blockade) */
     SetupArena(7, 3, DIFF_NORMAL);
-    WalletAddRun(3000);
+    carryAtRunStart=3000;WalletAddRun(3000);
     breakerOpen = 1;
     WardenSpawnIfPowered();
     WardenSnapshot ws;
@@ -656,10 +657,10 @@ static void TestDustRendering(void){
     RC3_CHECK(Pred256PlaceWebPatch(posX+3,posY,.65f,40.f,0),"live spider web placed");
     EvolutionDrawWorld();unsigned *snap=malloc(bytes);if(!snap){g_fails++;free(pixels);pixels=old;renderW=oldW;renderH=oldH;return;}
     memcpy(snap,pixels,bytes);int normalWeb=CountPixels();
+    containerCount=1;memset(&containers[0],0,sizeof containers[0]);containers[0].active=1;containers[0].x=posX+3;containers[0].y=posY;
     TacticalImpact(TOOL_SHOT_FIRST+TOOL_REVEAL,posX+3,posY);memset(pixels,0,bytes);EvolutionDrawWorld();
     int diff=0;for(int i=0;i<renderW*renderH;i++)diff+=snap[i]!=pixels[i];
     RC3_CHECK(normalWeb>0 && diff>0 && CountPixels()>normalWeb,"dust changes actual world pixels: broken web becomes bright solid ring");
-    containerCount=1;memset(&containers[0],0,sizeof containers[0]);containers[0].active=1;containers[0].x=posX+3;containers[0].y=posY;
     memset(pixels,0,bytes);TacticalDrawWorld();memcpy(snap,pixels,bytes);int crate=CountPixels();
     containers[0].mimicHost=1;memset(pixels,0,bytes);TacticalDrawWorld();
     diff=0;for(int i=0;i<renderW*renderH;i++)diff+=snap[i]!=pixels[i];
@@ -752,7 +753,7 @@ static void TestShopStock256(void){
 
 static void TestSmokeAudibleWarden(void){
     SetupArena(7,3,DIFF_NORMAL);
-    WalletAddRun(3000);breakerOpen=1;WardenSpawnIfPowered();
+    carryAtRunStart=3000;WalletAddRun(3000);breakerOpen=1;WardenSpawnIfPowered();
     WardenSnapshot w;WardenCapture(&w);
     w.active=1;w.state=4;w.x=posX+2.f;w.y=posY;
     w.tx=w.x;w.ty=w.y;w.stateT=0;w.coolT=0;
@@ -819,7 +820,7 @@ static void TestComboVariations(void){
         int used=TacticalTryUse(TOOL_FIRST_ITEM+TOOL_TRACE,.3f);
         if(rev){PlaceDecoy(posX+3,posY);ArmDecoy();}
         RC3_CHECK(used && !TacticalTryUse(TOOL_FIRST_ITEM+TOOL_TRACE,.3f) && decoysArr[0].active && fabsf(Pred256ScavAlert()-35)<.01f,"counter purge: no second deduction in both orders");
-        SetupArena(7,3,DIFF_NORMAL);WalletAddRun(3000);breakerOpen=1;WardenSpawnIfPowered();
+        SetupArena(7,3,DIFF_NORMAL);carryAtRunStart=3000;WalletAddRun(3000);breakerOpen=1;WardenSpawnIfPowered();
         WardenSnapshot w;WardenCapture(&w);w.x=posX+2;w.y=posY;w.state=2;w.blockT=10;WardenRestore(&w);
         evolution.actors[EVO_WARDEN].phase=2;evolution.actors[EVO_WARDEN].timer=1;Pred256SetWardenScanning(1);
         if(!rev)TacticalImpact(TOOL_SHOT_FIRST+TOOL_ACOUSTIC,w.x,w.y);
@@ -917,7 +918,7 @@ static void TestCompletionSmoke(void){
     RC3_CHECK(Pred256GetAction(EVO_LIGHT)==PRED_ACT_CHASE,"visual reacquisition after cloud expiration");
 
     for(int audible=0;audible<2;audible++){
-        CompletionQuietArena(7,3);WalletAddRun(3000);breakerOpen=1;WardenSpawnIfPowered();
+        CompletionQuietArena(7,3);carryAtRunStart=3000;WalletAddRun(3000);breakerOpen=1;WardenSpawnIfPowered();
         WardenSnapshot w;WardenCapture(&w);
         w.active=1;w.state=4;w.x=posX+3.f;w.y=posY;w.tx=w.x;w.ty=w.y;
         w.stateT=w.coolT=0;w.facing=3.14159265f;

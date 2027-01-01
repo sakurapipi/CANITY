@@ -11,6 +11,8 @@ void WrenchSwingStartForTest(float charge);
 void WrenchTick(float dt);
 void WrenchFenceSpace(void);
 void WrenchKnockUpdate(float dt);
+void WrenchCancelThrowP6(void);
+void WrenchCancelEdgeP6(int vk,int pressed);
 void WrenchConsumeCancelPress(void);
 
 

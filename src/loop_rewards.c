@@ -24,6 +24,8 @@
 #include "skills.h"
 #include "relics.h"
 #include "build_tags.h"
+#include "telemetry.h"
+#include "config_256.h"
 #include "audio.h"
 #include "lang.h"
 
@@ -41,6 +43,7 @@ static int RewardHasSkillChoice(int level) {
 }
 
 void RewardScheduleForLevel(int level) {
+    /* Legacy constructor retained for archived wire fixtures. The live floor scheduler gates entry. */
     int relic = (level % 3 == 0);
     int skill = (level % 2 == 0) && RewardHasSkillChoice(level);
     pendingSkillDraft = (relic && skill) ? 1 : 0;
@@ -94,7 +97,9 @@ int RewardCandidateUsable(int id) {
     case IR_MEDKIT: case IR_NERVESHOT: return sanity<SanityMax();
     case IR_BOTTLE: return bottles<RunItemCap(1);
     case IR_FLARE: return flares<RunItemCap(0);
-    case IR_LUCKYFUSE: return !breakerOpen && fusesHeld<(grid257.count?grid257.count-grid257.done:fusesNeeded);
+    case IR_LUCKYFUSE:
+        if(CircuitIsolated())return !breakerOpen && !CircuitBuffered() && fusesHeld==0;
+        return !breakerOpen && fusesHeld<(grid257.count?grid257.count-grid257.done:fusesNeeded);
     case IR_SHARDBAG: return WalletRun()<INT_MAX;
     case IR_PACKRAT: return bottles<RunItemCap(1) || WalletRun()<INT_MAX;
     case IR_OILCAN: return battery<(float)BatteryMax() || stamina<StaminaMax();
@@ -208,7 +213,7 @@ int OpenRelicPick(void) {
     int pool[RELIC_COUNT];
     int n = 0;
     for (int i = 0; i < RELIC_COUNT; i++) {
-        if (relicOwned[i] >= 3) continue;      /* 同类最多 3 层 */
+        if (!RelicCanTake(i)) continue;      /* 同类最多 3 层 */
         pool[n++] = i;
     }
     if (n <= 0) return 0;
@@ -266,7 +271,7 @@ static void ApplyInstantSkill(int id) {
         break;
     }
     case IR_LIGHTFUSE:
-        if(!breakerOpen && fusesNeeded>2)fusesNeeded--;
+        GrowthClaimLightFuse();
         break;
     case IR_OILCAN:
         battery += 25.0f;
@@ -334,13 +339,27 @@ void CloseSkillPick(void) {
     if(currentState!=STATE_SKILL_PICK || skillPickSel<0 || skillPickSel>=INRUN_CHOICES || skillPickOptions[skillPickSel]<0)return;
     int id = skillPickOptions[skillPickSel];
     if((pickMode==0 && (!RunSkillPickable(id,currentLevel) || !RewardCandidateUsable(id)))
-       || (pickMode==1 && (id>=RELIC_COUNT || relicOwned[id]>=3))) {
-        /* No reroll. Retain other valid offered choices, otherwise skip. */
+       || (pickMode==1 && !RelicCanTake(id))) {
+        /* Replace a stale offer with an equivalent valid unoffered card. The replacement
+           needs a fresh confirm, and neither wallet nor ownership changes here. */
+        if(!pickMode && id>=0 && id<INRUN_COUNT){
+            int candidates[INRUN_COUNT],n=0;
+            for(int tier=0;tier<2 && !n;tier++)for(int alt=0;alt<INRUN_COUNT;alt++){
+                if(!tier && (inRunDefs[alt].rarity!=inRunDefs[id].rarity || inRunDefs[alt].kind!=inRunDefs[id].kind))continue;
+                if(!RunSkillPickable(alt,currentLevel)||!RewardCandidateUsable(alt))continue;
+                int shown=0;for(int k=0;k<INRUN_CHOICES;k++)shown|=skillPickOptions[k]==alt;
+                if(!shown)candidates[n++]=alt;
+            }
+            if(n){
+                skillPickOptions[skillPickSel]=candidates[DailyCandidateDraftNext()%(unsigned)n];
+                uiDirty=1;if(runInProgress&&!trainingMode)SaveGame();return;
+            }
+        }
         skillPickOptions[skillPickSel]=-1;
         for(int k=0;k<INRUN_CHOICES;k++) {
             int alt=skillPickOptions[k];
             if(alt<0)continue;
-            if(pickMode ? (alt<RELIC_COUNT && relicOwned[alt]<3) :
+            if(pickMode ? RelicCanTake(alt) :
                (RunSkillPickable(alt,currentLevel) && RewardCandidateUsable(alt))) {
                 skillPickSel=k; uiDirty=1; return;
             }
@@ -350,6 +369,7 @@ void CloseSkillPick(void) {
     }
     if (id >= 0) {
         if (pickMode == 1) {
+            TelemetryBootChoice(g_c256.runUidLo,g_c256.runUidHi,currentLevel,skillPickOptions,RELIC_CHOICES,id);
             RelicTake(id);
             PlaySfx(SFX_POWER, 0.9f);
         } else {

@@ -18,7 +18,7 @@
 #include "lang.h"
 TacticalState tactical = {.quick = {0, 1, 2, 6}};
 static const ToolDef definitions[TOOL_COUNT] = {
-    {"DAMPENER", "吸声胶囊",
+    {"Dampener", "吸声胶囊",
      "Ground / 10s / radius 3 / footsteps -80%, other new sounds -70%; walls block field.",
      "地面10秒，半径3格，脚步降噪80%、其他新噪音降70%；隔墙无效，旧声源仍保留。", 45, 2},
     {"LIGHT BREAKER", "断光棱镜",
@@ -39,7 +39,7 @@ static const ToolDef definitions[TOOL_COUNT] = {
      "Lantern disruption / 1s / cancel windup; never cancel a blockade.",
      "提灯失调1秒，取消脉冲前摇；不结束堵门、不改变供电。", 90, 2}};
 static const ToolDef definitions256[TOOL_COUNT] = {
-    {"DAMPENER", "吸声胶囊",
+    {"Dampener", "吸声胶囊",
      "Ground / 12s / radius 3 / footsteps -90%, other new sounds -75%; walls block field.",
      "地面12秒，半径3格，脚步降噪90%、其他新声降噪75%；隔墙阻断，压制局部协作呼叫。", 50, 2},
     {"LIGHT BREAKER", "断光棱镜",
@@ -188,10 +188,15 @@ int InventoryCount(int item) {
     const int *count=InventoryQuantity(item);
     return count?*count:0;
 }
+#include "station7.h"
+void InventoryUndoSpend7(int item){
+    int *count=InventoryQuantity(item);
+    if(count)++*count;
+}
 int InventoryConsume(int item) {
     int *count=InventoryQuantity(item);
     if (!count || *count<=0) return 0;
-    --*count;
+    --*count;StationSpent7(item);
     return 1;
 }
 void InventoryCounts(int *out) {
@@ -199,12 +204,19 @@ void InventoryCounts(int *out) {
         out[i] = InventoryCount(i);
 }
 const char *InventoryName(int item) {
-    static const char *en[] = {"FLARE", "SLING", "SMOKE", "GLUE", "ECHO", "DECOY", "BEACON"};
-    static const char *zh[] = {"光球", "投石", "烟雾", "黏胶", "回声", "诱饵", "相位信标"};
+    static const char *en[] = {"Glow Stick", "Stone", "Smoke Bomb", "Glue Pot", "Echo Fork", "Decoy", "Phase Beacon"};
+    static const char *zh[] = {"荧光棒", "投石", "烟雾弹", "黏胶罐", "回声叉", "诱饵玩偶", "相位信标"};
     if (item >= 0 && item < 7)
         return Tr(en[item], zh[item]);
     const ToolDef *t = ToolDefinition(item - 7);
     return t ? Tr(t->en, t->zh) : "?";
+}
+/* For an actual +1 transaction only. Stable per item, including language swaps. */
+const char *InventoryGainName(int item){
+    static char text[ITEM_SLOT_COUNT][88];
+    if(item<0||item>=ITEM_SLOT_COUNT)return "";
+    snprintf(text[item],sizeof text[item],"+1 %s",InventoryName(item));
+    return text[item];
 }
 int ToolCapacity(int tool) {
     const ToolDef *t = ToolDefinition(tool);
@@ -248,7 +260,6 @@ int ToolCanOffer(int tool) {
     }
 }
 int TacticalQuickKeyConflicts(int key) {
-    if (key=='J' || key=='H') return 1; /* Fixed inventory and wheel actions. */
     for (int action=0;action<ACT_COUNT;action++)
         if (key && g_bindings[action]==key) return 1;
     return 0;
@@ -282,3 +293,13 @@ void TacticalResetFloor(void) {
     memset(&tactical.solvent, 0, sizeof(tactical.solvent));
     tactical.prismFlicker = 0;
 }
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_tool_catalog(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(tactical);
+#undef FIELD
+}
+#endif

@@ -36,7 +36,7 @@ static void spaceChecks(int n){
     expect(VerticalConnected(),"routes after removal of each stair");
     expect(roomTheme.active,"gallery device");
     int slot=VHSlot(currentLevel);
-    expect(VHDeck((int)exitX,(int)exitY)==(slot==8?2:0),"exit deck");
+    expect(VHDeck((int)exitX,(int)exitY)==(slot==8&&!AirHasAnnex()?2:0),"exit deck");
     expect(VHDeck((int)breaker.x,(int)breaker.y)==(slot==8?1:0),"breaker deck");
     if(slot==6){
         expect(CircuitIndependent() && grid257.count==3,"independent lines");
@@ -84,6 +84,7 @@ int main(int argc,char **argv){
                     rng_set_version(2);
                     rng_world_seed(scenario);
                 }
+                VerticalRestoreOnFloor((StorySave258){3,1,0,0},currentLevel);
                 GenerateLevel();
                 spaceChecks(count[(level-1)%8]);
                 AirDoor d;MapCheck chk;

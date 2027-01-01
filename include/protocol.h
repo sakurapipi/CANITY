@@ -55,6 +55,7 @@ int ProtocolBase(int resource);
 void ProtocolBegin(int story, int fixedRole);
 void ProtocolFloorReset(void);
 void ProtocolTick(float dt);
+void ProtocolStationTick(float dt,int allow);
 void ProtocolActivate(void);
 float ProtocolSprintBonus(void);
 float ProtocolSprintDrain(void);

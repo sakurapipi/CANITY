@@ -36,6 +36,8 @@ int   hideStreak = 0;      /* 连续躲了几次藏身点（搜箱会清零） *
 static int moneyDropOpen = 0;     /* 滑条是否展开 */
 static int moneyDropPct  = 25;    /* 10 ~ 100，每档 10 */
 static int moneyDropPrev = 0;
+static float moneyDropHeld;
+void MoneyCancelDrop(void){moneyDropOpen=0;moneyDropHeld=0;moneyDropPrev=1;}
 
 static int MoneySelectedDropAmount(void) {
     return (int)((long long)carryGold * moneyDropPct / 100);
@@ -97,7 +99,7 @@ void MoneyBagsRestoreBounty(const int in[MAX_MONEYBAG]) {
 void MoneyBagsResetForNewFloor(void) {
 
     memset(moneyBags,0,sizeof moneyBags);
-    moneyDropOpen = 0;
+    moneyDropOpen = 0;moneyDropHeld=0;moneyDropPrev=0;
 }
 
 /* ===== v2.4.91 **脚下有没有钱袋** =====
@@ -125,9 +127,10 @@ void MoneyTick(float dt) {
         int kNow = (currentState == STATE_PLAYING) ? ActionIsDown(ACT_DROP_GOLD) : 0;
         if (currentState == STATE_PLAYING) {
             if (kNow && !moneyDropPrev && carryGold >= 100) {
-                moneyDropOpen = 1;
+                moneyDropOpen = 1;moneyDropHeld=0;
             }
             if (moneyDropOpen) {
+                if(kNow)moneyDropHeld=fminf(.4f,moneyDropHeld+fmaxf(0,dt));
                 /* ← → 调整比例（不用 A/D，那两个是走路） */
                 if (keyPressed[VK_LEFT]) {
                     keyPressed[VK_LEFT] = 0;
@@ -139,7 +142,7 @@ void MoneyTick(float dt) {
                 }
                 if (!kNow) {
                     /* 松手 → 真的丢 */
-                    int amt = MoneySelectedDropAmount();
+                    int amt = moneyDropHeld>=.349f ? MoneySelectedDropAmount():0;
                     if (amt < 1) amt = 0;
                     if (amt > 0) {
                         int slot = -1;
@@ -228,3 +231,14 @@ void MoneyBagsLoad(const float* positions,const int* amounts){
 
 int MoneyBagCanDrop(int amount){if(amount<=0)return 0;for(int i=0;i<MAX_MONEYBAG;i++)if(!moneyBags[i].active)return 1;return amount<=INT_MAX-moneyBags[0].amount;}
 int MoneyBagTryDropAt(float x,float y,int amount){if(!MoneyBagCanDrop(amount) || !isfinite(x) || !isfinite(y) || x<1 || y<1 || x>=MAP_WIDTH-1 || y>=MAP_HEIGHT-1 || Blocked(x,y))return 0;MoneyBagDropAt(x,y,amount);return 1;}
+
+#ifdef _WIN32
+#include "network/net_room_image.h"
+/* Mutable room-owned simulation state; do not include OS handles or profiles. */
+void RoomFields_money(RoomImageVisitor visit,void *ctx) {
+#define FIELD(v) visit(ctx,&(v),sizeof(v))
+    FIELD(floorTime); FIELD(hideStreak); FIELD(moneyBags); FIELD(moneyDropHeld);
+    FIELD(moneyDropOpen); FIELD(moneyDropPct); FIELD(moneyDropPrev);
+#undef FIELD
+}
+#endif

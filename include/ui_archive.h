@@ -1,6 +1,6 @@
 #ifndef CANITY_UI_ARCHIVE_H
 #define CANITY_UI_ARCHIVE_H
-#include "common.h"
+#include "ui.h"
 enum {
     ARCHIVE_MONSTERS = 0,
     ARCHIVE_ROOMS = 1,
@@ -14,6 +14,8 @@ enum {
 };
 int UiArchiveTab(void);
 void UiArchiveOpen(void);
+void UiArchiveOrigin(MainMenuAction action);
+MainMenuAction UiArchiveOriginAction(void);
 void UiArchiveClose(void);
 void UiArchiveTick(float dt);
 int UiArchivePreviewClick(int x,int y);

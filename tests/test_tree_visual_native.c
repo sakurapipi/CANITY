@@ -16,6 +16,7 @@
 #include "ui_menu.h"
 #include "ui_theme.h"
 #include "ui_tree_path.h"
+#include "ui_text.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,6 +40,16 @@ void __wrap_UiFitSettingLine(RECT r,const char *s,unsigned col,int align){
     __real_UiFitSettingLine(r,s,col,align);
 }
 static int sp(int i){return SkillIsPlayerFacing(i) && i!=SK_ORIGIN?SkillEdgeNeighbor(i,0):-1;}
+/* P6 footer uses semantic text. Observe its actual draw call as well
+   as the legacy terminal/tag rectangles; keep every hit and branch check. */
+void __real_UiRoleText(int,int,const char*,unsigned,UiFontRole);
+void __wrap_UiRoleText(int x,int y,const char *s,unsigned col,UiFontRole role){
+    if(!strncmp(s,"PATH: ",6)||!strncmp(s,"分支：",strlen("分支："))){
+        snprintf(footer,sizeof footer,"%s",s);
+        footerBox=(RECT){x,y,x+UiRoleWidth(s,role),y+UiRoleHeight(role)};
+    }
+    __real_UiRoleText(x,y,s,col,role);
+}
 static int cx(RECT r){return (r.left+r.right)/2;}
 static int cy(RECT r){return (r.top+r.bottom)/2;}
 static void clear(void){
@@ -61,7 +72,7 @@ static void drawBench(void){clear();UiDrawMenuPages();}
 static void key(int k){CanityKeyDown(k,0);CanityKeyUp(k);}
 static void click(int x,int y){CanityMouseClick(x,y);CanityMouseRelease();}
 static void zoomMeta(float z,int id){
-    SkillZoomAt(.001f,0,0);SkillZoomAt(z/.18f,0,0);SkillCenterOn(id);
+    SkillZoomAt(.001f,0,0);SkillZoomAt(z/(SkillViewZoom()*.01f),0,0);SkillCenterOn(id);
 }
 static void testMeta(int language){
     g_lang=language;currentState=STATE_HUB;hubSelection=0;DrawSkillTree();
@@ -108,11 +119,11 @@ static void testMeta(int language){
 static void purchase(void){
     g_lang=LANG_EN;currentState=STATE_HUB;hubSelection=1;skillRank[SK_ORIGIN]=1;
     skillRank[0]=0;bankGold=20000;zoomMeta(1.f,0);drawMeta();RECT r=SkillNodeRect(0);
-    click(cx(r),cy(r));CK(hubSelection==0 && skillRank[0]==1 && bankGold==19600);
-    RECT buy;HubPurchaseRect(&buy);click(cx(buy),cy(buy));CK(skillRank[0]==2 && bankGold==17000);
-    key(VK_RETURN);CK(skillRank[0]==3 && bankGold==13100);
-    click(cx(buy),cy(buy));CK(skillRank[0]==3 && bankGold==13100);
-    skillRank[0]=0;bankGold=0;LoadSettings();CK(skillRank[0]==3 && bankGold==13100);
+    click(cx(r),cy(r));CK(hubSelection==0 && skillRank[0]==1 && bankGold==19750);
+    RECT buy;HubPurchaseRect(&buy);click(cx(buy),cy(buy));CK(skillRank[0]==2 && bankGold==17800);
+    key(VK_RETURN);CK(skillRank[0]==3 && bankGold==14300);
+    click(cx(buy),cy(buy));CK(skillRank[0]==3 && bankGold==14300);
+    skillRank[0]=0;bankGold=0;LoadSettings();CK(skillRank[0]==3 && bankGold==14300);
 }
 static void testBench(int language){
     g_lang=language;currentState=STATE_SAFEHOUSE;shopPage=SHP_TREE;dailyMode=0;

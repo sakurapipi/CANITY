@@ -5,6 +5,8 @@
  */
 #include "../test_common.h"
 #include "tactical_256.h"
+#include "world_api.h"
+#include "environment_256.h"
 
 static void test_phase_beacon_one_use(void) {
     extern int phaseOwned, phaseCharges, phasePlaced, phaseBeacons;
@@ -76,8 +78,13 @@ static void test_phase_landing_near_wall(void) {
           "the beacon coordinate must be nudged to a standable cell");
     CHECK(worldMap[(int)phaseY][(int)phaseX] == 0,
           "the beacon coordinate must sit on floor, not inside geometry");
-    CHECK(phaseX == (float)(int)phaseX + 0.5f && phaseY == (float)(int)phaseY + 0.5f,
-          "the beacon coordinate must be snapped to a cell centre");
+    if(CanityRules256Active()){
+        /* P6 preserves the last actual standable point on the throwing
+           segment rather than rounding through walls/occupancy. */
+        CHECK(HasLOS(posX,posY,phaseX,phaseY) && !Env256MovementSegmentBlocked(posX,posY,phaseX,phaseY),
+              "modern wall landing remains on the unobstructed thrower's side");
+    }else CHECK(phaseX == (float)(int)phaseX + 0.5f && phaseY == (float)(int)phaseY + 0.5f,
+          "legacy beacon coordinate must be snapped to a cell centre");
 
     phasePlaced = 0;
 }

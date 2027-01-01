@@ -21,6 +21,8 @@
 #define CANITY_ENVIRONMENT_256_H
 
 #include "common.h"
+#include "environment_p1_state.h"
+#include "cart260_state.h"
 
 /* ---- 9.1 Five-stage facility lifecycle ---- */
 typedef enum {
@@ -105,7 +107,9 @@ typedef enum {
     ENV_OBJ_BIO_MEMBRANE,       /* 生物薄膜 */
     ENV_OBJ_ACCESS_DOOR,        /* 检修门 */
     ENV_OBJ_MECH_CLOCK,         /* 机械钟 */
-    ENV_OBJ_COUNT = 18
+    ENV_OBJ_LEAK_PIPE = 18, ENV_OBJ_HANGING_CARGO, ENV_OBJ_BROADCAST,
+    ENV_OBJ_DISTRIBUTION_BOX, ENV_OBJ_EMERGENCY_LOCKER, ENV_OBJ_DECAYED_PLANK,
+    ENV_OBJ_COUNT = 24
 } EnvObjectKind;
 
 #define ENV_WORLD_OBJ_MAX 24
@@ -120,7 +124,19 @@ typedef struct {
     float cooldown;
     int usesLeft;     /* limited uses for alarm/generator/etc. */
     float sway;       /* soft visual sway (curtain/chain) */
+    EnvP1State p1;
+    EnvCart260State cart;
 } EnvWorldObject;
+
+int EnvP1FloorActive(void);
+void EnvP5RestoreOldGeneration(void);
+int EnvP5Generation(void);
+/* Independent preview namespace: explicit bytes, never host runtime structs. */
+int EnvP1CaptureInstances(unsigned char *out,int capacity);
+int EnvP1RestoreInstances(const void *data,size_t size);
+void EnvP1RestoreLegacyHeader(const unsigned *words);
+int EnvP1PracticeFixture(int kind,float x,float y,float axisX,float axisY); /* Initial build/verified P1 restore; old floor remains legacy. */
+EnvWorldObject *EnvP1WorldObjectMutable(int index);
 
 /* ---- 9.6 F5 Fixed two-way spatial corridor gate ---- */
 typedef struct {
@@ -154,6 +170,8 @@ void Env256Capture(unsigned int *words);
 void Env256Restore(const unsigned int *words);
 void Env256ResetRun(void);
 void Env256ResetFloor(void);
+void Env256TakeCollapseSnapshot(void);
+void Env256RestoreCollapseSnapshot(void);
 void Env256BuildFloor(int level, int roomThemeId); /* restore: never excavates terrain */
 void Env256BuildGeneratedFloor(int level, int roomThemeId); /* generation only */
 void Env256Tick(float dt);
@@ -185,6 +203,7 @@ int  Env256F7HeartBpm(void);                 /* 36 / 54 / 72 / 100 BPM */
 int  Env256F8TriggerController(EnvF8ControlKind kind, char *reason, int cap);
 EnvF8ControlKind Env256F8UsedController(void);
 float Env256F8Remaining(void);
+int Env256F8Advance(float dt, float *soundX, float *soundY);
 int Env256SealPosition(float *x,float *y);
 int  Env256F8SideLaneBlockedAt(float x, float y);
 
@@ -225,6 +244,7 @@ int  Env256FlightBlocked(float x,float y,float height);
 int  Env256MovementSegmentBlocked(float x0,float y0,float x1,float y1);
 int  Env256HardSightBlocked(float x0,float y0,float x1,float y1);
 int  Env256SightBlockedBySteamOrCurtain(float x0, float y0, float x1, float y1);
+float EnvLampFeed7(float x,float y);
 float Env256LightSwitchAmbientMul(float x, float y);
 /* Actual decorative lamp state under new perpetual-night generation. */
 float Env256PermanentNightLampMul(float x,float y,unsigned stableId);
