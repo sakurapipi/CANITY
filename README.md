@@ -1,3 +1,30 @@
+# CANITY 2.6 · Connection
+
+[简体中文](README.zh-CN.md) · [English](README.en.md) · [双语 / Bilingual](README.md)
+
+## 下载与开局
+
+- [Windows x64 正式包](https://github.com/sakurapipi/CANITY/releases/download/v2.6.0/CANITY_v2.6.0_win64.zip)：完整解压，运行 **CANITY.exe**。正式版的游戏内名称是 **2.6.0 Connection**。
+- [离线网页版（单文件）](https://github.com/sakurapipi/CANITY/releases/download/v2.6.0/CANITY_v2.6.0_web_single.html)：用桌面浏览器打开即可单人游玩，无需安装。[网页 ZIP](https://github.com/sakurapipi/CANITY/releases/download/v2.6.0/CANITY_v2.6.0_web.zip) 包含相同的 HTML 和许可证。
+- [发布说明、全部下载与 SHA-256 校验清单](https://github.com/sakurapipi/CANITY/releases/tag/v2.6.0) · [本版源码](https://github.com/sakurapipi/CANITY/tree/v2.6.0)
+
+这一版把分层探索、嵌墙设施与气闸中转站连成完整路线，并在 Windows 增加合作房间。**单人正式发布，原生联机仍属测试功能。** 同版本可从局域网大厅建房、加入；没有默认上线的公网匹配服务器，不支持 Steam 邀请。跨路由器联机需要另行配置 HTTPS 信令目录及 STUN/TURN，尚未完成真实异地双机验收。
+
+升级前备份旧存档。本版沿用独立的 `%LOCALAPPDATA%\CANITY-2.60-Final5`，不要拿新版存档覆盖旧档。
+
+## Download & play
+
+- [Windows x64](https://github.com/sakurapipi/CANITY/releases/download/v2.6.0/CANITY_v2.6.0_win64.zip): extract the archive and run **CANITY.exe**. The game displays **2.6.0 Connection**.
+- [Offline single-file web build](https://github.com/sakurapipi/CANITY/releases/download/v2.6.0/CANITY_v2.6.0_web_single.html): open it in a desktop browser for single-player. The [web ZIP](https://github.com/sakurapipi/CANITY/releases/download/v2.6.0/CANITY_v2.6.0_web.zip) includes the same HTML and license notices.
+- [Release notes, all downloads & SHA-256 manifest](https://github.com/sakurapipi/CANITY/releases/tag/v2.6.0) · [Tagged source](https://github.com/sakurapipi/CANITY/tree/v2.6.0)
+
+Explore layered rooms, wall-recessed facilities and airlock stations. Windows supports CPU and Direct3D 11 Combine rendering. **Single-player is the official release; native co-op is beta.** Matching clients can host and join from the LAN lobby. Cross-router rooms need an operator-provided HTTPS signaling directory plus STUN/TURN. No live matchmaking service or Steam invitations ship with the game. Multi-process checks on one PC do not establish real-world WAN compatibility.
+
+Back up existing saves. This release retains its tested save directory: `%LOCALAPPDATA%\CANITY-2.60-Final5`.
+
+<details>
+<summary>历史画面与玩法手册 / Archived illustrated guide (v2.5.9)</summary>
+
 <div align="center">
 
 <a id="readme-top"></a>
@@ -18,7 +45,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/sakurapipi/CANITY/releases/latest"><img src="https://img.shields.io/badge/release-v2.5.9%20Final-8dc9ed?style=flat-square&logo=github&labelColor=0f172a" alt="Release v2.5.9 Final"></a>
+  <a href="https://github.com/sakurapipi/CANITY/releases/tag/v2.5.9"><img src="https://img.shields.io/badge/release-v2.5.9%20Final-8dc9ed?style=flat-square&logo=github&labelColor=0f172a" alt="Release v2.5.9 Final"></a>
   <a href="https://github.com/sakurapipi/CANITY/actions"><img src="https://img.shields.io/badge/CI-workflows-10b981?style=flat-square&logo=githubactions&logoColor=white" alt="CI workflows"></a>
   <img src="https://img.shields.io/badge/C99-186%20source%20files-3b82f6?style=flat-square&logo=c&logoColor=white" alt="Pure C99">
   <img src="https://img.shields.io/badge/platform-Win64%20%2B%20WebAssembly-6366f1?style=flat-square" alt="Win64 and WebAssembly">
@@ -72,7 +99,7 @@
     <strong>Static Web Host</strong><br/>
     <code>CANITY_v2.5.9_web.zip</code>
     <p>Deploy on any static server or preview locally via <code>python -m http.server 8080</code>.</p>
-    <a href="https://github.com/sakurapipi/CANITY/releases/latest"><strong>All v2.5.9 Assets →</strong></a>
+    <a href="https://github.com/sakurapipi/CANITY/releases/tag/v2.5.9"><strong>All v2.5.9 Assets →</strong></a>
   </td>
 </tr>
 </table>
@@ -225,7 +252,7 @@ docs/              Release notes (v2.4–v2.5.9), environment/props specs & visu
   <sub>
     <a href="#readme-top">↑ Back to Top / 返回英文主篇</a> ·
     <a href="README.zh-CN.md">纯中文独立页</a> ·
-    <a href="https://github.com/sakurapipi/CANITY/releases/latest">下载 v2.5.9 正式版</a> ·
+    <a href="https://github.com/sakurapipi/CANITY/releases/tag/v2.5.9">下载 v2.5.9 正式版</a> ·
     <a href="docs/RELEASE-v2.5.9.md">v2.5.9 发布说明</a> ·
     <a href="docs/HORROR3_ENVIRONMENT.md">七大主题房间建筑说明</a>
   </sub>
@@ -256,7 +283,7 @@ docs/              Release notes (v2.4–v2.5.9), environment/props specs & visu
     <strong>静态网页部署包</strong><br/>
     <code>CANITY_v2.5.9_web.zip</code>
     <p>解压后运行 <code>python -m http.server 8080</code>，打开 <code>http://127.0.0.1:8080/</code>。</p>
-    <a href="https://github.com/sakurapipi/CANITY/releases/latest"><strong>查看全部 v2.5.9 产物 →</strong></a>
+    <a href="https://github.com/sakurapipi/CANITY/releases/tag/v2.5.9"><strong>查看全部 v2.5.9 产物 →</strong></a>
   </td>
 </tr>
 </table>
@@ -325,3 +352,5 @@ Released under the **[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)**. Please re
 <sub><a href="#readme-top">↑ Back to top / 回到顶部</a></sub>
 
 </div>
+
+</details>
