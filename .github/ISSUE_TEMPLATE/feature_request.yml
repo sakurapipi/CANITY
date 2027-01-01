@@ -1,0 +1,17 @@
+name: "✨ Feature & Polish / 功能与体验建议"
+description: "Suggest gameplay ideas, UI/UX refinements, or engine improvements."
+title: "[Suggestion] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: "核心想法 / Idea Summary"
+      placeholder: "简要说明想解决的体验痛点或新增玩法方向"
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: "具体方案或参考 / Proposed Details"
+      placeholder: "可选：补充交互细节、平衡性考量或界面参考"

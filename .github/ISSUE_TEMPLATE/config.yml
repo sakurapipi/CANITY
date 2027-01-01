@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 📦 Download CANITY 2.6.0 Connection
+    url: https://github.com/sakurapipi/CANITY/releases/tag/v2.6.0
+    about: Grab the latest Windows x64 or offline single-file WebAssembly release with SHA-256 verification.
+  - name: 📖 Release Notes & Documentation
+    url: https://github.com/sakurapipi/CANITY/blob/main/docs/RELEASE-v2.6.0.md
+    about: Read save-isolation guidelines, LAN co-op scope, and build manifest details before reporting.

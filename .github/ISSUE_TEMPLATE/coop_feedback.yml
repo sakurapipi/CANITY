@@ -1,0 +1,29 @@
+name: "🤝 Co-op Feedback / 联机合作测试反馈"
+description: "Share LAN or self-hosted co-op sync, lobby, rescue, or airlock feedback (Windows Beta)."
+title: "[Co-op] "
+labels: ["coop", "feedback"]
+body:
+  - type: dropdown
+    id: topology
+    attributes:
+      label: "联机环境 / Network Setup"
+      options:
+        - "Same LAN (Local Wi-Fi / Ethernet)"
+        - "Same PC Multi-Instance"
+        - "Self-Hosted Signaling + STUN/TURN"
+    validations:
+      required: true
+  - type: input
+    id: squad
+    attributes:
+      label: "人数与模式 / Squad Size & Mode"
+      placeholder: "e.g. 3 Players · Endless · Floor 5"
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: "问题描述或体验建议 / Details"
+      placeholder: "请描述同步、大厅、救援、气闸封舱或断线重连时的具体现象。"
+    validations:
+      required: true

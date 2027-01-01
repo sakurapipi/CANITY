@@ -1,0 +1,39 @@
+name: "🐛 Bug Report / 问题反馈"
+description: "Report a crash, visual glitch, save issue, or gameplay bug in CANITY."
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: "运行平台与渲染模式 / Platform & Renderer"
+      options:
+        - "Windows x64 — Direct3D 11 Combine"
+        - "Windows x64 — CPU Only"
+        - "Offline Single-File Web (HTML)"
+        - "Static Web (web.zip)"
+        - "Built from Source"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: "游戏版本 / Version"
+      placeholder: "e.g. 2.6.0 Connection"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: "复现步骤 / Steps to Reproduce"
+      placeholder: |
+        1. 模式与楼层（如：经典探索 F2 / 训练营 / 局域网 2 人合作）
+        2. 具体操作步骤
+        3. 预期表现 vs 实际表现
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: "截图、日志或硬件环境 / Screenshots, Logs & Hardware"
+      placeholder: "可粘贴截图、显卡/CPU 型号或存档目录相关现象"
